@@ -10,8 +10,8 @@ says how it is read where it is silent or contradicts itself.
 | Configure | `cmake --preset windows` | `cmake --preset linux` |
 | Build | `cmake --build --preset windows-debug` | `cmake --build --preset linux-debug` |
 | Test | `ctest --preset windows-debug -j 6` | `ctest --preset linux-debug -j 6` |
-| One suite | `build/windows/bin/Debug/UnitTests --test-suite=Core` | |
-| One case | `... --test-case="*undo*"` | |
+| One suite | `ctest --preset windows-debug -R UnitTests.Core` | `ctest --preset linux-debug -R UnitTests.Core` |
+| One case | in `build/windows/bin/Debug`: `TestStarter UnitTests --test-case="*undo*"` | `UnitTests --test-case="*undo*"` |
 | Sanitizers | presets `windows-asan` (address) | `linux-sanitize` (address and undefined behaviour) |
 | Format | `cmake -P tools/Format.cmake` (check only: `cmake -DCHECK=ON -P tools/Format.cmake`) | the same |
 | Validation layers | `cmake -P tools/BuildValidationLayers.cmake`, once | package `vulkan-validationlayers` |
@@ -34,10 +34,14 @@ Fewer processes while other work runs: `cmake --build --preset windows-debug -- 
   `registry.Add<T>()`. When a later change makes old files unreadable: raise `Version` and add an `Upgrade`.
 - **A command**: a struct of arguments with its `Describe`, a function that works through `EditContext`, one `AddEdit` or
   `AddAction` (`Editor/Commands/EntityCommands.cpp`). Undo, menu and automation follow from that.
+- **A program**: `Engine::SendFailuresToStderr()` is the first line of its `main`, and `ApplyProjectOptions` its last in CMake.
 - **A test suite**: `TEST_SUITE_BEGIN("Name")` and a line in `tests/CMakeLists.txt`; a test fails when the line is missing.
 
 ## Rules
 
+- No test opens a window or plays a sound: somebody is working on this computer. On Windows start test programs through `ctest` or
+  `TestStarter`, never directly, because a missing DLL opens a window before `main` can prevent it. Windows of tests are made
+  with `Visible = false`.
 - `engine` knows nothing of `editor`. Neither includes anything a plugin brings. Nothing here names a particular game.
 - Every edit goes through the command layer, from the GUI, the automation interface and plugins alike.
 - A component is registered once; serialization, inspector, Lua and automation follow from that.

@@ -1,5 +1,5 @@
-# Compiler settings. Everything is built with the first half; ApplyProjectOptions adds the strict warnings, which
-# only the project's own targets get.
+# Compiler settings. Everything is built with the first half; ApplyProjectOptions adds what only the project's own targets
+# get: the strict warnings, and for programs the sanitizer's DLL.
 
 if(MSVC)
 	add_compile_options(/utf-8 /Zc:__cplusplus /MP)
@@ -15,10 +15,14 @@ if(ENGINE_ASAN)
 		add_link_options(/INCREMENTAL:NO)
 		string(REPLACE "/RTC1" "" CMAKE_CXX_FLAGS_DEBUG "${CMAKE_CXX_FLAGS_DEBUG}")
 		string(REPLACE "/RTC1" "" CMAKE_C_FLAGS_DEBUG "${CMAKE_C_FLAGS_DEBUG}")
-		# Its library lies beside the compiler. The programs look for it beside themselves.
+		# Its DLL lies beside the compiler, where only a Visual Studio prompt finds it. Each program gets a copy beside
+		# itself when it is built (below). It has to be the one of this very compiler, so there is no search elsewhere.
 		get_filename_component(compilerFolder ${CMAKE_CXX_COMPILER} DIRECTORY)
-		file(GLOB sanitizer ${compilerFolder}/clang_rt.asan_dynamic-*.dll)
-		file(COPY ${sanitizer} DESTINATION ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/Debug)
+		file(GLOB ENGINE_ASAN_LIBRARY ${compilerFolder}/clang_rt.asan_dynamic-*.dll)
+		if(NOT ENGINE_ASAN_LIBRARY)
+			message(FATAL_ERROR "AddressSanitizer's DLL (clang_rt.asan_dynamic-*.dll) is not in ${compilerFolder}. "
+				"Add \"C++ AddressSanitizer\" in the Visual Studio Installer.")
+		endif()
 	else()
 		add_compile_options(-fsanitize=address -fno-omit-frame-pointer)
 		add_link_options(-fsanitize=address)
@@ -38,5 +42,10 @@ function(ApplyProjectOptions target)
 		target_compile_options(${target} PRIVATE /W4 /permissive- $<$<BOOL:${ENGINE_WARNINGS_AS_ERRORS}>:/WX>)
 	else()
 		target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic $<$<BOOL:${ENGINE_WARNINGS_AS_ERRORS}>:-Werror>)
+	endif()
+	get_target_property(type ${target} TYPE)
+	if(type STREQUAL "EXECUTABLE" AND ENGINE_ASAN_LIBRARY)
+		add_custom_command(TARGET ${target} POST_BUILD
+			COMMAND ${CMAKE_COMMAND} -E copy_if_different ${ENGINE_ASAN_LIBRARY} $<TARGET_FILE_DIR:${target}> VERBATIM)
 	endif()
 endfunction()

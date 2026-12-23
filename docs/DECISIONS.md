@@ -127,3 +127,12 @@ windows. The brief asks for an executable that links `engine`; it is that, with 
 **20. Input is a stream of events, and whoever steps has a reader of its own.** Fixed steps and frames do not come in time with each
 other. With one shared "was pressed" flag a press is seen twice or not at all; with a reader each it is seen exactly once by
 both. Tests and automation push the same events as the window does.
+
+## Tests
+
+**21. No test can open a window, whatever goes wrong.** AddressSanitizer's DLL was missing once, and Windows put an error window on
+the user's screen for every test. Now each program gets that DLL beside itself when it is built, from the folder of the
+compiler that built it; a compiler without it is an error while configuring. On Windows `TestStarter` starts every test: it
+turns off the windows for missing DLLs and crashes, which the programs it starts inherit, and it takes a program that hangs
+down with it when `ctest` stops it after two minutes. Inside the programs `SendFailuresToStderr` does the same for assertions
+and `abort`. Rejected: changing the system's PATH or its error reporting, which are the user's.

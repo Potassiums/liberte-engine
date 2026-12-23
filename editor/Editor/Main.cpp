@@ -1,9 +1,11 @@
+#include "Engine/Core/Failures.h"
 #include "Engine/Core/Product.h"
 
 #include <cstdio>
 
 int main()
 {
+	Engine::SendFailuresToStderr();
 	std::printf("%s editor %s\n", Engine::ProductName, Engine::ProductVersion);
 	return 0;
 }

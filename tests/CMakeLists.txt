@@ -14,10 +14,27 @@ target_compile_definitions(RenderTests PRIVATE TESTS_FOLDER="${CMAKE_CURRENT_SOU
 AddShader(RenderTests Render/LitTriangle.hlsl vs VertexMain)
 AddShader(RenderTests Render/LitTriangle.hlsl ps PixelMain)
 
+# On Windows every test is started by TestStarter, so that none can open a window whatever goes wrong.
+set(testStarter)
+if(WIN32)
+	add_executable(TestStarter Starter/Main.cpp)
+	# In place of the options of all other targets: it must not need a sanitizer's DLL, nor any other.
+	set_target_properties(TestStarter PROPERTIES COMPILE_OPTIONS "/utf-8;/W4;/WX" MSVC_RUNTIME_LIBRARY MultiThreaded)
+	set(testStarter TestStarter)
+endif()
+
+# AddProgramTest(name program [arguments]). One that hangs is stopped after two minutes.
+function(AddProgramTest name program)
+	add_test(NAME ${name} COMMAND ${testStarter} $<TARGET_FILE:${program}> ${ARGN})
+	set_tests_properties(${name} PROPERTIES TIMEOUT 120)
+endfunction()
+
 # Each suite is a test of its own, so that ctest runs them side by side and names the one that fails.
 function(AddSuite program suite)
-	add_test(NAME ${program}.${suite} COMMAND ${program} --test-suite=${suite} --no-skipped-summary)
-	set_tests_properties(${program}.${suite} PROPERTIES TIMEOUT 120 ${ARGN})
+	AddProgramTest(${program}.${suite} ${program} --test-suite=${suite} --no-skipped-summary)
+	if(ARGN)
+		set_tests_properties(${program}.${suite} PROPERTIES ${ARGN})
+	endif()
 	set_property(GLOBAL APPEND PROPERTY ${program}Suites ${suite})
 endfunction()
 
@@ -25,9 +42,15 @@ endfunction()
 function(CheckNothingIsLeftOut program)
 	get_property(suites GLOBAL PROPERTY ${program}Suites)
 	list(JOIN suites "," suites)
-	add_test(NAME ${program}.NothingLeftOut COMMAND ${program} --test-suite-exclude=${suites} --count)
+	AddProgramTest(${program}.NothingLeftOut ${program} --test-suite-exclude=${suites} --count)
 	set_tests_properties(${program}.NothingLeftOut PROPERTIES PASS_REGULAR_EXPRESSION "filters: 0")
 endfunction()
+
+if(WIN32)
+	AddProgramTest(Tests.OpenNoWindows TestStarter --error-mode)
+	set_tests_properties(Tests.OpenNoWindows PROPERTIES
+		PASS_REGULAR_EXPRESSION "missing DLL: no window, crash: no window")
+endif()
 
 AddSuite(UnitTests Core)
 AddSuite(UnitTests Image)
@@ -51,5 +74,5 @@ AddSuite(RenderTests Window LABELS gpu ${renderEnvironment})
 CheckNothingIsLeftOut(UnitTests)
 CheckNothingIsLeftOut(RenderTests)
 
-add_test(NAME Programs.Runtime COMMAND runtime)
-add_test(NAME Programs.Editor COMMAND editor)
+AddProgramTest(Programs.Runtime runtime)
+AddProgramTest(Programs.Editor editor)
