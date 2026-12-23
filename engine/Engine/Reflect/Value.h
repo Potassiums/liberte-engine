@@ -60,6 +60,12 @@ std::pair<int64_t, int64_t> IntegerRange(const Type& type);
 // Every reference to an entity anywhere in it, except inside Json values, whose meaning only their owner knows.
 void ForEachEntityId(const Type& type, void* value, const std::function<void(EntityId&)>& run);
 
+// Asks about every asset that is named anywhere in it, with the kind that is wanted there. Ends at the first error, to
+// which the place is added: "MeshRenderer.Materials[1]: ...".
+Result<void> CheckAssets(const Type& type, const void* value,
+	const std::function<Result<void>(AssetId id, const std::string& kind)>& check, const std::string& name,
+	const Field* field = nullptr);
+
 // What may be written there: "a number of at least 0 (m)", "one of Low, Medium or High".
 std::string DescribeValid(const Type& type, const Field* field = nullptr);
 

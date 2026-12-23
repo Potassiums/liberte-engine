@@ -53,6 +53,10 @@ Result<void> CheckType(const Type& type)
 			return Error{std::format("{}.{} has a smallest value above its largest", type.Name, field.Name)};
 		if (const Result<void> good = CheckType(*field.ValueType); !good)
 			return good;
+		const Type& single = field.ValueType->Kind == TypeKind::List ? *field.ValueType->Element : *field.ValueType;
+		if ((single.Kind == TypeKind::Asset) == field.AssetKind.empty())
+			return Error{std::format(
+				"{}.{} has to name a kind of asset, and only a field for assets may", type.Name, field.Name)};
 	}
 	for (int version = 1; version < type.Version; version++)
 		if (std::ranges::count(type.Upgrades, version, &TypeUpgrade::From) != 1)

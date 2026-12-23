@@ -1,10 +1,12 @@
 #include "Engine/Core/Deflate.h"
+#include "Engine/Core/HdrImage.h"
 #include "Engine/Core/Image.h"
 #include "Unit/JpegSamples.h"
 #include "Unit/PngSamples.h"
 
 #include <doctest/doctest.h>
 
+#include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <string_view>
@@ -193,6 +195,62 @@ TEST_CASE("Comparing pictures counts what is off by more than the tolerance")
 	CHECK_EQ(difference.Share, doctest::Approx(0.01));
 	CHECK_EQ(difference.Greatest, 50);
 	CHECK_EQ(Compare(a, Image(9, 10), 10).Share, 1);
+}
+
+TEST_CASE("Pictures of light are read as they were written")
+{
+	HdrImage image(9, 3);
+	for (size_t i = 0; i < image.Pixels.size(); i++)
+		image.Pixels[i] = std::ldexp(static_cast<float>(128 + i), static_cast<int>(i / 3) - 10);
+	const std::vector<std::byte> bytes = EncodeHdr(image);
+	const Result<HdrImage> back = DecodeHdr(bytes);
+	REQUIRE_MESSAGE(back.IsOk(), back.GetError().Message);
+	CHECK_EQ(back->Width, 9);
+	CHECK_EQ(back->Height, 3);
+	CHECK_EQ(back->Pixels, image.Pixels);
+
+	// Any part of it is an error and no crash.
+	for (size_t length = 0; length < bytes.size(); length++)
+		CHECK_FALSE(DecodeHdr(std::span(bytes).first(length)).IsOk());
+}
+
+TEST_CASE("Packed pictures of light are read")
+{
+	const auto read = [](std::string_view head, std::string_view rows)
+	{
+		std::vector<std::byte> bytes = Bytes(head);
+		for (const std::byte byte : Bytes(rows))
+			bytes.push_back(byte);
+		return DecodeHdr(bytes);
+	};
+	using namespace std::string_view_literals;
+	// Two rows of eight: a run and single numbers, each channel by itself.
+	const std::string_view row = "\x02\x02\x00\x08"
+								 "\x88\x80"
+								 "\x08\x01\x02\x03\x04\x05\x06\x07\x08"
+								 "\x84\x10\x04\x20\x21\x22\x23"
+								 "\x88\x81"sv;
+	const std::string head = "#?RADIANCE\n# made by hand\nFORMAT=32-bit_rle_rgbe\nEXPOSURE=2\n\n-Y 2 +X 8\n";
+	const Result<HdrImage> packed = read(head, std::string(row) + std::string(row));
+	REQUIRE_MESSAGE(packed.IsOk(), packed.GetError().Message);
+	CHECK_EQ(packed->At(0, 0)[0], 0.5f); // 128 / 256 * 2 / 2
+	CHECK_EQ(packed->At(7, 1)[1], 8.0f / 256);
+	CHECK_EQ(packed->At(3, 1)[2], 16.0f / 256);
+	CHECK_EQ(packed->At(4, 1)[2], 32.0f / 256);
+	// The older way: three ones and a count.
+	const Result<HdrImage> old = read("#?RGBE\n\n-Y 1 +X 4\n", "\x80\x40\x20\x81\x01\x01\x01\x03"sv);
+	REQUIRE_MESSAGE(old.IsOk(), old.GetError().Message);
+	CHECK_EQ(old->At(3, 0)[1], 0.5f);
+
+	const auto failure = [&](std::string_view first, std::string_view rows)
+	{ return read(first, rows).GetError().Message; };
+	CHECK_EQ(failure("GIF89a", ""), "this is not a Radiance picture (.hdr)");
+	CHECK_EQ(failure("#?RADIANCE\nFORMAT=32-bit_rle_xyze\n\n", ""),
+		"the picture has the format 32-bit_rle_xyze; only 32-bit_rle_rgbe is supported");
+	CHECK_EQ(failure("#?RADIANCE\n\n+X 8 -Y 2\n", "").substr(0, 54),
+		"the picture's size is damaged or not supported: it has");
+	CHECK_EQ(failure("#?RADIANCE\n\n-Y 1 +X 4\n", "\x01\x01\x01\x04"sv),
+		"the picture is damaged or cut short, in row 1 of 1");
 }
 
 TEST_SUITE_END();

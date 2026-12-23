@@ -29,6 +29,9 @@ quat FromEulerDegrees(vec3 degrees);
 // One of the many ways to write it: pitch from -90 to 90, the others from -180 to 180. Looking straight up or down
 // roll is 0.
 vec3 ToEulerDegrees(quat rotation);
+// For a camera or a light that looks along a direction, of any length, with its upper side up. Looking straight down
+// -Z is up, looking straight up +Z.
+quat LookRotation(vec3 direction);
 
 struct Placement
 {

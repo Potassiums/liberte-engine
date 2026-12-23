@@ -1,3 +1,4 @@
+#include "Engine/Core/Base64.h"
 #include "Engine/Core/File.h"
 #include "Engine/Core/Log.h"
 #include "Engine/Core/Result.h"
@@ -135,6 +136,23 @@ TEST_CASE("A path that leads out of its folder is refused")
 #endif
 	const Result<std::filesystem::path> refused = FindInside(inside, "../A.scene");
 	CHECK_EQ(refused.GetError().Describe(), "../A.scene: has to be something inside " + PathToUtf8(inside));
+}
+
+TEST_CASE("Bytes survive as base64")
+{
+	const auto encode = [](std::string_view text) { return EncodeBase64(std::as_bytes(std::span(text))); };
+	CHECK_EQ(encode(""), "");
+	CHECK_EQ(encode("f"), "Zg==");
+	CHECK_EQ(encode("fo"), "Zm8=");
+	CHECK_EQ(encode("foo"), "Zm9v");
+	CHECK_EQ(encode("foobar"), "Zm9vYmFy");
+	std::vector<std::byte> bytes;
+	for (int i = 0; i < 300; i++)
+	{
+		bytes.push_back(std::byte(i * 37));
+		CHECK(DecodeBase64(EncodeBase64(bytes)) == bytes);
+	}
+	CHECK_FALSE(DecodeBase64("Zm9v!").has_value());
 }
 
 TEST_SUITE_END();

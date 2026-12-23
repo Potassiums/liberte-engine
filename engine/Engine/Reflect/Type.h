@@ -16,8 +16,9 @@
 //         type.Field("Range", &Light::Range, {.Note = "How far it reaches", .Unit = "m", .Min = 0});
 //     }
 //
-// Types a field can have: bool, whole numbers, float, double, std::string, vec2-4, quat, EntityId, Json (anything),
-// enums and structs that are described, and std::vector of all of these.
+// Types a field can have: bool, whole numbers, float, double, std::string, vec2-4, quat, EntityId, AssetId, Json
+// (anything), enums and structs that are described, and std::vector of all of these.
+#include "Engine/Core/Hash.h"
 #include "Engine/Core/Id.h"
 #include "Engine/Core/Json.h"
 #include "Engine/Math/Math.h"
@@ -46,6 +47,7 @@ enum class TypeKind : uint8_t
 	Vector, // 2 to 4 floats.
 	Rotation,
 	Entity, // An EntityId.
+	Asset,  // An AssetId.
 	Any,    // A Json value.
 	Enum,
 	List,
@@ -58,9 +60,12 @@ struct FieldOptions
 	std::string_view Unit = {}; // "m", "kg", "degrees".
 	double Min = -std::numeric_limits<double>::infinity();
 	double Max = std::numeric_limits<double>::infinity();
-	bool IsColor = false;    // Of a vector: linear red, green, blue (and opacity).
-	bool IsRequired = false; // It has no default that makes sense: reading a value without it is an error.
+	bool IsColor = false;            // Of a vector: linear red, green, blue (and opacity).
+	bool IsRequired = false;         // It has no default that makes sense: reading a value without it is an error.
+	std::string_view AssetKind = {}; // Of an asset: "Mesh". Any other is wrong here.
 };
+// Where an asset of every kind is right.
+inline constexpr std::string_view AnyAssetKind = "Any";
 
 struct Field
 {
@@ -73,6 +78,7 @@ struct Field
 	double Max = std::numeric_limits<double>::infinity();
 	bool IsColor = false;
 	bool IsRequired = false;
+	std::string AssetKind;
 };
 
 struct EnumValue
@@ -124,14 +130,6 @@ struct Type
 
 namespace Detail
 {
-
-constexpr uint64_t HashText(std::string_view text)
-{
-	uint64_t hash = 0xcbf29ce484222325;
-	for (const char c : text)
-		hash = (hash ^ static_cast<unsigned char>(c)) * 0x100000001b3;
-	return hash;
-}
 
 template <class T>
 constexpr uint64_t HashTypeName()
@@ -193,8 +191,9 @@ public:
 	{
 		const T sample{};
 		const size_t offset = reinterpret_cast<const char*>(&(sample.*member)) - reinterpret_cast<const char*>(&sample);
-		m_Type.Fields.push_back({std::string(name), &TypeOf<V>(), offset, std::string(options.Note),
-			std::string(options.Unit), options.Min, options.Max, options.IsColor, options.IsRequired});
+		m_Type.Fields.push_back(
+			{std::string(name), &TypeOf<V>(), offset, std::string(options.Note), std::string(options.Unit), options.Min,
+				options.Max, options.IsColor, options.IsRequired, std::string(options.AssetKind)});
 		return *this;
 	}
 
@@ -293,6 +292,11 @@ Type MakeType()
 	{
 		type.Kind = TypeKind::Entity;
 		type.Name = "entity";
+	}
+	else if constexpr (std::same_as<T, AssetId>)
+	{
+		type.Kind = TypeKind::Asset;
+		type.Name = "asset";
 	}
 	else if constexpr (std::same_as<T, Json>)
 	{

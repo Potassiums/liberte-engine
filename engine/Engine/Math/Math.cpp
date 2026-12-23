@@ -35,6 +35,13 @@ vec3 ToEulerDegrees(quat rotation)
 	return glm::degrees(vec3(pitch, yaw, roll));
 }
 
+quat LookRotation(vec3 direction)
+{
+	const vec3 ahead = glm::normalize(direction);
+	const vec3 up = std::abs(ahead.y) > 0.9999f ? vec3(0, 0, ahead.y > 0 ? 1 : -1) : vec3(0, 1, 0);
+	return glm::quatLookAtRH(ahead, up);
+}
+
 mat4 ToMatrix(const Placement& placement)
 {
 	mat4 matrix = glm::mat4_cast(placement.Rotation);

@@ -79,6 +79,7 @@ Json MakeWithoutNote(const Type& type, const Field* field)
 		return Json::MakeObject(
 			{{"type", "array"}, {"items", Json::MakeObject({{"type", "number"}})}, {"minItems", 3}, {"maxItems", 4}});
 	case TypeKind::Entity:
+	case TypeKind::Asset:
 		return Json::MakeObject({{"type", Json::MakeArray({"string", "null"})}, {"pattern", "^[0-9a-fA-F]{16}$"}});
 	case TypeKind::Any:
 		return Json::MakeObject();
@@ -106,6 +107,9 @@ std::string DescribeMeaning(const Type& type, const Field* field)
 		add("Three numbers are degrees around X, Y and Z, four a quaternion x, y, z, w");
 	if (type.Kind == TypeKind::Entity)
 		add("The id of an entity");
+	if (type.Kind == TypeKind::Asset && field)
+		add(field->AssetKind == AnyAssetKind ? "The id of an asset"
+											 : std::format("The id of an asset of the kind {}", field->AssetKind));
 	if (type.Kind == TypeKind::Vector && field && field->IsColor)
 		add(type.Count == 4 ? "Linear red, green, blue and opacity" : "Linear red, green and blue");
 	if (type.Kind == TypeKind::Enum)

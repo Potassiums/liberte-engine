@@ -82,4 +82,16 @@ TEST_CASE("A matrix is taken apart into the placement it was made of")
 		CHECK(isSame({{1, 2, 3}, rotation, flat}));
 }
 
+TEST_CASE("Looking along a direction keeps the upper side up")
+{
+	for (const vec3 direction : {vec3(0, 0, -1), vec3(3, 2, 1), vec3(-1, 0, 5), vec3(0, 7, 0), vec3(0, -2, 0)})
+	{
+		const quat rotation = LookRotation(direction);
+		CHECK_LT(glm::distance(rotation * vec3(0, 0, -1), glm::normalize(direction)), 1e-5f);
+		CHECK_GE((rotation * vec3(0, 1, 0)).y, -1e-5f);
+		CHECK_LT(std::abs((rotation * vec3(1, 0, 0)).y), 1e-5f);
+	}
+	CHECK_LT(glm::distance(LookRotation(vec3(0, -1, 0)) * vec3(0, 1, 0), vec3(0, 0, -1)), 1e-5f);
+}
+
 TEST_SUITE_END();

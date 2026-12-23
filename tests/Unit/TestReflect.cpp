@@ -33,6 +33,14 @@ void Describe(StructBuilder<Twice>& type)
 {
 	type.Name("Twice").Field("A", &Twice::A).Field("A", &Twice::A);
 }
+struct NoKind
+{
+	AssetId Picture;
+};
+void Describe(StructBuilder<NoKind>& type)
+{
+	type.Name("NoKind").Field("Picture", &NoKind::Picture);
+}
 struct Unnamed
 {
 };
@@ -60,12 +68,14 @@ TEST_CASE("A value goes to JSON and comes back the same")
 	value.Text = "Ärger";
 	value.Turn = FromEulerDegrees({10, 20, 30});
 	value.Target = EntityId::Make();
+	value.Picture = AssetId::Make();
+	value.Pictures = {AssetId::Make(), {}};
 	value.Extra = Json::MakeObject({{"a", 1}});
 	value.Feeling = Mood::Sleepy;
 	value.Keys = {{0.5f, {1, 2}}, {1.5f, {3, 4}}};
 	value.Words = {"one", "two"};
 	const Json json = ToJson(value);
-	CHECK_EQ(json.AsObject().size(), 14);
+	CHECK_EQ(json.AsObject().size(), 16);
 	CHECK_EQ(json.Find("Feeling")->AsString(), "Sleepy");
 	const Result<Everything> back = FromJson<Everything>(*ReadJson(WriteJson(json)), "Everything");
 	REQUIRE_MESSAGE(back.IsOk(), back.GetError().Describe());
@@ -97,8 +107,9 @@ TEST_CASE("A rotation may be written in degrees")
 
 TEST_CASE("Wrong values are refused with what would be valid")
 {
-	CHECK_EQ(FailureOf("3"), "A:1:1: Everything has to be an object with IsOn, Number, Small, Real, Precise, Text, "
-							 "Tint, Four, Turn, Target, Extra, Feeling, Keys and Words, not the number 3");
+	CHECK_EQ(FailureOf("3"),
+		"A:1:1: Everything has to be an object with IsOn, Number, Small, Real, Precise, Text, "
+		"Tint, Four, Turn, Target, Picture, Pictures, Extra, Feeling, Keys and Words, not the number 3");
 	CHECK_EQ(FailureOf(R"({"IsOn": 1})"), "A:1:10: Everything.IsOn has to be true or false, not the number 1");
 	CHECK_EQ(FailureOf(R"({"Number": 11})"),
 		"A:1:12: Everything.Number has to be a whole number from -10 to 10, not the number 11");
@@ -117,13 +128,16 @@ TEST_CASE("Wrong values are refused with what would be valid")
 												   "blue), each of at least 0, but its number 2 is the number -1");
 	CHECK_EQ(FailureOf(R"({"Target": "me"})"),
 		"A:1:12: Everything.Target has to be the id of an entity (16 hexadecimal digits) or null, not the text \"me\"");
+	CHECK_EQ(FailureOf(R"({"Pictures": [null, 3]})"),
+		"A:1:21: Everything.Pictures[1] has to be the id of an asset of the kind Texture (16 hexadecimal digits) or "
+		"null, not the number 3");
 	CHECK_EQ(FailureOf(R"({"Feeling": "angri"})"), "A:1:13: Everything.Feeling has to be one of Calm, Angry or Sleepy, "
 												   "not the text \"angri\". Did you mean 'Angry'?");
 	CHECK_EQ(FailureOf(R"({"Keys": [{"Time": 1}, {"Time": -1}]})"),
 		"A:1:33: Everything.Keys[1].Time has to be a number of at least 0, not the number -1");
 	CHECK_EQ(FailureOf(R"({"Txet": "a"})"),
 		"A:1:10: Everything has no field 'Txet'. Did you mean 'Text'? It has IsOn, Number, Small, Real, Precise, Text, "
-		"Tint, Four, Turn, Target, Extra, Feeling, Keys and Words");
+		"Tint, Four, Turn, Target, Picture, Pictures, Extra, Feeling, Keys and Words");
 	CHECK_EQ(FromJson<Health>(*ReadJson(R"({"Points": 5, "Most": 4})"), "Health").GetError().Message,
 		"Health: Points must not be above Most");
 }
@@ -138,6 +152,31 @@ TEST_CASE("A value that is refused changes nothing")
 	value.Keys.resize(1);
 	CHECK_FALSE(FromJson(TypeOf<std::vector<Key>>(), &value.Keys, *ReadJson(R"([{}, {}, 3])"), "Keys").IsOk());
 	CHECK_EQ(value.Keys.size(), 1);
+}
+
+TEST_CASE("Assets are asked about with the kind that is wanted and the place that names them")
+{
+	Everything value;
+	const auto check = [&]
+	{
+		const Result<void> good = CheckAssets(
+			TypeOf<Everything>(), &value,
+			[](AssetId id, const std::string& kind) -> Result<void>
+			{
+				if (id.Value == 7)
+					return Error{"no " + kind};
+				return {};
+			},
+			"Everything");
+		return good ? std::string("good") : good.GetError().Message;
+	};
+	value.Picture = {8};
+	value.Pictures = {{}, {9}};
+	CHECK_EQ(check(), "good");
+	value.Pictures.push_back({7});
+	CHECK_EQ(check(), "Everything.Pictures[2]: no Texture");
+	value.Picture = {7};
+	CHECK_EQ(check(), "Everything.Picture: no Texture");
 }
 
 TEST_CASE("Parts are found by their path")
@@ -173,6 +212,8 @@ TEST_CASE("Descriptions that make no sense are refused")
 {
 	CHECK(CheckType(TypeOf<Everything>()).IsOk());
 	CHECK_EQ(CheckType(TypeOf<Twice>()).GetError().Message, "Twice has 'A' twice");
+	CHECK_EQ(CheckType(TypeOf<NoKind>()).GetError().Message,
+		"NoKind.Picture has to name a kind of asset, and only a field for assets may");
 	CHECK_EQ(CheckType(TypeOf<Unnamed>()).GetError().Message,
 		"'' is no name for a type: it takes letters and digits, a letter first");
 	CHECK_EQ(CheckType(TypeOf<NoWayUp>()).GetError().Message,

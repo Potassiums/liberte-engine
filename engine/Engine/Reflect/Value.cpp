@@ -224,6 +224,9 @@ std::string DescribeValid(const Type& type, const Field* field)
 		return "a rotation: three numbers (degrees around X, Y and Z) or four (a quaternion x, y, z, w)";
 	case TypeKind::Entity:
 		return "the id of an entity (16 hexadecimal digits) or null";
+	case TypeKind::Asset:
+		return std::format("the id of an asset{} (16 hexadecimal digits) or null",
+			field && field->AssetKind != AnyAssetKind ? " of the kind " + field->AssetKind : "");
 	case TypeKind::Any:
 		return "any value";
 	case TypeKind::Enum:
@@ -267,6 +270,11 @@ Json ToJson(const Type& type, const void* value)
 	case TypeKind::Entity:
 	{
 		const EntityId id = *static_cast<const EntityId*>(value);
+		return id ? Json(id.ToText()) : Json();
+	}
+	case TypeKind::Asset:
+	{
+		const AssetId id = *static_cast<const AssetId*>(value);
 		return id ? Json(id.ToText()) : Json();
 	}
 	case TypeKind::Any:
@@ -343,15 +351,17 @@ Result<void> FromJson(const Type& type, void* value, const Json& json, const std
 	case TypeKind::Rotation:
 		return ReadRotation(type, *static_cast<quat*>(value), json, name);
 	case TypeKind::Entity:
+	case TypeKind::Asset:
 	{
-		std::optional<EntityId> id;
-		if (json.IsNull())
-			id = EntityId();
-		else if (json.IsString())
-			id = EntityId::Parse(json.AsString());
+		const std::optional<uint64_t> id = json.IsNull()     ? std::optional<uint64_t>(0)
+										   : json.IsString() ? ParseId(json.AsString())
+															 : std::nullopt;
 		if (!id)
 			return WrongValue(type, json, name, field);
-		*static_cast<EntityId*>(value) = *id;
+		if (type.Kind == TypeKind::Entity)
+			*static_cast<EntityId*>(value) = {*id};
+		else
+			*static_cast<AssetId*>(value) = {*id};
 		return {};
 	}
 	case TypeKind::Any:
@@ -435,6 +445,7 @@ bool AreEqual(const Type& type, const void* a, const void* b)
 	case TypeKind::Bool:
 	case TypeKind::Integer:
 	case TypeKind::Entity:
+	case TypeKind::Asset:
 	case TypeKind::Enum:
 		return std::memcmp(a, b, type.Size) == 0;
 	case TypeKind::Real:
@@ -543,6 +554,33 @@ void ForEachEntityId(const Type& type, void* value, const std::function<void(Ent
 	else if (type.Kind == TypeKind::Struct)
 		for (const Field& field : type.Fields)
 			ForEachEntityId(*field.ValueType, static_cast<std::byte*>(value) + field.Offset, run);
+}
+
+Result<void> CheckAssets(const Type& type, const void* value,
+	const std::function<Result<void>(AssetId id, const std::string& kind)>& check, const std::string& name,
+	const Field* field)
+{
+	if (type.Kind == TypeKind::Asset)
+	{
+		const AssetId id = *static_cast<const AssetId*>(value);
+		if (!id || !field)
+			return {};
+		const Result<void> good = check(id, field->AssetKind);
+		return good ? good : Error{std::format("{}: {}", name, good.GetError().Message)};
+	}
+	if (type.Kind == TypeKind::List)
+		for (size_t i = 0; i < type.ListCount(value); i++)
+			if (const Result<void> good = CheckAssets(*type.Element, type.ListAt(const_cast<void*>(value), i), check,
+					std::format("{}[{}]", name, i), field);
+				!good)
+				return good;
+	if (type.Kind == TypeKind::Struct)
+		for (const Field& each : type.Fields)
+			if (const Result<void> good = CheckAssets(*each.ValueType,
+					static_cast<const std::byte*>(value) + each.Offset, check, name + "." + each.Name, &each);
+				!good)
+				return good;
+	return {};
 }
 
 AnyValue::AnyValue(const Type& type)

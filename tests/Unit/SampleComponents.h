@@ -42,6 +42,8 @@ struct Everything
 	vec4 Four{0, 0, 0, 1};
 	quat Turn{1, 0, 0, 0};
 	EntityId Target;
+	AssetId Picture;
+	std::vector<AssetId> Pictures;
 	Json Extra;
 	Mood Feeling = Mood::Calm;
 	std::vector<Key> Keys;
@@ -60,6 +62,8 @@ inline void Describe(StructBuilder<Everything>& type)
 	type.Field("Four", &Everything::Four);
 	type.Field("Turn", &Everything::Turn);
 	type.Field("Target", &Everything::Target);
+	type.Field("Picture", &Everything::Picture, {.AssetKind = "Texture"});
+	type.Field("Pictures", &Everything::Pictures, {.AssetKind = "Texture"});
 	type.Field("Extra", &Everything::Extra);
 	type.Field("Feeling", &Everything::Feeling);
 	type.Field("Keys", &Everything::Keys);

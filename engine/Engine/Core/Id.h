@@ -44,6 +44,7 @@ std::optional<Id<Tag>> Id<Tag>::Parse(std::string_view text)
 }
 
 using EntityId = Id<struct EntityTag>;
+using AssetId = Id<struct AssetTag>;
 
 } // namespace Engine
 
