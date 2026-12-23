@@ -9,6 +9,8 @@ import sys
 import zlib
 from pathlib import Path
 
+from GltfWriter import Gltf
+
 SIZE = 256
 
 
@@ -112,105 +114,6 @@ def glow_color(u, v):
     return (line, line, line)
 
 
-# --- the file ---
-
-
-class Gltf:
-    def __init__(self):
-        self.data = bytearray()
-        self.document = {
-            "asset": {"version": "2.0", "generator": "tools/MakeShowcase.py"},
-            "extensionsUsed": ["KHR_lights_punctual", "KHR_materials_emissive_strength", "KHR_materials_unlit",
-                               "KHR_texture_transform"],
-            "scene": 0,
-            "scenes": [{"nodes": []}],
-            "nodes": [], "meshes": [], "materials": [], "textures": [], "images": [], "accessors": [],
-            "bufferViews": [], "cameras": [],
-            "samplers": [{"magFilter": 9729, "minFilter": 9987, "wrapS": 10497, "wrapT": 10497}],
-            "extensions": {"KHR_lights_punctual": {"lights": []}},
-        }
-
-    def add(self, name, value):
-        self.document[name].append(value)
-        return len(self.document[name]) - 1
-
-    def accessor(self, rows, kind, code="f", component=5126, normalized=False, bounds=False):
-        while len(self.data) % 4:
-            self.data.append(0)
-        flat = [value for row in rows for value in row] if kind != "SCALAR" else rows
-        packed = struct.pack(f"<{len(flat)}{code}", *flat)
-        view = self.add("bufferViews", {"buffer": 0, "byteOffset": len(self.data), "byteLength": len(packed)})
-        self.data += packed
-        accessor = {"bufferView": view, "componentType": component, "count": len(rows), "type": kind}
-        if normalized:
-            accessor["normalized"] = True
-        if bounds:
-            as_floats = [struct.unpack("<3f", struct.pack("<3f", *row)) for row in rows]
-            accessor["min"] = [min(row[i] for row in as_floats) for i in range(3)]
-            accessor["max"] = [max(row[i] for row in as_floats) for i in range(3)]
-        return self.add("accessors", accessor)
-
-    def texture(self, name):
-        return self.add("textures", {"sampler": 0, "source": self.add("images", {"uri": name + ".png", "name": name})})
-
-    def material(self, name, color=(1, 1, 1, 1), metalness=0.0, roughness=1.0, textures=None, **more):
-        body = {"baseColorFactor": list(color), "metallicFactor": metalness, "roughnessFactor": roughness}
-        body.update(textures or {})
-        return self.add("materials", {"name": name, "pbrMetallicRoughness": body, **more})
-
-    def mesh(self, name, shapes):
-        """shapes: (shape, material) for each part."""
-        primitives = []
-        for shape, material in shapes:
-            attributes = {"POSITION": self.accessor(shape["positions"], "VEC3", bounds=True)}
-            if "normals" in shape:
-                attributes["NORMAL"] = self.accessor(shape["normals"], "VEC3")
-            if "uvs" in shape:
-                attributes["TEXCOORD_0"] = self.accessor(shape["uvs"], "VEC2")
-            if "second_uvs" in shape:
-                attributes["TEXCOORD_1"] = self.accessor(shape["second_uvs"], "VEC2")
-            if "colors" in shape:
-                attributes["COLOR_0"] = self.accessor(shape["colors"], "VEC4", "B", 5121, True)
-            primitives.append({"attributes": attributes, "material": material,
-                               "indices": self.accessor(shape["indices"], "SCALAR", "H", 5123)})
-        return self.add("meshes", {"name": name, "primitives": primitives})
-
-    def node(self, name, parent=None, at=None, turn=None, scale=None, **more):
-        node = {"name": name, **more}
-        if at:
-            node["translation"] = list(at)
-        if turn:
-            node["rotation"] = quaternion(*turn)
-        if scale:
-            node["scale"] = list(scale)
-        index = self.add("nodes", node)
-        siblings = self.document["scenes"][0]["nodes"] if parent is None else \
-            self.document["nodes"][parent].setdefault("children", [])
-        siblings.append(index)
-        return index
-
-    def light(self, name, **more):
-        light = {"name": name, **more}
-        lights = self.document["extensions"]["KHR_lights_punctual"]["lights"]
-        lights.append(light)
-        return {"extensions": {"KHR_lights_punctual": {"light": len(lights) - 1}}}
-
-
-def quaternion(pitch, yaw, roll=0):
-    """Degrees around X, Y and Z, turned around Z first, then X, then Y."""
-    x, y, z = (math.radians(angle) / 2 for angle in (pitch, yaw, roll))
-
-    def multiply(a, b):
-        ax, ay, az, aw = a
-        bx, by, bz, bw = b
-        return (aw * bx + ax * bw + ay * bz - az * by, aw * by - ax * bz + ay * bw + az * bx,
-                aw * bz + ax * by - ay * bx + az * bw, aw * bw - ax * bx - ay * by - az * bz)
-
-    turned = multiply(multiply((0, math.sin(y), 0, math.cos(y)), (math.sin(x), 0, 0, math.cos(x))),
-                      (0, 0, math.sin(z), math.cos(z)))
-    return [round(value, 7) for value in turned]
-
-
 # --- shapes ---
 
 
@@ -299,7 +202,14 @@ def main(folder):
     write_png(folder / "Panel.png", picture(panel_color))
     write_png(folder / "Glow.png", picture(glow_color))
 
-    file = Gltf()
+    file = Gltf(
+        "tools/MakeShowcase.py",
+        extensionsUsed=["KHR_lights_punctual", "KHR_materials_emissive_strength", "KHR_materials_unlit",
+                        "KHR_texture_transform"],
+        scene=0, scenes=[{"nodes": []}], nodes=[], meshes=[], materials=[], textures=[], images=[], accessors=[],
+        bufferViews=[], cameras=[],
+        samplers=[{"magFilter": 9729, "minFilter": 9987, "wrapS": 10497, "wrapT": 10497}],
+        extensions={"KHR_lights_punctual": {"lights": []}})
     texture = {name: file.texture(name) for name in
                ("TileColor", "TileNormal", "TileOrm", "Leaf", "SignColor", "SignNormal", "EdgeShade", "Panel", "Glow")}
 
