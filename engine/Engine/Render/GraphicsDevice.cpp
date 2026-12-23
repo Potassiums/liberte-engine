@@ -47,6 +47,8 @@ struct FeatureChain
 	VkPhysicalDeviceAccelerationStructureFeaturesKHR Acceleration{
 		VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_FEATURES_KHR};
 	VkPhysicalDeviceRayQueryFeaturesKHR RayQuery{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_QUERY_FEATURES_KHR};
+	VkPhysicalDeviceRayTracingPipelineFeaturesKHR RayPipeline{
+		VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_TRACING_PIPELINE_FEATURES_KHR};
 
 	explicit FeatureChain(bool rayTracing)
 	{
@@ -57,6 +59,7 @@ struct FeatureChain
 		{
 			Core13.pNext = &Acceleration;
 			Acceleration.pNext = &RayQuery;
+			RayQuery.pNext = &RayPipeline;
 		}
 	}
 	FeatureChain(const FeatureChain&) = delete;
@@ -77,6 +80,7 @@ struct FeatureChain
 			{"fillModeNonSolid", &Core.features.fillModeNonSolid},
 			{"imageCubeArray", &Core.features.imageCubeArray},
 			{"shaderImageGatherExtended", &Core.features.shaderImageGatherExtended},
+			{"shaderStorageImageExtendedFormats", &Core.features.shaderStorageImageExtendedFormats},
 			{"shaderDrawParameters", &Core11.shaderDrawParameters},
 			{"timelineSemaphore", &Core12.timelineSemaphore},
 			{"bufferDeviceAddress", &Core12.bufferDeviceAddress},
@@ -84,6 +88,8 @@ struct FeatureChain
 			{"runtimeDescriptorArray", &Core12.runtimeDescriptorArray},
 			{"descriptorBindingPartiallyBound", &Core12.descriptorBindingPartiallyBound},
 			{"descriptorBindingVariableDescriptorCount", &Core12.descriptorBindingVariableDescriptorCount},
+			{"descriptorBindingSampledImageUpdateAfterBind", &Core12.descriptorBindingSampledImageUpdateAfterBind},
+			{"descriptorBindingUpdateUnusedWhilePending", &Core12.descriptorBindingUpdateUnusedWhilePending},
 			{"shaderSampledImageArrayNonUniformIndexing", &Core12.shaderSampledImageArrayNonUniformIndexing},
 			{"hostQueryReset", &Core12.hostQueryReset},
 			{"synchronization2", &Core13.synchronization2},
@@ -94,8 +100,10 @@ struct FeatureChain
 	}
 };
 
+// The pipelines are not used, but NVRHI takes them for granted where the rest is there.
 constexpr const char* RayTracingExtensions[] = {VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME,
-	VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME, VK_KHR_RAY_QUERY_EXTENSION_NAME};
+	VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME, VK_KHR_RAY_QUERY_EXTENSION_NAME,
+	VK_KHR_RAY_TRACING_PIPELINE_EXTENSION_NAME};
 
 struct Candidate
 {
@@ -138,7 +146,8 @@ Candidate Examine(const VulkanFunctions& vk, VkPhysicalDevice device, bool prese
 		std::ranges::all_of(RayTracingExtensions, [&](auto name) { return Has(extensions, name); });
 	FeatureChain features(rayExtensions);
 	vk.vkGetPhysicalDeviceFeatures2(device, &features.Core);
-	info.RayTracing = rayExtensions && features.Acceleration.accelerationStructure && features.RayQuery.rayQuery;
+	info.RayTracing = rayExtensions && features.Acceleration.accelerationStructure && features.RayQuery.rayQuery &&
+					  features.RayPipeline.rayTracingPipeline;
 	for (const auto& needed : features.AllNeeded())
 		if (!*needed.Value)
 			info.Unusable = std::string("it lacks the Vulkan feature ") + needed.Name;
@@ -362,6 +371,7 @@ Result<void> GraphicsDevice::MakeDevice(const GraphicsDeviceDesc& desc)
 		*needed.Value = VK_TRUE;
 	features.Acceleration.accelerationStructure = VK_TRUE;
 	features.RayQuery.rayQuery = VK_TRUE;
+	features.RayPipeline.rayTracingPipeline = VK_TRUE;
 
 	const float priority = 1;
 	VkDeviceQueueCreateInfo queue{VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO};

@@ -2,7 +2,8 @@
 # NVRHI expects each kind of register at an offset of its own in SPIR-V: nvrhi::VulkanBindingOffsets.
 set(SHADER_FLAGS -spirv -fspv-target-env=vulkan1.3 -fvk-use-dx-layout -HV 2021 -WX -O3
 	-fvk-t-shift 0 0 -fvk-s-shift 128 0 -fvk-b-shift 256 0 -fvk-u-shift 384 0
-	-fvk-t-shift 0 1 -fvk-s-shift 128 1 -fvk-b-shift 256 1 -fvk-u-shift 384 1)
+	-fvk-t-shift 0 1 -fvk-s-shift 128 1 -fvk-b-shift 256 1 -fvk-u-shift 384 1
+	-fvk-t-shift 0 2 -fvk-s-shift 128 2 -fvk-b-shift 256 2 -fvk-u-shift 384 2)
 
 # AddShader(target file stage entry): `s_<File><Entry>` in "Shaders/<File><Entry>.h", for sources of the target.
 function(AddShader target file stage entry)

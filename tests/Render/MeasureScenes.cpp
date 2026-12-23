@@ -1,0 +1,135 @@
+// How long pictures take. Skipped by the tests, because a busy computer says nothing about it; docs/RENDERER.md says
+// how to run it, and what came out.
+#include "Engine/Assets/BuiltIn.h"
+#include "Render/Stage.h"
+
+#include <doctest/doctest.h>
+
+#include <algorithm>
+#include <chrono>
+#include <format>
+#include <iostream>
+
+using namespace Engine;
+using Tests::Stage;
+
+TEST_SUITE_BEGIN("Scenes");
+
+static float Percentile(std::vector<float> values, float share)
+{
+	std::ranges::sort(values);
+	return values[static_cast<size_t>(share * static_cast<float>(values.size() - 1))];
+}
+
+// Pictures as a game draws them: a new one each time, no more than two of them waiting for the card.
+static void Measure(Stage& stage, const char* name, uvec2 size)
+{
+	using Clock = std::chrono::steady_clock;
+	nvrhi::IDevice* device = stage.Card->Nvrhi();
+	const nvrhi::TextureHandle picture = device->createTexture(nvrhi::TextureDesc()
+			.setWidth(size.x)
+			.setHeight(size.y)
+			.setFormat(nvrhi::Format::RGBA8_UNORM)
+			.setIsRenderTarget(true)
+			.enableAutomaticStateTracking(nvrhi::ResourceStates::RenderTarget));
+	const nvrhi::FramebufferHandle target =
+		device->createFramebuffer(nvrhi::FramebufferDesc().addColorAttachment(picture));
+	const std::shared_ptr<ViewBuffers> buffers = stage.Renderer->MakeBuffers();
+	const nvrhi::CommandListHandle commands = device->createCommandList();
+	std::array<nvrhi::EventQueryHandle, 2> done{device->createEventQuery(), device->createEventQuery()};
+
+	std::vector<float> frames, processor, gathering;
+	std::vector<std::pair<std::string, std::vector<float>>> passes;
+	const RenderCamera start = stage.Eye;
+	constexpr int Warmup = 60, Count = 600;
+	Clock::time_point last = Clock::now();
+	for (int i = 0; i < Warmup + Count; i++)
+	{
+		const float turn = 15 * std::sin(static_cast<float>(i) * 0.02f);
+		stage.Eye.Rotation = FromEulerDegrees({0, turn, 0}) * start.Rotation;
+		const Clock::time_point begin = Clock::now();
+		const RenderScene scene = GatherScene(*stage.Scene);
+		const Clock::time_point gathered = Clock::now();
+		commands->open();
+		stage.Renderer->Render(commands, target, scene, {.Eye = stage.Eye, .Seconds = 1.0f / 60}, *buffers);
+		commands->close();
+		device->executeCommandList(commands);
+		const Clock::time_point drawn = Clock::now();
+		const nvrhi::EventQueryHandle& event = done[static_cast<size_t>(i) % 2];
+		device->resetEventQuery(event);
+		device->setEventQuery(event, nvrhi::CommandQueue::Graphics);
+		if (i > 0)
+			device->waitEventQuery(done[static_cast<size_t>(i + 1) % 2]);
+		device->runGarbageCollection();
+		const Clock::time_point now = Clock::now();
+		if (i >= Warmup)
+		{
+			frames.push_back(std::chrono::duration<float, std::milli>(now - last).count());
+			processor.push_back(std::chrono::duration<float, std::milli>(drawn - begin).count());
+			gathering.push_back(std::chrono::duration<float, std::milli>(gathered - begin).count());
+			for (const PassTimer::Pass& pass : stage.Renderer->Statistics().Passes)
+			{
+				auto found = std::ranges::find(passes, pass.Name, &std::pair<std::string, std::vector<float>>::first);
+				if (found == passes.end())
+					found = passes.insert(passes.end(), {pass.Name, {}});
+				found->second.push_back(pass.Milliseconds);
+			}
+		}
+		last = now;
+	}
+	device->waitForIdle();
+	stage.Eye = start;
+	const RenderStatistics& statistics = stage.Renderer->Statistics();
+	std::cout << std::format("{}, {} x {}: {} parts, {} draws, {:.1f} million triangles, {} lamps, {} lamp shadow maps",
+					 name, size.x, size.y, statistics.Parts, statistics.DrawCalls,
+					 static_cast<double>(statistics.Triangles) / 1e6, statistics.Lamps, statistics.LampShadowMaps)
+			  << '\n';
+	std::cout << std::format("  a picture: {:.2f} ms, 99 of 100 within {:.2f} ms, longest {:.2f} ms",
+					 Percentile(frames, 0.5f), Percentile(frames, 0.99f), Percentile(frames, 1))
+			  << '\n';
+	std::cout << std::format(
+		"  processor: {:.2f} ms, 99 of 100 within {:.2f} ms; {:.2f} ms of it for reading the world\n",
+		Percentile(processor, 0.5f), Percentile(processor, 0.99f), Percentile(gathering, 0.5f));
+	float sum = 0;
+	for (const auto& [pass, times] : passes)
+	{
+		sum += Percentile(times, 0.5f);
+		std::cout << std::format("    {:<14}{:.3f} ms", pass, Percentile(times, 0.5f)) << '\n';
+	}
+	std::cout << std::format("    {:<14}{:.3f} ms on the card", "together", sum) << '\n';
+}
+
+TEST_CASE("How long pictures of 1920 x 1080 take" * doctest::skip())
+{
+	Stage stage({"Showcase", "Skies"}, false);
+	MESSAGE(stage.Card->Adapter().Name);
+	stage.PutModel("Showcase/Showcase.gltf");
+	stage.SetSky({.Texture = stage.Id("Skies/kloofendal_48d_partly_cloudy_puresky.hdr"), .Intensity = 0.5f});
+	Measure(stage, "Showcase", {1920, 1080});
+
+	// A hundred of them, and two hundred lamps more.
+	for (int i = 1; i < 100; i++)
+	{
+		const Entity copy = stage.PutModel("Showcase/Showcase.gltf");
+		stage.Scene->TryGet<Transform>(copy)->Position = vec3((i % 10) * 12 - 54, 0, (i / 10) * 12 - 54);
+	}
+	std::vector<Entity> extra;
+	stage.Scene->Each<DirectionalLight>([&](Entity entity, DirectionalLight&) { extra.push_back(entity); });
+	for (size_t i = 1; i < extra.size(); i++)
+		stage.Scene->Remove<DirectionalLight>(extra[i]);
+	for (int i = 0; i < 200; i++)
+		stage.Scene->Add<PointLight>(
+			stage.Put("Lamp", vec3((i % 20) * 6 - 57, 1.5f, (i / 20) * 12 - 57)), {.Intensity = 3, .Range = 6});
+	stage.Look(vec3(0, 6, 50), vec3(0, 0, 0), 60);
+	Measure(stage, "A hundred showcases", {1920, 1080});
+
+	// Many different things.
+	for (int i = 0; i < 20000; i++)
+		stage.Scene->Add<MeshRenderer>(
+			stage.Put("Box", vec3((i % 200) - 100, 4 + i % 7, (i / 200) - 50), vec3(0, i, 0), vec3(0.4f)),
+			{BuiltInMesh("Cube"), {}, true});
+	Measure(stage, "With 20,000 boxes above", {1920, 1080});
+	CHECK_EQ(stage.Errors(), 0);
+}
+
+TEST_SUITE_END();

@@ -1,0 +1,311 @@
+#include "Engine/Render/RenderAssets.h"
+
+#include "Engine/Assets/BuiltIn.h"
+#include "Engine/Core/Log.h"
+
+#include <glm/gtc/packing.hpp>
+
+#include <algorithm>
+#include <cmath>
+
+namespace Engine
+{
+namespace
+{
+
+// All of a vertex but its position, which stands by itself: shadows need no more than that.
+struct VertexAttributes
+{
+	int16_t Normal[4];
+	int16_t Tangent[4];
+	vec2 Uv;
+	vec2 SecondUv;
+	uint32_t Color;
+};
+static_assert(sizeof(VertexAttributes) == s_VertexAttributesSize);
+
+int16_t PackUnit(float value)
+{
+	return static_cast<int16_t>(std::lround(std::clamp(value, -1.0f, 1.0f) * 32767));
+}
+
+} // namespace
+
+RenderAssets::RenderAssets(nvrhi::IDevice* device, AssetDatabase& assets)
+	: m_Device(device),
+	  m_Assets(assets)
+{
+	m_TextureLayout = device->createBindlessLayout(nvrhi::BindlessLayoutDesc()
+			.setVisibility(nvrhi::ShaderType::AllGraphics)
+			.setMaxCapacity(Shaders::MostTextures)
+			.addRegisterSpace(nvrhi::BindingLayoutItem::Texture_SRV(1)));
+	m_Table = device->createDescriptorTable(m_TextureLayout);
+	for (uint32_t i = 0; i < Shaders::SamplerCount; i++)
+	{
+		const auto way = [](uint32_t wrap)
+		{
+			return wrap == 0   ? nvrhi::SamplerAddressMode::Repeat
+				   : wrap == 1 ? nvrhi::SamplerAddressMode::MirroredRepeat
+							   : nvrhi::SamplerAddressMode::ClampToEdge;
+		};
+		nvrhi::SamplerDesc desc;
+		desc.setAddressU(way(i / 3 % 3)).setAddressV(way(i % 3)).setAddressW(nvrhi::SamplerAddressMode::Repeat);
+		const bool isPixelated = i / 9 == 1;
+		desc.setAllFilters(true).setMagFilter(!isPixelated).setMaxAnisotropy(isPixelated ? 1.0f : 8.0f);
+		m_Samplers.push_back(device->createSampler(desc));
+	}
+}
+
+void RenderAssets::Complain(AssetId id, const Error& error)
+{
+	if (m_Complained.insert(id).second)
+		Log::Error("Render", "{}", error.Describe());
+}
+
+void RenderAssets::Begin(nvrhi::ICommandList* commands)
+{
+	m_Commands = commands;
+	if (m_Revision != m_Assets.Revision())
+		DropWhatChanged();
+	m_Revision = m_Assets.Revision();
+}
+
+void RenderAssets::DropWhatChanged()
+{
+	const auto isStale = [&](AssetId id, uint32_t version)
+	{
+		const AssetEntry* entry = m_Assets.Find(id);
+		return !entry || entry->Version != version;
+	};
+	m_Complained.clear();
+	std::erase_if(m_Meshes, [&](const auto& mesh) { return isStale(mesh.first, mesh.second.Version); });
+	std::erase_if(m_SkyPictures, [&](const auto& sky) { return isStale(sky.first, sky.second.second); });
+	std::vector<uint32_t> places;
+	std::erase_if(m_TexturesOnCard,
+		[&](const auto& texture)
+		{
+			if (!isStale(texture.first.Id, texture.second.Version))
+				return false;
+			if (texture.second.Texture)
+				places.push_back(texture.second.Place);
+			return true;
+		});
+	// A place in the table may only be given to another texture when no picture that is still being drawn uses it.
+	if (!places.empty())
+		m_Device->waitForIdle();
+	m_FreePlaces.insert(m_FreePlaces.end(), places.begin(), places.end());
+	// Materials are small: they are all made anew, with the places their textures have now.
+	m_MaterialsOnCard.clear();
+	m_MaterialData.clear();
+	m_MaterialsChanged = true;
+}
+
+void RenderAssets::End()
+{
+	if (m_MaterialsChanged)
+		m_Materials.Write(m_Device, m_Commands, m_MaterialData.data(), m_MaterialData.size());
+	m_MaterialsChanged = false;
+	m_Assets.CloseFiles();
+	m_Commands = nullptr;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+
+MeshOnCard RenderAssets::Upload(const Mesh& mesh)
+{
+	MeshOnCard out;
+	out.Number = m_MeshCount++;
+	out.Parts = mesh.Parts;
+	out.Box = mesh.Box;
+	if (mesh.Indices.empty())
+	{
+		out.Parts.clear();
+		return out;
+	}
+	std::vector<VertexAttributes> attributes(mesh.Positions.size());
+	for (size_t i = 0; i < attributes.size(); i++)
+	{
+		const vec3 normal = mesh.Normals[i];
+		const vec4 tangent = mesh.Tangents[i];
+		attributes[i] = {{PackUnit(normal.x), PackUnit(normal.y), PackUnit(normal.z), 0},
+			{PackUnit(tangent.x), PackUnit(tangent.y), PackUnit(tangent.z), PackUnit(tangent.w)}, mesh.Uvs[i],
+			mesh.SecondUvs[i], mesh.Colors[i]};
+	}
+	const auto fill =
+		[&](nvrhi::BufferHandle& buffer, const auto& data, nvrhi::BufferDesc desc, nvrhi::ResourceStates state)
+	{
+		const size_t bytes = data.size() * sizeof(data[0]);
+		buffer = m_Device->createBuffer(desc.setByteSize(bytes).enableAutomaticStateTracking(state));
+		m_Commands->writeBuffer(buffer, data.data(), bytes);
+	};
+	const nvrhi::BufferDesc vertices = nvrhi::BufferDesc().setIsVertexBuffer(true).setDebugName("Vertices");
+	fill(out.Positions, mesh.Positions, vertices, nvrhi::ResourceStates::VertexBuffer);
+	fill(out.Attributes, attributes, vertices, nvrhi::ResourceStates::VertexBuffer);
+	fill(out.Indices, mesh.Indices, nvrhi::BufferDesc().setIsIndexBuffer(true).setDebugName("Indices"),
+		nvrhi::ResourceStates::IndexBuffer);
+	return out;
+}
+
+const MeshOnCard& RenderAssets::GetMesh(AssetId id)
+{
+	if (const auto found = m_Meshes.find(id); found != m_Meshes.end())
+		return found->second;
+	Result<std::shared_ptr<const Mesh>> mesh = m_Assets.Load<Mesh>(id);
+	MeshOnCard out;
+	if (mesh)
+		out = Upload(**mesh);
+	else
+	{
+		Complain(id, mesh.GetError());
+		out = Upload(**m_Assets.Load<Mesh>(BuiltInMesh("Cube")));
+		out.Parts[0].Material = id; // Which is no material: so it gets the one that nobody overlooks.
+	}
+	const AssetEntry* entry = m_Assets.Find(id);
+	out.Version = entry ? entry->Version : 0;
+	return m_Meshes[id] = std::move(out);
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+
+nvrhi::TextureHandle RenderAssets::Upload(const Texture& texture, TextureUse use, const std::string& name)
+{
+	nvrhi::TextureDesc desc;
+	desc.setDebugName(name).enableAutomaticStateTracking(nvrhi::ResourceStates::ShaderResource);
+	if (texture.IsHdr())
+	{
+		const HdrImage& light = texture.Light;
+		std::vector<uint64_t> pixels(size_t(light.Width) * light.Height);
+		for (size_t i = 0; i < pixels.size(); i++)
+			pixels[i] = glm::packHalf4x16(vec4(
+				glm::min(vec3(light.Pixels[i * 3], light.Pixels[i * 3 + 1], light.Pixels[i * 3 + 2]), vec3(65000)), 1));
+		desc.setWidth(light.Width).setHeight(light.Height).setFormat(nvrhi::Format::RGBA16_FLOAT);
+		const nvrhi::TextureHandle out = m_Device->createTexture(desc);
+		m_Commands->writeTexture(out, 0, 0, pixels.data(), size_t(light.Width) * sizeof(uint64_t));
+		return out;
+	}
+	const std::vector<Image> mips = MakeMips(texture.Picture, use);
+	desc.setWidth(texture.Picture.Width).setHeight(texture.Picture.Height);
+	desc.setMipLevels(static_cast<uint32_t>(mips.size()) + 1);
+	desc.setFormat(use == TextureUse::Color ? nvrhi::Format::SRGBA8_UNORM : nvrhi::Format::RGBA8_UNORM);
+	const nvrhi::TextureHandle out = m_Device->createTexture(desc);
+	for (uint32_t mip = 0; mip <= mips.size(); mip++)
+	{
+		const Image& image = mip == 0 ? texture.Picture : mips[mip - 1];
+		m_Commands->writeTexture(out, 0, mip, image.Pixels.data(), size_t(image.Width) * 4);
+	}
+	return out;
+}
+
+uint32_t RenderAssets::GetTexture(AssetId id, TextureUse use, bool& hasFailed)
+{
+	if (!id)
+		return Shaders::NoTexture;
+	const TextureKey key{id, use};
+	auto found = m_TexturesOnCard.find(key);
+	if (found == m_TexturesOnCard.end())
+	{
+		TextureOnCard out;
+		const Result<std::shared_ptr<const Texture>> texture = m_Assets.Load<Texture>(id);
+		const AssetEntry* entry = m_Assets.Find(id);
+		out.Version = entry ? entry->Version : 0;
+		if (!texture)
+			Complain(id, texture.GetError());
+		else if (m_FreePlaces.empty() && m_NextPlace >= Shaders::MostTextures)
+			Complain(id, {std::format("there are more than {} textures at once", Shaders::MostTextures)});
+		else
+		{
+			const TextureSettings& settings = (*texture)->Settings;
+			out.Texture = Upload(**texture, use, entry->Name);
+			out.Sampler = static_cast<uint32_t>(settings.Filter) * 9 + static_cast<uint32_t>(settings.WrapU) * 3 +
+						  static_cast<uint32_t>(settings.WrapV);
+			if (m_FreePlaces.empty())
+				out.Place = m_NextPlace++;
+			else
+			{
+				out.Place = m_FreePlaces.back();
+				m_FreePlaces.pop_back();
+			}
+			m_Device->writeDescriptorTable(m_Table, nvrhi::BindingSetItem::Texture_SRV(out.Place, out.Texture));
+		}
+		found = m_TexturesOnCard.emplace(key, std::move(out)).first;
+	}
+	if (!found->second.Texture)
+	{
+		hasFailed = true;
+		return Shaders::NoTexture;
+	}
+	return found->second.Place | found->second.Sampler << 24;
+}
+
+uint32_t RenderAssets::AddMaterial(const Material& material)
+{
+	Shaders::MaterialData data{};
+	data.Color = material.Color;
+	data.Emission = material.Emission * material.EmissionStrength;
+	data.CutoutLevel = material.CutoutLevel;
+	data.Metalness = material.Metalness;
+	data.Roughness = material.Roughness;
+	data.NormalStrength = material.NormalStrength;
+	data.OcclusionStrength = material.OcclusionStrength;
+	const float turn = glm::radians(material.Turn);
+	data.UvTurn = vec4(std::cos(turn) * material.Tiling.x, std::sin(turn) * material.Tiling.y,
+		-std::sin(turn) * material.Tiling.x, std::cos(turn) * material.Tiling.y);
+	data.UvOffset = material.Offset;
+	bool hasFailed = false;
+	data.ColorTexture = GetTexture(material.ColorTexture, TextureUse::Color, hasFailed);
+	data.MetalRoughTexture = GetTexture(material.MetalRoughTexture, TextureUse::Data, hasFailed);
+	data.NormalTexture = GetTexture(material.NormalTexture, TextureUse::Normal, hasFailed);
+	data.OcclusionTexture = GetTexture(material.OcclusionTexture, TextureUse::Data, hasFailed);
+	data.EmissionTexture = GetTexture(material.EmissionTexture, TextureUse::Color, hasFailed);
+	data.Flags = (material.Mode == MaterialMode::Cutout ? Shaders::MaterialIsCutout : 0u) |
+				 (material.Mode == MaterialMode::Transparent ? Shaders::MaterialIsTransparent : 0u) |
+				 (material.IsUnlit ? Shaders::MaterialIsUnlit : 0u) |
+				 (material.OcclusionOnSecondUv ? Shaders::MaterialUsesSecondUv : 0u) |
+				 (hasFailed ? Shaders::MaterialIsMissing : 0u);
+	m_MaterialData.push_back(data);
+	m_MaterialsChanged = true;
+	return static_cast<uint32_t>(m_MaterialData.size()) - 1;
+}
+
+MaterialOnCard RenderAssets::GetMaterial(AssetId id)
+{
+	static const AssetId defaultId = PartId(s_BuiltInFile, Material::s_AssetKind, "Default");
+	if (!id)
+		id = defaultId;
+	if (const auto found = m_MaterialsOnCard.find(id); found != m_MaterialsOnCard.end())
+		return found->second;
+	const Result<std::shared_ptr<const Material>> material = m_Assets.Load<Material>(id);
+	MaterialOnCard out;
+	if (material)
+		out = {AddMaterial(**material), (*material)->Mode, (*material)->IsTwoSided};
+	else
+	{
+		Complain(id, material.GetError());
+		out.Index = AddMaterial(Material());
+		m_MaterialData.back().Flags = Shaders::MaterialIsMissing;
+	}
+	m_MaterialsOnCard[id] = out;
+	return out;
+}
+
+SkyPicture RenderAssets::GetSkyPicture(AssetId id)
+{
+	if (!id)
+		return {};
+	if (const auto found = m_SkyPictures.find(id); found != m_SkyPictures.end())
+		return found->second.first;
+	SkyPicture out;
+	const Result<std::shared_ptr<const Texture>> texture = m_Assets.Load<Texture>(id);
+	const AssetEntry* entry = m_Assets.Find(id);
+	if (texture)
+		out.Picture = Upload(**texture, TextureUse::Color, entry->Name);
+	else
+	{
+		Complain(id, texture.GetError());
+		out.IsMissing = true;
+	}
+	m_SkyPictures[id] = {out, entry ? entry->Version : 0};
+	return out;
+}
+
+} // namespace Engine

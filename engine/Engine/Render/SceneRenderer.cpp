@@ -1,0 +1,1093 @@
+#include "Engine/Render/SceneRenderer.h"
+
+#include "Engine/Core/Log.h"
+#include "Engine/Render/Cascades.h"
+#include "Engine/Render/LightGrid.h"
+#include "Engine/Render/RenderAssets.h"
+#include "Engine/Render/SkyMaps.h"
+
+#include <nvrhi/utils.h>
+
+#include <algorithm>
+#include <bit>
+#include <cmath>
+#include <format>
+#include <map>
+#include <tuple>
+
+#include "Shaders/BloomDownMain.h"
+#include "Shaders/BloomUpMain.h"
+#include "Shaders/DepthPrepassCutoutPixel.h"
+#include "Shaders/DepthPrepassPixel.h"
+#include "Shaders/DepthPrepassVertex.h"
+#include "Shaders/DepthShadowCutoutPixel.h"
+#include "Shaders/DepthShadowCutoutVertex.h"
+#include "Shaders/DepthShadowVertex.h"
+#include "Shaders/ExposureBeginMain.h"
+#include "Shaders/ExposureChooseMain.h"
+#include "Shaders/ExposureCountMain.h"
+#include "Shaders/FinishCopyPixel.h"
+#include "Shaders/FinishEdgePixel.h"
+#include "Shaders/FinishScreenMain.h"
+#include "Shaders/FinishTonePixel.h"
+#include "Shaders/OcclusionBlurMain.h"
+#include "Shaders/OcclusionDistanceMain.h"
+#include "Shaders/OcclusionOcclusionMain.h"
+#include "Shaders/OcclusionShrinkMain.h"
+#include "Shaders/SurfaceSkyPixel.h"
+#include "Shaders/SurfaceSkyVertex.h"
+#include "Shaders/SurfaceSurfacePixel.h"
+#include "Shaders/SurfaceSurfaceVertex.h"
+
+namespace Engine
+{
+
+using nvrhi::BindingSetItem;
+using nvrhi::Format;
+using nvrhi::ResourceStates;
+using nvrhi::TextureSubresourceSet;
+
+static_assert(Shaders::CascadeCount == s_CascadeCount);
+static_assert(Shaders::ClusterColumns == LightGrid::Columns && Shaders::ClusterRows == LightGrid::Rows &&
+			  Shaders::ClusterSlices == LightGrid::Slices);
+static_assert(sizeof(Shaders::FrameConstants) == 320 && sizeof(Shaders::Instance) == 64 &&
+			  sizeof(Shaders::MaterialData) == 96 && sizeof(Shaders::LightData) == 64 &&
+			  sizeof(Shaders::ShadowView) == 80);
+
+static constexpr uint32_t s_SunShadowSize = 2048, s_LampShadowSize = 1024;
+static constexpr uint32_t s_MostLampShadows = 24; // Four megabytes each.
+static constexpr uint32_t s_OcclusionMips = 5;
+static constexpr uint32_t s_MostBloomMips = 8;
+static constexpr float s_BloomSpread = 0.7f;
+static constexpr uint32_t s_BrightnessSteps = 256;
+
+void Describe(EnumBuilder<RenderShow>& type)
+{
+	type.Name("RenderShow").Value("Picture", RenderShow::Picture).Value("Occlusion", RenderShow::Occlusion);
+	type.Value("Normals", RenderShow::Normals);
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+
+class ViewBuffers
+{
+public:
+	uvec2 Size{0};
+	nvrhi::TextureHandle Depth, Normals, Distances, NoisyOcclusion, Occlusion, Light, Toned, BloomDown, BloomUp;
+	nvrhi::FramebufferHandle PrepassTarget, SurfaceTarget, TonedTarget;
+	uint32_t BloomMips = 0;
+	nvrhi::BufferHandle Exposure, Counts;
+	bool IsNew = true; // Nothing was drawn yet, so there is nothing to adapt from.
+
+	CachedBindings Lighting, MakeDistances, ComputeOcclusion, BlurOcclusion, BeginExposure, CountLight, ChooseExposure,
+		Tone, SmoothEdges, Copy;
+	std::array<CachedBindings, s_OcclusionMips> ShrinkDistances;
+	std::array<CachedBindings, s_MostBloomMips> BloomDownSets, BloomUpSets;
+	PassTimer Timer;
+
+	// False: the card has no room for pictures of this size.
+	bool Resize(nvrhi::IDevice* device, uvec2 size)
+	{
+		if (!Exposure)
+		{
+			const auto make = [&](const char* name, size_t count, uint32_t stride)
+			{
+				return device->createBuffer(nvrhi::BufferDesc()
+						.setDebugName(name)
+						.setByteSize(count * stride)
+						.setStructStride(stride)
+						.setCanHaveUAVs(true)
+						.enableAutomaticStateTracking(ResourceStates::ShaderResource));
+			};
+			Exposure = make("Exposure", 1, sizeof(Shaders::ExposureState));
+			Counts = make("Brightnesses", s_BrightnessSteps, sizeof(uint32_t));
+		}
+		if (Size == size)
+			return true;
+		Size = size;
+		const auto make = [&](const char* name, Format format, bool isTarget, uvec2 extent, uint32_t mips = 1)
+		{
+			nvrhi::TextureDesc desc;
+			desc.setDebugName(name).setWidth(extent.x).setHeight(extent.y).setMipLevels(mips).setFormat(format);
+			desc.setIsRenderTarget(isTarget).setIsUAV(!isTarget);
+			return device->createTexture(desc.enableAutomaticStateTracking(ResourceStates::ShaderResource));
+		};
+		Depth = make("Depth", Format::D32, true, size);
+		Normals = make("Normals", Format::RG16_SNORM, true, size);
+		Distances = make("Distances", Format::R32_FLOAT, false, size, HasOcclusion() ? s_OcclusionMips : 1);
+		NoisyOcclusion = make("NoisyOcclusion", Format::R8_UNORM, false, size);
+		Occlusion = make("Occlusion", Format::R8_UNORM, false, size);
+		Light = make("Light", Format::RGBA16_FLOAT, true, size);
+		Toned = make("Toned", Format::RGBA8_UNORM, true, size);
+		// Down to a few pixels, so that the glow is as wide in a small picture as in a large one.
+		const uvec2 half = glm::max(size / 2u, uvec2(1));
+		BloomMips =
+			std::clamp(static_cast<uint32_t>(std::bit_width(std::min(half.x, half.y))) - 2, 1u, s_MostBloomMips);
+		if (std::min(half.x, half.y) < 4)
+			BloomMips = 1;
+		BloomDown = make("BloomDown", Format::RGBA16_FLOAT, false, half, BloomMips);
+		BloomUp = make("BloomUp", Format::RGBA16_FLOAT, false, half, BloomMips);
+
+		for (const nvrhi::TextureHandle& texture :
+			{Depth, Normals, Distances, NoisyOcclusion, Occlusion, Light, Toned, BloomDown, BloomUp})
+			if (!texture)
+			{
+				Size = uvec2(0);
+				return false;
+			}
+		PrepassTarget =
+			device->createFramebuffer(nvrhi::FramebufferDesc().addColorAttachment(Normals).setDepthAttachment(Depth));
+		SurfaceTarget =
+			device->createFramebuffer(nvrhi::FramebufferDesc().addColorAttachment(Light).setDepthAttachment(Depth));
+		TonedTarget = device->createFramebuffer(nvrhi::FramebufferDesc().addColorAttachment(Toned));
+		return true;
+	}
+	bool HasOcclusion() const { return std::min(Size.x, Size.y) >= 32; }
+};
+
+// ---------------------------------------------------------------------------------------------------------------------
+
+namespace
+{
+
+struct DrawItem // A part of a mesh somewhere in the scene.
+{
+	const MeshOnCard* Mesh = nullptr;
+	uint32_t Part = 0;
+	uint32_t Instance = 0;
+	MaterialMode Mode = MaterialMode::Opaque;
+	bool IsTwoSided = false;
+	bool IsMirrored = false;
+	bool CastsShadows = false;
+	uint64_t Order = 0; // The same for all that can be drawn at once.
+	Bounds Box;
+};
+
+struct Batch // Items with everything but their places in common.
+{
+	const DrawItem* Item = nullptr;
+	uint32_t First = 0; // In the list of drawn instances.
+	uint32_t Count = 0;
+};
+
+enum class DrawPass : uint8_t
+{
+	SunShadow,
+	LampShadow,
+	Prepass,
+	Surface,
+	TransparentBack, // The far sides of two-sided things, before their near ones.
+	Transparent,
+	Background,
+};
+
+struct PipelineKey
+{
+	DrawPass Pass = DrawPass::Surface;
+	bool IsCutout = false;
+	bool IsTwoSided = false;
+	bool IsMirrored = false;
+	auto operator<=>(const PipelineKey&) const = default;
+};
+
+nvrhi::GraphicsPipelineDesc DescribePipeline(const PipelineKey& key)
+{
+	nvrhi::GraphicsPipelineDesc desc;
+	auto& raster = desc.renderState.rasterState;
+	auto& depth = desc.renderState.depthStencilState;
+	raster.setFrontCounterClockwise(!key.IsMirrored);
+	raster.setCullMode(key.IsTwoSided ? nvrhi::RasterCullMode::None : nvrhi::RasterCullMode::Back);
+	raster.setDepthClipEnable(true);
+	depth.setDepthTestEnable(true).setDepthWriteEnable(false).setDepthFunc(nvrhi::ComparisonFunc::GreaterOrEqual);
+	switch (key.Pass)
+	{
+	case DrawPass::SunShadow:
+		raster.setDepthClipEnable(false); // What stands nearer to the sun is pressed onto the near side.
+		[[fallthrough]];
+	case DrawPass::LampShadow:
+		depth.setDepthWriteEnable(true).setDepthFunc(nvrhi::ComparisonFunc::LessOrEqual);
+		raster.setDepthBias(1).setSlopeScaleDepthBias(1.5f);
+		break;
+	case DrawPass::Prepass:
+		depth.setDepthWriteEnable(true);
+		break;
+	case DrawPass::Surface:
+		depth.setDepthFunc(nvrhi::ComparisonFunc::Equal);
+		break;
+	case DrawPass::TransparentBack:
+		raster.setCullMode(nvrhi::RasterCullMode::Front);
+		break;
+	case DrawPass::Transparent:
+		raster.setCullMode(nvrhi::RasterCullMode::Back);
+		break;
+	case DrawPass::Background:
+		raster.setCullMode(nvrhi::RasterCullMode::None).setDepthClipEnable(false);
+		break;
+	}
+	if (key.Pass == DrawPass::Transparent || key.Pass == DrawPass::TransparentBack)
+		desc.renderState.blendState.targets[0]
+			.enableBlend()
+			.setDestBlend(nvrhi::BlendFactor::InvSrcAlpha)
+			.setDestBlendAlpha(nvrhi::BlendFactor::InvSrcAlpha);
+	return desc;
+}
+
+mat4 ToTexture(const mat4& clipFromWorld) // Texture coordinates go from 0 to 1, downwards.
+{
+	return glm::translate(mat4(1.0f), vec3(0.5f, 0.5f, 0)) * glm::scale(mat4(1.0f), vec3(0.5f, -0.5f, 1)) *
+		   clipFromWorld;
+}
+
+// What can throw a shadow into this map: also what stands before it, between it and the sun.
+Frustum FrustumOfSun(const mat4& clipFromWorld)
+{
+	const mat4 rows = glm::transpose(clipFromWorld);
+	Frustum frustum;
+	for (const int axis : {0, 1})
+	{
+		frustum.Add(rows[3] + rows[axis]);
+		frustum.Add(rows[3] - rows[axis]);
+	}
+	frustum.Add(rows[3] - rows[2]);
+	return frustum;
+}
+
+BindingSetItem Mip(BindingSetItem item, uint32_t mip)
+{
+	item.subresources = TextureSubresourceSet(mip, 1, 0, 1);
+	return item;
+}
+
+} // namespace
+
+struct SceneRenderer::Parts
+{
+	nvrhi::IDevice* Device = nullptr;
+	RenderAssets Assets;
+	SkyMaps Sky;
+
+	nvrhi::ShaderHandle ShadowVertex, ShadowCutoutVertex, ShadowCutoutPixel, PrepassVertex, PrepassPixel,
+		PrepassCutoutPixel, SurfaceVertex, SurfacePixel, SkyVertex, SkyPixel;
+	nvrhi::InputLayoutHandle PositionInput, CutoutInput, DepthInput, FullInput;
+	nvrhi::BindingLayoutHandle SceneLayout, ShadowLayout, LightingLayout;
+	std::map<PipelineKey, nvrhi::GraphicsPipelineHandle> Pipelines;
+
+	ComputePass MakeDistances, ShrinkDistances, ComputeOcclusion, BlurOcclusion, BloomDown, BloomUp, BeginExposure,
+		CountLight, ChooseExposure;
+	ScreenPass Tone, SmoothEdges, Copy;
+
+	nvrhi::SamplerHandle Smooth, Compare;
+	nvrhi::BufferHandle Frame;
+	GrowingBuffer Instances{"Instances", sizeof(Shaders::Instance)};
+	GrowingBuffer Drawn{"DrawnInstances", sizeof(uint32_t)};
+	GrowingBuffer Lights{"Lights", sizeof(Shaders::LightData)};
+	GrowingBuffer Clusters{"Clusters", sizeof(Shaders::ClusterRange)};
+	GrowingBuffer ClusterLights{"ClusterLights", sizeof(uint32_t)};
+	GrowingBuffer ShadowViews{"ShadowViews", sizeof(Shaders::ShadowView)};
+	nvrhi::TextureHandle SunShadows, LampShadows;
+	std::vector<nvrhi::FramebufferHandle> SunTargets, LampTargets;
+	CachedBindings SceneSet, ShadowSet;
+
+	Parts(nvrhi::IDevice* device, AssetDatabase& assets)
+		: Device(device),
+		  Assets(device, assets)
+	{
+	}
+
+	Result<void> Create();
+	void MakeShadowMaps(
+		nvrhi::TextureHandle& texture, std::vector<nvrhi::FramebufferHandle>& targets, uint32_t size, uint32_t slices);
+	nvrhi::BindingSetDesc SceneResources(bool isShadow) const;
+	nvrhi::IGraphicsPipeline* Pipeline(const PipelineKey& key, nvrhi::IFramebuffer* target);
+	// Fills Items and Places.
+	void Gather(const RenderScene& scene);
+
+	// Kept from picture to picture for their memory alone: asking the system for megabytes takes longer than filling
+	// them.
+	std::vector<DrawItem> Items, Unsorted;
+	std::vector<std::pair<uint64_t, uint32_t>> Order;
+	std::vector<Shaders::Instance> Places;
+	std::vector<uint32_t> DrawnPlaces;
+	std::vector<const DrawItem*> ShadowCasters, SolidItems, NearLamp;
+};
+
+Result<void> SceneRenderer::Parts::Create()
+{
+	struct Shader
+	{
+		nvrhi::ShaderHandle& Handle;
+		nvrhi::ShaderType Stage;
+		ShaderCode Code;
+	};
+	const auto vertex = nvrhi::ShaderType::Vertex, pixel = nvrhi::ShaderType::Pixel;
+	for (const Shader& shader : std::initializer_list<Shader>{
+			 {ShadowVertex, vertex, {"ShadowVertex", s_DepthShadowVertex}},
+			 {ShadowCutoutVertex, vertex, {"ShadowCutoutVertex", s_DepthShadowCutoutVertex}},
+			 {ShadowCutoutPixel, pixel, {"ShadowCutoutPixel", s_DepthShadowCutoutPixel}},
+			 {PrepassVertex, vertex, {"PrepassVertex", s_DepthPrepassVertex}},
+			 {PrepassPixel, pixel, {"PrepassPixel", s_DepthPrepassPixel}},
+			 {PrepassCutoutPixel, pixel, {"PrepassCutoutPixel", s_DepthPrepassCutoutPixel}},
+			 {SurfaceVertex, vertex, {"SurfaceVertex", s_SurfaceSurfaceVertex}},
+			 {SurfacePixel, pixel, {"SurfacePixel", s_SurfaceSurfacePixel}},
+			 {SkyVertex, vertex, {"SkyVertex", s_SurfaceSkyVertex}},
+			 {SkyPixel, pixel, {"SkyPixel", s_SurfaceSkyPixel}},
+		 })
+	{
+		shader.Handle = MakeShader(Device, shader.Stage, shader.Code);
+		if (!shader.Handle)
+			return Error{std::string("the shader ") + shader.Code.Entry + " was refused"};
+	}
+	const ShaderCode screen{"ScreenMain", s_FinishScreenMain};
+	for (const Result<void>& created : {
+			 Sky.Create(Device),
+			 MakeDistances.Create(Device, {"DistanceMain", s_OcclusionDistanceMain}),
+			 ShrinkDistances.Create(Device, {"ShrinkMain", s_OcclusionShrinkMain}),
+			 ComputeOcclusion.Create(Device, {"OcclusionMain", s_OcclusionOcclusionMain}),
+			 BlurOcclusion.Create(Device, {"BlurMain", s_OcclusionBlurMain}),
+			 BloomDown.Create(Device, {"DownMain", s_BloomDownMain}),
+			 BloomUp.Create(Device, {"UpMain", s_BloomUpMain}),
+			 BeginExposure.Create(Device, {"BeginMain", s_ExposureBeginMain}),
+			 CountLight.Create(Device, {"CountMain", s_ExposureCountMain}),
+			 ChooseExposure.Create(Device, {"ChooseMain", s_ExposureChooseMain}),
+			 Tone.Create(Device, screen, {"TonePixel", s_FinishTonePixel}),
+			 SmoothEdges.Create(Device, screen, {"EdgePixel", s_FinishEdgePixel}),
+			 Copy.Create(Device, screen, {"CopyPixel", s_FinishCopyPixel}),
+		 })
+		if (!created)
+			return created;
+
+	const auto attribute = [](const char* name, Format format, uint32_t buffer, uint32_t offset)
+	{
+		return nvrhi::VertexAttributeDesc()
+			.setName(name)
+			.setFormat(format)
+			.setBufferIndex(buffer)
+			.setOffset(offset)
+			.setElementStride(buffer == 0 ? sizeof(vec3) : s_VertexAttributesSize);
+	};
+	// In this order, so that each kind of pass takes the first few.
+	const nvrhi::VertexAttributeDesc attributes[] = {
+		attribute("POSITION", Format::RGB32_FLOAT, 0, 0),
+		attribute("TEXCOORD0", Format::RG32_FLOAT, 1, 16),
+		attribute("COLOR", Format::RGBA8_UNORM, 1, 32),
+		attribute("NORMAL", Format::RGBA16_SNORM, 1, 0),
+		attribute("TANGENT", Format::RGBA16_SNORM, 1, 8),
+		attribute("TEXCOORD1", Format::RG32_FLOAT, 1, 24),
+	};
+	PositionInput = Device->createInputLayout(attributes, 1);
+	CutoutInput = Device->createInputLayout(attributes, 3);
+	DepthInput = Device->createInputLayout(attributes, 4);
+	FullInput = Device->createInputLayout(attributes, static_cast<uint32_t>(std::size(attributes)));
+
+	const auto layout = [&](std::initializer_list<nvrhi::BindingLayoutItem> items)
+	{
+		nvrhi::BindingLayoutDesc desc;
+		desc.setVisibility(nvrhi::ShaderType::AllGraphics);
+		for (const nvrhi::BindingLayoutItem& item : items)
+			desc.addItem(item);
+		return Device->createBindingLayout(desc);
+	};
+	using Item = nvrhi::BindingLayoutItem;
+	SceneLayout = layout({Item::VolatileConstantBuffer(0), Item::StructuredBuffer_SRV(0), Item::StructuredBuffer_SRV(1),
+		Item::StructuredBuffer_SRV(2), Item::Sampler(0).setSize(Shaders::SamplerCount)});
+	ShadowLayout = layout({Item::PushConstants(0, sizeof(Shaders::ShadowPush)), Item::StructuredBuffer_SRV(0),
+		Item::StructuredBuffer_SRV(1), Item::StructuredBuffer_SRV(2), Item::Sampler(0).setSize(Shaders::SamplerCount)});
+	LightingLayout = layout({Item::StructuredBuffer_SRV(3), Item::StructuredBuffer_SRV(4),
+		Item::StructuredBuffer_SRV(5), Item::StructuredBuffer_SRV(6), Item::Texture_SRV(7), Item::Texture_SRV(8),
+		Item::Texture_SRV(9), Item::Texture_SRV(10), Item::Texture_SRV(11), Item::Texture_SRV(12),
+		Item::StructuredBuffer_SRV(13), Item::Texture_SRV(14), Item::Sampler(18), Item::Sampler(19)});
+	if (!SceneLayout || !ShadowLayout || !LightingLayout)
+		return Error{"the renderer's resources could not be laid out"};
+
+	Smooth = Device->createSampler(nvrhi::SamplerDesc().setAllAddressModes(nvrhi::SamplerAddressMode::Clamp));
+	Compare = Device->createSampler(nvrhi::SamplerDesc()
+			.setAllAddressModes(nvrhi::SamplerAddressMode::Clamp)
+			.setReductionType(nvrhi::SamplerReductionType::Comparison));
+	Frame = Device->createBuffer(
+		nvrhi::utils::CreateVolatileConstantBufferDesc(sizeof(Shaders::FrameConstants), "Frame", 16));
+	MakeShadowMaps(SunShadows, SunTargets, s_SunShadowSize, s_CascadeCount);
+	MakeShadowMaps(LampShadows, LampTargets, s_LampShadowSize, 1);
+	return {};
+}
+
+void SceneRenderer::Parts::MakeShadowMaps(
+	nvrhi::TextureHandle& texture, std::vector<nvrhi::FramebufferHandle>& targets, uint32_t size, uint32_t slices)
+{
+	texture = Device->createTexture(nvrhi::TextureDesc()
+			.setDebugName("ShadowMaps")
+			.setDimension(nvrhi::TextureDimension::Texture2DArray)
+			.setWidth(size)
+			.setHeight(size)
+			.setArraySize(slices)
+			.setFormat(Format::D32)
+			.setIsRenderTarget(true)
+			.enableAutomaticStateTracking(ResourceStates::ShaderResource));
+	targets.clear();
+	for (uint32_t slice = 0; slice < slices; slice++)
+		targets.push_back(Device->createFramebuffer(
+			nvrhi::FramebufferDesc().setDepthAttachment(texture, TextureSubresourceSet(0, 1, slice, 1))));
+}
+
+nvrhi::BindingSetDesc SceneRenderer::Parts::SceneResources(bool isShadow) const
+{
+	nvrhi::BindingSetDesc desc;
+	desc.addItem(isShadow ? BindingSetItem::PushConstants(0, sizeof(Shaders::ShadowPush))
+						  : BindingSetItem::ConstantBuffer(0, Frame));
+	desc.addItem(BindingSetItem::StructuredBuffer_SRV(0, Instances.Get()));
+	desc.addItem(BindingSetItem::StructuredBuffer_SRV(1, Drawn.Get()));
+	desc.addItem(BindingSetItem::StructuredBuffer_SRV(2, Assets.Materials()));
+	for (uint32_t i = 0; i < Shaders::SamplerCount; i++)
+		desc.addItem(BindingSetItem::Sampler(0, Assets.Samplers()[i]).setArrayElement(i));
+	return desc;
+}
+
+nvrhi::IGraphicsPipeline* SceneRenderer::Parts::Pipeline(const PipelineKey& key, nvrhi::IFramebuffer* target)
+{
+	nvrhi::GraphicsPipelineHandle& pipeline = Pipelines[key];
+	if (pipeline)
+		return pipeline;
+	nvrhi::GraphicsPipelineDesc desc = DescribePipeline(key);
+	switch (key.Pass)
+	{
+	case DrawPass::SunShadow:
+	case DrawPass::LampShadow:
+		desc.setVertexShader(key.IsCutout ? ShadowCutoutVertex : ShadowVertex);
+		desc.setInputLayout(key.IsCutout ? CutoutInput : PositionInput);
+		if (key.IsCutout)
+			desc.setPixelShader(ShadowCutoutPixel);
+		desc.addBindingLayout(ShadowLayout).addBindingLayout(Assets.TextureLayout());
+		break;
+	case DrawPass::Prepass:
+		desc.setVertexShader(PrepassVertex).setInputLayout(DepthInput);
+		desc.setPixelShader(key.IsCutout ? PrepassCutoutPixel : PrepassPixel);
+		desc.addBindingLayout(SceneLayout).addBindingLayout(Assets.TextureLayout());
+		break;
+	default:
+		if (key.Pass == DrawPass::Background)
+			desc.setVertexShader(SkyVertex).setPixelShader(SkyPixel);
+		else
+			desc.setVertexShader(SurfaceVertex).setPixelShader(SurfacePixel).setInputLayout(FullInput);
+		desc.addBindingLayout(SceneLayout).addBindingLayout(Assets.TextureLayout()).addBindingLayout(LightingLayout);
+		break;
+	}
+	return pipeline = Device->createGraphicsPipeline(desc, target->getFramebufferInfo());
+}
+
+void SceneRenderer::Parts::Gather(const RenderScene& scene)
+{
+	Items.clear();
+	Unsorted.clear();
+	Order.clear();
+	Places.clear();
+	for (const RenderThing& thing : scene.Things)
+	{
+		const MeshOnCard& mesh = Assets.GetMesh(thing.Renderer->Mesh);
+		const mat4 rows = glm::transpose(thing.WorldFromLocal);
+		const float turned = glm::determinant(mat3(thing.WorldFromLocal));
+		if (!std::isfinite(turned)) // Nothing sensible can be drawn, and one such number would reach every pixel.
+			continue;
+		for (uint32_t part = 0; part < mesh.Parts.size(); part++)
+		{
+			AssetId id = mesh.Parts[part].Material;
+			if (part < thing.Renderer->Materials.size() && thing.Renderer->Materials[part])
+				id = thing.Renderer->Materials[part];
+			const MaterialOnCard material = Assets.GetMaterial(id);
+			DrawItem item;
+			item.Mesh = &mesh;
+			item.Part = part;
+			item.Instance = static_cast<uint32_t>(Places.size());
+			item.Mode = material.Mode;
+			item.IsTwoSided = material.IsTwoSided;
+			item.IsMirrored = turned < 0;
+			item.CastsShadows = thing.Renderer->CastsShadows && material.Mode != MaterialMode::Transparent;
+			item.Order = uint64_t(item.Mode) << 62 | uint64_t(item.IsTwoSided) << 61 | uint64_t(item.IsMirrored) << 60 |
+						 uint64_t(mesh.Number) << 28 | part;
+			item.Box = Transformed(mesh.Parts[part].Box, thing.WorldFromLocal);
+			Order.push_back({item.Order, item.Instance});
+			Unsorted.push_back(item);
+			Places.push_back({rows[0], rows[1], rows[2], material.Index, 0, 0, 0});
+		}
+	}
+	std::ranges::sort(Order); // Not the items themselves, which are large.
+	for (const auto& [_, index] : Order)
+		Items.push_back(Unsorted[index]);
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+
+SceneRenderer::SceneRenderer(GraphicsDevice& device, AssetDatabase& assets)
+	: m_Device(device),
+	  m_Assets(assets),
+	  m_Parts(std::make_unique<Parts>(device.Nvrhi(), assets))
+{
+}
+
+SceneRenderer::~SceneRenderer()
+{
+	m_Device.Nvrhi()->waitForIdle();
+}
+
+Result<std::unique_ptr<SceneRenderer>> SceneRenderer::Create(GraphicsDevice& device, AssetDatabase& assets)
+{
+	std::unique_ptr<SceneRenderer> renderer(new SceneRenderer(device, assets));
+	if (const Result<void> created = renderer->m_Parts->Create(); !created)
+		return created.GetError();
+	return renderer;
+}
+
+std::shared_ptr<ViewBuffers> SceneRenderer::MakeBuffers() const
+{
+	return std::make_shared<ViewBuffers>();
+}
+
+Bounds SceneRenderer::BoundsOf(const RenderScene& scene)
+{
+	Bounds bounds;
+	for (const RenderThing& thing : scene.Things)
+		if (const Result<std::shared_ptr<const Mesh>> mesh = m_Assets.Load<Mesh>(thing.Renderer->Mesh))
+			if (!(*mesh)->Box.IsEmpty())
+				bounds.Add(Transformed((*mesh)->Box, thing.WorldFromLocal));
+	return bounds;
+}
+
+void SceneRenderer::Render(nvrhi::ICommandList* commands, nvrhi::IFramebuffer* target, const RenderScene& scene,
+	const RenderView& view, ViewBuffers& buffers)
+{
+	Parts& parts = *m_Parts;
+	nvrhi::IDevice* device = parts.Device;
+	const nvrhi::FramebufferInfoEx& info = target->getFramebufferInfo();
+	const uvec2 size(info.width, info.height);
+	const bool isPicture = view.Show == RenderShow::Picture;
+	const PostEffects& effects = scene.Effects;
+	m_Statistics = {};
+	if (!buffers.Resize(device, size))
+	{
+		Log::Error("Render", "The graphics card has no memory left for a picture of {} x {}", size.x, size.y);
+		return;
+	}
+	buffers.Timer.BeginPicture(device);
+
+	// --- what there is ---
+
+	parts.Assets.Begin(commands);
+	parts.Gather(scene);
+	const std::vector<DrawItem>& items = parts.Items;
+	const SkyPicture sky = parts.Assets.GetSkyPicture(scene.Background.Texture);
+	parts.Assets.GetMaterial({}); // So that there is at least one: an empty buffer cannot be bound.
+	parts.Assets.End();
+	buffers.Timer.Begin(commands, "SkyMaps");
+	parts.Sky.Update(commands, sky, scene.Background.Color);
+	buffers.Timer.End(commands);
+
+	// --- the camera ---
+
+	const Camera& lens = view.Eye.Lens;
+	const bool isOrthographic = lens.Kind == Projection::Orthographic;
+	const float aspect = static_cast<float>(size.x) / static_cast<float>(size.y);
+	const vec3 forward = view.Eye.Rotation * vec3(0, 0, -1);
+	float farthest = lens.Near + 1;
+	for (const DrawItem& item : items)
+		farthest = std::max(farthest, glm::dot(item.Box.Center() - view.Eye.Position, forward) +
+										  glm::dot(item.Box.HalfSize(), glm::abs(forward)));
+	const mat4 viewFromWorld = ViewMatrix(view.Eye), clipFromView = ProjectionMatrix(lens, aspect, farthest * 1.001f);
+	const mat4 clipFromWorld = clipFromView * viewFromWorld;
+	const Frustum seen = FrustumOf(clipFromWorld);
+
+	// --- lights and where their shadows are drawn from ---
+
+	std::vector<const RenderLight*> suns;
+	std::vector<RenderLight> lamps;
+	for (const RenderLight& light : scene.Lights)
+	{
+		const Bounds reach{light.Position - light.Range, light.Position + light.Range};
+		if (light.Kind == RenderLight::LightKind::Sun)
+			suns.push_back(&light);
+		else if (seen.Touches(reach))
+			lamps.push_back(light);
+	}
+	const auto brightness = [](const RenderLight* light)
+	{ return glm::dot(light->Color, vec3(0.2126f, 0.7152f, 0.0722f)); };
+	std::ranges::stable_sort(suns, std::greater(), brightness);
+	suns.resize(std::min<size_t>(suns.size(), Shaders::MostSuns));
+	// The nearest first: when there are too many shadows, these are missed most.
+	std::ranges::stable_sort(lamps, {},
+		[&](const RenderLight& light) { return glm::distance(light.Position, view.Eye.Position) - light.Range; });
+
+	std::vector<Shaders::LightData> lights;
+	std::vector<ShadowMap> maps(s_CascadeCount); // First the sun's.
+	int shadowedSun = -1;
+	for (const RenderLight* sun : suns)
+	{
+		if (sun->CastsShadows && shadowedSun < 0)
+		{
+			shadowedSun = static_cast<int>(lights.size());
+			std::ranges::copy(
+				FitCascades(view.Eye, aspect, sun->Direction, sun->ShadowDistance, s_SunShadowSize), maps.begin());
+		}
+		Shaders::LightData data{};
+		data.Color = sun->Color;
+		data.Direction = sun->Direction;
+		data.ShadowSoftness = sun->ShadowSoftness;
+		data.FirstShadow = -1;
+		lights.push_back(data);
+	}
+	for (const RenderLight& lamp : lamps)
+	{
+		const bool isSpot = lamp.Kind == RenderLight::LightKind::Spot;
+		Shaders::LightData data{};
+		data.Kind = isSpot ? Shaders::LightIsSpot : Shaders::LightIsPoint;
+		data.Position = lamp.Position;
+		data.InverseRangeSquared = 1 / (lamp.Range * lamp.Range);
+		data.Color = lamp.Color;
+		data.Direction = lamp.Direction;
+		data.ShadowSoftness = lamp.ShadowSoftness;
+		if (isSpot)
+		{
+			const float outer = std::cos(lamp.OuterAngle);
+			data.ConeScale = 1 / std::max(std::cos(lamp.InnerAngle) - outer, 0.001f);
+			data.ConeOffset = -outer * data.ConeScale;
+		}
+		data.FirstShadow = -1;
+		if (lamp.CastsShadows && isPicture)
+		{
+			const int sides = isSpot ? 1 : 6;
+			if (maps.size() - s_CascadeCount + static_cast<size_t>(sides) <= s_MostLampShadows)
+			{
+				data.FirstShadow = static_cast<int>(maps.size());
+				for (int side = 0; side < sides; side++)
+					maps.push_back(
+						isSpot ? SpotShadow(lamp, s_LampShadowSize) : PointShadow(lamp, side, s_LampShadowSize));
+			}
+			else
+				m_Statistics.LampsWithoutTheirShadow++;
+		}
+		lights.push_back(data);
+	}
+	const LightGrid grid =
+		MakeLightGrid(lamps, viewFromWorld, vec2(clipFromView[0][0], clipFromView[1][1]), isOrthographic);
+
+	// --- who sees what ---
+
+	std::vector<uint32_t>& drawn = parts.DrawnPlaces;
+	drawn.clear();
+	const auto collect = [&](std::span<const DrawItem* const> among, const Frustum& frustum)
+	{
+		std::vector<Batch> batches;
+		for (const DrawItem* one : among)
+		{
+			const DrawItem& item = *one;
+			if (!frustum.Touches(item.Box))
+				continue;
+			if (batches.empty() || batches.back().Item->Order != item.Order)
+				batches.push_back({&item, static_cast<uint32_t>(drawn.size()), 0});
+			batches.back().Count++;
+			drawn.push_back(item.Instance);
+		}
+		return batches;
+	};
+	std::vector<const DrawItem*>&shadowCasters = parts.ShadowCasters, &solidItems = parts.SolidItems,
+					  &nearLamp = parts.NearLamp;
+	shadowCasters.clear();
+	solidItems.clear();
+	for (const DrawItem& item : items)
+	{
+		if (item.CastsShadows)
+			shadowCasters.push_back(&item);
+		if (item.Mode != MaterialMode::Transparent)
+			solidItems.push_back(&item);
+	}
+	std::vector<std::vector<Batch>> shadowBatches(maps.size());
+	for (size_t i = 0; i < s_CascadeCount && shadowedSun >= 0 && isPicture; i++)
+		shadowBatches[i] = collect(shadowCasters, FrustumOfSun(maps[i].ClipFromWorld));
+	for (size_t lamp = 0; lamp < lamps.size(); lamp++)
+	{
+		const int first = lights[suns.size() + lamp].FirstShadow;
+		if (first < 0)
+			continue;
+		// Most things are far from most lamps, so they are not asked again for each side of a point light.
+		nearLamp.clear();
+		const vec3 center = lamps[lamp].Position;
+		const float range = lamps[lamp].Range;
+		for (const DrawItem* item : shadowCasters)
+		{
+			const vec3 away = glm::clamp(center, item->Box.Min, item->Box.Max) - center;
+			if (glm::dot(away, away) <= range * range)
+				nearLamp.push_back(item);
+		}
+		const int sides = lamps[lamp].Kind == RenderLight::LightKind::Spot ? 1 : 6;
+		for (auto i = static_cast<size_t>(first); i < static_cast<size_t>(first + sides); i++)
+			shadowBatches[i] = collect(nearLamp, FrustumOf(maps[i].ClipFromWorld));
+	}
+	const std::vector<Batch> solid = collect(solidItems, seen);
+	std::vector<Batch> transparent;
+	for (const DrawItem& item : items)
+		if (item.Mode == MaterialMode::Transparent && seen.Touches(item.Box))
+		{
+			transparent.push_back({&item, static_cast<uint32_t>(drawn.size()), 1});
+			drawn.push_back(item.Instance);
+		}
+	std::ranges::stable_sort(transparent, std::greater(),
+		[&](const Batch& batch) { return glm::dot(batch.Item->Box.Center() - view.Eye.Position, forward); });
+	m_Statistics.Parts = static_cast<uint32_t>(transparent.size());
+	for (const Batch& batch : solid)
+		m_Statistics.Parts += batch.Count;
+	m_Statistics.Lamps = static_cast<uint32_t>(lamps.size());
+	m_Statistics.LampShadowMaps = static_cast<uint32_t>(maps.size() - s_CascadeCount);
+
+	// --- to the card ---
+
+	const bool hasOcclusion = effects.Occlusion > 0 && view.Show != RenderShow::Normals && buffers.HasOcclusion();
+	Shaders::FrameConstants frame{};
+	frame.ClipFromWorld = clipFromWorld;
+	frame.WorldFromClip = glm::inverse(clipFromWorld);
+	frame.ViewFromWorld = viewFromWorld;
+	frame.CameraPosition = view.Eye.Position;
+	frame.IsOrthographic = isOrthographic ? 1 : 0;
+	frame.CameraForward = forward;
+	frame.Near = lens.Near;
+	frame.ScreenSize = vec2(size);
+	frame.PixelSize = 1.0f / vec2(size);
+	frame.ViewScale = 1.0f / vec2(clipFromView[0][0], clipFromView[1][1]);
+	frame.Far = farthest * 1.001f;
+	frame.SliceScale = grid.SliceScale;
+	frame.SliceOffset = grid.SliceOffset;
+	frame.SunCount = static_cast<uint32_t>(suns.size());
+	frame.ShadowedSun = shadowedSun;
+	frame.ShadowDistance = shadowedSun < 0 ? 1 : suns[static_cast<size_t>(shadowedSun)]->ShadowDistance;
+	const float turn = glm::radians(scene.Background.Turn);
+	frame.SkyTurnX = vec3(std::cos(turn), 0, -std::sin(turn));
+	frame.SkyTurnZ = vec3(std::sin(turn), 0, std::cos(turn));
+	frame.SkyLight = scene.Background.Intensity;
+	frame.SkyLastMip = SkyMaps::ReflectionMips - 1;
+	frame.Occlusion = hasOcclusion ? effects.Occlusion : 0;
+	frame.SunShadowTexel = 1.0f / s_SunShadowSize;
+	frame.LampShadowTexel = 1.0f / s_LampShadowSize;
+	frame.Show = static_cast<uint32_t>(view.Show);
+	commands->writeBuffer(parts.Frame, &frame, sizeof(frame));
+
+	std::vector<Shaders::ShadowView> shadowViews;
+	for (const ShadowMap& map : maps)
+		shadowViews.push_back({ToTexture(map.ClipFromWorld), map.TexelSize, 0, 0, 0});
+	std::vector<uint32_t> clusterLights = grid.Lamps;
+	for (uint32_t& lamp : clusterLights)
+		lamp += frame.SunCount;
+	parts.Instances.Write(device, commands, parts.Places.data(), parts.Places.size());
+	parts.Drawn.Write(device, commands, drawn.data(), drawn.size());
+	parts.Lights.Write(device, commands, lights.data(), lights.size());
+	parts.Clusters.Write(device, commands, grid.Cells.data(), grid.Cells.size());
+	parts.ClusterLights.Write(device, commands, clusterLights.data(), clusterLights.size());
+	parts.ShadowViews.Write(device, commands, shadowViews.data(), shadowViews.size());
+
+	// --- shadows ---
+
+	nvrhi::IBindingSet* sceneSet = parts.SceneSet.Get(device, parts.SceneLayout, parts.SceneResources(false));
+	nvrhi::IBindingSet* shadowSet = parts.ShadowSet.Get(device, parts.ShadowLayout, parts.SceneResources(true));
+	nvrhi::IBindingSet* lightingSet = nullptr;
+	const auto draw = [&](DrawPass pass, nvrhi::IFramebuffer* into, std::span<const Batch> batches,
+						  const Shaders::ShadowPush* push = nullptr)
+	{
+		const nvrhi::IGraphicsPipeline* lastPipeline = nullptr;
+		const MeshOnCard* lastMesh = nullptr;
+		for (const Batch& batch : batches)
+		{
+			const DrawItem& item = *batch.Item;
+			const bool isShaded =
+				pass == DrawPass::Surface || pass == DrawPass::Transparent || pass == DrawPass::TransparentBack;
+			nvrhi::IGraphicsPipeline* pipeline = parts.Pipeline(
+				{pass, !isShaded && item.Mode == MaterialMode::Cutout, item.IsTwoSided, item.IsMirrored}, into);
+			if (pipeline != lastPipeline || item.Mesh != lastMesh)
+			{
+				nvrhi::GraphicsState state;
+				state.setPipeline(pipeline).setFramebuffer(into);
+				state.addBindingSet(push ? shadowSet : sceneSet).addBindingSet(parts.Assets.Textures());
+				if (isShaded)
+					state.addBindingSet(lightingSet);
+				state.addVertexBuffer(nvrhi::VertexBufferBinding().setBuffer(item.Mesh->Positions).setSlot(0));
+				if (!push || item.Mode == MaterialMode::Cutout)
+					state.addVertexBuffer(nvrhi::VertexBufferBinding().setBuffer(item.Mesh->Attributes).setSlot(1));
+				state.setIndexBuffer(
+					nvrhi::IndexBufferBinding().setBuffer(item.Mesh->Indices).setFormat(Format::R32_UINT));
+				state.viewport.addViewportAndScissorRect(into->getFramebufferInfo().getViewport());
+				commands->setGraphicsState(state);
+				if (push)
+					commands->setPushConstants(push, sizeof(*push));
+				lastPipeline = pipeline;
+				lastMesh = item.Mesh;
+			}
+			const MeshPart& part = item.Mesh->Parts[item.Part];
+			commands->drawIndexed(nvrhi::DrawArguments()
+					.setVertexCount(part.IndexCount)
+					.setInstanceCount(batch.Count)
+					.setStartIndexLocation(part.FirstIndex)
+					.setStartInstanceLocation(batch.First));
+			m_Statistics.DrawCalls++;
+			m_Statistics.Triangles += uint64_t(part.IndexCount) / 3 * batch.Count;
+		}
+	};
+	const auto lampMaps = static_cast<uint32_t>(maps.size() - s_CascadeCount);
+	if (lampMaps > parts.LampTargets.size())
+		parts.MakeShadowMaps(parts.LampShadows, parts.LampTargets, s_LampShadowSize,
+			std::min((lampMaps + 5) / 6 * 6, s_MostLampShadows));
+	const auto drawShadows = [&](size_t map)
+	{
+		const bool isSun = map < s_CascadeCount;
+		const auto slice = static_cast<uint32_t>(isSun ? map : map - s_CascadeCount);
+		nvrhi::IFramebuffer* into = (isSun ? parts.SunTargets : parts.LampTargets)[slice];
+		commands->clearDepthStencilTexture(
+			isSun ? parts.SunShadows : parts.LampShadows, TextureSubresourceSet(0, 1, slice, 1), true, 1, false, 0);
+		const Shaders::ShadowPush push{maps[map].ClipFromWorld};
+		draw(isSun ? DrawPass::SunShadow : DrawPass::LampShadow, into, shadowBatches[map], &push);
+	};
+	buffers.Timer.Begin(commands, "SunShadows");
+	for (size_t map = 0; map < s_CascadeCount && shadowedSun >= 0 && isPicture; map++)
+		drawShadows(map);
+	buffers.Timer.End(commands);
+	buffers.Timer.Begin(commands, "LampShadows");
+	for (size_t map = s_CascadeCount; map < maps.size(); map++)
+		drawShadows(map);
+	buffers.Timer.End(commands);
+
+	// --- depth, normals and occlusion ---
+
+	buffers.Timer.Begin(commands, "Prepass");
+	commands->clearDepthStencilTexture(buffers.Depth, nvrhi::AllSubresources, true, 0, false, 0);
+	commands->clearTextureFloat(buffers.Normals, nvrhi::AllSubresources, nvrhi::Color(0));
+	draw(DrawPass::Prepass, buffers.PrepassTarget, solid);
+	buffers.Timer.End(commands);
+
+	const uint32_t groupsX = GroupsOf8(size.x), groupsY = GroupsOf8(size.y);
+	if (hasOcclusion)
+	{
+		buffers.Timer.Begin(commands, "Occlusion");
+		const auto constants = BindingSetItem::ConstantBuffer(0, parts.Frame);
+		const auto pushed = BindingSetItem::PushConstants(1, sizeof(Shaders::OcclusionPush));
+		Shaders::OcclusionPush push{effects.OcclusionRadius, 0, 0, 0};
+		parts.MakeDistances.Run(commands,
+			buffers.MakeDistances.Get(
+				parts.MakeDistances, nvrhi::BindingSetDesc()
+										 .addItem(constants)
+										 .addItem(BindingSetItem::Texture_SRV(0, buffers.Depth))
+										 .addItem(Mip(BindingSetItem::Texture_UAV(0, buffers.Distances), 0))),
+			groupsX, groupsY);
+		for (uint32_t mip = 1; mip < s_OcclusionMips; mip++)
+		{
+			push.Mip = mip;
+			parts.ShrinkDistances.Run(commands,
+				buffers.ShrinkDistances[mip].Get(
+					parts.ShrinkDistances, nvrhi::BindingSetDesc()
+											   .addItem(pushed)
+											   .addItem(Mip(BindingSetItem::Texture_SRV(2, buffers.Distances), mip - 1))
+											   .addItem(Mip(BindingSetItem::Texture_UAV(0, buffers.Distances), mip))),
+				push, GroupsOf8(size.x >> mip), GroupsOf8(size.y >> mip));
+		}
+		parts.ComputeOcclusion.Run(commands,
+			buffers.ComputeOcclusion.Get(
+				parts.ComputeOcclusion, nvrhi::BindingSetDesc()
+											.addItem(constants)
+											.addItem(pushed)
+											.addItem(BindingSetItem::Texture_SRV(1, buffers.Normals))
+											.addItem(BindingSetItem::Texture_SRV(2, buffers.Distances))
+											.addItem(BindingSetItem::Texture_UAV(1, buffers.NoisyOcclusion))),
+			push, groupsX, groupsY);
+		parts.BlurOcclusion.Run(commands,
+			buffers.BlurOcclusion.Get(
+				parts.BlurOcclusion, nvrhi::BindingSetDesc()
+										 .addItem(constants)
+										 .addItem(BindingSetItem::Texture_SRV(1, buffers.Normals))
+										 .addItem(BindingSetItem::Texture_SRV(2, buffers.Distances))
+										 .addItem(BindingSetItem::Texture_SRV(3, buffers.NoisyOcclusion))
+										 .addItem(BindingSetItem::Texture_UAV(1, buffers.Occlusion))),
+			groupsX, groupsY);
+		buffers.Timer.End(commands);
+	}
+
+	// --- light ---
+
+	const bool isAutomatic = effects.AutoExposure && isPicture;
+	Shaders::ExposurePush exposure{};
+	exposure.Compensation = isPicture ? std::exp2(effects.Exposure) : 1;
+	exposure.Darkest = std::exp2(effects.DarkestExposure);
+	exposure.Brightest = std::exp2(effects.BrightestExposure);
+	exposure.Adaptation = buffers.IsNew ? 1 : 1 - std::exp(-view.Seconds * effects.AdaptationSpeed);
+	exposure.IsAutomatic = isAutomatic ? 1 : 0;
+	exposure.Size = size;
+	const auto exposurePushed = BindingSetItem::PushConstants(0, sizeof(exposure));
+	const auto exposureOut = BindingSetItem::StructuredBuffer_UAV(0, buffers.Exposure);
+	const auto countsOut = BindingSetItem::StructuredBuffer_UAV(1, buffers.Counts);
+	if (buffers.IsNew)
+	{
+		const Shaders::ExposureState first{1, 1};
+		commands->writeBuffer(buffers.Exposure, &first, sizeof(first));
+	}
+	parts.BeginExposure.Run(commands,
+		buffers.BeginExposure.Get(parts.BeginExposure,
+			nvrhi::BindingSetDesc().addItem(exposurePushed).addItem(exposureOut).addItem(countsOut)),
+		exposure, 1);
+
+	lightingSet = buffers.Lighting.Get(device, parts.LightingLayout,
+		nvrhi::BindingSetDesc()
+			.addItem(BindingSetItem::StructuredBuffer_SRV(3, parts.Lights.Get()))
+			.addItem(BindingSetItem::StructuredBuffer_SRV(4, parts.Clusters.Get()))
+			.addItem(BindingSetItem::StructuredBuffer_SRV(5, parts.ClusterLights.Get()))
+			.addItem(BindingSetItem::StructuredBuffer_SRV(6, parts.ShadowViews.Get()))
+			.addItem(BindingSetItem::Texture_SRV(7, parts.SunShadows))
+			.addItem(BindingSetItem::Texture_SRV(
+				8, parts.LampShadows, Format::UNKNOWN, nvrhi::AllSubresources, nvrhi::TextureDimension::Texture2DArray))
+			.addItem(BindingSetItem::Texture_SRV(9, buffers.Occlusion))
+			.addItem(BindingSetItem::Texture_SRV(10, parts.Sky.Reflection()))
+			.addItem(BindingSetItem::Texture_SRV(11, parts.Sky.Diffuse()))
+			.addItem(BindingSetItem::Texture_SRV(12, parts.Sky.Table()))
+			.addItem(BindingSetItem::StructuredBuffer_SRV(13, buffers.Exposure))
+			.addItem(BindingSetItem::Texture_SRV(14, parts.Sky.Picture()))
+			.addItem(BindingSetItem::Sampler(18, parts.Compare))
+			.addItem(BindingSetItem::Sampler(19, parts.Smooth)));
+	buffers.Timer.Begin(commands, "Surfaces");
+	commands->clearTextureFloat(buffers.Light, nvrhi::AllSubresources, nvrhi::Color(0, 0, 0, 1));
+	draw(DrawPass::Surface, buffers.SurfaceTarget, solid);
+	buffers.Timer.End(commands);
+	if (isPicture && scene.Background.IsVisible)
+	{
+		buffers.Timer.Begin(commands, "Sky");
+		nvrhi::GraphicsState state;
+		state.setPipeline(parts.Pipeline({DrawPass::Background, false, false, false}, buffers.SurfaceTarget));
+		state.setFramebuffer(buffers.SurfaceTarget);
+		state.addBindingSet(sceneSet).addBindingSet(parts.Assets.Textures()).addBindingSet(lightingSet);
+		state.viewport.addViewportAndScissorRect(buffers.SurfaceTarget->getFramebufferInfo().getViewport());
+		commands->setGraphicsState(state);
+		commands->draw(nvrhi::DrawArguments().setVertexCount(3));
+		buffers.Timer.End(commands);
+	}
+	if (isPicture)
+	{
+		buffers.Timer.Begin(commands, "Transparent");
+		for (const Batch& batch : transparent)
+		{
+			if (batch.Item->IsTwoSided)
+				draw(DrawPass::TransparentBack, buffers.SurfaceTarget, {&batch, 1});
+			draw(DrawPass::Transparent, buffers.SurfaceTarget, {&batch, 1});
+		}
+		buffers.Timer.End(commands);
+	}
+
+	// --- from light to a picture ---
+
+	if (isAutomatic)
+	{
+		buffers.Timer.Begin(commands, "Exposure");
+		parts.CountLight.Run(commands,
+			buffers.CountLight.Get(parts.CountLight, nvrhi::BindingSetDesc()
+														 .addItem(exposurePushed)
+														 .addItem(BindingSetItem::Texture_SRV(0, buffers.Light))
+														 .addItem(exposureOut)
+														 .addItem(countsOut)),
+			exposure, groupsX, groupsY);
+		parts.ChooseExposure.Run(commands,
+			buffers.ChooseExposure.Get(parts.ChooseExposure,
+				nvrhi::BindingSetDesc().addItem(exposurePushed).addItem(exposureOut).addItem(countsOut)),
+			exposure, 1);
+		buffers.Timer.End(commands);
+	}
+	buffers.IsNew = false;
+
+	const bool hasBloom = effects.Bloom > 0 && isPicture;
+	const auto smooth = BindingSetItem::Sampler(0, parts.Smooth);
+	if (hasBloom)
+	{
+		buffers.Timer.Begin(commands, "Bloom");
+		const auto pushed = BindingSetItem::PushConstants(0, sizeof(Shaders::BloomPush));
+		const uvec2 half = glm::max(size / 2u, uvec2(1));
+		const auto sizeOf = [&](uint32_t mip) { return glm::max(half >> mip, uvec2(1)); };
+		const uint32_t last = buffers.BloomMips - 1;
+		for (uint32_t mip = 0; mip <= last; mip++)
+		{
+			const uvec2 from = mip == 0 ? size : sizeOf(mip - 1), to = sizeOf(mip);
+			const Shaders::BloomPush push{1.0f / vec2(from), to, mip == 0 ? 1u : 0u, 0, 0, 0};
+			parts.BloomDown.Run(commands,
+				buffers.BloomDownSets[mip].Get(parts.BloomDown,
+					nvrhi::BindingSetDesc()
+						.addItem(pushed)
+						.addItem(mip == 0 ? BindingSetItem::Texture_SRV(0, buffers.Light)
+										  : Mip(BindingSetItem::Texture_SRV(0, buffers.BloomDown), mip - 1))
+						.addItem(smooth)
+						// The smallest is where the way back up begins.
+						.addItem(Mip(
+							BindingSetItem::Texture_UAV(0, mip == last ? buffers.BloomUp : buffers.BloomDown), mip))),
+				push, GroupsOf8(to.x), GroupsOf8(to.y));
+		}
+		for (uint32_t mip = last; mip-- > 0;)
+		{
+			const uvec2 from = sizeOf(mip + 1), to = sizeOf(mip);
+			const Shaders::BloomPush push{1.0f / vec2(from), to, 0, s_BloomSpread, 0, 0};
+			parts.BloomUp.Run(commands,
+				buffers.BloomUpSets[mip].Get(
+					parts.BloomUp, nvrhi::BindingSetDesc()
+									   .addItem(pushed)
+									   .addItem(Mip(BindingSetItem::Texture_SRV(0, buffers.BloomUp), mip + 1))
+									   .addItem(Mip(BindingSetItem::Texture_SRV(1, buffers.BloomDown), mip))
+									   .addItem(smooth)
+									   .addItem(Mip(BindingSetItem::Texture_UAV(0, buffers.BloomUp), mip))),
+				push, GroupsOf8(to.x), GroupsOf8(to.y));
+		}
+		buffers.Timer.End(commands);
+	}
+
+	buffers.Timer.Begin(commands, "Finish");
+	Shaders::FinishPush finish{};
+	finish.PixelSize = frame.PixelSize;
+	finish.Bloom = hasBloom ? effects.Bloom : 0;
+	finish.Tone = static_cast<uint32_t>(isPicture ? effects.Tone : Tonemapper::None);
+	finish.IsTargetSrgb = nvrhi::getFormatInfo(info.colorFormats[0]).isSRGB ? 1 : 0;
+	finish.Dither = view.Dither ? 1 : 0;
+	const auto finishPushed = BindingSetItem::PushConstants(0, sizeof(finish));
+	parts.Tone.Run(commands,
+		buffers.Tone.Get(parts.Tone, nvrhi::BindingSetDesc()
+										 .addItem(finishPushed)
+										 .addItem(BindingSetItem::Texture_SRV(0, buffers.Light))
+										 .addItem(Mip(BindingSetItem::Texture_SRV(1, buffers.BloomUp), 0))
+										 .addItem(BindingSetItem::StructuredBuffer_SRV(2, buffers.Exposure))
+										 .addItem(smooth)),
+		buffers.TonedTarget, finish);
+	const nvrhi::BindingSetDesc last = nvrhi::BindingSetDesc()
+										   .addItem(finishPushed)
+										   .addItem(BindingSetItem::Texture_SRV(0, buffers.Toned))
+										   .addItem(smooth);
+	if (effects.AntiAliasing && isPicture)
+		parts.SmoothEdges.Run(commands, buffers.SmoothEdges.Get(parts.SmoothEdges, last), target, finish);
+	else
+		parts.Copy.Run(commands, buffers.Copy.Get(parts.Copy, last), target, finish);
+	buffers.Timer.End(commands);
+	m_Statistics.Passes = buffers.Timer.Passes();
+}
+
+Result<Image> SceneRenderer::Picture(const RenderScene& scene, const RenderCamera& eye, uvec2 size, RenderShow show)
+{
+	nvrhi::IDevice* device = m_Device.Nvrhi();
+	const nvrhi::TextureHandle picture = device->createTexture(nvrhi::TextureDesc()
+			.setDebugName("Picture")
+			.setWidth(size.x)
+			.setHeight(size.y)
+			.setFormat(Format::RGBA8_UNORM)
+			.setIsRenderTarget(true)
+			.enableAutomaticStateTracking(ResourceStates::RenderTarget));
+	const std::shared_ptr<ViewBuffers> buffers = MakeBuffers();
+	if (!picture || !buffers->Resize(device, size))
+		return Error{std::format("the graphics card has no memory left for a picture of {} x {}", size.x, size.y)};
+	const nvrhi::FramebufferHandle target =
+		device->createFramebuffer(nvrhi::FramebufferDesc().addColorAttachment(picture));
+	const RenderView view{.Eye = eye, .Show = show, .Dither = false};
+	// How bright a scene is only shows once it was drawn; and how exactly depends on that as well.
+	const int rounds = scene.Effects.AutoExposure ? 3 : 1;
+	for (int i = 0; i < rounds; i++)
+	{
+		const nvrhi::CommandListHandle commands = device->createCommandList();
+		commands->open();
+		Render(commands, target, scene, view, *buffers);
+		commands->close();
+		device->executeCommandList(commands);
+	}
+	Result<Image> image = m_Device.ReadBack(picture);
+	device->runGarbageCollection();
+	return image;
+}
+
+} // namespace Engine

@@ -1,0 +1,109 @@
+#pragma once
+// Meshes, materials and textures on the graphics card. They get there when something that is drawn needs them, and
+// again when their file changed. What cannot be loaded is said once in the log and drawn so that nobody overlooks it:
+// checkered in magenta.
+#include "Engine/Assets/AssetDatabase.h"
+#include "Engine/Assets/Material.h"
+#include "Engine/Assets/Mesh.h"
+#include "Engine/Assets/Texture.h"
+#include "Engine/Render/Mips.h"
+#include "Engine/Render/Passes.h"
+#include "Engine/Render/Shaders/SharedTypes.hlsli"
+
+#include <unordered_map>
+#include <unordered_set>
+
+namespace Engine
+{
+
+inline constexpr uint32_t s_VertexAttributesSize = 36; // All of a vertex but its position.
+
+struct MeshOnCard
+{
+	uint32_t Number = 0; // For sorting: the same in every run.
+	uint32_t Version = 0;
+	nvrhi::BufferHandle Positions, Attributes, Indices;
+	std::vector<MeshPart> Parts;
+	Bounds Box;
+};
+
+struct MaterialOnCard
+{
+	uint32_t Index = 0; // In the buffer of materials.
+	MaterialMode Mode = MaterialMode::Opaque;
+	bool IsTwoSided = false;
+};
+
+struct SkyPicture
+{
+	nvrhi::TextureHandle Picture; // Null: there is none.
+	bool IsMissing = false;       // One is asked for, but cannot be loaded.
+};
+
+class RenderAssets
+{
+public:
+	RenderAssets(nvrhi::IDevice* device, AssetDatabase& assets);
+
+	// Between these two anything may be asked for; `commands` takes it to the card.
+	void Begin(nvrhi::ICommandList* commands);
+	void End();
+
+	const MeshOnCard& GetMesh(AssetId id);
+	MaterialOnCard GetMaterial(AssetId id); // No id: the engine's grey one.
+	SkyPicture GetSkyPicture(AssetId id);
+
+	nvrhi::IBuffer* Materials() const { return m_Materials.Get(); }
+	nvrhi::IBindingLayout* TextureLayout() const { return m_TextureLayout; }
+	nvrhi::IDescriptorTable* Textures() const { return m_Table; }
+	const std::vector<nvrhi::SamplerHandle>& Samplers() const { return m_Samplers; }
+
+private:
+	struct TextureKey
+	{
+		AssetId Id;
+		TextureUse Use;
+		bool operator==(const TextureKey&) const = default;
+	};
+	struct HashKey
+	{
+		size_t operator()(const TextureKey& key) const { return key.Id.Value * 4 + static_cast<size_t>(key.Use); }
+	};
+	struct TextureOnCard
+	{
+		nvrhi::TextureHandle Texture;
+		uint32_t Place = 0; // In the table.
+		uint32_t Sampler = 0;
+		uint32_t Version = 0;
+	};
+
+	void Complain(AssetId id, const Error& error);
+	void DropWhatChanged();
+	MeshOnCard Upload(const Mesh& mesh);
+	uint32_t GetTexture(AssetId id, TextureUse use, bool& hasFailed);
+	nvrhi::TextureHandle Upload(const Texture& texture, TextureUse use, const std::string& name);
+	uint32_t AddMaterial(const Material& material);
+
+	nvrhi::IDevice* m_Device;
+	AssetDatabase& m_Assets;
+	nvrhi::ICommandList* m_Commands = nullptr;
+	uint64_t m_Revision = 0;
+
+	std::unordered_map<AssetId, MeshOnCard> m_Meshes;
+	uint32_t m_MeshCount = 0;
+	std::unordered_map<TextureKey, TextureOnCard, HashKey> m_TexturesOnCard;
+	std::unordered_map<AssetId, MaterialOnCard> m_MaterialsOnCard;
+	std::unordered_map<AssetId, std::pair<SkyPicture, uint32_t>> m_SkyPictures; // With their versions.
+	std::vector<Shaders::MaterialData> m_MaterialData;
+	GrowingBuffer m_Materials{"Materials", sizeof(Shaders::MaterialData)};
+	bool m_MaterialsChanged = false;
+	std::unordered_set<AssetId> m_Complained;
+
+	nvrhi::BindingLayoutHandle m_TextureLayout;
+	nvrhi::DescriptorTableHandle m_Table;
+	std::vector<uint32_t> m_FreePlaces;
+	uint32_t m_NextPlace = 0;
+	std::vector<nvrhi::SamplerHandle> m_Samplers;
+};
+
+} // namespace Engine

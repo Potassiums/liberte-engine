@@ -1,6 +1,6 @@
 # Third-party code
 
-Everything here is fetched by `cmake/Dependencies.cmake`, pinned to a commit and a checksum. Nothing of it is in this
+The libraries are fetched by `cmake/Dependencies.cmake`, pinned to a commit and a checksum. None of them is in this
 repository.
 
 | Library | Version | Commit or file | Licence | In a game? | For |
@@ -13,6 +13,13 @@ repository.
 | [stb_image](https://github.com/nothings/stb) | 2.34 | `21866938dc82` | public domain or MIT | yes | Reading JPEG |
 | [doctest](https://github.com/doctest/doctest) | 2.5.3 | `2d0a9359a60c` | MIT | no | Tests |
 | [DirectXShaderCompiler](https://github.com/microsoft/DirectXShaderCompiler) | 1.10.2611 | `dxc_2026_11_26.zip`, `linux_dxc_2026_11_25.x86_x64.tar.gz` | University of Illinois (LLVM), parts MIT, `dxil.dll` under Microsoft's terms | no | HLSL to SPIR-V while building |
+
+In this repository, for the tests only (`tests/Assets/Skies`), as they were downloaded, 1024 x 512:
+
+| Picture | By | From | Licence |
+|---|---|---|---|
+| `kloofendal_48d_partly_cloudy_puresky.hdr` | Greg Zaal, sky by Jarod Guest | [Poly Haven](https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky) | CC0 |
+| `studio_small_09.hdr` | Sergej Majboroda | [Poly Haven](https://polyhaven.com/a/studio_small_09) | CC0 |
 
 Only for developers, by `tools/BuildValidationLayers.cmake`, never shipped:
 

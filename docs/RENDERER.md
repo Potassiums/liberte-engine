@@ -1,0 +1,93 @@
+# The renderer
+
+`SceneRenderer` draws a world: `GatherScene` reads its components into a `RenderScene`, a list of plain values, and `Render`
+turns that into a picture. It keeps nothing about entities, so one renderer draws the edited scene, a running game or
+something a tool put together. What has to live from one picture to the next (exposure, sizes, timers) is in `ViewBuffers`,
+one for each viewport.
+
+## Steps
+
+| | Step | Where | What it does |
+|---|---|---|---|
+| 1 | Assets | `RenderAssets` | Takes meshes, materials and textures to the card when something first needs them, and again when their file changed. What cannot be loaded is checkered in magenta and said once in the log |
+| 2 | Sky maps | `SkyMaps`, `SkyMaps.hlsl` | Only when the sky is another one: a cube, six blurred ones for rough reflections, one for matt surfaces |
+| 3 | Shadow maps | `Cascades`, `Depth.hlsl` | Four for the brightest sun that casts shadows, 2048 pixels a side; one for each spot light, six for each point light, 1024 pixels a side |
+| 4 | Depth and normals | `Depth.hlsl` | Everything solid, so that step 6 colours each pixel once |
+| 5 | Ambient occlusion | `Occlusion.hlsl` | GTAO in three planes with six steps, then a blur of 4 x 4 pixels that stops at edges |
+| 6 | Surfaces | `Surface.hlsl`, `Lighting.hlsli` | All light at once. The view is cut into 16 x 9 x 24 cells (`LightGrid`), and a pixel asks only the lamps of its own |
+| 7 | Sky, transparent things | `Surface.hlsl` | Transparent parts from far to near |
+| 8 | Exposure | `Exposure.hlsl` | Only with `AutoExposure`: counts how many pixels are how bright, and adapts |
+| 9 | Bloom | `Bloom.hlsl` | Smaller and smaller pictures, put together again from the smallest up |
+| 10 | Finish | `Finish.hlsl` | Tone curve, then FXAA, then noise of half a step against banding |
+
+Light is multiplied with the exposure as soon as it is computed (step 6), so that a sun of 100,000 lux fits into 16-bit
+floats as well as a candle does.
+
+## Light
+
+As in glTF: a sun in lux, lamps in candela, one unit is one metre. A white surface that a sun of 3.14 lux hits straight on is
+exactly as bright as white on a screen, at an exposure of 0. Each step of `Exposure` doubles that. A test computes a few of
+these by hand and compares.
+
+- Surfaces: metallic-roughness with GGX. Light that bounces between microfacets more than once is not lost: a white surface
+  in a white world disappears, whatever its roughness (the "white furnace", which is a test).
+- A lamp fades to nothing at its `Range`. glTF lamps without one get the distance where 0.005 lux are left.
+- Shadows are blurred by `ShadowSoftness` metres, everywhere the same, by 32 comparisons, up to 8 texels of the map. The
+  cascades move in whole texels and keep their size when the camera turns, so that edges stand still.
+- The sky lights by its picture (`.hdr`, twice as wide as high) or by one colour. Its middle is ahead, along -Z.
+
+## Limits
+
+| | |
+|---|---|
+| Suns | 4, one of them with shadows |
+| Shadow maps for lamps | 24, the nearest lamps first. The rest shine through walls, and `LampsWithoutTheirShadow` counts them |
+| Textures at once | 16,384 |
+| Transparent things | throw no shadows and get no ambient occlusion; they are sorted by their middle, so two that pass through each other are drawn wrong |
+| Shadows | are drawn anew for each picture, also those of lamps that never move |
+| Objects | the processor's time grows with their number, see below. Culling and drawing by the card are for the finish (milestone 12) |
+
+Not there: decals, fog, depth of field, motion blur, reflections of what is in the scene. The atmosphere is milestone 3B,
+global illumination 9, ray tracing 10 (`DECISIONS.md`, 12).
+
+## Tests
+
+`RenderTests` draws without a window, with Vulkan's validation layers, and fails on a single message of theirs.
+
+- *Worked out*: what can be computed is, and no picture is needed: the furnace, light units, exposure, the order of
+  transparent things, that the same scene gives the same picture twice, that odd sizes and numbers that are none do no harm.
+- *Looked at*: `tests/References`, compared pixel by pixel. They are from a GeForce RTX 5070. Cards filter textures seen at a
+  flat angle differently, so on others pictures with textures may differ in 5 % of their pixels (`Stage::WithTextures`).
+
+`tests/Assets/Showcase` has every feature of a glTF material and light once. `tools/MakeShowcase.py` makes it.
+
+## Speed
+
+A build for release, with nothing else running:
+
+```
+cd build/windows/bin/Release
+TestStarter RenderTests --test-case="*1920*" --no-skip
+```
+
+It draws 1920 x 1080 while the camera moves. On 23 December 2026, on a GeForce RTX 5070 and a Ryzen 7 7800X3D:
+
+| Scene | Parts in the picture | A picture | 99 of 100 within | Processor | Card |
+|---|---|---|---|---|---|
+| Showcase | 16 | 1.2 ms | 2.3 ms | | 1.2 ms |
+| A hundred of them: 3.6 million triangles, 314 lamps, 24 of their shadow maps | 1,093 | 1.6 ms | 3.3 ms | 1.1 ms | 1.5 ms |
+| With 20,000 boxes more | 11,393 | 7.7 ms | 11.8 ms | 7.6 ms | 2.3 ms |
+
+60 pictures a second leave 16.7 ms for each. While other programs kept the processor busy, the last scene took 9 to 10 ms.
+
+## How to add
+
+- **To a material**: a field in `Material` with its line in `Describe`, one in `MaterialData` (`SharedTypes.hlsli`, which C++
+  and HLSL both read), `RenderAssets::AddMaterial`, and `GetSurface` in `Surface.hlsl`. If glTF has it:
+  `GltfFile::ReadMaterial` and the showcase.
+- **A step**: a shader with a line `AddShader` in `engine/CMakeLists.txt`, a `ComputePass` or `ScreenPass`, and its place in
+  `SceneRenderer::Render` between `Timer.Begin` and `Timer.End`, so that it shows up in the measurement.
+- **A kind of light**: a component, `GatherScene`, `LightFrom` in `Lighting.hlsli`, and `Cascades` if it casts shadows.
+
+NVRHI's rules that are easy to miss: register numbers are used once in a whole pipeline, whatever their space; push constants
+are set again after every `setGraphicsState`; the order of an input layout is the order of locations in the vertex shader.
