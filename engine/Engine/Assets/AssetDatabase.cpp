@@ -135,7 +135,11 @@ static uint64_t HashFile(const std::filesystem::path& path)
 std::vector<Error> AssetDatabase::Open(const std::filesystem::path& folder)
 {
 	Close();
-	m_Folder = folder;
+	// FindInside answers with whole paths, which are compared with this one.
+	std::error_code code;
+	m_Folder = std::filesystem::weakly_canonical(folder, code);
+	if (code)
+		m_Folder = folder;
 	return Refresh();
 }
 

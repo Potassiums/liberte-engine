@@ -55,7 +55,7 @@ std::string FirstOf(const std::vector<Error>& problems, const ProjectFolder& pro
 	if (problems.empty())
 		return "none";
 	std::string text = problems[0].Describe();
-	const std::string folder = PathToUtf8(project.Folder.Path()) + "/";
+	const std::string folder = PathToUtf8(project.Assets.Folder()) + "/";
 	if (const size_t at = text.find(folder); at != std::string::npos)
 		text.erase(at, folder.size());
 	return text;
@@ -200,6 +200,23 @@ TEST_CASE("Nothing is put where it would not be looked for")
 	CHECK_EQ(project.IdOf("Wall.png"), id);
 	CHECK_FALSE(project.Assets.Create("A/.B/New.material", AnyValue(TypeOf<Material>())).IsOk());
 	CHECK_FALSE(std::filesystem::exists(project.At("A")));
+}
+
+TEST_CASE("It does not matter how the path of the folder is spelled")
+{
+	// Another path to the same folder, as with links and the short names of Windows (C:/Users/RUNNER~1).
+	ProjectFolder project;
+	std::filesystem::create_directories(project.At("Game/Sub"));
+	project.Picture("Game/Red.png", 255);
+	if (!std::filesystem::exists(project.At("GAME"))) // Where it is another name.
+		std::filesystem::create_directory_symlink(project.At("Game"), project.At("GAME"));
+	CHECK(project.Assets.Open(project.At("GAME")).empty());
+	CHECK(project.IdOf("Red.png"));
+	const Result<AssetId> made = project.Assets.Create("Paint/New.material", AnyValue(TypeOf<Material>()));
+	REQUIRE_MESSAGE(made.IsOk(), made.GetError().Describe());
+	CHECK_EQ(project.IdOf("Paint/New.material"), *made);
+	CHECK(project.Assets.Move(*made, "Sub/Old.material").IsOk());
+	CHECK_EQ(project.IdOf("Sub/Old.material"), *made);
 }
 
 TEST_CASE("What is wrong with an asset is said, and nothing of it is thrown away")
