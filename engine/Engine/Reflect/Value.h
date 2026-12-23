@@ -3,6 +3,7 @@
 #include "Engine/Reflect/Type.h"
 
 #include <memory>
+#include <new>
 
 namespace Engine
 {

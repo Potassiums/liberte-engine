@@ -1,0 +1,93 @@
+#pragma once
+// Named actions: a game asks for "Jump" and "Move", and the project's input map says which keys, buttons and sticks
+// mean that.
+#include "Engine/Input/InputEvent.h"
+
+#include <array>
+#include <map>
+#include <string>
+#include <vector>
+
+namespace Engine
+{
+
+enum class ActionKind : uint8_t
+{
+	Button, // Down or not.
+	Axis,   // A number, from -1 to 1 unless a motion is bound to it.
+	Vector, // Two numbers, together no longer than 1 unless a motion is bound to it.
+};
+void Describe(EnumBuilder<ActionKind>& type);
+
+enum class ActionPart : uint8_t
+{
+	X,
+	Y,
+};
+void Describe(EnumBuilder<ActionPart>& type);
+
+struct InputBinding
+{
+	InputControl Control = InputControl::Space;
+	float Scale = 1;                 // -1 turns it around.
+	ActionPart Part = ActionPart::X; // Of a vector: which of the two it is added to.
+};
+void Describe(StructBuilder<InputBinding>& type);
+
+struct InputAction
+{
+	std::string Name;
+	ActionKind Kind = ActionKind::Button;
+	float DeadZone = 0.15f; // Sticks never rest exactly at 0.
+	std::vector<InputBinding> Bindings;
+};
+void Describe(StructBuilder<InputAction>& type);
+
+struct InputMap
+{
+	std::vector<InputAction> Actions;
+};
+void Describe(StructBuilder<InputMap>& type);
+
+struct ActionState
+{
+	vec2 Value{0.0f};    // A button and an axis have only the x.
+	bool IsDown = false; // Its value is at least half.
+	// Since the last step. Both are true for a tap that began and ended in between; IsDown is false then.
+	bool WasPressed = false;
+	bool WasReleased = false;
+};
+
+// Turns events into the state of the actions, step by step. The game's fixed steps and the frames on the screen don't
+// come in time with each other, so each has a reader of its own and gets every event: a key pressed between two fixed
+// steps is seen by exactly one of them.
+class InputReader
+{
+public:
+	// What is held stays held.
+	void SetMap(InputMap map);
+	void Push(const InputEvent& event);
+	// What came in since the last call becomes what the functions below say.
+	void Step();
+
+	// Null when the map has no such action.
+	const ActionState* Find(std::string_view action) const;
+	const InputMap& Map() const { return m_Map; }
+	float ValueOf(InputControl control) const { return m_Shown[static_cast<size_t>(control)]; }
+	vec2 Pointer() const { return m_Pointer; }
+
+private:
+	using Values = std::array<float, s_InputControlCount>;
+	static vec2 Evaluate(const InputAction& action, const Values& values);
+	void Update(size_t action);
+
+	InputMap m_Map;
+	Values m_Now{};   // With every event so far.
+	Values m_Shown{}; // As of the last step.
+	vec2 m_Pointer{0.0f};
+	std::vector<ActionState> m_Next;   // Being put together, for each action of the map.
+	std::vector<ActionState> m_States; // As of the last step.
+	std::array<std::vector<uint32_t>, s_InputControlCount> m_ActionsOf; // Those a control is bound to.
+};
+
+} // namespace Engine

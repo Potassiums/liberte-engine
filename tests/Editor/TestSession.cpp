@@ -141,7 +141,8 @@ TEST_CASE_FIXTURE(Fixture, "Any sequence of edits can be taken back and done aga
 		const Json several = Json::MakeArray({any(), any()});
 		const Json index = static_cast<int>(random() % 5) - 1;
 		Result<Json> result = Error{};
-		switch (all.size() < 5 ? 0 : random() % 8)
+		// Copying makes the scene grow quickly; above 30 entities something is deleted instead.
+		switch (all.size() < 5 ? 0 : all.size() > 30 ? 3 : random() % 8)
 		{
 		case 0:
 			result = Editor->Run("Entity.Create",

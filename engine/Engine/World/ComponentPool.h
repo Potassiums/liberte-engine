@@ -10,6 +10,7 @@
 #include <entt/entity/sparse_set.hpp>
 
 #include <memory>
+#include <new>
 
 namespace Engine
 {

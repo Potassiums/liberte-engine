@@ -94,3 +94,36 @@ but it lacks things the user approved one by one: the 3D cursor as a pivot, eigh
 snapping to vertices, edges, faces and volumes, constraint to several objects each along its own axes, right-angle snapping
 to edges, and the look. The user is asked to strike it from the table (`STATUS.md`); until they say otherwise it stays out, and
 nothing they approved is replaced.
+
+## The core
+
+**14. A type is described by one function beside it** (`Reflect/Type.h`): names, limits, units, notes, version. JSON, checks,
+paths such as `Keys[2].Time`, storage in a world, and later inspector, Lua and automation all walk that description.
+Commands and the input map use the same, so there is one way to describe data. Rejected: macros around the struct, a code
+generator (another tool in the build), EnTT's own reflection (its types would show everywhere, and in every plugin).
+
+**15. Components are stored by their description, in one kind of pool.** EnTT gives out the entity handles and keeps the sparse
+sets; the components lie beside them in pages. EnTT's typed storage would need each type at compile time, and a plugin's types
+are not known then: there would be two kinds of storage and two paths through everything.
+
+**16. A component is read as a whole or kept as a whole.** One of an unknown type, of a newer version or with a field that makes no
+sense stays on its entity as the JSON it was, does nothing, is reported with file and line, and is saved again unchanged.
+Rejected: filling in defaults for what cannot be read, which loses the user's data at the next save.
+
+**17. Scene files are a flat list** in the outliner's order, each entity with its parent's id; components sorted by name; every
+field written, also those that have their default value, so that a changed default changes no old scene; the versions of the
+component types once at the top. Ids are 64 random bits. Rotations are quaternions in files, because only that is exact;
+wherever one is read, three numbers in degrees are accepted as well, for people and agents.
+
+**18. Undo is data, not code.** A command changes the scene only through `EditContext`, which notes each change with the state before
+and after as JSON. So no command has an undo function that could be wrong, one that fails halfway is taken back by the same
+means, and history survives a plugin being unloaded. Its price, a component's JSON for every change, is measured in
+microseconds. Rejected: command objects with `Do` and `Undo` (twice the code, and the bugs are in the second half), copies of
+the whole scene (too large for a level).
+
+**19. All of the editor but its `main` is a library**, `editor_core`, so that tests and the headless mode run the same code as the
+windows. The brief asks for an executable that links `engine`; it is that, with a name for its inside.
+
+**20. Input is a stream of events, and whoever steps has a reader of its own.** Fixed steps and frames do not come in time with each
+other. With one shared "was pressed" flag a press is seen twice or not at all; with a reader each it is seen exactly once by
+both. Tests and automation push the same events as the window does.

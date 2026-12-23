@@ -639,6 +639,12 @@ std::string Json::DescribeValue() const
 	return {};
 }
 
+// The variant's own comparison asks for it, although objects are compared above.
+static bool operator==(const Json::Member& a, const Json::Member& b)
+{
+	return a.Name == b.Name && a.Value == b.Value;
+}
+
 bool operator==(const Json& a, const Json& b)
 {
 	if (a.IsNumber() && b.IsNumber())
@@ -653,12 +659,6 @@ bool operator==(const Json& a, const Json& b)
 																 const Json* other = b.Find(member.Name);
 																 return other && *other == member.Value;
 															 });
-}
-
-// The variant's own comparison asks for it, although objects are compared above.
-static bool operator==(const Json::Member& a, const Json::Member& b)
-{
-	return a.Name == b.Name && a.Value == b.Value;
 }
 
 std::string WriteJson(const Json& value, JsonStyle style)

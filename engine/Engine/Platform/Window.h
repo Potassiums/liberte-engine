@@ -1,8 +1,10 @@
 #pragma once
 // A window of the desktop, through GLFW. Only the main thread may use it.
 #include "Engine/Core/Result.h"
+#include "Engine/Input/InputEvent.h"
 #include "Engine/Math/Math.h"
 
+#include <array>
 #include <memory>
 #include <string>
 #include <vector>
@@ -32,16 +34,24 @@ public:
 	bool ShouldClose() const;
 	uvec2 PixelSize() const; // Zero while it is minimized.
 
+	// What was pressed, let go and moved since the last call, in the order it happened. When the window loses the focus
+	// everything that was held is let go. Of several gamepads the first is used.
+	std::vector<InputEvent> TakeEvents();
+
 	// What GraphicsDeviceDesc::SurfaceExtensions has to be to draw into windows.
 	static Result<std::vector<std::string>> RequiredExtensions();
 	GLFWwindow* Native() const { return m_Window; }
 
 private:
-	explicit Window(GLFWwindow* window)
-		: m_Window(window)
-	{
-	}
+	explicit Window(GLFWwindow* window);
+	void ButtonChanged(InputControl control, int action);
+	void PointerMoved(vec2 pointer);
+	void ReadGamepad();
+
 	GLFWwindow* m_Window = nullptr;
+	std::vector<InputEvent> m_Events;
+	vec2 m_Pointer{0.0f};
+	std::array<float, s_InputControlCount> m_Gamepad{}; // What was last said of it.
 };
 
 } // namespace Engine

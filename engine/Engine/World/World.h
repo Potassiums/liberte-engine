@@ -73,6 +73,7 @@ public:
 
 	// --- components, by C++ type ---
 	// The type has to be registered. A component stays where it is until it or another of its type is removed.
+	// A const world gives out const components: who may only look, such as a panel of the editor, cannot change them.
 	template <class T>
 	T& Add(Entity entity, T value = {})
 	{
@@ -81,9 +82,14 @@ public:
 		return component;
 	}
 	template <class T>
-	T* TryGet(Entity entity) const
+	T* TryGet(Entity entity)
 	{
 		return static_cast<T*>(TryGet(entity, TypeFor<T>()));
+	}
+	template <class T>
+	const T* TryGet(Entity entity) const
+	{
+		return static_cast<const T*>(TryGet(entity, TypeFor<T>()));
 	}
 	template <class T>
 	bool Has(Entity entity) const
@@ -98,22 +104,21 @@ public:
 	// Calls run(entity, first&, rest&...) for every entity that has all of them. It may add components and
 	// remove those of the entity it was called with, but not of others, and it must not destroy entities.
 	template <class First, class... Rest, class Run>
+	void Each(Run&& run)
+	{
+		EachOf<First, Rest...>(run);
+	}
+	template <class First, class... Rest, class Run>
 	void Each(Run&& run) const
 	{
-		const ComponentPool* first = PoolOf(TypeFor<First>());
-		const std::array<const ComponentPool*, sizeof...(Rest)> rest = {PoolOf(TypeFor<Rest>())...};
-		if (!first)
-			return;
-		for (size_t i = first->Count(); i-- > 0;)
-		{
-			const Entity entity = first->EntityAt(i);
-			EachOne<First, Rest...>(run, entity, first->At(i), rest, std::index_sequence_for<Rest...>());
-		}
+		EachOf<First, Rest...>(
+			[&](Entity entity, const First& first, const Rest&... rest) { run(entity, first, rest...); });
 	}
 
 	// --- components, by registered type ---
 	void* Add(Entity entity, const ComponentType& type); // With default values.
-	void* TryGet(Entity entity, const ComponentType& type) const;
+	void* TryGet(Entity entity, const ComponentType& type) { return Locate(entity, type); }
+	const void* TryGet(Entity entity, const ComponentType& type) const { return Locate(entity, type); }
 	void Remove(Entity entity, const ComponentType& type);
 
 	// --- components, as they are written; kept ones included ---
@@ -164,8 +169,24 @@ private:
 	{
 		return type.Index < m_Pools.size() ? m_Pools[type.Index].get() : nullptr;
 	}
+	void* Locate(Entity entity, const ComponentType& type) const
+	{
+		assert(IsAlive(entity));
+		const ComponentPool* pool = PoolOf(type);
+		return pool ? pool->TryGet(entity) : nullptr;
+	}
+	template <class First, class... Rest, class Run>
+	void EachOf(Run&& run) const
+	{
+		const ComponentPool* first = PoolOf(TypeFor<First>());
+		const std::array<const ComponentPool*, sizeof...(Rest)> rest = {PoolOf(TypeFor<Rest>())...};
+		if (!first)
+			return;
+		for (size_t i = first->Count(); i-- > 0;)
+			RunOn<First, Rest...>(run, first->EntityAt(i), first->At(i), rest, std::index_sequence_for<Rest...>());
+	}
 	template <class First, class... Rest, class Run, size_t... I>
-	static void EachOne(Run& run, Entity entity, void* first,
+	static void RunOn(Run& run, Entity entity, void* first,
 		const std::array<const ComponentPool*, sizeof...(Rest)>& pools, std::index_sequence<I...>)
 	{
 		const std::array<void*, sizeof...(Rest)> rest = {(pools[I] ? pools[I]->TryGet(entity) : nullptr)...};

@@ -40,6 +40,13 @@ std::vector<std::string> NamesInOrder(const World& world, Entity from = Entity::
 
 using Names = std::vector<std::string>;
 
+// Who is given a world only to look at must not be able to change it: the editor's rule that there is no way around the
+// command layer rests on this.
+template <class W>
+using Found = decltype(std::declval<W&>().template TryGet<Health>(Entity()));
+static_assert(std::is_same_v<Found<World>, Health*>);
+static_assert(std::is_same_v<Found<const World>, const Health*>);
+
 } // namespace
 
 TEST_SUITE_BEGIN("World");
@@ -99,6 +106,15 @@ TEST_CASE_FIXTURE(Fixture, "Components are stored, found, visited and removed")
 		if (i % 3 == 0)
 			world.Add<Everything>(entities.back()).Text = std::to_string(i);
 	}
+	const World& onlyToLookAt = world;
+	int seen = 0;
+	onlyToLookAt.Each<Health>(
+		[&](Entity, auto& health)
+		{
+			static_assert(std::is_const_v<std::remove_reference_t<decltype(health)>>);
+			seen++;
+		});
+	CHECK_EQ(seen, 1000);
 	const Health* const first = world.TryGet<Health>(entities[0]);
 	CHECK_EQ(first->Points, 0);
 	CHECK_FALSE(world.Has<Marker>(entities[0]));

@@ -103,13 +103,6 @@ void* World::Add(Entity entity, const ComponentType& type)
 	return pool->Add(entity);
 }
 
-void* World::TryGet(Entity entity, const ComponentType& type) const
-{
-	assert(IsAlive(entity));
-	const ComponentPool* pool = PoolOf(type);
-	return pool ? pool->TryGet(entity) : nullptr;
-}
-
 void World::Remove(Entity entity, const ComponentType& type)
 {
 	assert(TryGet(entity, type));

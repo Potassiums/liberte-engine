@@ -1,28 +1,43 @@
 # Status
 
-**Milestone 0, Foundations: done but for CI**, which needs a repository on GitHub. Milestone 1 is next.
+**Milestone 0, Foundations, and milestone 1, Core: done but for CI and Linux**, which both need a repository on GitHub.
+Milestone 2, Automation, is next.
 
 ## What works
 
-Run on the development machine (Windows 11, Ryzen 7 7800X3D, GeForce RTX 5070 and the processor's Radeon):
+Run on the development machine (Windows 11, Ryzen 7 7800X3D, GeForce RTX 5070 and the processor's Radeon). The library, the two
+programs (which only print their version so far) and the tests build without warnings in debug, in release and with
+AddressSanitizer, and all tests pass in all three. A fresh clone of the first commit built and passed with the README's commands.
 
-- The library, the two programs (which only print their version so far) and the tests build without warnings in debug, in
-  release and with AddressSanitizer. All tests pass in all three.
+**Foundations**
 - A lit triangle is drawn through NVRHI on Vulkan 1.3, without a window into a picture, and into the pictures of a window
   that is never shown. Both agree with the accepted reference. Vulkan's validation layers and NVRHI's find nothing wrong.
 - The best adapter is chosen by itself; one can be picked by name.
-- Core: results with file and line, log with numbered lines, whole-file reading and writing, PNG reading and writing.
+- Results with file and line, log with numbered lines, whole-file reading and writing, PNG reading and writing.
 
-## What is missing from milestone 0
+**Core**
+- JSON whose errors name line and column, and which writes every float so that it reads back as the same one (all 2^32 were tried).
+- Types described once (fields, limits, units, versions with upgrades). Wrong values are refused with what would be valid.
+- Worlds: entities in a tree, components of any described type, among them types that are known only while running.
+- Scene files that save and reload identically. Components that cannot be read are kept and written back byte for byte.
+- Sixteen commands for entities, components, history and scenes. Undo, redo, groups, merging of drags, a warning before unsaved
+  work is lost. 400 random edits are undone and redone twice, compared as text after each step.
+- Named input actions for keyboard, mouse and gamepad. Keys and mouse were run through a hidden window's message queue.
+
+Measured in release: 50,000 entities are saved in 0.3 s and loaded in 0.6 s; one edit costs 3 microseconds.
+
+## What is missing from milestones 0 and 1
 
 - **CI.** `.github/workflows/ci.yml` is written but has never run: there is no repository yet, and it only starts by hand until the
-  user agrees to what it costs. Linux and macOS have been neither compiled nor run anywhere.
+  user agrees to what it costs.
+- **Linux and macOS** have been neither compiled nor run anywhere.
 - UndefinedBehaviorSanitizer: MSVC has none. It is set up for Linux and has not run yet.
+- **A real gamepad** has not been tried. The conversion of what GLFW reports is tested, reading it from GLFW is only compiled.
 
 ## Next
 
-1. Milestone 1: JSON, component registry, scenes, command layer with undo, input.
-2. The plugin's own repository with the parts that need no renderer.
+1. Milestone 2: projects, JSON-RPC and the MCP server, a headless editor; frames stepped and input injected.
+2. The plugin's own repository with the parts that need no renderer. Part 2 of `PLUGIN.md` moves there.
 
 ## Questions for the user
 

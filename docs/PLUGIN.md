@@ -2,7 +2,8 @@
 
 How a plugin joins the engine.
 
-State: the design. Nothing of it is built yet; `docs/STATUS.md` says in which milestone each piece comes.
+State: the design. Of this the core has what the interface will rest on (described types, components stored without knowing
+their C++ type, kept components, undo without plugin code); the interface itself comes with milestone 4.
 
 ## What a plugin is
 

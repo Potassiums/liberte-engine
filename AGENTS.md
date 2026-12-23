@@ -20,12 +20,21 @@ Fewer processes while other work runs: `cmake --build --preset windows-debug -- 
 
 ## Layout
 
-- `engine/`: static library. `Engine/Core` (results, log, files, pictures), `Engine/Math`, `Engine/Platform` (window),
+- `engine/`: static library. `Engine/Core` (results, log, files, JSON, ids, pictures), `Engine/Math`, `Engine/Reflect` (described
+  types and their values), `Engine/World` (entities, components, scene files), `Engine/Input`, `Engine/Platform` (window),
   `Engine/Render` (device, swapchain)
-- `editor/`: the editor, links `engine`
+- `editor/`: `editor_core`, a library with everything (`Editor/Session.h`, `Editor/Commands`), and `editor`, the program
 - `runtime/`: plays an exported project, links `engine`, contains no editor code
-- `tests/`: `Unit` (no graphics card), `Render` (needs one), `References` (accepted pictures), `Output` (not in git)
+- `tests/`: `Unit` and `Editor` (no graphics card), `Render` (needs one), `References` (accepted pictures), `Output` (not in git)
 - `cmake/`, `tools/`
+
+## How to add
+
+- **A component**: a struct with a `Describe(StructBuilder<T>&)` beside it (`Engine/World/Transform.h` is the pattern), and one
+  `registry.Add<T>()`. When a later change makes old files unreadable: raise `Version` and add an `Upgrade`.
+- **A command**: a struct of arguments with its `Describe`, a function that works through `EditContext`, one `AddEdit` or
+  `AddAction` (`Editor/Commands/EntityCommands.cpp`). Undo, menu and automation follow from that.
+- **A test suite**: `TEST_SUITE_BEGIN("Name")` and a line in `tests/CMakeLists.txt`; a test fails when the line is missing.
 
 ## Rules
 
