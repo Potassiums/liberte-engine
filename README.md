@@ -37,6 +37,35 @@ ctest --preset macos-debug
 
 Put `release` in place of `debug` for the optimized build. The programs are in `build/<preset>/bin/`.
 
+## Use it from an agent or a program
+
+The editor has no window yet, but everything it can do, other programs can have it do. It is an MCP server when it is started
+with `--mcp`. For Claude Code, put this into a file `.mcp.json` in the folder you work in; other MCP clients take the same
+command and arguments:
+
+```json
+{
+  "mcpServers": {
+    "liberte-engine": {
+      "command": "<this folder>/build/windows/bin/Debug/editor.exe",
+      "args": ["--mcp"]
+    }
+  }
+}
+```
+
+`"--project", "<folder>"` opens a project at once. `"--attach"` uses an editor that is running already.
+
+Without MCP, `editor --headless` prints one line with its address and the token of this run, and answers JSON-RPC 2.0:
+
+```
+curl http://127.0.0.1:<port>/rpc -H "Authorization: Bearer <token>" \
+    -d '{"jsonrpc": "2.0", "id": 1, "method": "Entity.Create", "params": {"Name": "Tree"}}'
+```
+
+`Editor.Commands` lists all there is, with the arguments of each. Only programs on this computer that know the token are
+answered. `Editor.Quit` ends it.
+
 ## Tests
 
 - `ctest --preset windows-debug -LE gpu` leaves out what needs a graphics card.

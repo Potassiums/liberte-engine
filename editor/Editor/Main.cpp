@@ -1,11 +1,16 @@
+#include "Editor/Program.h"
 #include "Engine/Core/Failures.h"
-#include "Engine/Core/Product.h"
+#include "Engine/Platform/Folders.h"
 
 #include <cstdio>
 
-int main()
+int main(int argc, char** argv)
 {
 	Engine::SendFailuresToStderr();
-	std::printf("%s editor %s\n", Engine::ProductFileName, Engine::ProductVersion);
-	return 0;
+	const Engine::Result<Engine::Editor::ProgramOptions> options =
+		Engine::Editor::ReadOptions(Engine::ReadArguments(argc, argv));
+	if (options)
+		return Engine::Editor::RunProgram(*options);
+	std::fprintf(stderr, "%s\n", options.GetError().Message.c_str());
+	return 2;
 }

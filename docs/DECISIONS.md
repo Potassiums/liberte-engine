@@ -145,3 +145,40 @@ usually contain JPEG pictures, and a reader of our own would be about 700 lines.
 our reader, which checks the file's checksums, and what is not there cannot be attacked by a damaged file. Only
 `ImageJpeg.cpp` includes it. JPEG has no checksum, so a damaged picture may come out wrong instead of as an error; the tests
 make sure under AddressSanitizer that it does no harm.
+
+## Automation
+
+**23. One registry is the only door.** What the editor can do is an edit, an action or, new with milestone 2, a query, each
+registered once. The JSON-RPC methods and the MCP tools are made from that list, so none can be missing; the parity test asks
+for them through a real connection all the same. Arguments, components and project settings are told as JSON Schema (draft
+2020-12), made from the described types, because that is what MCP wants and agents know. A test runs values through both the
+schema and the reader and demands that they agree.
+
+**24. JSON-RPC 2.0 in HTTP POST requests, on 127.0.0.1 only.** Any language can send those, `curl` too. The server is our own,
+about 200 lines: messages with a Content-Length on connections that stay open, and nothing else of HTTP. The token has 128 random
+bits, is new for every run, and is handed over in the program's output and in a file only the user can read. Requests that carry
+an `Origin` or a foreign `Host` are refused even with the token: a page in a browser can reach 127.0.0.1 as well. Rejected: a
+library (none is in the brief's table), WebSockets (nothing here needs to be told unasked), named pipes (different on every
+system, and awkward from scripts).
+
+**25. The server runs on the main thread**, asked once per turn of the main loop, and waits there when nothing else is to do. A
+command from outside is thus the same as one from a menu, and nothing needs a lock. Its price: a long command holds up the
+others, as it would hold up the window.
+
+**26. The MCP server is a client of the JSON-RPC interface** and can do nothing that is not in there. `editor --mcp` is both in one
+process: the MCP half has a thread of its own and asks through the same connection as any other program. With `--attach`
+it asks an editor that is running already. Both kinds of the protocol are spoken: 2026-07-28, which has no handshake, and the
+versions before it, since clients of both kinds are about. Tool names have `_` for `.`, because clients allow no dots.
+
+**27. A project is a folder with a `Project.json`.** Its settings are a described type like any component, so commands, schema,
+checks and versions come with it. Changing them is an edit like any other and can be undone, but they have a file of
+their own and are saved by a command of their own. With a project open, files are named by their path in it, and a path that leads
+out of it, also through a link, is refused.
+
+**28. What is played is a copy of the scene.** Stopping throws the copy away, so nothing has to be put back and nothing can be
+forgotten. Edits are refused meanwhile, with the reason, because they would seem to work and then be gone. Rejected: playing
+in the scene and restoring it from a file, which loses what cannot be written.
+
+**29. A game moves in fixed steps and never asks what time it is.** Whoever runs it says how much time has passed, or asks for so many
+steps. The same input gives the same game, for tests and agents as for players. After a pause of more than a quarter of
+a second the rest is let go instead of made up for.

@@ -3,7 +3,8 @@
 How a plugin joins the engine.
 
 State: the design. Of this the core has what the interface will rest on (described types, components stored without knowing
-their C++ type, kept components, undo without plugin code); the interface itself comes with milestone 4.
+their C++ type, kept components, undo without plugin code, commands that become automation methods and MCP tools by
+themselves, a guard around each); the interface itself comes with milestone 4.
 
 ## What a plugin is
 
@@ -86,7 +87,7 @@ would be valid, and what was registered is remembered as the plugin's, so that i
 | **Lua functions** | runtime | A table under the plugin's name. They appear in the generated API reference |
 | **Importers** | editor | File extensions to assets, with settings described as fields |
 | **Commands** | editor | See below |
-| **Queries** | editor | Automation methods that only read |
+| **Queries** | editor | Commands that only tell something. They have no menu entry and no undo step |
 | **Settings** | editor | Fields, per user or per project; they appear in the settings window and in automation |
 | **Panels** | editor | A dockable window with icon, default place, and the page of the bottom bar it belongs to |
 | **Pages** | editor | A button in the bottom status bar with panels of its own |

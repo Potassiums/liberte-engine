@@ -1,9 +1,16 @@
 # UnitTests need no graphics card; RenderTests do (a real one, or lavapipe).
 file(GLOB unitSources CONFIGURE_DEPENDS Unit/*.cpp Editor/*.cpp)
+if(WIN32)
+	# Tests::ChildProcess is not written for other systems yet (docs/STATUS.md).
+	file(GLOB programSources CONFIGURE_DEPENDS Programs/*.cpp)
+	list(APPEND unitSources ${programSources})
+endif()
 add_executable(UnitTests TestMain.cpp ${unitSources})
 ApplyProjectOptions(UnitTests)
 target_link_libraries(UnitTests PRIVATE editor_core doctest_headers)
 target_include_directories(UnitTests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_compile_definitions(UnitTests PRIVATE EDITOR_PROGRAM="$<TARGET_FILE:editor>")
+add_dependencies(UnitTests editor)
 
 file(GLOB renderSources CONFIGURE_DEPENDS Render/*.cpp Render/*.h)
 add_executable(RenderTests TestMain.cpp ${renderSources})
@@ -68,6 +75,10 @@ AddSuite(UnitTests Projects)
 AddSuite(UnitTests Playing)
 AddSuite(UnitTests Queries)
 AddSuite(UnitTests Session)
+AddSuite(UnitTests Automation)
+if(WIN32)
+	AddSuite(UnitTests Programs)
+endif()
 
 set(renderEnvironment)
 if(EXISTS ${CMAKE_SOURCE_DIR}/.deps/validation/install/bin)
