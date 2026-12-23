@@ -1,7 +1,7 @@
 # Status
 
-**Milestones 0, Foundations, 1, Core, 2, Automation, and 3, Renderer: done on Windows.** Linux and macOS are postponed.
-Milestone 3A, skeletal animation, is next.
+**Milestones 0, Foundations, 1, Core, 2, Automation, 3, Renderer, and 3A, skeletal animation: done on Windows.** Linux and
+macOS are postponed. Milestone 3B, the atmosphere, is next.
 
 ## What works
 
@@ -31,11 +31,12 @@ out for want of a graphics card.
 **Automation**
 - The editor runs without a window: `--headless` for JSON-RPC, `--mcp` as an MCP server, `--mcp --attach` for one that is running
   (`README.md` says how).
-- 48 commands: projects and their settings, scenes, entities, components, assets, history, playing, screenshots, log. Each
+- 52 commands: projects and their settings, scenes, entities, components, assets, animations, history, playing,
+  screenshots, log. Each
   tells its arguments as a JSON Schema. The parity test asks for every one of them over the wire.
 - A game is played in a copy of the scene, in real time or by an exact number of steps, with keys, sticks and pointer
-  injected. Its entities and input actions can be read at any moment. Games have no contents yet: scripts and physics come with
-  milestone 5, so only the tests have something that moves.
+  injected. Its entities and input actions can be read at any moment. Characters play their clips in it; scripts and physics
+  come with milestone 5.
 - A test starts the real editor as an agent does and builds, saves, plays and inspects a scene through MCP; a second editor, with
   the other version of the protocol, opens and reads it. The messages were checked against both official schemas once, by
   hand. **No session of Claude itself has been connected yet.**
@@ -56,7 +57,18 @@ Measured in release: 50,000 entities are saved in 0.3 s and loaded in 0.6 s; one
 - Nine commands for assets and models (import, make, change, move, place) and one for screenshots from any place, which an
   agent gets as a picture. 361 screenshots in a row leave the editor's memory where it was.
 
-## What is missing from milestones 0 to 3
+**Skeletal animation** (`ANIMATION.md` says how it works, what its limits are and how fast it is)
+- glTF skeletons, skins and clips. A placed character plays at once, throws shadows and is drawn with every kind of material.
+- Motions loop, fade into each other, follow each other, and are blended by a number (walking to running). Clips tell events
+  at their time. Things hang on joints: lamps, cameras, other models.
+- Clips are assets. One from a model can be made into a file of its own, whose keys can be read, set and removed, by an agent
+  as later by the Animation page.
+- `Render.Screenshot` shows a character at any time from now, without playing.
+- A hundred characters of 60 joints take 0.7 ms of processor time, for a picture and a step of the game together.
+- Three new reference pictures were looked at before they were accepted. A mesh that is moved by a joint looks exactly like
+  one that is moved by its entity.
+
+## What is missing from milestones 0 to 3A
 
 Of the brief's list for the automation interface, these come with what they are about: scripts and their errors (5), sounds
 and other assets (5), export (6). "With the editor window open" comes with the window (4).
@@ -67,6 +79,9 @@ and other assets (5), export (6). "With the editor window open" comes with the w
   run.
 - **The tests that start the editor as a program** run on Windows only: `Tests::ChildProcess` is not written for other
   systems.
+- **Of animation**: layers for a part of the body, clips that are added on top, inverse kinematics, morph targets. The brief
+  asks for none of them; `ANIMATION.md` lists them as limits. The Animation page itself is the editor's (4), and Lua's way to
+  an `Animator` comes with Lua (5).
 - **Pictures between two steps of a game.** Things are drawn where the last step of 1/60 s left them. Moving them on smoothly
   for faster screens comes with the editor's viewport (4), where it can be seen.
 - UndefinedBehaviorSanitizer: MSVC has none. It waits for Linux.
@@ -75,10 +90,9 @@ and other assets (5), export (6). "With the editor window open" comes with the w
 
 ## Next
 
-1. Milestone 3A, skeletal animation (`DECISIONS.md`, 12).
-2. Milestone 3B, the atmosphere (`DECISIONS.md`, 12 and 43).
-3. The first plugin's own repository: the parts that need no renderer.
-4. Milestone 4, the editor.
+1. Milestone 3B, the atmosphere (`DECISIONS.md`, 12 and 43).
+2. The first plugin's own repository: the parts that need no renderer.
+3. Milestone 4, the editor.
 
 ## Questions for the user
 
@@ -92,6 +106,8 @@ ships with the font Inter (SIL Open Font License), from milestone 4.
 
 ## Known problems
 
+- An `.animation` file is written anew at every change of a key. The Animation page should send one when the mouse is let go,
+  not for each movement.
 - With more than some 20,000 objects in view the processor takes longer than the graphics card (`RENDERER.md`).
 - macOS: DXC has no official build there and is not in Homebrew, so shaders need the one from the Vulkan SDK (`ENGINE_DXC`).
   Without it nothing can be configured, so CI leaves macOS out unless it is started by hand. Whether NVRHI runs on

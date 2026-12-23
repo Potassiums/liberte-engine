@@ -245,3 +245,33 @@ without one. An agent gets it as a picture in the answer, which it can look at, 
 one, their own code, with nothing of a game in its method (Hillaire 2020, light from tables). It is written again on NVRHI as
 a component beside `Sky`. Settings that imitate one game's skies stay in that game's plugin. It gets a step of its own
 because it changes the light of everything, and because global illumination (9) needs a sky that moves.
+
+## Animation
+
+How it works is in `ANIMATION.md`.
+
+**44. Joints are not entities.** A crowd has thousands of them, and nearly always one only wants to see them. What is to
+follow one says so with a `JointAttachment` and is an ordinary entity otherwise. Rejected: an entity for each joint, as glTF
+has it, which would fill every scene file and every list with things nobody edits there.
+
+**45. A clip has two forms.** It is edited as curves, one for each number, with keys and handles, because that is what the
+Animation page shows and what an animator thinks in. It is played as plain values over time, because that is what is fast.
+The file holds the curves. Rejected: playing the curves themselves (several times the work for each joint), and editing
+quaternions, which no curve can show.
+
+**46. Rotations in curves are counted from how the joint rests**, in degrees, in the order the engine uses everywhere. So 0
+means "as it stands", and the three angles of most joints stay far from where such angles jump. `Turn` goes from key to key
+the shortest way round, as glTF does, so an imported clip looks the same after it was made editable.
+
+**47. What a character does is all in its Animator**: a list of motions and the name of the one that is playing. A script,
+an agent and the inspector do the same thing, set `Playing`, and fading follows by itself. Rejected for now: a graph of
+states with conditions. It can be built on this when a game needs one; `Next` covers what follows by itself.
+
+**48. Vertices are moved once in a picture, by a compute shader**, and then drawn like any others by every pass: shadows,
+depth, surfaces. Moving them in each vertex shader would do the same work up to a dozen times and need every shader twice.
+The price is memory: 48 bytes for each vertex of each character that is seen.
+
+**49. How characters stand is computed wherever it is asked**, by an `AnimationPlayer` of whoever asks, and stored nowhere.
+The renderer, the editor and the game can then never disagree, a scene that is not played shows its characters in their
+motion's first moment, and `Render.Screenshot` can look ahead. It is cheap enough:
+4 microseconds for a character of 60 joints.

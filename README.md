@@ -84,6 +84,7 @@ answered. `Editor.Quit` ends it.
 - [docs/STATUS.md](docs/STATUS.md): how far it is
 - [docs/DECISIONS.md](docs/DECISIONS.md): why it is as it is
 - [docs/RENDERER.md](docs/RENDERER.md): how it draws, what its limits are, how fast it is
+- [docs/ANIMATION.md](docs/ANIMATION.md): how characters move
 - [docs/PLUGIN.md](docs/PLUGIN.md): how plugins work
 - [AGENTS.md](AGENTS.md): rules for working on the code
 - [THIRD_PARTY.md](THIRD_PARTY.md): libraries and their licences

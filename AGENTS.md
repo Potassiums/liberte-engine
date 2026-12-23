@@ -24,14 +24,15 @@ To use the editor yourself: `editor --mcp` (`README.md`). For a quick look, pipe
 
 - `engine/`: static library. `Engine/Core` (results, log, files, JSON, ids, pictures), `Engine/Math`, `Engine/Reflect` (described
   types and their values), `Engine/World` (entities, components, scene files), `Engine/Input`, `Engine/Platform` (window),
-  `Engine/Assets` (the database, glTF, materials, textures), `Engine/Render` (device, swapchain, and the renderer with its
-  `Shaders`: read `docs/RENDERER.md`), `Engine/Game` (projects, and the simulation that plays them)
+  `Engine/Assets` (the database, glTF, materials, textures), `Engine/Animation` (skeletons, clips and what plays them: read
+  `docs/ANIMATION.md`), `Engine/Render` (device, swapchain, and the renderer with its `Shaders`: read `docs/RENDERER.md`),
+  `Engine/Game` (projects, and the simulation that plays them)
 - `editor/`: `editor_core`, a library with everything (`Editor/Session.h`, `Editor/Commands`, `Editor/Automation`), and
   `editor`, the program
 - `runtime/`: plays an exported project, links `engine`, contains no editor code
 - `tests/`: `Unit` and `Editor` (no graphics card), `Programs` (starts the real editor; Windows only), `Render` (needs a card),
   `Assets` (what they draw), `References` (accepted pictures), `Output` (not in git)
-- `cmake/`, `tools/`
+- `cmake/`, `tools/` (among them the scripts that make the models in `tests/Assets`)
 
 ## How to add
 
