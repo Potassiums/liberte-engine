@@ -1,13 +1,15 @@
 # Status
 
-**Milestone 0, Foundations, and milestone 1, Core: done but for CI and Linux**, which both need a repository on GitHub.
+**Milestone 0, Foundations, and milestone 1, Core: done on Windows.** Linux and macOS are postponed.
 Milestone 2, Automation, is next.
 
 ## What works
 
 Run on the development machine (Windows 11, Ryzen 7 7800X3D, GeForce RTX 5070 and the processor's Radeon). The library, the two
 programs (which only print their version so far) and the tests build without warnings in debug, in release and with
-AddressSanitizer, and all tests pass in all three. A fresh clone of the first commit built and passed with the README's commands.
+AddressSanitizer, and all tests pass in all three. A fresh clone builds and
+passes with the README's commands, and so does GitHub's Windows machine on every push, where the two suites that draw are left
+out for want of a graphics card.
 
 **Foundations**
 - A lit triangle is drawn through NVRHI on Vulkan 1.3, without a window into a picture, and into the pictures of a window
@@ -30,9 +32,10 @@ Measured in release: 50,000 entities are saved in 0.3 s and loaded in 0.6 s; one
 
 ## What is missing from milestones 0 and 1
 
-- **CI.** `.github/workflows/ci.yml` runs on every push to `main` once the public repository exists. It has never run so far.
-- **Linux and macOS** have been neither compiled nor run anywhere.
-- UndefinedBehaviorSanitizer: MSVC has none. It is set up for Linux and has not run yet.
+- **Linux** is postponed (the user, 22 December 2026). Its one CI run stopped while compiling the engine: GCC's
+  `-Wmissing-field-initializers` objects to `Error{"text"}`, and warnings are errors. That may be a matter of one option in
+  `ApplyProjectOptions`; what comes after it is not known. **macOS** is postponed for want of a shader compiler and has never run.
+- UndefinedBehaviorSanitizer: MSVC has none. It waits for Linux.
 - **A real gamepad** has not been tried. The conversion of what GLFW reports is tested, reading it from GLFW is only compiled.
 
 ## Next

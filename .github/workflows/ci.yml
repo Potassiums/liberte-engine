@@ -7,6 +7,10 @@ on:
   pull_request:
   workflow_dispatch:
     inputs:
+      linux:
+        description: Also build and test on Linux (postponed, see docs/STATUS.md)
+        type: boolean
+        default: false
       macos:
         description: Also try macOS (cannot pass yet, see docs/STATUS.md)
         type: boolean
@@ -25,8 +29,8 @@ jobs:
     runs-on: windows-2025
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/cache@v4
+      - uses: actions/checkout@v7
+      - uses: actions/cache@v6
         with:
           path: .deps/downloads
           key: downloads-${{ runner.os }}-${{ hashFiles('cmake/Dependencies.cmake') }}
@@ -36,7 +40,7 @@ jobs:
       - run: ctest --preset windows-debug -LE gpu -j 2
 
   linux:
-    if: ${{ !github.event.repository.private }}
+    if: ${{ inputs.linux && !github.event.repository.private }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     strategy:
@@ -44,8 +48,8 @@ jobs:
       matrix:
         preset: [linux, linux-sanitize]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/cache@v4
+      - uses: actions/checkout@v7
+      - uses: actions/cache@v6
         with:
           path: .deps/downloads
           key: downloads-${{ runner.os }}-${{ hashFiles('cmake/Dependencies.cmake') }}
@@ -72,7 +76,7 @@ jobs:
     runs-on: macos-26
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: brew install ninja
       # Stops at the next line until there is a DXC for macOS: see docs/STATUS.md.
       - run: cmake --preset macos
@@ -84,6 +88,6 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: pipx install clang-format==22.1.3
       - run: cmake -DCHECK=ON -P tools/Format.cmake

@@ -11,8 +11,9 @@ by which one.
   the smallest form that is complete: imported, editable, saved, scriptable, in the automation interface, tested,
   exported. Entry 12 says what that is for each. None may delay the proof tests, except skeletal animation.
 - *Milestone 0 asks for CI on Windows, section 7 for three systems.* Milestone 0 needs Windows. The workflow describes all
-  three from the start. Linux has to be green before milestone 1 is called finished, macOS before milestone 3, because the
-  renderer must not be built on something that then does not run there.
+  three from the start. Linux and macOS are postponed: the user said on 22 December 2026 that Linux is not needed for now, and
+  macOS lacks a shader compiler. Their jobs are only started by hand. The code stays free of Windows outside of the few
+  places that need it, so that the way back stays short; what that is worth is only known once it runs there.
 - *"Finish each milestone before the next" against work that only waits for an answer.* A milestone that lacks nothing but an
   outside step (a repository, a payment) is called "done but for ..." in `STATUS.md`, and work goes on.
 
