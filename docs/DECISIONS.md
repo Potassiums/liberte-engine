@@ -92,8 +92,7 @@ the device needs no change then.
 **13. The gizmo and snapping of the existing editor are ported; ImGuizmo is not fetched.** ImGuizmo is in the brief's table,
 but it lacks things the user approved one by one: the 3D cursor as a pivot, eight orientations (it has two), five pivots,
 snapping to vertices, edges, faces and volumes, constraint to several objects each along its own axes, right-angle snapping
-to edges, and the look. The user is asked to strike it from the table (`STATUS.md`); until they say otherwise it stays out, and
-nothing they approved is replaced.
+to edges, and the look. The user struck it from the table on 22 December 2026.
 
 ## The core
 
@@ -136,3 +135,11 @@ compiler that built it; a compiler without it is an error while configuring. On 
 turns off the windows for missing DLLs and crashes, which the programs it starts inherit, and it takes a program that hangs
 down with it when `ctest` stops it after two minutes. Inside the programs `SendFailuresToStderr` does the same for assertions
 and `abort`. Rejected: changing the system's PATH or its error reporting, which are the user's.
+
+## Files from outside
+
+**22. `stb_image` reads JPEG, and only JPEG** (allowed by the user on 22 December 2026). The brief names no library for it, glTF files
+usually contain JPEG pictures, and a reader of our own would be about 700 lines. All its other formats are compiled out: PNG has
+our reader, which checks the file's checksums, and what is not there cannot be attacked by a damaged file. Only
+`ImageJpeg.cpp` includes it. JPEG has no checksum, so a damaged picture may come out wrong instead of as an error; the tests
+make sure under AddressSanitizer that it does no harm.

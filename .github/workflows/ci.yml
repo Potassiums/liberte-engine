@@ -1,12 +1,14 @@
-# Started by hand only, until the user has agreed to what it costs (docs/STATUS.md). Then add:
-#   push: { branches: [main] }
-#   pull_request:
+# Runs only while the repository is public, where GitHub's runners are free. In a private one every job skips itself, so that
+# nothing is ever charged without the user having agreed to it.
 name: CI
 on:
+  push:
+    branches: [main]
+  pull_request:
   workflow_dispatch:
     inputs:
       macos:
-        description: Also build on macOS (about two thirds of a run's cost)
+        description: Also try macOS (cannot pass yet, see docs/STATUS.md)
         type: boolean
         default: false
 
@@ -19,6 +21,7 @@ permissions:
 
 jobs:
   windows:
+    if: ${{ !github.event.repository.private }}
     runs-on: windows-2025
     timeout-minutes: 45
     steps:
@@ -33,6 +36,7 @@ jobs:
       - run: ctest --preset windows-debug -LE gpu -j 2
 
   linux:
+    if: ${{ !github.event.repository.private }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     strategy:
@@ -64,18 +68,19 @@ jobs:
           retention-days: 3
 
   macos:
-    if: inputs.macos
+    if: ${{ inputs.macos && !github.event.repository.private }}
     runs-on: macos-26
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - run: brew install ninja
-      # DXC has no official macOS build, so there are no shaders here yet: see docs/STATUS.md.
+      # Stops at the next line until there is a DXC for macOS: see docs/STATUS.md.
       - run: cmake --preset macos
       - run: cmake --build --preset macos-debug
       - run: ctest --preset macos-debug -LE gpu -j 3
 
   format:
+    if: ${{ !github.event.repository.private }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
