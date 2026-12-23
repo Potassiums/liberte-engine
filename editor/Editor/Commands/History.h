@@ -18,7 +18,7 @@ public:
 		// Steps with the same key that follow each other directly become one: all that is changed while the mouse
 		// button stays down. Empty: never.
 		std::string MergeKey;
-		uint64_t State = 0; // Names what the world is after it.
+		uint64_t State = 0; // Names what the scene is after it.
 	};
 
 	// What was undone before can then no longer be redone. A step without changes is not added.
@@ -28,13 +28,13 @@ public:
 
 	bool CanUndo() const { return m_Position > 0; }
 	bool CanRedo() const { return m_Position < m_Steps.size(); }
-	void Undo(World& world);
-	void Redo(World& world);
+	void Undo(const Document& document);
+	void Redo(const Document& document);
 
 	const std::vector<Step>& Steps() const { return m_Steps; }
 	size_t Position() const { return m_Position; } // How many of the steps are done.
 
-	// The same number means the same content, also after going back and forth.
+	// The same number means the same scene, also after going back and forth.
 	uint64_t State() const { return m_Position == 0 ? m_FirstState : m_Steps[m_Position - 1].State; }
 
 private:

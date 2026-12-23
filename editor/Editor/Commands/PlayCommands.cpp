@@ -1,0 +1,135 @@
+#include "Editor/Commands/PlayCommands.h"
+
+#include "Editor/Commands/Answers.h"
+#include "Editor/Session.h"
+
+namespace Engine::Editor
+{
+
+namespace
+{
+
+struct StartArguments
+{
+	bool Paused = false;
+};
+void Describe(StructBuilder<StartArguments>& type)
+{
+	type.Name("StartArguments");
+	type.Field("Paused", &StartArguments::Paused,
+		{.Note = "True: nothing happens until Play.Step or Play.Resume, so that every run is the same"});
+}
+
+struct StepArguments
+{
+	int Frames = 1;
+};
+void Describe(StructBuilder<StepArguments>& type)
+{
+	type.Name("StepArguments");
+	type.Field("Frames", &StepArguments::Frames, {.Min = 1, .Max = 1'000'000});
+}
+
+struct ControlValue
+{
+	InputControl Control = InputControl::Space;
+	float Value = 1;
+};
+void Describe(StructBuilder<ControlValue>& type)
+{
+	type.Name("ControlValue");
+	type.Field("Control", &ControlValue::Control, {.IsRequired = true});
+	type.Field("Value", &ControlValue::Value,
+		{.Note = "Keys and buttons: 1 pressed, 0 let go. Sticks: -1 to 1, triggers: 0 to 1. MouseX, MouseY, WheelX and "
+				 "WheelY: how far it is moved"});
+}
+
+struct PressArguments
+{
+	std::vector<ControlValue> Controls;
+};
+void Describe(StructBuilder<PressArguments>& type)
+{
+	type.Name("PressArguments");
+	type.Field("Controls", &PressArguments::Controls, {.Note = "In the order in which it happens", .IsRequired = true});
+}
+
+struct PointerArguments
+{
+	vec2 Position{0.0f};
+};
+void Describe(StructBuilder<PointerArguments>& type)
+{
+	type.Name("PointerArguments");
+	type.Field("Position", &PointerArguments::Position,
+		{.Note = "From the upper left corner of the picture", .Unit = "pixels", .IsRequired = true});
+}
+
+Result<Json> ReadGame(const Session& session)
+{
+	const Simulation* game = session.Game();
+	Json out = Json::MakeObject({{"State", !game ? "Stopped" : session.IsPaused() ? "Paused" : "Playing"}});
+	if (!game)
+		return out;
+	Json actions = Json::MakeObject();
+	for (const InputAction& action : game->Input().Map().Actions)
+	{
+		const ActionState& state = *game->Input().Find(action.Name);
+		actions.Set(action.Name,
+			Json::MakeObject({{"Value", action.Kind == ActionKind::Vector ? ToJson(state.Value) : Json(state.Value.x)},
+				{"IsDown", state.IsDown}, {"WasPressed", state.WasPressed}, {"WasReleased", state.WasReleased}}));
+	}
+	out.Set("Step", game->StepCount());
+	out.Set("Seconds", game->Seconds());
+	out.Set("Pointer", ToJson(game->Input().Pointer()));
+	out.Set("Actions", std::move(actions));
+	return out;
+}
+
+} // namespace
+
+void AddPlayCommands(CommandRegistry& commands, Session& session)
+{
+	commands.AddAction<StartArguments>(
+		{"Play.Start", "Play",
+			"Plays the open scene, as it is now, in a copy: Play.Stop leaves the scene exactly as it was. The scene "
+			"cannot be edited meanwhile."},
+		[&](const StartArguments& arguments) { return EmptyOr(session.StartGame(arguments.Paused)); });
+	commands.AddAction<NoArguments>({"Play.Stop", "Stop", "Ends the game. The scene is as it was before Play.Start."},
+		[&](const NoArguments&) { return EmptyOr(session.StopGame()); });
+	commands.AddAction<NoArguments>({"Play.Pause", "Pause", "Holds the game."},
+		[&](const NoArguments&) { return EmptyOr(session.PauseGame(true)); });
+	commands.AddAction<NoArguments>({"Play.Resume", "Resume", "Lets a paused game run on."},
+		[&](const NoArguments&) { return EmptyOr(session.PauseGame(false)); });
+	commands.AddAction<StepArguments>(
+		{"Play.Step", "Step",
+			"Pauses the game and advances it by exactly so many frames, each one step of the simulation (the project's "
+			"StepsPerSecond, 60 unless changed). Returns how many steps it has taken since it began."},
+		[&](const StepArguments& arguments) -> Result<Json>
+		{
+			if (const Result<void> good = session.StepGame(arguments.Frames); !good)
+				return good.GetError();
+			return Json::MakeObject({{"Step", session.Game()->StepCount()}});
+		});
+	commands.AddAction<PressArguments>(
+		{"Play.Press", "Press keys",
+			"Presses and lets go of keys and buttons, tilts sticks and moves the mouse, as a person would. The next "
+			"step sees it. What is pressed stays pressed until it is let go."},
+		[&](const PressArguments& arguments)
+		{
+			std::vector<InputEvent> events;
+			for (const ControlValue& control : arguments.Controls)
+				events.push_back({control.Control, control.Value});
+			return EmptyOr(session.SendInput(events));
+		});
+	commands.AddAction<PointerArguments>(
+		{"Play.MovePointer", "Move the pointer", "Moves the mouse pointer to a place."},
+		[&](const PointerArguments& arguments) { return EmptyOr(session.MovePointer(arguments.Position)); });
+	commands.AddQuery<NoArguments>(
+		{"Play.Read", "State of the game",
+			"Whether a game is played or paused, how many steps it has taken, and what the project's input actions "
+			"were in the last step. Entity.Read reads its entities."},
+		[&](const NoArguments&) { return ReadGame(session); });
+}
+
+} // namespace Engine::Editor

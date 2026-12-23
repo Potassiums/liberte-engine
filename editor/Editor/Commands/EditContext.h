@@ -1,16 +1,20 @@
 #pragma once
-// The only way to change a scene in the editor. Every command that edits gets one; whatever it does through it becomes
-// one step of the history, and is taken back as a whole when the command fails.
+// The only way to change a scene or the project's settings in the editor. Every command that edits gets one; whatever
+// it does through it becomes one step of the history, and is taken back as a whole when the command fails.
 #include "Editor/Commands/Change.h"
 
 namespace Engine::Editor
 {
 
+inline constexpr std::string_view NoProjectIsOpen =
+	"no project is open. Project.Open opens one, Project.Create makes a new one";
+
 class EditContext
 {
 public:
-	explicit EditContext(World& world)
-		: m_World(world)
+	explicit EditContext(const Document& document)
+		: m_World(document.Scene),
+		  m_Project(document.Project)
 	{
 	}
 	const World& Scene() const { return m_World; }
@@ -47,6 +51,9 @@ public:
 	// lead to the copies.
 	Entity Duplicate(Entity entity);
 
+	// `values` as for SetFields.
+	Result<void> SetProject(const Json& values);
+
 	void Rollback();
 	ChangeList TakeChanges() { return std::exchange(m_Changes, {}); }
 
@@ -56,6 +63,7 @@ private:
 	Error NoSuchComponent(Entity entity, const std::string& component) const;
 
 	World& m_World;
+	ProjectSettings* m_Project;
 	ChangeList m_Changes;
 };
 

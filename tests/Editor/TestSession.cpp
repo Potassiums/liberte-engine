@@ -1,10 +1,8 @@
-#include "Editor/Session.h"
+#include "Editor/SessionFixture.h"
+
 #include "Engine/Core/File.h"
-#include "Engine/Core/Log.h"
 #include "Engine/World/Scene.h"
-#include "Engine/World/Transform.h"
 #include "TemporaryFolder.h"
-#include "Unit/SampleComponents.h"
 
 #include <random>
 
@@ -12,76 +10,9 @@ using namespace Engine;
 using namespace Engine::Editor;
 using namespace Engine::Samples;
 
-namespace
-{
-
-struct Fixture
-{
-	Fixture()
-	{
-		Log::SetEcho(false);
-		REQUIRE(Components.Add<Transform>().IsOk());
-		Register(Components);
-		Editor = std::make_unique<Session>(Components);
-	}
-
-	Json Run(std::string_view command, std::string_view arguments = "{}", const RunOptions& options = {})
-	{
-		Result<Json> result = Editor->Run(command, *ReadJson(arguments), options);
-		REQUIRE_MESSAGE(result.IsOk(), result.GetError().Describe());
-		return result.Take();
-	}
-	std::string FailureOf(std::string_view command, std::string_view arguments = "{}")
-	{
-		const std::string before = Text();
-		const Result<Json> result = Editor->Run(command, *ReadJson(arguments));
-		CHECK_EQ(Text(), before); // A command that fails has changed nothing.
-		return result ? "no error" : result.GetError().Describe();
-	}
-	std::string Create(std::string_view name, std::string_view parent = {})
-	{
-		Json arguments = Json::MakeObject({{"Name", name}});
-		if (!parent.empty())
-			arguments.Set("Parent", parent);
-		return Editor->Run("Entity.Create", arguments)->Find("Entity")->AsString();
-	}
-	// Fills in ids for $1, $2, ...
-	static std::string With(std::string text, const std::vector<std::string>& ids)
-	{
-		for (size_t i = 0; i < ids.size(); i++)
-			for (size_t at; (at = text.find("$" + std::to_string(i + 1))) != std::string::npos;)
-				text.replace(at, 2, "\"" + ids[i] + "\"");
-		return text;
-	}
-	std::string Text() const { return WriteJson(SaveScene(Editor->Scene())); }
-	// "a(b c(d))"
-	std::string Tree(Entity parent = Entity::None) const
-	{
-		std::string out;
-		for (const Entity entity : Editor->Scene().ChildrenOf(parent))
-		{
-			out += (out.empty() ? "" : " ") + Editor->Scene().NameOf(entity);
-			if (!Editor->Scene().ChildrenOf(entity).empty())
-				out += "(" + Tree(entity) + ")";
-		}
-		return out;
-	}
-	Entity Find(std::string_view id) const { return Editor->Scene().Find(*EntityId::Parse(id)); }
-	template <class T>
-	const T& Get(std::string_view id) const
-	{
-		return *Editor->Scene().TryGet<T>(Find(id));
-	}
-
-	ComponentRegistry Components;
-	std::unique_ptr<Session> Editor;
-};
-
-} // namespace
-
 TEST_SUITE_BEGIN("Session");
 
-TEST_CASE_FIXTURE(Fixture, "Each kind of edit is undone and redone")
+TEST_CASE_FIXTURE(SessionFixture, "Each kind of edit is undone and redone")
 {
 	std::vector<std::string> states = {Text()};
 	std::vector<std::string> labels;
@@ -129,7 +60,7 @@ TEST_CASE_FIXTURE(Fixture, "Each kind of edit is undone and redone")
 	}
 }
 
-TEST_CASE_FIXTURE(Fixture, "Any sequence of edits can be taken back and done again")
+TEST_CASE_FIXTURE(SessionFixture, "Any sequence of edits can be taken back and done again")
 {
 	std::mt19937 random(7);
 	std::vector<std::string> states = {Text()};
@@ -206,7 +137,7 @@ TEST_CASE_FIXTURE(Fixture, "Any sequence of edits can be taken back and done aga
 	}
 }
 
-TEST_CASE_FIXTURE(Fixture, "A new edit after undoing drops what was undone")
+TEST_CASE_FIXTURE(SessionFixture, "A new edit after undoing drops what was undone")
 {
 	Create("a");
 	Create("b");
@@ -216,7 +147,7 @@ TEST_CASE_FIXTURE(Fixture, "A new edit after undoing drops what was undone")
 	CHECK_EQ(Tree(), "a c");
 }
 
-TEST_CASE_FIXTURE(Fixture, "Dragging is one step, and a value that did not change is none")
+TEST_CASE_FIXTURE(SessionFixture, "Dragging is one step, and a value that did not change is none")
 {
 	const std::string a = Create("a");
 	const std::string before = Text();
@@ -239,7 +170,7 @@ TEST_CASE_FIXTURE(Fixture, "Dragging is one step, and a value that did not chang
 	CHECK_EQ(Editor->GetHistory().Steps().size(), 2);
 }
 
-TEST_CASE_FIXTURE(Fixture, "A group is one step, and can be cancelled")
+TEST_CASE_FIXTURE(SessionFixture, "A group is one step, and can be cancelled")
 {
 	Create("before");
 	const std::string before = Text();
@@ -267,7 +198,7 @@ TEST_CASE_FIXTURE(Fixture, "A group is one step, and can be cancelled")
 	CHECK_EQ(Editor->GetHistory().Steps().size(), 2);
 }
 
-TEST_CASE_FIXTURE(Fixture, "A command that fails halfway changes nothing")
+TEST_CASE_FIXTURE(SessionFixture, "A command that fails halfway changes nothing")
 {
 	const std::string a = Create("a"), b = Create("b");
 	Run("Component.Add", With(R"({"Entities": [$2], "Component": "Health"})", {a, b}));
@@ -282,7 +213,31 @@ TEST_CASE_FIXTURE(Fixture, "A command that fails halfway changes nothing")
 	CHECK_EQ(Editor->GetHistory().Steps().size(), steps);
 }
 
-TEST_CASE_FIXTURE(Fixture, "Fields that depend on each other are changed together")
+TEST_CASE_FIXTURE(SessionFixture, "A command that throws changes nothing, and the editor lives on")
+{
+	const auto fail = [] { throw std::runtime_error("the ink has run out"); };
+	Editor->Commands().AddEdit<NoArguments>({"Test.Edit", "Draw", "Fails halfway."},
+		[&](EditContext& edit, const NoArguments&) -> Result<Json>
+		{
+			REQUIRE(edit.Create("half").IsOk());
+			fail();
+			return Json();
+		});
+	Editor->Commands().AddQuery<NoArguments>({"Test.Query", "Look", "Fails."},
+		[&](const NoArguments&) -> Result<Json>
+		{
+			fail();
+			return Json();
+		});
+	Create("a");
+	for (const char* command : {"Test.Edit", "Test.Query"})
+		CHECK_EQ(FailureOf(command), std::string(command) + " failed by a mistake in its code: the ink has run out");
+	CHECK_EQ(Editor->GetHistory().Steps().size(), 1);
+	Create("b");
+	CHECK_EQ(Tree(), "a b");
+}
+
+TEST_CASE_FIXTURE(SessionFixture, "Fields that depend on each other are changed together")
 {
 	const std::string a = Create("a");
 	Run("Component.Add", With(R"({"Entities": [$1], "Component": "Health"})", {a}));
@@ -294,7 +249,7 @@ TEST_CASE_FIXTURE(Fixture, "Fields that depend on each other are changed togethe
 	CHECK_EQ(Get<Health>(a).Points, 200);
 }
 
-TEST_CASE_FIXTURE(Fixture, "Wrong commands and arguments are explained")
+TEST_CASE_FIXTURE(SessionFixture, "Wrong commands and arguments are explained")
 {
 	const std::string a = Create("a"), b = Create("b", a);
 	CHECK(FailureOf("Entity.Crate")
@@ -323,7 +278,7 @@ TEST_CASE_FIXTURE(Fixture, "Wrong commands and arguments are explained")
 		"\"a\" has no Marker. It has Transform");
 }
 
-TEST_CASE_FIXTURE(Fixture, "An entity put below another stays where it is")
+TEST_CASE_FIXTURE(SessionFixture, "An entity put below another stays where it is")
 {
 	const std::string parent = Create("parent"), child = Create("child");
 	Run("Component.Set",
@@ -351,7 +306,7 @@ TEST_CASE_FIXTURE(Fixture, "An entity put below another stays where it is")
 		"there");
 }
 
-TEST_CASE_FIXTURE(Fixture, "Several entities land together, at the place asked for")
+TEST_CASE_FIXTURE(SessionFixture, "Several entities land together, at the place asked for")
 {
 	std::vector<std::string> ids;
 	for (const char* name : {"a", "b", "c", "d", "e", "f"})
@@ -376,7 +331,7 @@ TEST_CASE_FIXTURE(Fixture, "Several entities land together, at the place asked f
 	CHECK_EQ(move("$1, $3", 100), "b d e f a c");
 }
 
-TEST_CASE_FIXTURE(Fixture, "Copies refer to each other as the originals do")
+TEST_CASE_FIXTURE(SessionFixture, "Copies refer to each other as the originals do")
 {
 	const std::string a = Create("a"), b = Create("b", a), other = Create("other");
 	Run("Component.Add", With(R"({"Entities": [$1], "Component": "Everything", "Fields": {"Target": $2}})", {a, b}));
@@ -394,7 +349,7 @@ TEST_CASE_FIXTURE(Fixture, "Copies refer to each other as the originals do")
 	CHECK_EQ(Tree(), "a(b) a 3(b) a 2(b) other");
 }
 
-TEST_CASE_FIXTURE(Fixture, "Unsaved work is not thrown away by accident")
+TEST_CASE_FIXTURE(SessionFixture, "Unsaved work is not thrown away by accident")
 {
 	const Tests::TemporaryFolder folder;
 	const std::string path = PathToUtf8(folder / "EngineTestSession.scene");
@@ -433,7 +388,7 @@ TEST_CASE_FIXTURE(Fixture, "Unsaved work is not thrown away by accident")
 	CHECK_EQ(Text(), saved); // The open scene is still there.
 }
 
-TEST_CASE_FIXTURE(Fixture, "The history forgets its oldest steps, not the way back to what was saved")
+TEST_CASE_FIXTURE(SessionFixture, "The history forgets its oldest steps, not the way back to what was saved")
 {
 	const std::string a = Create("a");
 	for (size_t i = 0; i < History::MostSteps + 10; i++)
@@ -448,7 +403,7 @@ TEST_CASE_FIXTURE(Fixture, "The history forgets its oldest steps, not the way ba
 	CHECK(Editor->IsModified());
 }
 
-TEST_CASE_FIXTURE(Fixture, "Undoing works after a component's plugin is gone")
+TEST_CASE_FIXTURE(SessionFixture, "Undoing works after a component's plugin is gone")
 {
 	const std::string a = Create("a");
 	Run("Component.Add", With(R"({"Entities": [$1], "Component": "Health", "Fields": {"Points": 7}})", {a}));
@@ -468,7 +423,7 @@ TEST_CASE_FIXTURE(Fixture, "Undoing works after a component's plugin is gone")
 	CHECK(world.KeptOf(Find(a)).empty());
 }
 
-TEST_CASE_FIXTURE(Fixture, "Every command says what it does and what it takes")
+TEST_CASE_FIXTURE(SessionFixture, "Every command says what it does and what it takes")
 {
 	for (const auto& command : Editor->Commands().All())
 	{

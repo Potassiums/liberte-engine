@@ -1,6 +1,7 @@
 #pragma once
-// What was done to a world, as data: enough to take it back and to do it again. It holds JSON and names, never a
-// pointer or a function, so it outlives the plugin whose component was changed.
+// What was done to a scene or to the project's settings, as data: enough to take it back and to do it again. It holds
+// JSON and names, never a pointer or a function, so it outlives the plugin whose component was changed.
+#include "Engine/Game/Project.h"
 #include "Engine/World/World.h"
 
 #include <map>
@@ -8,6 +9,13 @@
 
 namespace Engine::Editor
 {
+
+// What is edited.
+struct Document
+{
+	World& Scene;
+	ProjectSettings* Project = nullptr; // Null: no project is open.
+};
 
 struct EntityPlace
 {
@@ -52,7 +60,12 @@ struct ComponentChanged
 	std::optional<ComponentData> Before, After;
 };
 
-using Change = std::variant<EntityCreated, EntityDeleted, EntityRenamed, EntityMoved, ComponentChanged>;
+struct ProjectChanged
+{
+	Json Before, After; // The settings.
+};
+
+using Change = std::variant<EntityCreated, EntityDeleted, EntityRenamed, EntityMoved, ComponentChanged, ProjectChanged>;
 
 // Changes in the order they were made. Dragging something for a minute changes the same component thousands of times:
 // only where it began and where it is now is remembered.
@@ -62,12 +75,13 @@ public:
 	void Add(Change change);
 	void Append(ChangeList later);
 	bool IsEmpty() const { return m_Changes.empty(); }
+	bool TouchesScene() const; // And not only the project.
 	// Drops what ended as it began.
 	void RemoveUnchanged();
 	void Clear();
 
-	void Undo(World& world) const; // The world has to be as it was after them.
-	void Redo(World& world) const; // The world has to be as it was before them.
+	void Undo(const Document& document) const; // It has to be as it was after them.
+	void Redo(const Document& document) const; // It has to be as it was before them.
 
 private:
 	std::vector<Change> m_Changes;

@@ -1,5 +1,9 @@
 #include "Editor/Commands/Change.h"
 
+#include "Engine/Reflect/Value.h"
+
+#include <algorithm>
+
 namespace Engine::Editor
 {
 
@@ -27,9 +31,17 @@ void SetComponent(World& world, EntityId id, const std::string& name, const std:
 		world.Remove(Find(world, id), name);
 }
 
+void SetProject(ProjectSettings* project, const Json& settings)
+{
+	assert(project);
+	[[maybe_unused]] const Result<void> good = FromJson(TypeOf<ProjectSettings>(), project, settings, "settings");
+	assert(good.IsOk());
+}
+
 struct Redoer
 {
 	World& Target;
+	ProjectSettings* Project;
 	void operator()(const EntityCreated& change) const { Create(Target, change.Id, change.Name, change.Place); }
 	void operator()(const EntityDeleted& change) const { Target.Destroy(Find(Target, change.Id)); }
 	void operator()(const EntityRenamed& change) const { Target.SetName(Find(Target, change.Id), change.After); }
@@ -41,11 +53,13 @@ struct Redoer
 	{
 		SetComponent(Target, change.Id, change.Name, change.After);
 	}
+	void operator()(const ProjectChanged& change) const { SetProject(Project, change.After); }
 };
 
 struct Undoer
 {
 	World& Target;
+	ProjectSettings* Project;
 	void operator()(const EntityCreated& change) const { Target.Destroy(Find(Target, change.Id)); }
 	void operator()(const EntityDeleted& change) const { Create(Target, change.Id, change.Name, change.Place); }
 	void operator()(const EntityRenamed& change) const { Target.SetName(Find(Target, change.Id), change.Before); }
@@ -57,6 +71,7 @@ struct Undoer
 	{
 		SetComponent(Target, change.Id, change.Name, change.Before);
 	}
+	void operator()(const ProjectChanged& change) const { SetProject(Project, change.Before); }
 };
 
 } // namespace
@@ -74,9 +89,18 @@ void ChangeList::Add(Change change)
 			return;
 		}
 	}
+	else if (auto* project = std::get_if<ProjectChanged>(&change))
+	{
+		if (auto* last = m_Changes.empty() ? nullptr : std::get_if<ProjectChanged>(&m_Changes.back()))
+		{
+			last->After = std::move(project->After);
+			return;
+		}
+	}
 	else if (std::holds_alternative<EntityCreated>(change) || std::holds_alternative<EntityDeleted>(change))
 	{
-		const EntityId id = std::visit([](const auto& any) { return any.Id; }, change);
+		const auto* created = std::get_if<EntityCreated>(&change);
+		const EntityId id = created ? created->Id : std::get<EntityDeleted>(change).Id;
 		std::erase_if(m_LatestOfComponent, [&](const auto& entry) { return entry.first.first == id; });
 	}
 	m_Changes.push_back(std::move(change));
@@ -86,6 +110,12 @@ void ChangeList::Append(ChangeList later)
 {
 	for (Change& change : later.m_Changes)
 		Add(std::move(change));
+}
+
+bool ChangeList::TouchesScene() const
+{
+	return std::ranges::any_of(
+		m_Changes, [](const Change& change) { return !std::holds_alternative<ProjectChanged>(change); });
 }
 
 void ChangeList::RemoveUnchanged()
@@ -99,6 +129,8 @@ void ChangeList::RemoveUnchanged()
 				return renamed->Before == renamed->After;
 			if (const auto* moved = std::get_if<EntityMoved>(&change))
 				return moved->Before == moved->After;
+			if (const auto* project = std::get_if<ProjectChanged>(&change))
+				return project->Before == project->After;
 			return false;
 		});
 	m_LatestOfComponent.clear();
@@ -115,16 +147,16 @@ void ChangeList::Clear()
 	m_LatestOfComponent.clear();
 }
 
-void ChangeList::Undo(World& world) const
+void ChangeList::Undo(const Document& document) const
 {
 	for (auto change = m_Changes.rbegin(); change != m_Changes.rend(); ++change)
-		std::visit(Undoer{world}, *change);
+		std::visit(Undoer{document.Scene, document.Project}, *change);
 }
 
-void ChangeList::Redo(World& world) const
+void ChangeList::Redo(const Document& document) const
 {
 	for (const Change& change : m_Changes)
-		std::visit(Redoer{world}, change);
+		std::visit(Redoer{document.Scene, document.Project}, change);
 }
 
 } // namespace Engine::Editor

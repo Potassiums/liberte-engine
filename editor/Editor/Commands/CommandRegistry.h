@@ -1,7 +1,7 @@
 #pragma once
 // Everything that can be done in the editor. A command is registered once, with its arguments as a described struct;
 // from that come the menu entry, the automation method and, for edits, the undo step. There is no way to have one of
-// them without the others, and no other way to change anything.
+// them without the others, and no other way to change anything. Queries are here as well: they have no menu entry.
 #include "Editor/Commands/EditContext.h"
 #include "Engine/Reflect/Value.h"
 
@@ -12,8 +12,9 @@ namespace Engine::Editor
 
 enum class CommandKind : uint8_t
 {
-	Edit,   // Changes the scene through an EditContext. Undone as one step.
-	Action, // Does something that is no step of the history: opening, saving, undoing.
+	Edit,   // Changes the scene or the project's settings through an EditContext. Undone as one step.
+	Action, // Does something that is no step of the history: opening, saving, undoing, playing.
+	Query,  // Only tells something.
 };
 
 struct Command
@@ -26,6 +27,8 @@ struct Command
 	// The edit context is there for edits only. What it returns goes to whoever ran it.
 	std::function<Result<Json>(EditContext* edit, const void* arguments)> Run;
 };
+
+const char* ToString(CommandKind kind);
 
 struct NoArguments
 {
@@ -55,6 +58,15 @@ public:
 	void AddAction(const CommandText& text, Run run)
 	{
 		Add(text, CommandKind::Action, TypeOf<A>(),
+			[run = std::move(run)](EditContext*, const void* arguments) -> Result<Json>
+			{ return run(*static_cast<const A*>(arguments)); });
+	}
+
+	// run(const A&) -> Result<Json>. It must change nothing.
+	template <class A, class Run>
+	void AddQuery(const CommandText& text, Run run)
+	{
+		Add(text, CommandKind::Query, TypeOf<A>(),
 			[run = std::move(run)](EditContext*, const void* arguments) -> Result<Json>
 			{ return run(*static_cast<const A*>(arguments)); });
 	}

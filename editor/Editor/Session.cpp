@@ -1,6 +1,10 @@
 #include "Editor/Session.h"
 
+#include "Editor/Commands/EditorCommands.h"
 #include "Editor/Commands/EntityCommands.h"
+#include "Editor/Commands/EntityQueries.h"
+#include "Editor/Commands/PlayCommands.h"
+#include "Editor/Commands/ProjectCommands.h"
 #include "Editor/Commands/SessionCommands.h"
 #include "Engine/Core/File.h"
 #include "Engine/Core/Log.h"
@@ -11,17 +15,35 @@
 namespace Engine::Editor
 {
 
-Session::Session(const ComponentRegistry& components)
-	: m_Components(components)
+Session::Session(const ComponentRegistry& components, std::vector<System> systems)
+	: m_Components(components),
+	  m_Systems(std::move(systems))
 {
 	AddEntityCommands(m_Commands);
+	AddEntityQueries(m_Commands, *this);
 	AddSessionCommands(m_Commands, *this);
-	NewScene();
+	AddProjectCommands(m_Commands, *this);
+	AddPlayCommands(m_Commands, *this);
+	AddEditorCommands(m_Commands, *this);
+	Reset(std::make_unique<World>(m_Components));
 }
 
 bool Session::IsModified() const
 {
-	return m_History.State() != m_SavedState || !m_GroupChanges.IsEmpty();
+	return m_History.State() != m_SavedState || m_GroupChanges.TouchesScene();
+}
+
+bool Session::IsProjectModified() const
+{
+	return m_Project && ToJson(*m_Project) != m_SavedProject;
+}
+
+Result<AnyValue> Session::ReadArguments(const Command& command, const Json& arguments)
+{
+	AnyValue values(*command.Arguments);
+	if (const Result<void> good = FromJson(*command.Arguments, values.Data(), arguments, command.Id); !good)
+		return good.GetError();
+	return values;
 }
 
 Result<Json> Session::Run(std::string_view command, const Json& arguments, const RunOptions& options)
@@ -29,14 +51,36 @@ Result<Json> Session::Run(std::string_view command, const Json& arguments, const
 	const Command* found = m_Commands.Find(command);
 	if (!found)
 		return Error{m_Commands.DescribeUnknown(command)};
-	AnyValue values(*found->Arguments);
-	if (const Result<void> good = FromJson(*found->Arguments, values.Data(), arguments, found->Id); !good)
-		return good.GetError();
-	if (found->Kind == CommandKind::Action)
-		return found->Run(nullptr, values.Data());
+	const Result<AnyValue> values = ReadArguments(*found, arguments);
+	if (!values)
+		return values.GetError();
+	return Run(*found, *values, options);
+}
 
-	EditContext edit(*m_World);
-	Result<Json> result = found->Run(&edit, values.Data());
+// Nothing here throws on purpose, but a command that does must not take the user's unsaved work with it.
+static Result<Json> RunGuarded(const Command& command, EditContext* edit, const void* arguments)
+{
+	try
+	{
+		return command.Run(edit, arguments);
+	}
+	catch (const std::exception& exception)
+	{
+		const Error error{std::format("{} failed by a mistake in its code: {}", command.Id, exception.what())};
+		Log::Error("Command", "{}", error.Message);
+		return error;
+	}
+}
+
+Result<Json> Session::Run(const Command& command, const AnyValue& arguments, const RunOptions& options)
+{
+	if (command.Kind != CommandKind::Edit)
+		return RunGuarded(command, nullptr, arguments.Data());
+	if (const Result<void> good = CheckNotPlaying(command.Id); !good)
+		return good.GetError();
+
+	EditContext edit(Edited());
+	Result<Json> result = RunGuarded(command, &edit, arguments.Data());
 	if (!result)
 	{
 		edit.Rollback();
@@ -45,13 +89,13 @@ Result<Json> Session::Run(std::string_view command, const Json& arguments, const
 	if (m_OpenGroups > 0)
 		m_GroupChanges.Append(edit.TakeChanges());
 	else
-		m_History.Add(found->Label, edit.TakeChanges(), options.MergeKey);
+		m_History.Add(command.Label, edit.TakeChanges(), options.MergeKey);
 	return result;
 }
 
-void Session::NewScene()
+void Session::Reset(std::unique_ptr<World> world)
 {
-	m_World = std::make_unique<World>(m_Components);
+	m_World = std::move(world);
 	m_ScenePath.clear();
 	m_OpenGroups = 0;
 	m_GroupChanges.Clear();
@@ -59,13 +103,105 @@ void Session::NewScene()
 	m_SavedState = m_History.State();
 }
 
+// --- projects ---
+
+Result<void> Session::CreateProject(const std::filesystem::path& folder, const std::string& name)
+{
+	if (const Result<void> good = CheckNotPlaying("creating a project"); !good)
+		return good;
+	std::error_code code;
+	const std::filesystem::path whole = std::filesystem::weakly_canonical(folder, code);
+	if (folder.empty() || code)
+		return Error{std::format("'{}' cannot be the name of a folder", PathToUtf8(folder))};
+	const std::filesystem::path file = whole / s_ProjectFileName;
+	if (std::filesystem::exists(file, code))
+		return Error{"there is a project already. Project.Open opens it", PathToUtf8(file)};
+	const ProjectSettings settings{.Name = name.empty() ? PathToUtf8(whole.filename()) : name};
+	if (const Result<void> good = SaveProjectFile(file, settings); !good)
+		return good;
+	const Result<std::vector<Error>> opened = OpenProject(whole);
+	return opened ? Result<void>() : opened.GetError();
+}
+
+Result<std::vector<Error>> Session::OpenProject(const std::filesystem::path& path)
+{
+	if (const Result<void> good = CheckNotPlaying("opening a project"); !good)
+		return good.GetError();
+	std::error_code code;
+	const std::filesystem::path whole = std::filesystem::weakly_canonical(path, code);
+	const std::filesystem::path folder = whole.filename() == s_ProjectFileName ? whole.parent_path() : whole;
+	const std::filesystem::path file = folder / s_ProjectFileName;
+	if (path.empty() || code || !std::filesystem::is_regular_file(file, code))
+		return Error{
+			std::format("there is no project: a project's folder contains a {}", s_ProjectFileName), PathToUtf8(path)};
+	Result<ProjectSettings> settings = LoadProjectFile(file);
+	if (!settings)
+		return settings.GetError();
+
+	m_Project = settings.Take();
+	m_ProjectFolder = folder;
+	m_SavedProject = ToJson(*m_Project);
+	Reset(std::make_unique<World>(m_Components));
+	Log::Info("Project", "Opened {} ({})", m_Project->Name, PathToUtf8(folder));
+	if (m_Project->StartScene.empty())
+		return std::vector<Error>();
+
+	// A start scene that cannot be opened is no reason to keep somebody out of the project.
+	const Result<std::filesystem::path> scene = FindFile(m_Project->StartScene);
+	Result<std::vector<Error>> problems = scene ? OpenScene(*scene) : Result<std::vector<Error>>(scene.GetError());
+	if (problems)
+		return problems;
+	Log::Error("Project", "The start scene cannot be opened. {}", problems.GetError().Describe());
+	return std::vector<Error>{problems.GetError()};
+}
+
+Result<void> Session::SaveProject()
+{
+	if (!m_Project)
+		return Error{std::string(NoProjectIsOpen)};
+	const std::filesystem::path file = m_ProjectFolder / s_ProjectFileName;
+	if (const Result<void> good = SaveProjectFile(file, *m_Project); !good)
+		return good;
+	m_SavedProject = ToJson(*m_Project);
+	m_History.EndMerging();
+	Log::Info("Project", "Saved {}", PathToUtf8(file));
+	return {};
+}
+
+Result<std::filesystem::path> Session::FindFile(const std::string& path) const
+{
+	if (m_Project)
+		return FindInside(m_ProjectFolder, PathFromUtf8(path));
+	std::error_code code;
+	std::filesystem::path whole = std::filesystem::weakly_canonical(PathFromUtf8(path), code);
+	if (path.empty() || code)
+		return Error{std::format("'{}' cannot be the name of a file", path)};
+	return whole;
+}
+
+std::string Session::NameFile(const std::filesystem::path& path) const
+{
+	return PathToUtf8(m_Project ? path.lexically_relative(m_ProjectFolder) : path);
+}
+
+// --- scenes ---
+
+Result<void> Session::NewScene()
+{
+	if (const Result<void> good = CheckNotPlaying("beginning a new scene"); !good)
+		return good;
+	Reset(std::make_unique<World>(m_Components));
+	return {};
+}
+
 Result<std::vector<Error>> Session::OpenScene(const std::filesystem::path& path)
 {
+	if (const Result<void> good = CheckNotPlaying("opening a scene"); !good)
+		return good.GetError();
 	Result<LoadedScene> scene = LoadSceneFile(path, m_Components);
 	if (!scene)
 		return scene.GetError();
-	NewScene();
-	m_World = std::move(scene->Content);
+	Reset(std::move(scene->Content));
 	m_ScenePath = path;
 	for (const Error& problem : scene->Problems)
 		Log::Warning("Scene", "{}", problem.Describe());
@@ -75,8 +211,8 @@ Result<std::vector<Error>> Session::OpenScene(const std::filesystem::path& path)
 
 Result<void> Session::SaveScene(const std::filesystem::path& path)
 {
-	if (m_OpenGroups > 0)
-		return GroupIsOpen("saving");
+	if (const Result<void> good = CheckNoGroupIsOpen("saving"); !good)
+		return good;
 	if (const Result<void> good = SaveSceneFile(path, *m_World); !good)
 		return good;
 	m_ScenePath = path;
@@ -86,23 +222,29 @@ Result<void> Session::SaveScene(const std::filesystem::path& path)
 	return {};
 }
 
+// --- history ---
+
 Result<std::string> Session::Undo()
 {
-	if (m_OpenGroups > 0)
-		return GroupIsOpen("undoing");
+	if (const Result<void> good = CheckNotPlaying("undoing"); !good)
+		return good.GetError();
+	if (const Result<void> good = CheckNoGroupIsOpen("undoing"); !good)
+		return good.GetError();
 	if (!m_History.CanUndo())
 		return Error{"there is nothing to undo"};
-	m_History.Undo(*m_World);
+	m_History.Undo(Edited());
 	return m_History.Steps()[m_History.Position()].Label;
 }
 
 Result<std::string> Session::Redo()
 {
-	if (m_OpenGroups > 0)
-		return GroupIsOpen("redoing");
+	if (const Result<void> good = CheckNotPlaying("redoing"); !good)
+		return good.GetError();
+	if (const Result<void> good = CheckNoGroupIsOpen("redoing"); !good)
+		return good.GetError();
 	if (!m_History.CanRedo())
 		return Error{"there is nothing to redo"};
-	m_History.Redo(*m_World);
+	m_History.Redo(Edited());
 	return m_History.Steps()[m_History.Position() - 1].Label;
 }
 
@@ -126,15 +268,98 @@ Result<void> Session::CancelGroup()
 	if (m_OpenGroups == 0)
 		return Error{"no group is open. Edit.BeginGroup opens one"};
 	m_OpenGroups = 0;
-	std::exchange(m_GroupChanges, {}).Undo(*m_World);
+	std::exchange(m_GroupChanges, {}).Undo(Edited());
 	return {};
 }
 
-Error Session::GroupIsOpen(std::string_view what) const
+Result<void> Session::CheckNoGroupIsOpen(std::string_view before) const
 {
-	return Error{
-		std::format("the group \"{}\" is still open. Close it with Edit.EndGroup or Edit.CancelGroup before {}",
-			m_GroupLabel, what)};
+	if (m_OpenGroups > 0)
+		return Error{
+			std::format("the group \"{}\" is still open. Close it with Edit.EndGroup or Edit.CancelGroup before {}",
+				m_GroupLabel, before)};
+	return {};
+}
+
+// --- playing ---
+
+Result<void> Session::StartGame(bool isPaused)
+{
+	if (m_Game)
+		return Error{"the game is already being played. Play.Stop ends it"};
+	if (const Result<void> good = CheckNoGroupIsOpen("playing"); !good)
+		return good;
+	const ProjectSettings settings = m_Project.value_or(ProjectSettings());
+	m_Game = std::make_unique<Simulation>(m_World->Copy(), settings, m_Systems);
+	m_IsPaused = isPaused;
+	Log::Info("Play", "Started{}", isPaused ? ", paused" : "");
+	return {};
+}
+
+Result<void> Session::StopGame()
+{
+	if (const Result<void> good = CheckPlaying(); !good)
+		return good;
+	Log::Info("Play", "Stopped after {} steps", m_Game->StepCount());
+	m_Game.reset();
+	return {};
+}
+
+Result<void> Session::PauseGame(bool isPaused)
+{
+	const Result<void> good = CheckPlaying();
+	if (good)
+		m_IsPaused = isPaused;
+	return good;
+}
+
+Result<void> Session::StepGame(int frames)
+{
+	if (const Result<void> good = PauseGame(true); !good)
+		return good;
+	for (int i = 0; i < frames; i++)
+		m_Game->Step();
+	return {};
+}
+
+Result<void> Session::SendInput(const std::vector<InputEvent>& events)
+{
+	if (const Result<void> good = CheckPlaying(); !good)
+		return good;
+	for (const InputEvent& event : events)
+		m_Game->Push(event);
+	return {};
+}
+
+Result<void> Session::MovePointer(vec2 to)
+{
+	if (const Result<void> good = CheckPlaying(); !good)
+		return good;
+	std::vector<InputEvent> events;
+	AppendPointerEvents(m_Game->Input().Pointer(), to, events);
+	return SendInput(events);
+}
+
+void Session::Advance(double seconds)
+{
+	if (m_Game && !m_IsPaused)
+		m_Game->Advance(seconds);
+}
+
+Result<void> Session::CheckNotPlaying(std::string_view before) const
+{
+	if (m_Game)
+		return Error{std::format(
+			"the game is being played, and what is changed now would be gone with it. Play.Stop has to come before {}",
+			before)};
+	return {};
+}
+
+Result<void> Session::CheckPlaying() const
+{
+	if (!m_Game)
+		return Error{"no game is being played. Play.Start starts it"};
+	return {};
 }
 
 } // namespace Engine::Editor

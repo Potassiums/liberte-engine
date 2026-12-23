@@ -157,18 +157,8 @@ Result<void> EditContext::SetFields(Entity entity, const std::string& component,
 	// On a copy, so that a value that is refused leaves the component as it was.
 	const Type& description = type->Description;
 	AnyValue changed(description, target);
-	for (const auto& [path, value] : values.AsObject())
-	{
-		const Result<ValueRef> field = FindValue(description, changed.Data(), path, component);
-		if (!field)
-			return field.GetError();
-		const std::string name = std::format("{}{}{}", component, path.empty() || path[0] == '[' ? "" : ".", path);
-		if (const Result<void> good = FromJson(*field->ValueType, field->Value, value, name, field->Limits); !good)
-			return good;
-	}
-	if (description.Check)
-		if (const Result<void> good = description.Check(changed.Data()); !good)
-			return values.ErrorHere(std::format("{}: {}", component, good.GetError().Message));
+	if (const Result<void> good = Engine::SetFields(description, changed.Data(), values, component); !good)
+		return good;
 	if (AreEqual(description, target, changed.Data()))
 		return {};
 	std::optional<ComponentData> before = m_World.Read(entity, component);
@@ -229,9 +219,20 @@ Entity EditContext::Duplicate(Entity entity)
 	return copies.at(entity);
 }
 
+Result<void> EditContext::SetProject(const Json& values)
+{
+	if (!m_Project)
+		return Error{std::string(NoProjectIsOpen)};
+	Json before = ToJson(*m_Project);
+	if (const Result<void> good = Engine::SetFields(TypeOf<ProjectSettings>(), m_Project, values, "Project"); !good)
+		return good;
+	m_Changes.Add(ProjectChanged{std::move(before), ToJson(*m_Project)});
+	return {};
+}
+
 void EditContext::Rollback()
 {
-	TakeChanges().Undo(m_World);
+	TakeChanges().Undo({m_World, m_Project});
 }
 
 } // namespace Engine::Editor
