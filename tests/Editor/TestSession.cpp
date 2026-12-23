@@ -3,6 +3,7 @@
 #include "Engine/Core/Log.h"
 #include "Engine/World/Scene.h"
 #include "Engine/World/Transform.h"
+#include "TemporaryFolder.h"
 #include "Unit/SampleComponents.h"
 
 #include <random>
@@ -395,7 +396,8 @@ TEST_CASE_FIXTURE(Fixture, "Copies refer to each other as the originals do")
 
 TEST_CASE_FIXTURE(Fixture, "Unsaved work is not thrown away by accident")
 {
-	const std::string path = PathToUtf8(std::filesystem::temp_directory_path() / "EngineTestSession.scene");
+	const Tests::TemporaryFolder folder;
+	const std::string path = PathToUtf8(folder / "EngineTestSession.scene");
 	const std::string withPath = std::format(R"({{"Path": "{}"}})", path);
 	CHECK_FALSE(Editor->IsModified());
 	CHECK_EQ(FailureOf("Scene.Save"), "the scene has no file yet, so Scene.Save needs a Path");

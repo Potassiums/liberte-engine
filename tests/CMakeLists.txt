@@ -10,7 +10,10 @@ add_executable(RenderTests TestMain.cpp ${renderSources})
 ApplyProjectOptions(RenderTests)
 target_link_libraries(RenderTests PRIVATE engine doctest_headers Vulkan::Headers glfw)
 target_include_directories(RenderTests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-target_compile_definitions(RenderTests PRIVATE TESTS_FOLDER="${CMAKE_CURRENT_SOURCE_DIR}")
+# New pictures go to a folder of this build's own, because the tests of two builds may run at the same time.
+get_filename_component(buildName ${CMAKE_BINARY_DIR} NAME)
+target_compile_definitions(RenderTests PRIVATE TESTS_FOLDER="${CMAKE_CURRENT_SOURCE_DIR}"
+	OUTPUT_FOLDER="${CMAKE_CURRENT_SOURCE_DIR}/Output/${buildName}-$<CONFIG>")
 AddShader(RenderTests Render/LitTriangle.hlsl vs VertexMain)
 AddShader(RenderTests Render/LitTriangle.hlsl ps PixelMain)
 

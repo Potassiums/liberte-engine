@@ -1,5 +1,6 @@
 #include "Engine/World/Scene.h"
 #include "Engine/World/Transform.h"
+#include "TemporaryFolder.h"
 #include "Unit/SampleComponents.h"
 
 #include <algorithm>
@@ -278,10 +279,10 @@ TEST_CASE_FIXTURE(Fixture, "A scene saves and reloads identically")
 		if (random() % 3 == 0)
 			world.Add<Marker>(entity);
 	}
-	const std::filesystem::path path = std::filesystem::temp_directory_path() / "EngineTestWorld.scene";
+	const Tests::TemporaryFolder folder;
+	const std::filesystem::path path = folder / "Random.scene";
 	REQUIRE(SaveSceneFile(path, world).IsOk());
 	const Result<LoadedScene> loaded = LoadSceneFile(path, Registry);
-	std::filesystem::remove(path);
 	REQUIRE_MESSAGE(loaded.IsOk(), loaded.GetError().Describe());
 	CHECK(loaded->Problems.empty());
 	CHECK_EQ(NamesInOrder(*loaded->Content), NamesInOrder(world));

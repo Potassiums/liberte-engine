@@ -2,6 +2,7 @@
 #include "Engine/Core/Id.h"
 #include "Engine/Core/Json.h"
 #include "Engine/Core/Text.h"
+#include "TemporaryFolder.h"
 
 #include <doctest/doctest.h>
 
@@ -187,7 +188,8 @@ TEST_CASE("Members are replaced in place and removed")
 
 TEST_CASE("Files that are missing or broken are named")
 {
-	const std::filesystem::path path = std::filesystem::temp_directory_path() / "EngineTestJson.json";
+	const Tests::TemporaryFolder folder;
+	const std::filesystem::path path = folder / "EngineTestJson.json";
 	REQUIRE(WriteJsonFile(path, Json::MakeObject({{"a", 1}})).IsOk());
 	const Result<Json> back = ReadJsonFile(path);
 	REQUIRE(back.IsOk());

@@ -1,6 +1,7 @@
 #include "Engine/Core/File.h"
 #include "Engine/Core/Log.h"
 #include "Engine/Core/Result.h"
+#include "TemporaryFolder.h"
 
 #include <doctest/doctest.h>
 
@@ -74,8 +75,8 @@ TEST_CASE("The log keeps the newest lines when there are too many, from several 
 
 TEST_CASE("Files are written whole, read back, and missing ones named")
 {
-	const std::filesystem::path folder = std::filesystem::temp_directory_path() / PathFromUtf8("Engine Tests \xC3\xA9");
-	std::filesystem::remove_all(folder);
+	const Tests::TemporaryFolder temporary;
+	const std::filesystem::path folder = temporary / PathFromUtf8("With a space and \xC3\xA9");
 	const std::filesystem::path file = folder / "deep" / "a.txt";
 	REQUIRE(WriteTextFile(file, "first\r\nline").IsOk());
 	REQUIRE(WriteTextFile(file, "second").IsOk());
@@ -92,7 +93,6 @@ TEST_CASE("Files are written whole, read back, and missing ones named")
 	CHECK(missing.GetError().File.find("none.txt") != std::string::npos);
 	CHECK_FALSE(ReadFile(folder).IsOk());
 	CHECK_FALSE(WriteTextFile(folder, "a folder is there").IsOk());
-	std::filesystem::remove_all(folder);
 }
 
 TEST_SUITE_END();
