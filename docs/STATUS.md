@@ -1,8 +1,7 @@
 # Status
 
 **Milestones 0, Foundations, 1, Core, 2, Automation, 3, Renderer, 3A, skeletal animation, and 3B, the atmosphere: done on
-Windows.** Linux and macOS are postponed. The first plugin's parts that need no renderer are next, then milestone 4, the
-editor.
+Windows.** Linux and macOS are postponed. Milestone 4, the editor, is next.
 
 ## What works
 
@@ -103,8 +102,8 @@ and other assets (5), export (6). "With the editor window open" comes with the w
 
 ## Next
 
-1. The first plugin's own repository: the parts that need no renderer.
-2. Milestone 4, the editor.
+Milestone 4, the editor, with the interface for plugins (`PLUGIN.md`). The first plugin's file readers are done, in its own
+repository. What they showed: plugins need the engine's PNG reader through that interface.
 
 ## Questions for the user
 

@@ -3,6 +3,7 @@
 include(FetchContent)
 
 set(DEPENDENCY_DOWNLOADS ${CMAKE_SOURCE_DIR}/.deps/downloads)
+file(MAKE_DIRECTORY ${DEPENDENCY_DOWNLOADS})
 
 # Pass NO_BUILD_SCRIPT for a library whose own CMake files are not used.
 function(DeclareDependency name url hash)
@@ -11,8 +12,13 @@ function(DeclareDependency name url hash)
 	if(arg_NO_BUILD_SCRIPT)
 		set(extra SOURCE_SUBDIR not-used)
 	endif()
-	FetchContent_Declare(${name} URL ${url} URL_HASH SHA256=${hash} DOWNLOAD_DIR ${DEPENDENCY_DOWNLOADS}/${name}
-		DOWNLOAD_NO_PROGRESS ON SYSTEM EXCLUDE_FROM_ALL ${extra})
+	# FetchContent would keep the archive in the build folder, whatever DOWNLOAD_DIR says. This does nothing when the file is
+	# there with this checksum. The lock is for two build folders that are configured at the same time.
+	string(REGEX MATCH "\\.(zip|tar\\.gz)$" extension ${url})
+	set(archive ${DEPENDENCY_DOWNLOADS}/${name}${extension})
+	file(LOCK ${DEPENDENCY_DOWNLOADS} DIRECTORY GUARD FUNCTION)
+	file(DOWNLOAD ${url} ${archive} EXPECTED_HASH SHA256=${hash})
+	FetchContent_Declare(${name} URL ${archive} URL_HASH SHA256=${hash} SYSTEM EXCLUDE_FROM_ALL ${extra})
 endfunction()
 
 # --- graphics ---

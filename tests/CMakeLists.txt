@@ -107,3 +107,8 @@ CheckNothingIsLeftOut(RenderTests)
 
 AddProgramTest(Programs.Runtime runtime)
 AddProgramTest(Programs.Editor editor)
+
+add_test(NAME Build.NeedsNoNetworkAgain COMMAND ${CMAKE_COMMAND} -DENGINE=${CMAKE_SOURCE_DIR}
+	-DFOLDER=${CMAKE_BINARY_DIR}/Offline-$<CONFIG> -DGENERATOR=${CMAKE_GENERATOR} -DPLATFORM=${CMAKE_GENERATOR_PLATFORM}
+	-DDXC=${ENGINE_DXC} -P ${CMAKE_CURRENT_SOURCE_DIR}/ConfigureOffline.cmake)
+set_tests_properties(Build.NeedsNoNetworkAgain PROPERTIES TIMEOUT 300)
