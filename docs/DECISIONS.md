@@ -77,6 +77,7 @@ automation, in the feature test project, exported.
 | When | Feature | Finished when |
 |---|---|---|
 | **3A**, right after the renderer | Skeletal animation | A skinned glTF character plays, loops, cross-fades and blends clips by a parameter; events fire at their time; clips are assets with keys that can be edited (the Animation page needs that); a hundred characters of 60 joints cost under 2 ms of processor time; reference pictures at fixed times. It comes this early because the editor's Animation page and the first plugin wait for it |
+| **3B**, after 3A | Atmosphere | A sky from a place, a date and a time: sun, moon with its phase, stars, clouds high up and haze, which light the scene as a picture of a sky does now, change while running without a jump, and dim what is far away. Reference pictures at fixed times of a day; under 1 ms on the development machine (43) |
 | **5A**, after gameplay | Particles | Emitters simulated on the graphics card: bursts, rates, curves over life, forces, sprite sheets, collision with depth, soft edges. The same seed gives the same picture. 100,000 particles in under 2 ms on the development machine |
 | 6, 7 | *Export and proof as in the brief* | From here on both proof games are rebuilt and replayed as tests, so nothing later can break them unnoticed |
 | **8** | Terrain | A height field up to 4096 x 4096 with levels of detail without cracks, four painted layers, collision through Jolt; sculpting and painting are commands |
@@ -182,3 +183,65 @@ in the scene and restoring it from a file, which loses what cannot be written.
 **29. A game moves in fixed steps and never asks what time it is.** Whoever runs it says how much time has passed, or asks for so many
 steps. The same input gives the same game, for tests and agents as for players. After a pause of more than a quarter of
 a second the rest is let go instead of made up for.
+
+## Assets
+
+**30. Everything names an asset by its id, and the id lies beside the file**, in a small file of its own: `Crate.glb.asset`,
+with the id, the file's size and hash, and how it is imported. Renaming or moving both changes nothing for the scenes; a file
+moved without its label is found again by its content; a copy with a copied label gets an id of its own. When a picture or
+`.bin` file changes that a model needs, the model is read again. Rejected: paths (every rename breaks scenes), one list for
+the whole project (two people's changes collide in it, and it knows nothing of what is moved in the file manager).
+
+**31. A model's parts are read from its file and never written out.** The id of a mesh, material or texture in a glTF file
+follows from the file's id and the part's name, so it is the same on every computer and after every new export from the
+modelling program. Its price: a part that is renamed there is another part here, and a material in a model can only be
+changed in that model, or as a copy (`Asset.Create` with `From`). Rejected: unpacking a model into files, which are out of
+date after the next export.
+
+**32. The readers for glTF and `.hdr` are our own**, about 1,000 and 180 lines, because the brief's table has no library for
+them. They take what the brief asks for (meshes, nodes, materials, textures) and lights, cameras, sparse and packed numbers,
+`KHR_texture_transform`, `KHR_materials_emissive_strength` and `KHR_materials_unlit`. A file that needs another extension is
+refused with what to change in the export. Damaged files are tried by the thousand under AddressSanitizer.
+
+**33. A material places all its textures in the same way.** glTF allows each a place of its own, which would cost every
+material five times the numbers. A file that uses that gets the first place for all, and a warning.
+
+**34. Asset edits are written to the disk at once and can be undone.** A material has no window that could be closed without
+saving, and other programs see the same file. Undo writes the state before; if another program has changed the file since, it
+is left alone and the log says so. The scene does not count as changed by it. Files that are added, moved or imported are no
+steps of the history: undoing would have to delete files.
+
+**35. A reference to something missing is refused when it is made and kept when it was there.** So a typing error is found at
+once, and a scene whose texture was lost can still be edited and saved without losing the reference.
+
+**36. Nothing is prepared on the disk yet.** Pictures are read, and their smaller versions made, whenever a project is opened
+and something first needs them; textures are not compressed on the card. That is simple, and fast enough for scenes of
+today's size. Compressed textures and packed assets come with export, milestone 6, which needs them anyway.
+
+## The renderer
+
+How it works is in `RENDERER.md`.
+
+**37. Forward, with a depth pass before and lamps in cells.** One shader lights solid and transparent things alike, and any
+material can have its own way of doing it. Rejected: deferred, which needs a second path for everything transparent and four
+large pictures for every pixel, which hurts most on the small cards that the runtime should also run on.
+
+**38. All textures are in one table** and materials in one buffer, so drawing never waits for something to be bound, and
+equal meshes are drawn at once whatever their textures are. `GraphicsDevice` only takes cards that can do that.
+
+**39. Light is counted in glTF's units** and never rescaled to look right: lux and candela, with an exposure to fit them to a
+screen. Lamps end at a range, which nature does not know, because a lamp that reaches everywhere costs everywhere.
+
+**40. FXAA smooths edges.** The brief leaves open how. It works on a single picture, so nothing smears when things move, and
+tests see the same picture every time. A better one over time (TAA) can come later behind the same setting.
+
+**41. References come from one graphics card, and others get more room.** Two cards draw the same triangles, but filter
+textures at flat angles differently. Rejected: references for each card, which nobody could keep up.
+
+**42. A screenshot is drawn for its own sake**, not copied from a window: any size, from any place, with the window hidden or
+without one. An agent gets it as a picture in the answer, which it can look at, or as a file.
+
+**43. The atmosphere is a part of the engine, not of a plugin** (the user, 23 December 2026). The user's earlier project has
+one, their own code, with nothing of a game in its method (Hillaire 2020, light from tables). It is written again on NVRHI as
+a component beside `Sky`. Settings that imitate one game's skies stay in that game's plugin. It gets a step of its own
+because it changes the light of everything, and because global illumination (9) needs a sky that moves.

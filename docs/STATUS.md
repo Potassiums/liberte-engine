@@ -1,14 +1,14 @@
 # Status
 
-**Milestones 0, Foundations, 1, Core, and 2, Automation: done on Windows.** Linux and macOS are postponed.
-Milestone 3, the renderer, is next.
+**Milestones 0, Foundations, 1, Core, 2, Automation, and 3, Renderer: done on Windows.** Linux and macOS are postponed.
+Milestone 3A, skeletal animation, is next.
 
 ## What works
 
 Run on the development machine (Windows 11, Ryzen 7 7800X3D, GeForce RTX 5070 and the processor's Radeon). The library, the two
 programs and the tests build without warnings in debug, in release and with
 AddressSanitizer, and all tests pass in all three. A fresh clone builds and
-passes with the README's commands, and so does GitHub's Windows machine on every push, where the two suites that draw are left
+passes with the README's commands, and so does GitHub's Windows machine on every push, where the suites that draw are left
 out for want of a graphics card.
 
 **Foundations**
@@ -31,8 +31,8 @@ out for want of a graphics card.
 **Automation**
 - The editor runs without a window: `--headless` for JSON-RPC, `--mcp` as an MCP server, `--mcp --attach` for one that is running
   (`README.md` says how).
-- 38 commands: projects and their settings, scenes, entities, components, history, playing, log. Each tells its arguments as a
-  JSON Schema. The parity test asks for every one of them over the wire.
+- 48 commands: projects and their settings, scenes, entities, components, assets, history, playing, screenshots, log. Each
+  tells its arguments as a JSON Schema. The parity test asks for every one of them over the wire.
 - A game is played in a copy of the scene, in real time or by an exact number of steps, with keys, sticks and pointer
   injected. Its entities and input actions can be read at any moment. Games have no contents yet: scripts and physics come with
   milestone 5, so only the tests have something that moves.
@@ -42,24 +42,43 @@ out for want of a graphics card.
 
 Measured in release: 50,000 entities are saved in 0.3 s and loaded in 0.6 s; one edit costs 3 microseconds.
 
-## What is missing from milestones 0 to 2
+**Renderer** (`RENDERER.md` says how it works, what its limits are and how fast it is)
+- glTF 2.0 files with meshes, nodes, materials, textures, lights and cameras, as text or binary; PNG, JPEG and `.hdr`
+  pictures; materials made in the editor. Assets keep their ids when files are renamed or moved. Damaged files give a
+  message.
+- Metallic-roughness materials, opaque, cut out and transparent, with normal, occlusion and emission textures. Suns, point
+  and spot lights. Soft shadows from all of them, still while the camera moves. Light and reflections from a picture of a
+  sky.
+- Ambient occlusion, bloom, exposure by hand or automatic, two tone curves, smooth edges.
+- A test scene with each of these is drawn and compared, on the GeForce RTX 5070 and on the processor's Radeon. All ten new
+  reference pictures were looked at before they were accepted; what can be computed is checked without a picture.
+- A picture of 1920 x 1080 with 1,100 parts, 3.6 million triangles and 314 lamps takes 1.6 ms, one with 11,400 parts 7.7 ms.
+- Nine commands for assets and models (import, make, change, move, place) and one for screenshots from any place, which an
+  agent gets as a picture. 361 screenshots in a row leave the editor's memory where it was.
 
-Of the brief's list for the automation interface, these come with what they are about: screenshots with the renderer (3), scripts and
-their errors (5), assets with 3 to 5, export (6). "With the editor window open" comes with the window (4).
+## What is missing from milestones 0 to 3
+
+Of the brief's list for the automation interface, these come with what they are about: scripts and their errors (5), sounds
+and other assets (5), export (6). "With the editor window open" comes with the window (4).
 
 - **Linux** is postponed (the user, 22 December 2026). Its one CI run stopped while compiling the engine: GCC's
   `-Wmissing-field-initializers` objects to `Error{"text"}`, and warnings are errors. That may be a matter of one option in
-  `ApplyProjectOptions`; what comes after it is not known. **macOS** is postponed for want of a shader compiler and has never run.
-- **The tests that start the editor as a program** run on Windows only: `Tests::ChildProcess` is not written for other systems.
+  `ApplyProjectOptions`; what comes after it is not known. **macOS** is postponed for want of a shader compiler and has never
+  run.
+- **The tests that start the editor as a program** run on Windows only: `Tests::ChildProcess` is not written for other
+  systems.
+- **Pictures between two steps of a game.** Things are drawn where the last step of 1/60 s left them. Moving them on smoothly
+  for faster screens comes with the editor's viewport (4), where it can be seen.
 - UndefinedBehaviorSanitizer: MSVC has none. It waits for Linux.
-- **A real gamepad** has not been tried. The conversion of what GLFW reports is tested, reading it from GLFW is only compiled.
+- **A real gamepad** has not been tried. The conversion of what GLFW reports is tested, reading it from GLFW is only
+  compiled.
 
 ## Next
 
-1. Milestone 3, the renderer: glTF import, PBR materials, lights, shadows, image-based light, bloom, tonemapping, FXAA.
-   Screenshots join the automation interface.
-2. Milestone 3A, skeletal animation (`DECISIONS.md`, 12).
+1. Milestone 3A, skeletal animation (`DECISIONS.md`, 12).
+2. Milestone 3B, the atmosphere (`DECISIONS.md`, 12 and 43).
 3. The first plugin's own repository: the parts that need no renderer.
+4. Milestone 4, the editor.
 
 ## Questions for the user
 
@@ -73,6 +92,7 @@ ships with the font Inter (SIL Open Font License), from milestone 4.
 
 ## Known problems
 
+- With more than some 20,000 objects in view the processor takes longer than the graphics card (`RENDERER.md`).
 - macOS: DXC has no official build there and is not in Homebrew, so shaders need the one from the Vulkan SDK (`ENGINE_DXC`).
   Without it nothing can be configured, so CI leaves macOS out unless it is started by hand. Whether NVRHI runs on
   KosmicKrisp is not known. There is no Mac here: that needs CI's, which has no real display.

@@ -24,12 +24,13 @@ To use the editor yourself: `editor --mcp` (`README.md`). For a quick look, pipe
 
 - `engine/`: static library. `Engine/Core` (results, log, files, JSON, ids, pictures), `Engine/Math`, `Engine/Reflect` (described
   types and their values), `Engine/World` (entities, components, scene files), `Engine/Input`, `Engine/Platform` (window),
-  `Engine/Render` (device, swapchain), `Engine/Game` (projects, and the simulation that plays them)
+  `Engine/Assets` (the database, glTF, materials, textures), `Engine/Render` (device, swapchain, and the renderer with its
+  `Shaders`: read `docs/RENDERER.md`), `Engine/Game` (projects, and the simulation that plays them)
 - `editor/`: `editor_core`, a library with everything (`Editor/Session.h`, `Editor/Commands`, `Editor/Automation`), and
   `editor`, the program
 - `runtime/`: plays an exported project, links `engine`, contains no editor code
 - `tests/`: `Unit` and `Editor` (no graphics card), `Programs` (starts the real editor; Windows only), `Render` (needs a card),
-  `References` (accepted pictures), `Output` (not in git)
+  `Assets` (what they draw), `References` (accepted pictures), `Output` (not in git)
 - `cmake/`, `tools/`
 
 ## How to add
@@ -39,6 +40,10 @@ To use the editor yourself: `editor --mcp` (`README.md`). For a quick look, pipe
 - **A command**: a struct of arguments with its `Describe`, a function that works through `EditContext`, one `AddEdit`,
   `AddAction` or, if it changes nothing, `AddQuery` (`Editor/Commands/EntityCommands.cpp`). Undo, menu, JSON-RPC method and MCP
   tool follow from that. Its notes are all an agent gets to read: say there what it cannot guess.
+- **A kind of asset**: a type with `s_AssetKind`, an `AssetImporter` and one `AddImporter` in `AssetDatabase`
+  (`Engine/Assets/Material.h` is the pattern for one that the editor makes). A component names it by an `AssetId` whose field has
+  an `AssetKind`; checks and messages follow.
+- **Something that is drawn**: the last part of `docs/RENDERER.md`.
 - **A project setting**: a field of `ProjectSettings` (`Engine/Game/Project.h`). `Project.Set` and its schema follow.
 - **Something that happens in a game**: a `System` in `MakeEngineSystems`. It gets the length of the step and never asks the clock.
 - **A program**: `Engine::SendFailuresToStderr()` is the first line of its `main`, and `ApplyProjectOptions` its last in CMake.

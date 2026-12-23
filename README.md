@@ -54,6 +54,9 @@ command and arguments:
 }
 ```
 
+Then ask, for example: "Make a project in C:/Games/Hall, import this glTF model, light it with a sun and show me a picture of
+it."
+
 `"--project", "<folder>"` opens a project at once. `"--attach"` uses an editor that is running already.
 
 Without MCP, `editor --headless` prints one line with its address and the token of this run, and answers JSON-RPC 2.0:
@@ -72,6 +75,7 @@ answered. `Editor.Quit` ends it.
 - The rendering tests check with Vulkan's validation layers where they are found. Without the Vulkan SDK, build them once
   with `cmake -P tools/BuildValidationLayers.cmake` (a few minutes, into `.deps/`, nothing is installed) and configure again.
 - `ENGINE_ADAPTER=nvidia` picks a graphics card by part of its name.
+- `TestStarter RenderTests --test-case="*1920*" --no-skip` in `build/windows/bin/Release` measures the renderer.
 - A rendering test that fails leaves its picture and the differences in `tests/Output/`.
 
 ## More
@@ -79,6 +83,7 @@ answered. `Editor.Quit` ends it.
 - [docs/SPEC.md](docs/SPEC.md): what is to be built
 - [docs/STATUS.md](docs/STATUS.md): how far it is
 - [docs/DECISIONS.md](docs/DECISIONS.md): why it is as it is
+- [docs/RENDERER.md](docs/RENDERER.md): how it draws, what its limits are, how fast it is
 - [docs/PLUGIN.md](docs/PLUGIN.md): how plugins work
 - [AGENTS.md](AGENTS.md): rules for working on the code
 - [THIRD_PARTY.md](THIRD_PARTY.md): libraries and their licences
