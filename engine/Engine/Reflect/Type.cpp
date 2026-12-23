@@ -58,6 +58,18 @@ Result<void> CheckType(const Type& type)
 			return Error{std::format(
 				"{}.{} has to name a kind of asset, and only a field for assets may", type.Name, field.Name)};
 	}
+	bool mayBeLeftOut = false;
+	for (const Field& field : type.Fields)
+	{
+		if (!type.IsRow)
+			break;
+		const TypeKind kind = field.ValueType->Kind;
+		if (kind == TypeKind::Struct || kind == TypeKind::List || kind == TypeKind::Any)
+			return Error{std::format("{} is a row, so {} may not be a list or an object", type.Name, field.Name)};
+		if (field.IsRequired && mayBeLeftOut)
+			return Error{std::format("{} is a row, so what is required has to come first", type.Name)};
+		mayBeLeftOut = !field.IsRequired;
+	}
 	for (int version = 1; version < type.Version; version++)
 		if (std::ranges::count(type.Upgrades, version, &TypeUpgrade::From) != 1)
 			return Error{std::format("{} is at version {}, but there is not exactly one upgrade from version {}",

@@ -1,128 +1,17 @@
-#include "Engine/Assets/AssetDatabase.h"
 #include "Engine/Assets/Material.h"
 #include "Engine/Assets/Mesh.h"
 #include "Engine/Assets/Model.h"
 #include "Engine/Assets/Texture.h"
-#include "Engine/Core/File.h"
-#include "TemporaryFolder.h"
+#include "Unit/GltfMaker.h"
 
 #include <doctest/doctest.h>
 
-#include <cstring>
 #include <random>
 
 using namespace Engine;
-
-namespace
-{
-
-// A file with a buffer that is put together piece by piece.
-class GltfMaker
-{
-public:
-	Json Document = *ReadJson(R"({"asset": {"version": "2.0"}, "bufferViews": [], "accessors": []})");
-
-	// Returns the number of the accessor.
-	template <class T>
-	int Add(const std::vector<T>& values, const char* type, int componentType, bool isNormalized = false)
-	{
-		while (m_Buffer.size() % 4 != 0)
-			m_Buffer.push_back(std::byte(0));
-		const size_t offset = m_Buffer.size(), bytes = values.size() * sizeof(T);
-		const size_t numbers = type[0] == 'V' ? static_cast<size_t>(type[3] - '0') : 1;
-		const size_t numberSize = componentType >= 5125 ? 4 : componentType >= 5122 ? 2 : 1;
-		m_Buffer.resize(offset + bytes);
-		std::memcpy(m_Buffer.data() + offset, values.data(), bytes);
-		Json::Array& views = Document.Find("bufferViews")->AsArray();
-		Json::Array& accessors = Document.Find("accessors")->AsArray();
-		views.push_back(Json::MakeObject({{"buffer", 0}, {"byteOffset", offset}, {"byteLength", bytes}}));
-		accessors.push_back(Json::MakeObject({{"bufferView", views.size() - 1}, {"componentType", componentType},
-			{"count", bytes / numbers / numberSize}, {"type", type}, {"normalized", isNormalized}}));
-		return static_cast<int>(accessors.size()) - 1;
-	}
-	void Set(const char* name, std::string_view json) { Document.Set(name, *ReadJson(json)); }
-
-	std::vector<std::byte> AsBinary() const
-	{
-		Json document = Document;
-		document.Set("buffers", Json::MakeArray({Json::MakeObject({{"byteLength", m_Buffer.size()}})}));
-		std::string text = WriteJson(document, JsonStyle::Compact);
-		text.resize((text.size() + 3) / 4 * 4, ' ');
-		std::vector<std::byte> bin = m_Buffer;
-		bin.resize((bin.size() + 3) / 4 * 4);
-		std::vector<std::byte> out;
-		const auto number = [&](size_t value)
-		{
-			for (int shift = 0; shift < 32; shift += 8)
-				out.push_back(std::byte(value >> shift & 0xff));
-		};
-		number(0x46546c67);
-		number(2);
-		number(12 + 8 + text.size() + 8 + bin.size());
-		number(text.size());
-		number(0x4e4f534a);
-		for (const char c : text)
-			out.push_back(std::byte(c));
-		number(bin.size());
-		number(0x004e4942);
-		out.insert(out.end(), bin.begin(), bin.end());
-		return out;
-	}
-	const std::vector<std::byte>& Buffer() const { return m_Buffer; }
-
-private:
-	std::vector<std::byte> m_Buffer;
-};
-
-struct Opened
-{
-	Tests::TemporaryFolder Folder;
-	AssetDatabase Assets;
-	std::vector<Error> Problems;
-
-	explicit Opened(const std::vector<std::byte>& bytes, const char* name = "Thing.glb")
-	{
-		REQUIRE(WriteFile(Folder.Path() / name, bytes).IsOk());
-		Problems = Assets.Open(Folder.Path());
-	}
-	explicit Opened(std::string_view text)
-		: Opened({reinterpret_cast<const std::byte*>(text.data()),
-					 reinterpret_cast<const std::byte*>(text.data()) + text.size()},
-			  "Thing.gltf")
-	{
-	}
-	AssetId Find(std::string_view kind, std::string_view name) const
-	{
-		for (const AssetEntry* entry : Assets.All())
-			if (entry->Kind == kind && entry->Name == name)
-				return entry->Id;
-		return {};
-	}
-	template <class T>
-	std::shared_ptr<const T> Load(std::string_view name)
-	{
-		const auto loaded = Assets.Load<T>(Find(T::s_AssetKind, name));
-		REQUIRE_MESSAGE(loaded.IsOk(), loaded.GetError().Describe());
-		return *loaded;
-	}
-	template <class T>
-	std::string Failure(std::string_view name)
-	{
-		const auto loaded = Assets.Load<T>(Find(T::s_AssetKind, name));
-		return loaded ? "none" : loaded.GetError().Message;
-	}
-};
-
-GltfMaker Triangle()
-{
-	GltfMaker maker;
-	maker.Add(std::vector<vec3>{{0, 0, 0}, {1, 0, 0}, {0, 1, 0}}, "VEC3", 5126);
-	maker.Add(std::vector<uint16_t>{0, 1, 2}, "SCALAR", 5123);
-	maker.Set("meshes", R"([{"name": "Triangle", "primitives": [{"attributes": {"POSITION": 0}, "indices": 1}]}])");
-	return maker;
-}
-
-} // namespace
+using Tests::GltfMaker;
+using Tests::Opened;
+using Tests::Triangle;
 
 TEST_SUITE_BEGIN("Assets");
 
@@ -348,16 +237,16 @@ TEST_CASE("No damaged glTF file makes the reader crash")
 	GltfMaker maker = Triangle();
 	maker.Set("nodes", R"([{"mesh": 0, "children": [1]}, {"rotation": [0, 0, 0, 1]}])");
 	maker.Set("scenes", R"([{"nodes": [0]}])");
-	const std::vector<std::byte> good = maker.AsBinary();
+	const std::vector<std::byte> thing = maker.AsBinary(), arm = Tests::Arm().AsBinary();
 	Tests::TemporaryFolder folder;
 	const std::filesystem::path path = folder.Path() / "Thing.glb";
 	const AssetDatabase assets;
 	const AssetImporter& importer = *assets.ImporterFor(path);
 	std::mt19937 random(1); // The same mistakes every time.
 	int opened = 0, read = 0;
-	for (int round = 0; round < 500; round++)
+	for (int round = 0; round < 1000; round++)
 	{
-		std::vector<std::byte> bytes = good;
+		std::vector<std::byte> bytes = round % 4 < 2 ? thing : arm;
 		// Digits for digits, so that most of them are still JSON; or anything at all.
 		for (int change = 0; change < 1 + round % 3; change++)
 		{
@@ -378,8 +267,8 @@ TEST_CASE("No damaged glTF file makes the reader crash")
 		for (const AssetPart& part : (*file)->Parts())
 			read += (*file)->Read(&part).IsOk();
 	}
-	CHECK_GT(opened, 100);
-	CHECK_GT(read, 100);
+	CHECK_GT(opened, 200);
+	CHECK_GT(read, 200);
 }
 
 TEST_SUITE_END();

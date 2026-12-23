@@ -120,6 +120,7 @@ struct Type
 	void (*ListResize)(void* list, size_t count) = nullptr;
 
 	std::vector<Field> Fields; // Struct
+	bool IsRow = false;        // Written as a list of its values.
 	int Version = 1;
 	std::vector<TypeUpgrade> Upgrades;
 	// What cannot be said of one field alone ("Near has to be less than Far"). May be empty.
@@ -184,6 +185,14 @@ public:
 	StructBuilder& Check(std::function<Result<void>(const T&)> check)
 	{
 		m_Type.Check = [check = std::move(check)](const void* value) { return check(*static_cast<const T*>(value)); };
+		return *this;
+	}
+	// For small things that come by the thousands, such as keys of a curve: written as a list of its values in the
+	// order of the fields, [0.5, 12], without those at its end that have their default. Reading takes an object as
+	// well.
+	StructBuilder& Row()
+	{
+		m_Type.IsRow = true;
 		return *this;
 	}
 	template <class V>

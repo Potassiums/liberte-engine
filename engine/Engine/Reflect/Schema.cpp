@@ -43,6 +43,26 @@ Json MakeStruct(const Type& type)
 	return out;
 }
 
+Json MakeRow(const Type& type)
+{
+	Json items = Json::MakeArray();
+	int required = 0;
+	for (const Field& field : type.Fields)
+	{
+		Json schema = MakeSchema(*field.ValueType, &field);
+		schema.Set("title", field.Name);
+		items.Append(std::move(schema));
+		required += field.IsRequired;
+	}
+	Json out = Json::MakeObject({{"type", "array"}});
+	if (!type.Note.empty())
+		out.Set("description", type.Note);
+	out.Set("prefixItems", std::move(items));
+	out.Set("items", false);
+	out.Set("minItems", required);
+	return out;
+}
+
 Json MakeWithoutNote(const Type& type, const Field* field)
 {
 	const double low = field ? field->Min : -std::numeric_limits<double>::infinity();
@@ -93,7 +113,7 @@ Json MakeWithoutNote(const Type& type, const Field* field)
 	case TypeKind::List:
 		return Json::MakeObject({{"type", "array"}, {"items", MakeSchema(*type.Element, field)}});
 	case TypeKind::Struct:
-		return MakeStruct(type);
+		return type.IsRow ? MakeRow(type) : MakeStruct(type);
 	}
 	return {};
 }

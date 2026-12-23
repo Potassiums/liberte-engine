@@ -1,7 +1,6 @@
 #include "Engine/Assets/Material.h"
 
-#include "Engine/Core/File.h"
-#include "Engine/Reflect/Value.h"
+#include "Engine/Assets/ContentFile.h"
 
 namespace Engine
 {
@@ -52,41 +51,17 @@ void Describe(StructBuilder<Material>& type)
 	type.Field("Turn", &Material::Turn, {.Note = "Of the textures, clockwise", .Unit = "degrees"});
 }
 
-static Result<Material> ReadMaterial(const Json& json)
+Result<Material> LoadMaterialFile(const std::filesystem::path& path)
 {
-	const auto member = [&](const char* name) { return json.Find(name) ? *json.Find(name) : Json(); };
-	if (!json.IsObject() || member("kind") != Json("Material"))
-		return json.ErrorHere("this is no material file: \"kind\" has to be \"Material\"");
-	const Json format = member("format"), version = member("version");
-	if (!format.IsInteger() || format.AsInteger() < 1 || format.AsInteger() > s_MaterialFormat)
-		return json.ErrorHere("\"format\" has to be 1: this program reads no other");
-	if (!version.IsInteger() || version.AsInteger() < 1 || version.AsInteger() > 1'000'000)
-		return json.ErrorHere("\"version\" has to be a whole number of at least 1");
 	Material material;
-	const Result<void> good = FromVersionedJson(
-		TypeOf<Material>(), &material, static_cast<int>(version.AsInteger()), member("material"), "material");
-	if (!good)
+	if (const Result<void> good = LoadContentFile(path, Material::s_AssetKind, TypeOf<Material>(), &material); !good)
 		return good.GetError();
 	return material;
 }
 
-Result<Material> LoadMaterialFile(const std::filesystem::path& path)
-{
-	const Result<Json> json = ReadJsonFile(path);
-	if (!json)
-		return json.GetError();
-	Result<Material> material = ReadMaterial(*json);
-	if (material)
-		return material;
-	Error error = material.GetError();
-	error.File = PathToUtf8(path);
-	return error;
-}
-
 Result<void> SaveMaterialFile(const std::filesystem::path& path, const Material& material)
 {
-	return WriteJsonFile(path, Json::MakeObject({{"format", s_MaterialFormat}, {"kind", "Material"},
-								   {"version", TypeOf<Material>().Version}, {"material", ToJson(material)}}));
+	return SaveContentFile(path, Material::s_AssetKind, TypeOf<Material>(), &material);
 }
 
 namespace

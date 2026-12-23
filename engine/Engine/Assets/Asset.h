@@ -65,11 +65,13 @@ struct AssetImporter
 	std::function<Result<std::unique_ptr<AssetFile>>(const AssetSource& source)> Open;
 	// Other files that it does not work without, by their paths from the file's folder. May be missing.
 	std::function<Result<std::vector<std::string>>(const std::filesystem::path& path)> ListCompanions = {};
-	// For files that are made in the editor, as materials are: the type of what is in them, which is also what they are
-	// when loaded, and how it is read into a value of it and written.
+	// For files that are made in the editor, as materials are: the type of what is in them, and how it is read into a
+	// value of it and written.
 	const Type* Content = nullptr;
 	std::function<Result<void>(const std::filesystem::path& path, void* content)> ReadContent = {};
 	std::function<Result<void>(const std::filesystem::path& path, const void* content)> WriteContent = {};
+	// Where that is not also what they are when loaded, as with animations: makes the content out of a loaded one.
+	std::function<void(const void* loaded, void* content)> MakeContent = {};
 	std::string Owner = {}; // The plugin's id; empty for the engine's own.
 };
 

@@ -22,6 +22,7 @@ void MakeFlatNormals(Mesh& mesh)
 	spread(mesh.Uvs);
 	spread(mesh.SecondUvs);
 	spread(mesh.Colors);
+	spread(mesh.Skin);
 	mesh.Normals.resize(mesh.Indices.size());
 	for (uint32_t i = 0; i < mesh.Indices.size(); i++)
 		mesh.Indices[i] = i;
@@ -87,6 +88,7 @@ void MakeTangents(Mesh& mesh)
 					repeat(mesh.Uvs);
 					repeat(mesh.SecondUvs);
 					repeat(mesh.Colors);
+					repeat(mesh.Skin);
 					mesh.Tangents.push_back(vec4(0));
 					sides.push_back(side);
 					twins.push_back(vertex);
@@ -110,6 +112,19 @@ void MakeTangents(Mesh& mesh)
 		const float length = glm::length(flat);
 		mesh.Tangents[i] = vec4(length > 1e-6f ? flat / length : AnyAcross(normal), sides[i] < 0 ? -1.0f : 1.0f);
 	}
+}
+
+void MeasureSkin(Mesh& mesh)
+{
+	for (SkinJoint& joint : mesh.SkinJoints)
+		joint.Box = {};
+	for (size_t i = 0; i < mesh.Skin.size(); i++)
+		for (size_t influence = 0; influence < 4; influence++)
+			if (mesh.Skin[i].Weights[influence] > 0)
+			{
+				SkinJoint& joint = mesh.SkinJoints[mesh.Skin[i].Joints[influence]];
+				joint.Box.Add(vec3(joint.JointFromMesh * vec4(mesh.Positions[i], 1)));
+			}
 }
 
 void Mesh::Complete()

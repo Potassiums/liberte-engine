@@ -1,5 +1,6 @@
 #include "Engine/Assets/AssetDatabase.h"
 
+#include "Engine/Animation/AnimationCurves.h"
 #include "Engine/Assets/BuiltIn.h"
 #include "Engine/Assets/Gltf.h"
 #include "Engine/Assets/Material.h"
@@ -38,6 +39,7 @@ AssetDatabase::AssetDatabase()
 	AddImporter(MakeGltfImporter());
 	AddImporter(MakeMaterialImporter());
 	AddImporter(MakePictureImporter());
+	AddImporter(MakeAnimationImporter());
 	ListBuiltIn();
 }
 
@@ -413,11 +415,11 @@ Result<const AssetEntry*> AssetDatabase::Expect(AssetId id, std::string_view kin
 	if (entry && (entry->Kind == kind || kind == AnyAssetKind))
 		return entry;
 	if (entry)
-		return Error{std::format("{} ('{}'{}) is a {}, but a {} is needed here", id.ToText(), entry->Name,
-			entry->Path.empty() ? "" : " in " + entry->Path, entry->Kind, kind)};
+		return Error{std::format("{} ('{}'{}) is of the kind {}, but one of the kind {} is needed here", id.ToText(),
+			entry->Name, entry->Path.empty() ? "" : " in " + entry->Path, entry->Kind, kind)};
 	if (const auto missing = m_Missing.find(id); missing != m_Missing.end())
 		return Error{std::format("the file of the {} {} is missing: {}", kind, id.ToText(), missing->second)};
-	return Error{std::format("there is no asset {} (a {} is needed here)", id.ToText(), kind)};
+	return Error{std::format("there is no asset {} (one of the kind {} is needed here)", id.ToText(), kind)};
 }
 
 Result<std::shared_ptr<const void>> AssetDatabase::Load(AssetId id, std::string_view kind)

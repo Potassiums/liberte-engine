@@ -1,3 +1,4 @@
+#include "Engine/Reflect/Schema.h"
 #include "Engine/Reflect/Value.h"
 #include "Unit/SampleComponents.h"
 
@@ -40,6 +41,25 @@ struct NoKind
 void Describe(StructBuilder<NoKind>& type)
 {
 	type.Name("NoKind").Field("Picture", &NoKind::Picture);
+}
+struct Dot
+{
+	float At = 0;
+	int Size = 1;
+	std::string Name;
+};
+void Describe(StructBuilder<Dot>& type)
+{
+	type.Name("Dot").Row();
+	type.Field("At", &Dot::At, {.IsRequired = true}).Field("Size", &Dot::Size, {.Min = 0}).Field("Name", &Dot::Name);
+}
+struct WrongRow
+{
+	std::vector<int> All;
+};
+void Describe(StructBuilder<WrongRow>& type)
+{
+	type.Name("WrongRow").Row().Field("All", &WrongRow::All);
 }
 struct Unnamed
 {
@@ -218,6 +238,27 @@ TEST_CASE("Descriptions that make no sense are refused")
 		"'' is no name for a type: it takes letters and digits, a letter first");
 	CHECK_EQ(CheckType(TypeOf<NoWayUp>()).GetError().Message,
 		"NoWayUp is at version 3, but there is not exactly one upgrade from version 2");
+}
+
+TEST_CASE("Rows are written as lists, without what has its default at their end")
+{
+	const std::vector<Dot> dots = {{0.5f, 1, ""}, {2, 7, ""}, {3, 1, "Last"}};
+	const Json json = ToJson(dots);
+	CHECK_EQ(WriteJson(json, JsonStyle::Compact), R"([[0.5],[2,7],[3,1,"Last"]])");
+	const auto back = FromJson<std::vector<Dot>>(json, "Dots");
+	REQUIRE(back.IsOk());
+	CHECK(AreEqual(TypeOf<std::vector<Dot>>(), &dots, &*back));
+	CHECK_EQ(FromJson<Dot>(*ReadJson(R"({"At": 4, "Name": "A"})"), "Dot")->Name, "A");
+
+	const auto failure = [](const char* text) { return FromJson<Dot>(*ReadJson(text), "Dot").GetError().Message; };
+	CHECK_EQ(failure("[]"),
+		"Dot has 0 values. It has to be a list with At, Size and Name, in this order; those at its end "
+		"may be left out");
+	CHECK_NE(failure("[1, 2, \"A\", 4]").find("has 4 values"), std::string::npos);
+	CHECK_EQ(failure("[1, -2]"), "Dot.Size has to be a whole number of at least 0, not the number -2");
+	CHECK_FALSE(CheckType(TypeOf<WrongRow>()).IsOk());
+	CHECK(CheckType(TypeOf<Dot>()).IsOk());
+	CHECK_EQ(MakeSchema(TypeOf<Dot>()).Find("prefixItems")->AsArray().size(), 3);
 }
 
 TEST_SUITE_END();

@@ -1,5 +1,6 @@
 #include "Engine/Math/Math.h"
 
+#include <algorithm>
 #include <cmath>
 
 namespace Engine
@@ -33,6 +34,48 @@ vec3 ToEulerDegrees(quat rotation)
 	const float yaw = isVertical ? std::atan2(-m[0][2], m[0][0]) : std::atan2(m[2][0], m[2][2]);
 	const float roll = isVertical ? 0.0f : std::atan2(m[0][1], m[1][1]);
 	return glm::degrees(vec3(pitch, yaw, roll));
+}
+
+vec3 ToEulerDegrees(quat rotation, vec3 near)
+{
+	// In double precision: close to straight up or down the last digits decide.
+	const glm::dmat3 m = glm::mat3_cast(glm::normalize(glm::dquat(rotation)));
+	const double cosPitch = std::hypot(m[2][0], m[2][2]);
+	glm::dvec3 angles(glm::degrees(std::atan2(-m[2][1], cosPitch)), 0, 0);
+	if (cosPitch > 1e-6)
+	{
+		angles.y = glm::degrees(std::atan2(m[2][0], m[2][2]));
+		angles.z = glm::degrees(std::atan2(m[0][1], m[1][1]));
+	}
+	else // Yaw and roll turn around the same axis: roll stays, yaw does all of it.
+	{
+		angles.z = near.z;
+		angles.y = glm::degrees(std::atan2(-m[0][2], m[0][0])) + (angles.x > 0 ? angles.z : -angles.z);
+	}
+	const auto bringNear = [&](glm::dvec3 a)
+	{
+		for (int i = 0; i < 3; i++)
+			a[i] += 360 * std::round((static_cast<double>(near[i]) - a[i]) / 360);
+		return a;
+	};
+	const glm::dvec3 to(near), first = bringNear(angles);
+	const glm::dvec3 second = bringNear({180 - angles.x, angles.y + 180, angles.z + 180});
+	return vec3(glm::distance(second, to) < glm::distance(first, to) - 1e-3 ? second : first);
+}
+
+quat MixRotations(quat from, quat to, float share)
+{
+	float cosine = glm::dot(from, to);
+	if (cosine < 0)
+	{
+		to = -to;
+		cosine = -cosine;
+	}
+	// Up to 16 degrees apart a straight line is as good (less than 0.01 degrees off), and much faster.
+	if (cosine > 0.99f)
+		return glm::normalize(from * (1 - share) + to * share);
+	const float angle = std::acos(std::min(cosine, 1.0f));
+	return glm::normalize((from * std::sin((1 - share) * angle) + to * std::sin(share * angle)) / std::sin(angle));
 }
 
 quat LookRotation(vec3 direction)

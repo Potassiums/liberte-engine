@@ -1,34 +1,19 @@
 #include "Engine/Assets/Gltf.h"
 
-#include "Engine/Assets/Material.h"
-#include "Engine/Assets/Mesh.h"
-#include "Engine/Assets/Model.h"
-#include "Engine/Assets/Texture.h"
+#include "Engine/Assets/GltfFile.h"
 #include "Engine/Core/Base64.h"
-#include "Engine/Core/File.h"
-#include "Engine/Core/Json.h"
-#include "Engine/Core/Log.h"
 #include "Engine/Core/Text.h"
 
 #include <algorithm>
 #include <array>
-#include <cmath>
-#include <cstring>
-#include <map>
-#include <optional>
-#include <set>
 
-namespace Engine
+namespace Engine::Gltf
 {
 namespace
 {
 
-using Bytes = std::vector<std::byte>;
-
 constexpr std::array KnownExtensions = {"KHR_lights_punctual", "KHR_materials_emissive_strength", "KHR_materials_unlit",
 	"KHR_mesh_quantization", "KHR_texture_transform"};
-// More would not fit into the 32 bits of an index, and a file that claims more is broken.
-constexpr int64_t MostElements = int64_t{1} << 31;
 
 // "Stone%20wall.png"
 std::string DecodePercent(std::string_view uri)
@@ -51,13 +36,6 @@ std::string DecodePercent(std::string_view uri)
 			out.push_back(uri[i]);
 	return out;
 }
-
-struct Container
-{
-	Json Document;
-	Bytes Binary;        // Of a .glb.
-	bool IsText = false; // Whether somebody could go to a line of it.
-};
 
 Result<Container> ReadContainer(const std::filesystem::path& path)
 {
@@ -108,93 +86,7 @@ Result<Container> ReadContainer(const std::filesystem::path& path)
 	return Container{std::move(*document), std::move(binary), false};
 }
 
-// Reads one document. The first mistake that is found is remembered and everything after it returns something empty, so
-// that not every line has to ask; whoever starts something asks at its end.
-class GltfFile : public AssetFile
-{
-public:
-	GltfFile(std::filesystem::path path, AssetId id, Container content)
-		: m_Path(std::move(path)),
-		  m_Id(id),
-		  m_Document(std::move(content.Document)),
-		  m_Binary(std::move(content.Binary)),
-		  m_IsText(content.IsText)
-	{
-	}
-
-	Result<void> Check();
-	std::vector<AssetPart> Parts() const override;
-	Result<std::shared_ptr<const void>> Read(const AssetPart* part) override;
-
-private:
-	// --- the document ---
-	void Fail(const Json& at, std::string message)
-	{
-		if (!m_Error)
-			m_Error = m_IsText ? at.ErrorHere(std::move(message), PathToUtf8(m_Path))
-							   : Error{std::move(message), PathToUtf8(m_Path)};
-	}
-	const Json& Member(const Json& object, const char* name) const
-	{
-		static const Json s_Null;
-		const Json* member = object.Find(name);
-		return member ? *member : s_Null;
-	}
-	// Checks what it finds; the default if there is nothing.
-	int64_t Integer(const Json& object, const char* name, int64_t otherwise, int64_t most = MostElements);
-	float Real(const Json& object, const char* name, float otherwise);
-	bool Bool(const Json& object, const char* name, bool otherwise);
-	std::string Text(const Json& object, const char* name);
-	template <int N>
-	glm::vec<N, float> Vector(const Json& object, const char* name, glm::vec<N, float> otherwise);
-	// The elements of a list such as "meshes".
-	const Json::Array& List(const Json& object, const char* name);
-	// The element that a member such as "mesh": 3 names. Null if there is no such member.
-	const Json* Follow(const Json& object, const char* name, const char* list);
-	const Json* At(const Json& from, int64_t index, const char* list);
-	const Json& Extension(const Json& object, const char* name) const
-	{
-		return Member(Member(object, "extensions"), name);
-	}
-
-	// --- names of the parts ---
-	void NameAll(const char* list, const char* kind);
-	AssetId IdOf(const char* list, const char* kind, int64_t index) const;
-
-	// --- buffers ---
-	std::span<const std::byte> Buffer(const Json& from, int64_t index);
-	Result<Bytes> LoadUri(const std::string& uri);
-	std::span<const std::byte> View(const Json& from, int64_t index, int64_t* stride = nullptr);
-	struct Elements
-	{
-		std::vector<float> Values;
-		int Components = 0;
-		size_t Count = 0;
-	};
-	Elements ReadFloats(const Json& from, int64_t accessor);
-	std::vector<uint32_t> ReadIndices(const Json& from, int64_t accessor);
-	template <class T>
-	std::vector<T> Attribute(const Json& attributes, const char* name, size_t vertices, int components);
-
-	// --- the parts ---
-	std::shared_ptr<const Model> ReadModel();
-	void ReadNodes(const Json& from, int64_t index, int parent, Model& model, std::set<int64_t>& seen);
-	void ReadLight(const Json& node, ModelNode& out);
-	void ReadCamera(const Json& node, ModelNode& out);
-	std::shared_ptr<const Mesh> ReadMesh(const Json& json, const std::string& name);
-	std::vector<uint32_t> ReadTriangles(const Json& primitive, size_t vertices);
-	std::shared_ptr<const Material> ReadMaterial(const Json& json, const std::string& name);
-	std::shared_ptr<const Texture> ReadTexture(const Json& json);
-
-	std::filesystem::path m_Path;
-	AssetId m_Id;
-	Json m_Document;
-	Bytes m_Binary;
-	bool m_IsText;
-	std::map<int64_t, Bytes> m_Buffers;
-	std::map<std::string, std::vector<std::string>> m_Names; // By list.
-	std::optional<Error> m_Error;
-};
+} // namespace
 
 // ---------------------------------------------------------------------------------------------------------------------
 
@@ -243,25 +135,6 @@ std::string GltfFile::Text(const Json& object, const char* name)
 	if (!value.IsNull() && !value.IsString())
 		Fail(value, std::format("\"{}\" has to be a text, not {}", name, value.DescribeValue()));
 	return value.IsString() ? value.AsString() : std::string();
-}
-
-template <int N>
-glm::vec<N, float> GltfFile::Vector(const Json& object, const char* name, glm::vec<N, float> otherwise)
-{
-	const Json& value = Member(object, name);
-	if (value.IsNull())
-		return otherwise;
-	glm::vec<N, float> out(0.0f);
-	bool isGood = value.IsArray() && value.AsArray().size() == static_cast<size_t>(N);
-	for (int i = 0; isGood && i < N; i++)
-	{
-		const Json& number = value.AsArray()[static_cast<size_t>(i)];
-		out[i] = number.IsNumber() ? static_cast<float>(number.AsReal()) : INFINITY;
-		isGood = std::isfinite(out[i]);
-	}
-	if (!isGood)
-		Fail(value, std::format("\"{}\" has to be a list of {} numbers", name, N));
-	return isGood ? out : otherwise;
 }
 
 const Json::Array& GltfFile::List(const Json& object, const char* name)
@@ -313,13 +186,13 @@ Result<void> GltfFile::Check()
 	NameAll("textures", Texture::s_AssetKind);
 	NameAll("materials", Material::s_AssetKind);
 	NameAll("meshes", Mesh::s_AssetKind);
+	NameAll("animations", Animation::s_AssetKind);
 	if (m_Error)
 		return *m_Error;
 	return {};
 }
 
-// Names in the editor are one line of text.
-static std::string OneLine(std::string name)
+std::string OneLine(std::string name)
 {
 	std::ranges::replace_if(name, [](char c) { return static_cast<unsigned char>(c) < 0x20; }, ' ');
 	return name;
@@ -362,13 +235,27 @@ AssetId GltfFile::IdOf(const char* list, const char* kind, int64_t index) const
 			   : AssetId();
 }
 
+namespace
+{
+
+struct PartList
+{
+	const char* Name;
+	const char* Kind;
+};
+constexpr std::array PartLists = {PartList{"meshes", Mesh::s_AssetKind}, PartList{"materials", Material::s_AssetKind},
+	PartList{"textures", Texture::s_AssetKind}, PartList{"animations", Animation::s_AssetKind}};
+
+} // namespace
+
 std::vector<AssetPart> GltfFile::Parts() const
 {
 	std::vector<AssetPart> parts;
-	for (const auto& [list, kind] : {std::pair("meshes", Mesh::s_AssetKind),
-			 std::pair("materials", Material::s_AssetKind), std::pair("textures", Texture::s_AssetKind)})
-		for (const std::string& name : m_Names.at(list))
-			parts.push_back({kind, name});
+	for (const PartList& list : PartLists)
+		for (const std::string& name : m_Names.at(list.Name))
+			parts.push_back({list.Kind, name});
+	if (HasSkeleton())
+		parts.push_back({Skeleton::s_AssetKind, Skeleton::s_AssetKind});
 	return parts;
 }
 
@@ -377,11 +264,11 @@ Result<std::shared_ptr<const void>> GltfFile::Read(const AssetPart* part)
 	std::shared_ptr<const void> out;
 	if (!part)
 		out = ReadModel();
+	else if (part->Kind == Skeleton::s_AssetKind)
+		out = ReadSkeleton();
 	else
 	{
-		const char* list = part->Kind == Mesh::s_AssetKind       ? "meshes"
-						   : part->Kind == Material::s_AssetKind ? "materials"
-																 : "textures";
+		const char* list = std::ranges::find(PartLists, part->Kind, &PartList::Kind)->Name;
 		const std::vector<std::string>& names = m_Names[list];
 		const auto found = std::ranges::find(names, part->Name);
 		if (found == names.end())
@@ -391,8 +278,10 @@ Result<std::shared_ptr<const void>> GltfFile::Read(const AssetPart* part)
 			out = ReadMesh(json, part->Name);
 		else if (part->Kind == Material::s_AssetKind)
 			out = ReadMaterial(json, part->Name);
-		else
+		else if (part->Kind == Texture::s_AssetKind)
 			out = ReadTexture(json);
+		else
+			out = ReadAnimation(json, part->Name);
 	}
 	if (m_Error)
 	{
@@ -464,6 +353,9 @@ std::span<const std::byte> GltfFile::View(const Json& from, int64_t index, int64
 	return buffer.subspan(offset, length);
 }
 
+namespace
+{
+
 struct NumberKind
 {
 	int64_t Code;
@@ -497,6 +389,8 @@ float LoadNumber(int64_t code, const std::byte* at)
 	}
 }
 
+} // namespace
+
 GltfFile::Elements GltfFile::ReadFloats(const Json& from, int64_t index)
 {
 	const Json* json = At(from, index, "accessors");
@@ -507,7 +401,12 @@ GltfFile::Elements GltfFile::ReadFloats(const Json& from, int64_t index)
 	const size_t count = static_cast<size_t>(Integer(*json, "count", 0));
 	const bool isNormalized = Bool(*json, "normalized", false);
 	const auto kind = std::ranges::find(NumberKinds, code, &NumberKind::Code);
-	const int components = shape == "SCALAR" ? 1 : shape == "VEC2" ? 2 : shape == "VEC3" ? 3 : shape == "VEC4" ? 4 : 0;
+	const int components = shape == "SCALAR" ? 1
+						   : shape == "VEC2" ? 2
+						   : shape == "VEC3" ? 3
+						   : shape == "VEC4" ? 4
+						   : shape == "MAT4" ? 16
+											 : 0;
 	if (kind == NumberKinds.end() || components == 0)
 		Fail(*json, std::format("accessors[{}] has a type that does not belong here: {} of {}", index,
 						shape.empty() ? "?" : shape, code));
@@ -609,24 +508,6 @@ std::vector<uint32_t> GltfFile::ReadIndices(const Json& from, int64_t index)
 
 // ---------------------------------------------------------------------------------------------------------------------
 
-template <class T>
-std::vector<T> GltfFile::Attribute(const Json& attributes, const char* name, size_t vertices, int components)
-{
-	const int64_t index = Integer(attributes, name, -1);
-	if (index < 0 || m_Error)
-		return {};
-	const Elements elements = ReadFloats(Member(attributes, name), index);
-	if (!m_Error && (elements.Components != components || elements.Count != vertices))
-		Fail(Member(attributes, name), std::format("{} has {} elements of {} numbers; it has to have {} of {}", name,
-										   elements.Count, elements.Components, vertices, components));
-	if (m_Error)
-		return {};
-	std::vector<T> out(vertices);
-	if (vertices > 0)
-		std::memcpy(static_cast<void*>(out.data()), elements.Values.data(), vertices * sizeof(T));
-	return out;
-}
-
 std::vector<uint32_t> GltfFile::ReadTriangles(const Json& primitive, size_t vertices)
 {
 	std::vector<uint32_t> indices;
@@ -661,6 +542,9 @@ std::vector<uint32_t> GltfFile::ReadTriangles(const Json& primitive, size_t vert
 std::shared_ptr<const Mesh> GltfFile::ReadMesh(const Json& json, const std::string& name)
 {
 	auto mesh = std::make_shared<Mesh>();
+	const Json* skin = FindSkin(&json - List(m_Document, "meshes").data(), name);
+	if (skin)
+		ReadSkinJoints(*skin, *mesh);
 	for (const Json& primitive : List(json, "primitives"))
 	{
 		const Json& attributes = Member(primitive, "attributes");
@@ -697,6 +581,8 @@ std::shared_ptr<const Mesh> GltfFile::ReadMesh(const Json& json, const std::stri
 				part.Colors.push_back(color);
 			}
 		}
+		if (skin && !m_Error)
+			part.Skin = ReadWeights(attributes, vertices, mesh->SkinJoints.size());
 		part.Indices = ReadTriangles(primitive, vertices);
 		if (m_Error)
 			return {};
@@ -726,11 +612,13 @@ std::shared_ptr<const Mesh> GltfFile::ReadMesh(const Json& json, const std::stri
 		append(mesh->Uvs, part.Uvs);
 		append(mesh->SecondUvs, part.SecondUvs);
 		append(mesh->Colors, part.Colors);
+		append(mesh->Skin, part.Skin);
 		for (const uint32_t index : part.Indices)
 			mesh->Indices.push_back(firstVertex + index);
 		mesh->Box.Add(part.Box);
 		mesh->Parts.push_back(part.Parts[0]);
 	}
+	MeasureSkin(*mesh);
 	return mesh;
 }
 
@@ -844,147 +732,7 @@ std::shared_ptr<const Texture> GltfFile::ReadTexture(const Json& json)
 
 // ---------------------------------------------------------------------------------------------------------------------
 
-std::shared_ptr<const Model> GltfFile::ReadModel()
-{
-	auto model = std::make_shared<Model>();
-	std::set<int64_t> seen;
-	const auto nodes = [&](const Json& object, const char* list)
-	{
-		for (const Json& index : List(object, list))
-			ReadNodes(index, index.IsInteger() ? index.AsInteger() : -1, -1, *model, seen);
-	};
-	const Json::Array& scenes = List(m_Document, "scenes");
-	if (const Json* scene = Follow(m_Document, "scene", "scenes"))
-		nodes(*scene, "nodes");
-	else if (!scenes.empty() && !m_Error)
-		nodes(scenes[0], "nodes");
-	return model;
-}
-
-void GltfFile::ReadNodes(const Json& from, int64_t index, int parent, Model& model, std::set<int64_t>& seen)
-{
-	const Json* json = At(from, index, "nodes");
-	if (!json || m_Error)
-		return;
-	if (!seen.insert(index).second)
-		return Fail(from, std::format("nodes[{}] is in the tree twice", index));
-	// A file from a program goes a few dozen deep; one that goes on without end would use up the stack.
-	int depth = 0;
-	for (int at = parent; at >= 0; at = model.Nodes[static_cast<size_t>(at)].Parent)
-		depth++;
-	if (depth > 200)
-		return Fail(from, "the tree of nodes is more than 200 deep");
-
-	ModelNode node;
-	node.Parent = parent;
-	node.Name = OneLine(Text(*json, "name"));
-	if (const Json& matrix = Member(*json, "matrix"); !matrix.IsNull())
-	{
-		mat4 whole(1.0f);
-		bool isGood = matrix.IsArray() && matrix.AsArray().size() == 16;
-		for (int i = 0; isGood && i < 16; i++)
-		{
-			const Json& number = matrix.AsArray()[static_cast<size_t>(i)];
-			isGood = number.IsNumber() && std::isfinite(static_cast<float>(number.AsReal()));
-			whole[i / 4][i % 4] = isGood ? static_cast<float>(number.AsReal()) : 0.0f;
-		}
-		if (!isGood)
-			return Fail(matrix, "\"matrix\" has to be a list of 16 numbers");
-		node.Place = FromMatrix(whole);
-	}
-	else
-	{
-		node.Place.Position = Vector<3>(*json, "translation", vec3(0));
-		node.Place.Scale = Vector<3>(*json, "scale", vec3(1));
-		const vec4 turn = Vector<4>(*json, "rotation", vec4(0, 0, 0, 1));
-		const float length = glm::length(turn);
-		if (length > 1e-6f)
-			node.Place.Rotation = quat(turn.w / length, turn.x / length, turn.y / length, turn.z / length);
-	}
-	if (Follow(*json, "mesh", "meshes"))
-		node.Mesh = IdOf("meshes", Mesh::s_AssetKind, Integer(*json, "mesh", -1));
-	ReadCamera(*json, node);
-	ReadLight(*json, node);
-	if (node.Name.empty())
-		node.Name = std::format("Node {}", index);
-	const int self = static_cast<int>(model.Nodes.size());
-	model.Nodes.push_back(std::move(node));
-	for (const Json& child : List(*json, "children"))
-		ReadNodes(child, child.IsInteger() ? child.AsInteger() : -1, self, model, seen);
-}
-
-void GltfFile::ReadCamera(const Json& node, ModelNode& out)
-{
-	const Json* json = Follow(node, "camera", "cameras");
-	if (!json)
-		return;
-	Camera camera;
-	if (Text(*json, "type") == "orthographic")
-	{
-		const Json& values = Member(*json, "orthographic");
-		camera.Kind = Projection::Orthographic;
-		camera.Height = std::max(Real(values, "ymag", 5) * 2, 0.001f);
-		camera.Near = std::max(Real(values, "znear", 0.1f), 0.001f);
-	}
-	else
-	{
-		const Json& values = Member(*json, "perspective");
-		camera.FieldOfView = std::clamp(glm::degrees(Real(values, "yfov", 1)), 1.0f, 170.0f);
-		camera.Near = std::max(Real(values, "znear", 0.1f), 0.001f);
-	}
-	out.Extra = camera;
-}
-
-void GltfFile::ReadLight(const Json& node, ModelNode& out)
-{
-	const Json& use = Extension(node, "KHR_lights_punctual");
-	if (use.IsNull())
-		return;
-	const Json& lights = Extension(m_Document, "KHR_lights_punctual");
-	const int64_t index = Integer(use, "light", -1);
-	const Json::Array& all = List(lights, "lights");
-	if (index < 0 || static_cast<size_t>(index) >= all.size())
-		return Fail(use, std::format("there is no light {}: the file has {}", index, all.size()));
-	const Json& json = all[static_cast<size_t>(index)];
-	const std::string kind = Text(json, "type");
-	const vec3 color = glm::max(Vector<3>(json, "color", vec3(1)), vec3(0));
-	const float intensity = std::max(Real(json, "intensity", 1), 0.0f);
-	// Without a range glTF's lights reach everywhere; ours end where hardly anything is left of them.
-	const float brightest = intensity * std::max({color.x, color.y, color.z});
-	const float range = std::max(Real(json, "range", std::clamp(std::sqrt(brightest / 0.005f), 0.01f, 1000.0f)), 0.01f);
-	if (kind == "directional")
-	{
-		DirectionalLight light;
-		light.Color = color;
-		light.Intensity = intensity;
-		out.Extra = light;
-	}
-	else if (kind == "point")
-	{
-		PointLight light;
-		light.Color = color;
-		light.Intensity = intensity;
-		light.Range = range;
-		out.Extra = light;
-	}
-	else if (kind == "spot")
-	{
-		const Json& cone = Member(json, "spot");
-		SpotLight light;
-		light.Color = color;
-		light.Intensity = intensity;
-		light.Range = range;
-		light.OuterAngle = std::clamp(glm::degrees(Real(cone, "outerConeAngle", 0.7853982f)), 0.1f, 89.0f);
-		light.InnerAngle = std::clamp(glm::degrees(Real(cone, "innerConeAngle", 0)), 0.0f, light.OuterAngle);
-		out.Extra = light;
-	}
-	else
-		Fail(json, std::format("a light has the type '{}'; it has to be directional, point or spot", kind));
-}
-
-// ---------------------------------------------------------------------------------------------------------------------
-
-Result<std::vector<std::string>> ListCompanions(const std::filesystem::path& path)
+static Result<std::vector<std::string>> ListCompanions(const std::filesystem::path& path)
 {
 	const Result<Container> content = ReadContainer(path);
 	if (!content)
@@ -999,10 +747,14 @@ Result<std::vector<std::string>> ListCompanions(const std::filesystem::path& pat
 	return files;
 }
 
-} // namespace
+} // namespace Engine::Gltf
+
+namespace Engine
+{
 
 AssetImporter MakeGltfImporter()
 {
+	using namespace Gltf;
 	return {.Kind = Model::s_AssetKind,
 		.Extensions = {".gltf", ".glb"},
 		.Open = [](const AssetSource& source) -> Result<std::unique_ptr<AssetFile>>

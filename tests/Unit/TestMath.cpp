@@ -94,4 +94,44 @@ TEST_CASE("Looking along a direction keeps the upper side up")
 	CHECK_LT(glm::distance(LookRotation(vec3(0, -1, 0)) * vec3(0, 1, 0), vec3(0, 0, -1)), 1e-5f);
 }
 
+TEST_CASE("Degrees of a steady turn change steadily, straight up included")
+{
+	const quat start = FromEulerDegrees({80, 0, 0});
+	for (const vec3 axis : {vec3(1, 0, 0), vec3(0, 1, 0), glm::normalize(vec3(1, 2, -1))})
+	{
+		vec3 last(80, 0, 0);
+		for (int degree = 1; degree <= 800; degree++)
+		{
+			const quat rotation = start * glm::angleAxis(glm::radians(static_cast<float>(degree)), axis);
+			const vec3 now = ToEulerDegrees(rotation, last);
+			CAPTURE(degree);
+			CHECK_GT(std::abs(glm::dot(FromEulerDegrees(now), rotation)), 0.99999f);
+			if (axis.x == 1)
+				CHECK_LT(glm::distance(now, vec3(80 + degree, 0, 0)), 0.05f);
+			last = now;
+		}
+	}
+}
+
+TEST_CASE("Rotations are mixed along the shortest way, at an even speed")
+{
+	const auto turned = [](float degrees) { return glm::angleAxis(glm::radians(degrees), vec3(0, 1, 0)); };
+	for (const float whole : {1.0f, 15.0f, 40.0f, 179.0f})
+		for (const float share : {0.0f, 0.2f, 0.5f, 1.0f})
+		{
+			CAPTURE(whole);
+			const quat mixed = MixRotations(turned(0), -turned(whole), share);
+			CHECK_LT(std::abs(std::abs(ToEulerDegrees(mixed).y) - whole * share), 0.01f);
+		}
+	CHECK_EQ(std::abs(ToEulerDegrees(MixRotations(turned(10), turned(350), 0.5f)).y), doctest::Approx(0).epsilon(0.01));
+}
+
+TEST_CASE("Placing matrices are multiplied as any others")
+{
+	const mat4 a = ToMatrix({{1, 2, 3}, FromEulerDegrees({20, 130, -70}), {0.5f, 2, 3}});
+	const mat4 b = ToMatrix({{-4, 0, 1}, FromEulerDegrees({-60, 10, 5}), {1, -1, 1}});
+	for (int i = 0; i < 4; i++)
+		CHECK_LT(glm::distance(MultiplyPlaces(a, b)[i], (a * b)[i]), 1e-5f);
+}
+
 TEST_SUITE_END();

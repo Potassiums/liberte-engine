@@ -1,5 +1,5 @@
 # UnitTests need no graphics card; RenderTests do (a real one, or lavapipe).
-file(GLOB unitSources CONFIGURE_DEPENDS Unit/*.cpp Editor/*.cpp)
+file(GLOB unitSources CONFIGURE_DEPENDS Unit/*.cpp Unit/*.h Editor/*.cpp)
 if(WIN32)
 	# Tests::ChildProcess is not written for other systems yet (docs/STATUS.md).
 	file(GLOB programSources CONFIGURE_DEPENDS Programs/*.cpp)
@@ -63,6 +63,7 @@ if(WIN32)
 		PASS_REGULAR_EXPRESSION "missing DLL: no window, crash: no window")
 endif()
 
+AddSuite(UnitTests Animation)
 AddSuite(UnitTests Assets)
 AddSuite(UnitTests Core)
 AddSuite(UnitTests Image)

@@ -188,9 +188,9 @@ TEST_CASE_FIXTURE(AssetFixture, "Components name only assets that are there, unl
 			->AsString();
 	CHECK_EQ(FailureOf("Component.Set",
 				 With(R"({"Entities": [$1], "Component": "Sky", "Values": {"Texture": "00000000000000aa"}})", {sky})),
-		"Sky.Texture: there is no asset 00000000000000aa (a Texture is needed here)");
+		"Sky.Texture: there is no asset 00000000000000aa (one of the kind Texture is needed here)");
 	CHECK(FailureOf("Entity.Create", With(R"({"Components": {"MeshRenderer": {"Mesh": $1}}})", {picture}))
-			  .find("is a Texture, but a Mesh is needed here") != std::string::npos);
+			  .find("is of the kind Texture, but one of the kind Mesh is needed here") != std::string::npos);
 	Run("Scene.Save", R"({"Path": "Main.scene"})");
 
 	std::filesystem::remove(Game / "Red.png");

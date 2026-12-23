@@ -134,8 +134,55 @@ Result<void> ReadRotation(const Type& type, quat& out, const Json& json, const s
 	return {};
 }
 
+Result<void> CheckAndSet(const Type& type, void* value, AnyValue& read, const Json& json, const std::string& name)
+{
+	if (type.Check)
+		if (const Result<void> good = type.Check(read.Data()); !good)
+			return json.ErrorHere(std::format("{}: {}", name, good.GetError().Message));
+	type.MoveAssign(value, read.Data());
+	return {};
+}
+
+Result<void> ReadRow(const Type& type, void* value, const Json& json, const std::string& name)
+{
+	const Json::Array& values = json.AsArray();
+	const auto required = static_cast<size_t>(std::ranges::count(type.Fields, true, &Field::IsRequired));
+	if (values.size() < required || values.size() > type.Fields.size())
+		return json.ErrorHere(
+			std::format("{} has {} values. It has to be {}", name, values.size(), DescribeValid(type)));
+	AnyValue read(type);
+	for (size_t i = 0; i < values.size(); i++)
+	{
+		const Field& field = type.Fields[i];
+		if (const Result<void> good = FromJson(*field.ValueType, static_cast<std::byte*>(read.Data()) + field.Offset,
+				values[i], name + "." + field.Name, &field);
+			!good)
+			return good;
+	}
+	return CheckAndSet(type, value, read, json, name);
+}
+
+Json WriteRow(const Type& type, const void* value)
+{
+	const AnyValue defaults(type);
+	const auto at = [](const void* whole, const Field& field)
+	{ return static_cast<const std::byte*>(whole) + field.Offset; };
+	size_t count = type.Fields.size();
+	for (; count > 0; count--)
+		if (const Field& field = type.Fields[count - 1];
+			field.IsRequired || !AreEqual(*field.ValueType, at(value, field), at(defaults.Data(), field)))
+			break;
+	Json out = Json::MakeArray();
+	out.AsArray().reserve(count);
+	for (size_t i = 0; i < count; i++)
+		out.Append(ToJson(*type.Fields[i].ValueType, at(value, type.Fields[i])));
+	return out;
+}
+
 Result<void> ReadStruct(const Type& type, void* value, const Json& json, const std::string& name)
 {
+	if (type.IsRow && json.IsArray())
+		return ReadRow(type, value, json, name);
 	if (!json.IsObject())
 		return WrongValue(type, json, name, nullptr);
 	for (const Json::Member& member : json.AsObject())
@@ -159,11 +206,7 @@ Result<void> ReadStruct(const Type& type, void* value, const Json& json, const s
 			return json.ErrorHere(
 				std::format("{} is missing. It has to be {}", fieldName, DescribeValid(*field.ValueType, &field)));
 	}
-	if (type.Check)
-		if (const Result<void> good = type.Check(read.Data()); !good)
-			return json.ErrorHere(std::format("{}: {}", name, good.GetError().Message));
-	type.MoveAssign(value, read.Data());
-	return {};
+	return CheckAndSet(type, value, read, json, name);
 }
 
 // Runs the Check of a struct and of all structs in it.
@@ -236,6 +279,8 @@ std::string DescribeValid(const Type& type, const Field* field)
 	case TypeKind::Struct:
 	{
 		const std::vector<std::string> names = NamesOf(type.Fields);
+		if (type.IsRow)
+			return std::format("a list with {}, in this order; those at its end may be left out", JoinWords(names));
 		return names.empty() ? "an empty object" : "an object with " + JoinWords(names);
 	}
 	}
@@ -298,6 +343,8 @@ Json ToJson(const Type& type, const void* value)
 	}
 	case TypeKind::Struct:
 	{
+		if (type.IsRow)
+			return WriteRow(type, value);
 		Json out = Json::MakeObject();
 		out.AsObject().reserve(type.Fields.size());
 		for (const Field& field : type.Fields)

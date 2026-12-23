@@ -220,8 +220,9 @@ TEST_CASE("What is wrong with an asset is said, and nothing of it is thrown away
 		return found ? std::string("none") : found.GetError().Message;
 	};
 	CHECK_EQ(failure(wall, "Texture"), "none");
-	CHECK_EQ(failure(wall, "Mesh"), wall.ToText() + " ('Wall' in Wall.png) is a Texture, but a Mesh is needed here");
-	CHECK_EQ(failure({17}, "Mesh"), "there is no asset 0000000000000011 (a Mesh is needed here)");
+	CHECK_EQ(failure(wall, "Mesh"),
+		wall.ToText() + " ('Wall' in Wall.png) is of the kind Texture, but one of the kind Mesh is needed here");
+	CHECK_EQ(failure({17}, "Mesh"), "there is no asset 0000000000000011 (one of the kind Mesh is needed here)");
 
 	std::filesystem::remove(project.At("Wall.png"));
 	CHECK_EQ(FirstOf(project.Assets.Refresh(), project), "Broken.gltf:3:1: a ',' before the closing '}'");

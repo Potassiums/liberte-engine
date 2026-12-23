@@ -1,0 +1,532 @@
+#include "Engine/Animation/AnimationCurves.h"
+
+#include "Engine/Assets/ContentFile.h"
+
+#include <algorithm>
+#include <array>
+#include <cassert>
+#include <cmath>
+#include <format>
+#include <set>
+
+namespace Engine
+{
+
+// Curves become straight pieces of this length. Between two of them no joint of a body moves noticeably otherwise.
+static constexpr float s_PieceSeconds = 1.0f / 60;
+
+void Describe(EnumBuilder<KeyWay>& type)
+{
+	type.Name("KeyWay");
+	type.Value("Linear", KeyWay::Linear, "straight to the next key");
+	type.Value("Constant", KeyWay::Constant, "stays until the next key and jumps there");
+	type.Value("Curve", KeyWay::Curve, "along the handles of both keys");
+	type.Value("Turn", KeyWay::Turn,
+		"of Rotation only, when X, Y and Z have their keys at the same times: the shortest way round, evenly");
+}
+
+void Describe(EnumBuilder<HandleKind>& type)
+{
+	type.Name("HandleKind");
+	type.Value("AutoClamped", HandleKind::AutoClamped, "smooth, and never beyond the keys beside it");
+	type.Value("Auto", HandleKind::Auto, "smooth");
+	type.Value("Vector", HandleKind::Vector, "points at the key beside it");
+	type.Value("Flat", HandleKind::Flat, "level");
+	type.Value("Aligned", HandleKind::Aligned, "laid by hand, in one line with the other handle");
+	type.Value("Free", HandleKind::Free, "laid by hand");
+}
+
+void Describe(StructBuilder<CurveKey>& type)
+{
+	type.Name("CurveKey").Note("A key, as in [0.5, 12] or [0.5, 12, \"Curve\"]").Row();
+	type.Field("Seconds", &CurveKey::Seconds, {.Unit = "s", .Min = 0, .IsRequired = true});
+	type.Field("Value", &CurveKey::Value, {.IsRequired = true});
+	type.Field("Way", &CurveKey::Way, {.Note = "How it goes on to the next key"});
+	type.Field("In", &CurveKey::In, {.Note = "The handle before the key; matters where a Curve reaches it"});
+	type.Field("Out", &CurveKey::Out, {.Note = "The handle after it; matters if its Way is Curve"});
+	type.Field("InSeconds", &CurveKey::InSeconds,
+		{.Note = "Where the end of an Aligned or Free handle lies, counted from the key", .Unit = "s", .Max = 0});
+	type.Field("InValue", &CurveKey::InValue);
+	type.Field("OutSeconds", &CurveKey::OutSeconds, {.Unit = "s", .Min = 0});
+	type.Field("OutValue", &CurveKey::OutValue);
+}
+
+void Describe(StructBuilder<CurvesXyz>& type)
+{
+	type.Name("CurvesXyz");
+	type.Field("X", &CurvesXyz::X);
+	type.Field("Y", &CurvesXyz::Y);
+	type.Field("Z", &CurvesXyz::Z);
+	type.Check(
+		[](const CurvesXyz& curves) -> Result<void>
+		{
+			for (int axis = 0; axis < 3; axis++)
+				for (size_t i = 1; i < curves[axis].size(); i++)
+					if (!(curves[axis][i].Seconds > curves[axis][i - 1].Seconds))
+						return Error{std::format("the keys of {} have to be in the order of their times, but [{}] at "
+												 "{} s comes after one at {} s",
+							"XYZ"[axis], i, curves[axis][i].Seconds, curves[axis][i - 1].Seconds)};
+			return {};
+		});
+}
+
+void Describe(StructBuilder<JointCurves>& type)
+{
+	type.Name("JointCurves");
+	type.Field("Joint", &JointCurves::Joint, {.Note = "Its name in the skeleton", .IsRequired = true});
+	type.Field("RestPosition", &JointCurves::RestPosition,
+		{.Note = "How the joint stands without the animation. A curve without keys has this value, if another of the "
+				 "same three has some",
+			.Unit = "m"});
+	type.Field("RestRotation", &JointCurves::RestRotation, {.Note = "What the angles of Rotation are counted from"});
+	type.Field("RestScale", &JointCurves::RestScale);
+	type.Field("Position", &JointCurves::Position,
+		{.Note = "In metres from the joint above. Without any keys the joint stays where its skeleton has it"});
+	type.Field("Rotation", &JointCurves::Rotation,
+		{.Note = "In degrees around the joint's own axes from how it rests, first Z, then X, then Y"});
+	type.Field("Scale", &JointCurves::Scale);
+}
+
+void Describe(StructBuilder<AnimationEvent>& type)
+{
+	type.Name("AnimationEvent");
+	type.Field("Seconds", &AnimationEvent::Seconds, {.Unit = "s", .Min = 0, .IsRequired = true});
+	type.Field("Name", &AnimationEvent::Name, {.Note = "What the game is told at that time", .IsRequired = true});
+}
+
+void Describe(StructBuilder<AnimationCurves>& type)
+{
+	type.Name("AnimationCurves");
+	type.Field("Skeleton", &AnimationCurves::Skeleton,
+		{.Note = "What it was made for. It moves any other skeleton whose joints have the same names",
+			.AssetKind = Skeleton::s_AssetKind});
+	type.Field("Seconds", &AnimationCurves::Seconds, {.Note = "How long it is", .Unit = "s", .Min = 0});
+	type.Field("FramesPerSecond", &AnimationCurves::FramesPerSecond,
+		{.Note = "Only for the editor, where keys snap to frames", .Min = 1, .Max = 1000});
+	type.Field("Joints", &AnimationCurves::Joints);
+	type.Field("Events", &AnimationCurves::Events);
+	type.Check(
+		[](const AnimationCurves& curves) -> Result<void>
+		{
+			std::set<std::string_view> names;
+			for (const JointCurves& joint : curves.Joints)
+				if (!names.insert(joint.Joint).second)
+					return Error{std::format("the joint '{}' is there twice", joint.Joint)};
+			for (const AnimationEvent& event : curves.Events)
+				if (event.Seconds > curves.Seconds)
+					return Error{std::format("the event '{}' at {} s comes after the end at {} s", event.Name,
+						event.Seconds, curves.Seconds)};
+			return {};
+		});
+}
+
+JointCurves* AnimationCurves::Find(std::string_view joint)
+{
+	const auto found = std::ranges::find(Joints, joint, &JointCurves::Joint);
+	return found == Joints.end() ? nullptr : &*found;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+
+namespace
+{
+
+bool IsByHand(HandleKind kind)
+{
+	return kind == HandleKind::Aligned || kind == HandleKind::Free;
+}
+
+// The last key at or before a time; -1: it is before the first.
+int KeyBefore(const Curve& curve, float seconds)
+{
+	return static_cast<int>(std::ranges::upper_bound(curve, seconds, {}, &CurveKey::Seconds) - curve.begin()) - 1;
+}
+
+int KeyAt(const Curve& curve, float seconds)
+{
+	const int before = KeyBefore(curve, seconds + SameKeySeconds);
+	return before >= 0 && seconds - curve[static_cast<size_t>(before)].Seconds < SameKeySeconds ? before : -1;
+}
+
+using Arc = std::array<glm::dvec2, 4>;
+
+Arc ArcFrom(const Curve& curve, size_t key)
+{
+	const CurveKey &a = curve[key], &b = curve[key + 1];
+	const vec2 from(a.Seconds, a.Value), to(b.Seconds, b.Value);
+	vec2 out = HandlesOf(curve, key).Out, in = HandlesOf(curve, key + 1).In;
+	// Together longer than the way itself they would make it turn back in time.
+	const float length = out.x - in.x, span = to.x - from.x;
+	if (length > span)
+	{
+		out *= span / length;
+		in *= span / length;
+	}
+	return {glm::dvec2(from), glm::dvec2(from) + glm::dvec2(out), glm::dvec2(to) + glm::dvec2(in), glm::dvec2(to)};
+}
+
+double Along(const Arc& arc, int part, double share)
+{
+	const double rest = 1 - share;
+	return rest * rest * rest * arc[0][part] + 3 * rest * rest * share * arc[1][part] +
+		   3 * rest * share * share * arc[2][part] + share * share * share * arc[3][part];
+}
+
+// How far along the arc a time is. Newton's method, kept inside of what is known by halving it.
+double ShareAt(const Arc& arc, double seconds)
+{
+	double low = 0, high = 1, share = (seconds - arc[0].x) / (arc[3].x - arc[0].x);
+	for (int i = 0; i < 40 && high - low > 1e-9; i++)
+	{
+		const double off = Along(arc, 0, share) - seconds, rest = 1 - share;
+		if (std::abs(off) < 1e-9)
+			break;
+		(off > 0 ? high : low) = share;
+		const double slope = 3 * rest * rest * (arc[1].x - arc[0].x) + 6 * rest * share * (arc[2].x - arc[1].x) +
+							 3 * share * share * (arc[3].x - arc[2].x);
+		const double guess = slope > 1e-9 ? share - off / slope : -1;
+		share = guess > low && guess < high ? guess : (low + high) / 2;
+	}
+	return share;
+}
+
+// On the way from a key to the next, both ends included, whatever comes after them. -1: before the first key.
+float ValueFrom(const Curve& curve, int key, float seconds)
+{
+	if (key < 0)
+		return curve.front().Value;
+	const size_t from = static_cast<size_t>(key);
+	const CurveKey& a = curve[from];
+	if (from + 1 == curve.size() || a.Way == KeyWay::Constant)
+		return a.Value;
+	const CurveKey& b = curve[from + 1];
+	if (seconds <= a.Seconds)
+		return a.Value;
+	if (seconds >= b.Seconds)
+		return b.Value;
+	if (a.Way != KeyWay::Curve)
+		return glm::mix(a.Value, b.Value, (seconds - a.Seconds) / (b.Seconds - a.Seconds));
+	const Arc arc = ArcFrom(curve, from);
+	return static_cast<float>(Along(arc, 1, ShareAt(arc, seconds)));
+}
+
+// Whether all three turn together from their keys at the one time to those at the other.
+bool IsTurn(const CurvesXyz& curves, const std::array<int, 3>& keys, float from, float to)
+{
+	for (int axis = 0; axis < 3; axis++)
+	{
+		const Curve& curve = curves[axis];
+		const size_t key = static_cast<size_t>(keys[static_cast<size_t>(axis)]);
+		if (keys[static_cast<size_t>(axis)] < 0 || key + 1 >= curve.size() || curve[key].Way != KeyWay::Turn ||
+			std::abs(curve[key].Seconds - from) >= SameKeySeconds ||
+			std::abs(curve[key + 1].Seconds - to) >= SameKeySeconds)
+			return false;
+	}
+	return true;
+}
+
+std::array<int, 3> KeysBefore(const CurvesXyz& curves, float seconds)
+{
+	return {KeyBefore(curves.X, seconds), KeyBefore(curves.Y, seconds), KeyBefore(curves.Z, seconds)};
+}
+
+vec3 ValuesFrom(const CurvesXyz& curves, const std::array<int, 3>& keys, float seconds, vec3 otherwise)
+{
+	vec3 out = otherwise;
+	for (int axis = 0; axis < 3; axis++)
+		if (!curves[axis].empty())
+			out[axis] = ValueFrom(curves[axis], keys[static_cast<size_t>(axis)], seconds);
+	return out;
+}
+
+quat Turned(quat rest, vec3 degrees)
+{
+	return glm::normalize(rest * FromEulerDegrees(degrees));
+}
+
+// `convert` makes the value of the channel out of the three numbers.
+template <class T, class Convert>
+AnimationChannel<T> BakePart(const CurvesXyz& curves, vec3 otherwise, Convert&& convert)
+{
+	AnimationChannel<T> out;
+	if (curves.IsEmpty())
+		return out;
+	std::vector<float> times;
+	for (int axis = 0; axis < 3; axis++)
+		for (const CurveKey& key : curves[axis])
+			times.push_back(key.Seconds);
+	std::ranges::sort(times);
+	const auto rest =
+		std::ranges::unique(times, [](float a, float b) { return b - a < SameKeySeconds; }); // Keeps the first.
+	times.erase(rest.begin(), rest.end());
+
+	const auto add = [&](float seconds, const T& value)
+	{
+		if (!out.Times.empty() && out.Times.back() == seconds && out.Values.back() == value)
+			return;
+		out.Times.push_back(seconds);
+		out.Values.push_back(value);
+	};
+	for (size_t i = 0; i + 1 < times.size(); i++)
+	{
+		const float from = times[i], to = times[i + 1];
+		const std::array<int, 3> keys = KeysBefore(curves, (from + to) / 2);
+		const auto value = [&](float seconds) { return convert(ValuesFrom(curves, keys, seconds, otherwise)); };
+		bool needsPieces = false;
+		for (int axis = 0; axis < 3; axis++)
+			if (const int key = keys[static_cast<size_t>(axis)]; key >= 0)
+			{
+				const Curve& curve = curves[axis];
+				const KeyWay way = curve[static_cast<size_t>(key)].Way;
+				const bool isStraight = std::is_same_v<T, vec3> && way != KeyWay::Curve;
+				needsPieces = needsPieces ||
+							  (static_cast<size_t>(key) + 1 < curve.size() && way != KeyWay::Constant && !isStraight);
+			}
+		if (std::is_same_v<T, quat> && IsTurn(curves, keys, from, to))
+			needsPieces = false;
+		const int pieces = needsPieces ? std::max(static_cast<int>(std::ceil((to - from) / s_PieceSeconds)), 1) : 1;
+		for (int piece = 0; piece < pieces; piece++)
+		{
+			const float seconds = glm::mix(from, to, static_cast<float>(piece) / static_cast<float>(pieces));
+			add(seconds, value(seconds));
+		}
+		add(to, value(to));
+	}
+	add(times.back(),
+		convert(ValuesFrom(curves, KeysBefore(curves, times.back() + SameKeySeconds), times.back(), otherwise)));
+	out.Finish();
+	return out;
+}
+
+} // namespace
+
+KeyHandles HandlesOf(const Curve& curve, size_t key)
+{
+	const CurveKey& k = curve[key];
+	const CurveKey* a = key > 0 ? &curve[key - 1] : nullptr;
+	const CurveKey* b = key + 1 < curve.size() ? &curve[key + 1] : nullptr;
+	const float after = b ? b->Seconds - k.Seconds : a ? k.Seconds - a->Seconds : 0.1f;
+	const float before = a ? k.Seconds - a->Seconds : after;
+	const float up = a ? k.Value - a->Value : 0, on = b ? b->Value - k.Value : 0;
+	const float slope = a && b ? (up + on) / (before + after) : b ? on / after : a ? up / before : 0;
+	float clamped = 0; // Level at the ends and where the curve turns round.
+	if (a && b && up * on > 0)
+	{
+		const float most = 3 * std::min(std::abs(up / before), std::abs(on / after));
+		clamped = std::clamp(slope, -most, most);
+	}
+	const auto lay = [&](HandleKind kind, float seconds, float whole, vec2 byHand)
+	{
+		switch (kind)
+		{
+		case HandleKind::AutoClamped:
+			return vec2(seconds, clamped * seconds);
+		case HandleKind::Auto:
+			return vec2(seconds, slope * seconds);
+		case HandleKind::Vector:
+			return vec2(seconds, whole / 3);
+		case HandleKind::Flat:
+			return vec2(seconds, 0);
+		default:
+			return byHand;
+		}
+	};
+	return {
+		lay(k.In, -before / 3, -up, {k.InSeconds, k.InValue}), lay(k.Out, after / 3, on, {k.OutSeconds, k.OutValue})};
+}
+
+float ValueAt(const Curve& curve, float seconds, float otherwise)
+{
+	return curve.empty() ? otherwise : ValueFrom(curve, KeyBefore(curve, seconds), seconds);
+}
+
+vec3 ValuesAt(const CurvesXyz& curves, float seconds, vec3 otherwise)
+{
+	return ValuesFrom(curves, KeysBefore(curves, seconds), seconds, otherwise);
+}
+
+Placement PlacementAt(const JointCurves& joint, float seconds)
+{
+	Placement out;
+	out.Position = ValuesAt(joint.Position, seconds, joint.RestPosition);
+	out.Scale = ValuesAt(joint.Scale, seconds, joint.RestScale);
+	const std::array<int, 3> keys = KeysBefore(joint.Rotation, seconds);
+	const auto at = [&](float time)
+	{ return Turned(joint.RestRotation, ValuesFrom(joint.Rotation, keys, time, vec3(0))); };
+	if (keys[0] >= 0 && static_cast<size_t>(keys[0]) + 1 < joint.Rotation.X.size())
+	{
+		const float from = joint.Rotation.X[static_cast<size_t>(keys[0])].Seconds;
+		const float to = joint.Rotation.X[static_cast<size_t>(keys[0]) + 1].Seconds;
+		if (IsTurn(joint.Rotation, keys, from, to))
+		{
+			out.Rotation = MixRotations(at(from), at(to), (seconds - from) / (to - from));
+			return out;
+		}
+	}
+	out.Rotation = at(seconds);
+	return out;
+}
+
+CurveKey& SetKey(Curve& curve, float seconds, float value)
+{
+	if (const int there = KeyAt(curve, seconds); there >= 0)
+	{
+		curve[static_cast<size_t>(there)].Value = value;
+		return curve[static_cast<size_t>(there)];
+	}
+	const size_t next = static_cast<size_t>(KeyBefore(curve, seconds) + 1);
+	CurveKey key{.Seconds = seconds, .Value = value};
+	if (!curve.empty())
+		key.Way = curve[next > 0 ? next - 1 : 0].Way;
+	if (next > 0 && next < curve.size() && key.Way == KeyWay::Curve &&
+		(IsByHand(curve[next - 1].Out) || IsByHand(curve[next].In)))
+	{
+		// Both halves of an arc are arcs again (de Casteljau).
+		const Arc arc = ArcFrom(curve, next - 1);
+		const double share = ShareAt(arc, seconds);
+		const glm::dvec2 ab = glm::mix(arc[0], arc[1], share), bc = glm::mix(arc[1], arc[2], share),
+						 cd = glm::mix(arc[2], arc[3], share);
+		const glm::dvec2 left = glm::mix(ab, bc, share), right = glm::mix(bc, cd, share);
+		const glm::dvec2 middle = glm::mix(left, right, share);
+		const auto lay = [](float& outSeconds, float& outValue, glm::dvec2 handle)
+		{
+			outSeconds = static_cast<float>(handle.x);
+			outValue = static_cast<float>(handle.y);
+		};
+		CurveKey &a = curve[next - 1], &b = curve[next];
+		const auto keep = [](HandleKind& kind) { kind = IsByHand(kind) ? kind : HandleKind::Free; };
+		keep(a.Out);
+		keep(b.In);
+		lay(a.OutSeconds, a.OutValue, ab - arc[0]);
+		lay(b.InSeconds, b.InValue, cd - arc[3]);
+		lay(key.InSeconds, key.InValue, left - middle);
+		lay(key.OutSeconds, key.OutValue, right - middle);
+		key.In = key.Out = HandleKind::Aligned;
+	}
+	return *curve.insert(curve.begin() + static_cast<std::ptrdiff_t>(next), key);
+}
+
+size_t RemoveKeys(Curve& curve, float from, float to)
+{
+	return std::erase_if(curve,
+		[&](const CurveKey& key) { return key.Seconds > from - SameKeySeconds && key.Seconds < to + SameKeySeconds; });
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+
+Animation Bake(const AnimationCurves& curves)
+{
+	Animation out;
+	out.Seconds = curves.Seconds;
+	out.Skeleton = curves.Skeleton;
+	out.Events = curves.Events;
+	std::ranges::stable_sort(out.Events, {}, &AnimationEvent::Seconds);
+	const auto same = [](vec3 values) { return values; };
+	for (const JointCurves& joint : curves.Joints)
+	{
+		AnimationTrack& track = out.Tracks.emplace_back();
+		track.Joint = joint.Joint;
+		track.Rest = {joint.RestPosition, joint.RestRotation, joint.RestScale};
+		track.Position = BakePart<vec3>(joint.Position, joint.RestPosition, same);
+		track.Rotation =
+			BakePart<quat>(joint.Rotation, vec3(0), [&](vec3 degrees) { return Turned(joint.RestRotation, degrees); });
+		track.Scale = BakePart<vec3>(joint.Scale, joint.RestScale, same);
+	}
+	return out;
+}
+
+// `convert(value, last)` gives the three numbers for a value, near those of the key before.
+template <class T, class Convert>
+static CurvesXyz SplitPart(const AnimationChannel<T>& channel, Convert&& convert)
+{
+	CurvesXyz out;
+	const size_t count = channel.Times.size();
+	vec3 last(0);
+	for (size_t i = 0; i < count; i++)
+	{
+		float seconds = channel.Times[i];
+		if (!out.X.empty() && seconds - out.X.back().Seconds < SameKeySeconds)
+			continue;
+		KeyWay way = count == 1 || std::is_same_v<T, vec3> ? KeyWay::Linear : KeyWay::Turn;
+		last = convert(channel.Values[i], last);
+		const auto jumpsAfter = [&](size_t key)
+		{ return key + 1 < count && channel.Times[key] == channel.Times[key + 1]; };
+		if (i + 1 < count && jumpsAfter(i + 1) && channel.Values[i] == channel.Values[i + 1])
+		{
+			way = KeyWay::Constant;
+			i++; // The second of the pair is the next one's turn.
+		}
+		else if (jumpsAfter(i)) // It moves up to a jump. A curve cannot have two values at one time.
+			seconds -= 2 * SameKeySeconds;
+		for (int axis = 0; axis < 3; axis++)
+			out[axis].push_back({.Seconds = std::max(seconds, 0.0f), .Value = last[axis], .Way = way});
+	}
+	return out;
+}
+
+AnimationCurves ToCurves(const Animation& animation)
+{
+	AnimationCurves out;
+	out.Skeleton = animation.Skeleton;
+	out.Seconds = animation.Seconds;
+	out.Events = animation.Events;
+	const auto same = [](vec3 value, vec3) { return value; };
+	for (const AnimationTrack& track : animation.Tracks)
+	{
+		const quat rest = glm::normalize(track.Rest.Rotation);
+		out.Joints.push_back({.Joint = track.Joint,
+			.RestPosition = track.Rest.Position,
+			.RestRotation = rest,
+			.RestScale = track.Rest.Scale,
+			.Position = SplitPart(track.Position, same),
+			.Rotation = SplitPart(track.Rotation,
+				[&](quat value, vec3 last) { return ToEulerDegrees(glm::conjugate(rest) * value, last); }),
+			.Scale = SplitPart(track.Scale, same)});
+	}
+	return out;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+
+namespace
+{
+
+class AnimationFile : public AssetFile
+{
+public:
+	explicit AnimationFile(std::filesystem::path path)
+		: m_Path(std::move(path))
+	{
+	}
+	Result<std::shared_ptr<const void>> Read(const AssetPart*) override
+	{
+		AnimationCurves curves;
+		if (const Result<void> good =
+				LoadContentFile(m_Path, Animation::s_AssetKind, TypeOf<AnimationCurves>(), &curves);
+			!good)
+			return good.GetError();
+		return std::shared_ptr<const void>(std::make_shared<Animation>(Bake(curves)));
+	}
+
+private:
+	std::filesystem::path m_Path;
+};
+
+} // namespace
+
+AssetImporter MakeAnimationImporter()
+{
+	return {.Kind = Animation::s_AssetKind,
+		.Extensions = {".animation"},
+		.Open = [](const AssetSource& source) -> Result<std::unique_ptr<AssetFile>>
+		{ return std::unique_ptr<AssetFile>(std::make_unique<AnimationFile>(source.Path)); },
+		.Content = &TypeOf<AnimationCurves>(),
+		.ReadContent = [](const std::filesystem::path& path, void* content)
+		{ return LoadContentFile(path, Animation::s_AssetKind, TypeOf<AnimationCurves>(), content); },
+		.WriteContent = [](const std::filesystem::path& path, const void* content)
+		{ return SaveContentFile(path, Animation::s_AssetKind, TypeOf<AnimationCurves>(), content); },
+		.MakeContent = [](const void* loaded, void* content)
+		{ *static_cast<AnimationCurves*>(content) = ToCurves(*static_cast<const Animation*>(loaded)); }};
+}
+
+} // namespace Engine

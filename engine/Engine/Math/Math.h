@@ -29,6 +29,10 @@ quat FromEulerDegrees(vec3 degrees);
 // One of the many ways to write it: pitch from -90 to 90, the others from -180 to 180. Looking straight up or down
 // roll is 0.
 vec3 ToEulerDegrees(quat rotation);
+// That one of all ways to write it that is nearest to `near`: what turns steadily has numbers that change steadily.
+vec3 ToEulerDegrees(quat rotation, vec3 near);
+// The shortest way round from one to the other, 0 to 1.
+quat MixRotations(quat from, quat to, float share);
 // For a camera or a light that looks along a direction, of any length, with its upper side up. Looking straight down
 // -Z is up, looking straight up +Z.
 quat LookRotation(vec3 direction);
@@ -40,6 +44,17 @@ struct Placement
 	vec3 Scale{1.0f};
 };
 mat4 ToMatrix(const Placement& placement); // Scales first, then turns, then moves.
+// a * b, for matrices that only place things: their last row is 0, 0, 0, 1.
+inline mat4 MultiplyPlaces(const mat4& a, const mat4& b)
+{
+	mat4 out(0.0f);
+	for (int column = 0; column < 4; column++)
+		for (int row = 0; row < 3; row++)
+			out[column][row] = a[0][row] * b[column][0] + a[1][row] * b[column][1] + a[2][row] * b[column][2] +
+							   (column == 3 ? a[3][row] : 0.0f);
+	out[3][3] = 1;
+	return out;
+}
 // Shear is lost: a turned thing in a parent that is stretched one way has no exact placement of its own. A mirrored
 // matrix gets a negative scale along X.
 Placement FromMatrix(const mat4& matrix);
