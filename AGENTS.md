@@ -1,0 +1,57 @@
+# Working on this code
+
+Read `docs/STATUS.md` first: it says where the work stands. `docs/SPEC.md` is the user's brief and decides; `docs/DECISIONS.md`
+says how it is read where it is silent or contradicts itself.
+
+## Commands
+
+| | Windows | Linux |
+|---|---|---|
+| Configure | `cmake --preset windows` | `cmake --preset linux` |
+| Build | `cmake --build --preset windows-debug` | `cmake --build --preset linux-debug` |
+| Test | `ctest --preset windows-debug -j 6` | `ctest --preset linux-debug -j 6` |
+| One suite | `build/windows/bin/Debug/UnitTests --test-suite=Core` | |
+| One case | `... --test-case="*undo*"` | |
+| Sanitizers | presets `windows-asan` (address) | `linux-sanitize` (address and undefined behaviour) |
+| Format | `cmake -P tools/Format.cmake` (check only: `cmake -DCHECK=ON -P tools/Format.cmake`) | the same |
+| Validation layers | `cmake -P tools/BuildValidationLayers.cmake`, once | package `vulkan-validationlayers` |
+
+Fewer processes while other work runs: `cmake --build --preset windows-debug -- -m:6 -p:MultiProcMaxCount=6`.
+
+## Layout
+
+- `engine/`: static library. `Engine/Core` (results, log, files, pictures), `Engine/Math`, `Engine/Platform` (window),
+  `Engine/Render` (device, swapchain)
+- `editor/`: the editor, links `engine`
+- `runtime/`: plays an exported project, links `engine`, contains no editor code
+- `tests/`: `Unit` (no graphics card), `Render` (needs one), `References` (accepted pictures), `Output` (not in git)
+- `cmake/`, `tools/`
+
+## Rules
+
+- `engine` knows nothing of `editor`. Neither includes anything a plugin brings. Nothing here names a particular game.
+- Every edit goes through the command layer, from the GUI, the automation interface and plugins alike.
+- A component is registered once; serialization, inspector, Lua and automation follow from that.
+- What a user can get wrong returns `Result<T>` with a message that says what is wrong and what would be valid, with file and
+  line where there are any. `assert` is for mistakes in this code only.
+- The product's name is written in `cmake/Product.cmake` and nowhere else.
+- Space is right-handed, +Y up, metres, forward -Z, column vectors, reversed depth (`Engine/Math/Math.h`).
+- Drawing goes through NVRHI. Only `GraphicsDevice` and `Swapchain` call Vulkan.
+- A new library goes into `cmake/Dependencies.cmake` with commit and checksum, and into `THIRD_PARTY.md`. One that the brief does
+  not name needs the user's yes first.
+
+## Style
+
+The brief's section 8, kept by `.clang-format`. `PascalCase` for types, functions, namespaces, files and public fields;
+`camelCase` for locals and parameters; `m_PascalCase` private members; `s_PascalCase` statics; tabs; braces on their own line.
+Comments explain why. No commented-out code; no TODO without an entry in `docs/STATUS.md`.
+
+## Before a commit
+
+1. Format, build with no warnings, run the tests.
+2. Read the whole diff: correctness, style, missing tests, leftovers.
+3. A new or changed reference picture: look at it yourself.
+4. A bug fix begins with a test that fails without it.
+5. `git config user.email` must be the GitHub noreply address, never a private one.
+
+Say what was run and what was only compiled. Never weaken a test to make it pass.

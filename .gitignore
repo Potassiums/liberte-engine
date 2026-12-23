@@ -1,0 +1,7 @@
+/build/
+/.deps/
+/tests/Output/
+*.user
+.vs/
+.vscode/
+__pycache__/

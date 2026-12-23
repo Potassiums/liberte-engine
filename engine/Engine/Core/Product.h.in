@@ -1,0 +1,10 @@
+#pragma once
+// Made by CMake from cmake/Product.cmake, the one place where the product's name is written.
+
+namespace Engine
+{
+
+inline constexpr const char* ProductName = "@PRODUCT_NAME@";
+inline constexpr const char* ProductVersion = "@PRODUCT_VERSION@";
+
+} // namespace Engine

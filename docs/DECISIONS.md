@@ -1,0 +1,96 @@
+# Decisions
+
+What was chosen, why, and what was rejected. Newest questions are at the end; an entry that is overturned stays and says
+by which one.
+
+## How the brief is read
+
+**1. Where the brief contradicts itself, its three proof tests decide** (`SPEC.md`, section 1).
+
+- *"Prefer fewer features that work completely" against section 10's six large features.* All six are in version 1, each in
+  the smallest form that is complete: imported, editable, saved, scriptable, in the automation interface, tested,
+  exported. Entry 12 says what that is for each. None may delay the proof tests, except skeletal animation.
+- *Milestone 0 asks for CI on Windows, section 7 for three systems.* Milestone 0 needs Windows. The workflow describes all
+  three from the start. Linux has to be green before milestone 1 is called finished, macOS before milestone 3, because the
+  renderer must not be built on something that then does not run there.
+- *"Finish each milestone before the next" against work that only waits for an answer.* A milestone that lacks nothing but an
+  outside step (a repository, a payment) is called "done but for ..." in `STATUS.md`, and work goes on.
+
+**2. The name.** Not decided. It is written in one file, `cmake/Product.cmake`. The C++ namespace is `Engine` and stays so
+whatever the product is called, because renaming a namespace through all code and all plugins gains nothing.
+
+## Foundations
+
+**3. Libraries are fetched by CMake at configure time**, each by commit and SHA-256, archives kept in `.deps/`. Rejected:
+submodules (a clone without `--recursive` fails late and oddly), a package manager (another tool to install), copies in the
+repository (200 MB of history). Cost: the first configure needs the network.
+
+**4. Own code instead of a library** for what the brief's 200-line rule covers: PNG and its compression
+(`Core/Deflate`, `Core/Image`), and JSON (milestone 1), where our own reader can also name line and column in every error.
+JPEG, which glTF files contain, is beyond that rule and not in the brief's table: open question in `STATUS.md`.
+
+**5. Vulkan is called directly only to open the device and to present** (`VulkanFunctions.h`, about 40 functions found at
+run time). Everything drawn goes through NVRHI. A machine without Vulkan gets a message instead of a program that won't
+start. Rejected: linking the loader (needs the SDK), vk-bootstrap (not in the table, 200 lines).
+
+**6. The adapter is chosen, not taken**: usable (Vulkan 1.3 and the listed features), then discrete before integrated before
+software, then by memory. `GraphicsDeviceDesc::Adapter` or the environment variable `ENGINE_ADAPTER` picks one by part of
+its name. A refusal lists every adapter found and why it won't do.
+
+**7. Space: right-handed, +Y up, metres, forward is -Z; column vectors; reversed infinite depth.** glTF, Jolt and glm all
+fit that without a conversion. The code this project takes over is left-handed with row vectors and is converted while it
+is ported. A plugin for left-handed data mirrors it when reading. Rejected: left-handed throughout, which would turn every
+imported glTF scene, animation and normal map around for the sake of one plugin.
+
+**8. Validation is part of the tests.** Rendering tests open the device with Vulkan's validation layers (with
+synchronization checks) and NVRHI's own, count their errors and demand zero; one test makes mistakes on purpose to show
+that they are counted. Machines without the Vulkan SDK can build the layers from Khronos' sources into `.deps/` with
+`tools/BuildValidationLayers.cmake`: nothing is installed. `ENGINE_REQUIRE_VALIDATION` makes their absence a failure.
+
+**9. Visual Studio's generator on Windows, Ninja elsewhere**, both with several configurations in one build folder. It needs
+no special command prompt, so the README's commands work anywhere. Rejected: Ninja on Windows, faster but only inside a
+developer prompt.
+
+**10. References for pictures are accepted by hand.** A test writes its picture to `tests/Output` and compares; nothing
+copies it to `tests/References`. Whoever changes a reference looks at it first.
+
+## Plugins
+
+**11. Plugins are native modules in two parts, behind a header-only interface**, declared by a manifest, loaded per project.
+The design, with what was rejected, is `PLUGIN.md`. The brief has no plugin section; these follow from its rules:
+
+- one registration of a component drives serialization, inspector, Lua and automation, for plugins as for the engine;
+- a command is registered once and gets menu entry, automation method and undo together, so there is no private path;
+- an exported game takes the runtime part only;
+- data of a plugin that is missing is kept and written back unchanged, never dropped.
+
+The interface is made with milestone 4, when there is an editor to plug into; the component registry of milestone 1 and
+the command layer are built so that it fits (string ids with an owner, registration that can be taken back).
+
+## Section 10: features without a milestone
+
+**12. Where they come, and what finished means.** For each also: components registered, saved, in the inspector, in Lua and
+automation, in the feature test project, exported.
+
+| When | Feature | Finished when |
+|---|---|---|
+| **3A**, right after the renderer | Skeletal animation | A skinned glTF character plays, loops, cross-fades and blends clips by a parameter; events fire at their time; clips are assets with keys that can be edited (the Animation page needs that); a hundred characters of 60 joints cost under 2 ms of processor time; reference pictures at fixed times. It comes this early because the editor's Animation page and the first plugin wait for it |
+| **5A**, after gameplay | Particles | Emitters simulated on the graphics card: bursts, rates, curves over life, forces, sprite sheets, collision with depth, soft edges. The same seed gives the same picture. 100,000 particles in under 2 ms on the development machine |
+| 6, 7 | *Export and proof as in the brief* | From here on both proof games are rebuilt and replayed as tests, so nothing later can break them unnoticed |
+| **8** | Terrain | A height field up to 4096 x 4096 with levels of detail without cracks, four painted layers, collision through Jolt; sculpting and painting are commands |
+| **9** | Global illumination | Diffuse light that bounces, from probes updated while running by ray queries where the card has them, and baked into an asset for cards that don't. A test room with coloured walls agrees with a path-traced reference; no light leaks through a wall 20 cm thick; a moving light is followed within half a second |
+| **10** | Ray tracing | Ray-traced shadows and reflections as a setting, with shadow maps and image-based light as before where it is off or missing. Needs 9's scene structures. Tested on the development machine, and on lavapipe if its ray queries hold up |
+| **11** | Networking | One server decides, clients see: marked components are replicated, Lua calls across, movement is interpolated, over UDP with its own reliable channel. The physics game from the proof runs in two processes with 100 ms delay and 5 % loss made on purpose, and both agree |
+| **12** | Finish | The brief's section 11 |
+
+Global illumination and ray tracing after the proof, not with the renderer: the proof tests don't need them, and they are the
+parts most likely to differ between three systems. The renderer of milestone 3 already asks for ray queries where present, so
+the device needs no change then.
+
+## The editor
+
+**13. The gizmo and snapping of the existing editor are ported; ImGuizmo is not fetched.** ImGuizmo is in the brief's table,
+but it lacks things the user approved one by one: the 3D cursor as a pivot, eight orientations (it has two), five pivots,
+snapping to vertices, edges, faces and volumes, constraint to several objects each along its own axes, right-angle snapping
+to edges, and the look. The user is asked to strike it from the table (`STATUS.md`); until they say otherwise it stays out, and
+nothing they approved is replaced.
