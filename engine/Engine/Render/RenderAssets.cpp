@@ -62,12 +62,14 @@ void RenderAssets::Complain(AssetId id, const Error& error)
 		Log::Error("Render", "{}", error.Describe());
 }
 
-void RenderAssets::Begin(nvrhi::ICommandList* commands)
+bool RenderAssets::Begin(nvrhi::ICommandList* commands)
 {
 	m_Commands = commands;
-	if (m_Revision != m_Assets.Revision())
-		DropWhatChanged();
+	if (m_Revision == m_Assets.Revision())
+		return false;
+	DropWhatChanged();
 	m_Revision = m_Assets.Revision();
+	return true;
 }
 
 void RenderAssets::DropWhatChanged()
@@ -138,7 +140,16 @@ MeshOnCard RenderAssets::Upload(const Mesh& mesh)
 		buffer = m_Device->createBuffer(desc.setByteSize(bytes).enableAutomaticStateTracking(state));
 		m_Commands->writeBuffer(buffer, data.data(), bytes);
 	};
-	const nvrhi::BufferDesc vertices = nvrhi::BufferDesc().setIsVertexBuffer(true).setDebugName("Vertices");
+	nvrhi::BufferDesc vertices = nvrhi::BufferDesc().setIsVertexBuffer(true).setDebugName("Vertices");
+	out.VertexCount = static_cast<uint32_t>(mesh.Positions.size());
+	if (!mesh.Skin.empty())
+	{
+		static_assert(sizeof(VertexSkin) == 16); // Skin.hlsl reads them.
+		vertices.setCanHaveRawViews(true);
+		out.SkinJoints = mesh.SkinJoints;
+		fill(out.Weights, mesh.Skin, nvrhi::BufferDesc().setCanHaveRawViews(true).setDebugName("Weights"),
+			nvrhi::ResourceStates::ShaderResource);
+	}
 	fill(out.Positions, mesh.Positions, vertices, nvrhi::ResourceStates::VertexBuffer);
 	fill(out.Attributes, attributes, vertices, nvrhi::ResourceStates::VertexBuffer);
 	fill(out.Indices, mesh.Indices, nvrhi::BufferDesc().setIsIndexBuffer(true).setDebugName("Indices"),

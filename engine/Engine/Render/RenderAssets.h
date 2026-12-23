@@ -25,6 +25,9 @@ struct MeshOnCard
 	nvrhi::BufferHandle Positions, Attributes, Indices;
 	std::vector<MeshPart> Parts;
 	Bounds Box;
+	uint32_t VertexCount = 0;
+	nvrhi::BufferHandle Weights; // Null: it is bound to no joints.
+	std::vector<SkinJoint> SkinJoints;
 };
 
 struct MaterialOnCard
@@ -45,8 +48,9 @@ class RenderAssets
 public:
 	RenderAssets(nvrhi::IDevice* device, AssetDatabase& assets);
 
-	// Between these two anything may be asked for; `commands` takes it to the card.
-	void Begin(nvrhi::ICommandList* commands);
+	// Between these two anything may be asked for; `commands` takes it to the card. Returns whether assets have changed
+	// since the last time: what was remembered of a mesh may be of one that is gone.
+	bool Begin(nvrhi::ICommandList* commands);
 	void End();
 
 	const MeshOnCard& GetMesh(AssetId id);

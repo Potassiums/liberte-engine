@@ -31,6 +31,7 @@ struct RenderStatistics
 	uint32_t Parts = 0;     // Of meshes, in the picture.
 	uint32_t DrawCalls = 0; // For everything, shadows as well.
 	uint64_t Triangles = 0;
+	uint32_t Skinned = 0; // Meshes that were moved with the joints of a character.
 	uint32_t Lamps = 0;
 	uint32_t LampShadowMaps = 0;
 	uint32_t LampsWithoutTheirShadow = 0; // There were too many: they shine through walls.
@@ -60,6 +61,8 @@ public:
 
 	// The box around all that is drawn. Loads the meshes.
 	Bounds BoundsOf(const RenderScene& scene);
+	// For GatherScene.
+	AnimationPlayer& Animations() { return m_Animations; }
 
 private:
 	SceneRenderer(GraphicsDevice& device, AssetDatabase& assets);
@@ -67,6 +70,7 @@ private:
 	struct Parts;
 	GraphicsDevice& m_Device;
 	AssetDatabase& m_Assets;
+	AnimationPlayer m_Animations;
 	std::unique_ptr<Parts> m_Parts;
 	RenderStatistics m_Statistics;
 };

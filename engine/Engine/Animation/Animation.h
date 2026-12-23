@@ -23,8 +23,7 @@ struct AnimationChannel
 struct AnimationTrack
 {
 	std::string Joint;
-	Placement
-		Rest; // How the joint stands in the file the clip came with: what its curves are counted from in the editor.
+	Placement Rest;                  // In the file the clip came with. The curves of the editor are counted from it.
 	AnimationChannel<vec3> Position; // An empty one leaves the joint as it stands in its skeleton.
 	AnimationChannel<quat> Rotation;
 	AnimationChannel<vec3> Scale;
@@ -47,8 +46,7 @@ struct Animation
 
 // Which track moves each joint of a skeleton; -1: none.
 std::vector<int> BindTracks(const Animation& animation, const Skeleton& skeleton);
-// `tracks` as from BindTracks, `pose` with a place for each joint.
-void Sample(
-	const Animation& animation, const Skeleton& skeleton, std::span<const int> tracks, float seconds, Pose& pose);
+// Where the clip has a joint of the skeleton at a time. `track` as from BindTracks.
+Placement Sample(const Animation& animation, const SkeletonJoint& joint, int track, float seconds);
 
 } // namespace Engine

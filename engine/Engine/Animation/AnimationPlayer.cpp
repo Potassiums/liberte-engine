@@ -1,0 +1,348 @@
+#include "Engine/Animation/AnimationPlayer.h"
+
+#include "Engine/Core/Log.h"
+#include "Engine/World/Transform.h"
+
+#include <algorithm>
+#include <cmath>
+#include <format>
+
+namespace Engine
+{
+
+// Of motions that are faded into each other. When more are asked for within one fade, the oldest is let go.
+static constexpr size_t s_MostTracks = 4;
+static constexpr size_t s_MostEvents = 32; // That are remembered.
+
+void AnimationPlayer::DropWhatChanged()
+{
+	if (m_Revision == m_Assets.Revision())
+		return;
+	m_Revision = m_Assets.Revision();
+	m_Skeletons.clear();
+	m_Clips.clear();
+	m_Said.clear();
+}
+
+void AnimationPlayer::SayOnce(const std::string& message)
+{
+	if (m_Said.insert(message).second)
+		Log::Warning("Animation", "{}", message);
+}
+
+const std::shared_ptr<const Skeleton>& AnimationPlayer::GetSkeleton(AssetId id)
+{
+	const auto [found, isNew] = m_Skeletons.try_emplace(id);
+	if (isNew && id)
+	{
+		if (const auto skeleton = m_Assets.Load<Skeleton>(id))
+			found->second = *skeleton;
+		else
+			SayOnce(skeleton.GetError().Describe());
+	}
+	return found->second;
+}
+
+const AnimationPlayer::BoundClip& AnimationPlayer::GetClip(AssetId clip, AssetId skeletonId)
+{
+	const auto [found, isNew] = m_Clips.try_emplace({clip, skeletonId});
+	const std::shared_ptr<const Skeleton> skeleton = isNew && clip ? GetSkeleton(skeletonId) : nullptr;
+	if (!skeleton)
+		return found->second;
+	const auto loaded = m_Assets.Load<Animation>(clip);
+	if (!loaded)
+	{
+		SayOnce(loaded.GetError().Describe());
+		return found->second;
+	}
+	found->second = {*loaded, BindTracks(**loaded, *skeleton)};
+	if (!(*loaded)->Tracks.empty() && std::ranges::all_of(found->second.Tracks, [](int track) { return track < 0; }))
+		SayOnce(std::format("The animation '{}' moves none of the joints of a skeleton it is played on: it was made "
+							"for one whose joints have other names",
+			m_Assets.Find(clip)->Name));
+	return found->second;
+}
+
+AnimationPlayer::Mix AnimationPlayer::MixOf(const Animator& animator, const Motion& motion)
+{
+	const MotionClip *below = nullptr, *above = nullptr;
+	for (const MotionClip& clip : motion.Clips)
+	{
+		if (clip.At <= motion.Blend && (!below || clip.At > below->At))
+			below = &clip;
+		if (clip.At >= motion.Blend && (!above || clip.At < above->At))
+			above = &clip;
+	}
+	if (!below && !above)
+		return {};
+	Mix mix;
+	const auto secondsOf = [](const BoundClip* clip) { return clip->Clip ? clip->Clip->Seconds : 0.0f; };
+	mix.First = &GetClip((below ? below : above)->Clip, animator.Skeleton);
+	mix.Seconds = secondsOf(mix.First);
+	if (below && above && above->At > below->At)
+	{
+		mix.Second = &GetClip(above->Clip, animator.Skeleton);
+		mix.Share = (motion.Blend - below->At) / (above->At - below->At);
+		mix.Seconds = glm::mix(mix.Seconds, secondsOf(mix.Second), mix.Share);
+	}
+	return mix;
+}
+
+float AnimationPlayer::SecondsOf(const Animator& animator, const Motion& motion)
+{
+	DropWhatChanged();
+	return MixOf(animator, motion).Seconds;
+}
+
+float AnimationPlayer::FirstPhase(const Animator& animator, const Motion& motion)
+{
+	const float seconds = MixOf(animator, motion).Seconds;
+	const float phase = seconds > 0 ? animator.Start * motion.Speed / seconds : 0;
+	return motion.Loops ? phase - std::floor(phase) : std::min(phase, 1.0f);
+}
+
+// Those from the one phase to the other. The later one belongs to what comes next, unless the clip ends there.
+static void Fire(Animator& animator, const std::string& motion, const Animation& clip, float from, float to, bool loops,
+	uint64_t step)
+{
+	if (clip.Events.empty() || !(to > from) || clip.Seconds <= 0)
+		return;
+	const int rounds = loops ? std::min(static_cast<int>(std::min(to, 1e6f)), 100) : 0;
+	for (int round = 0; round <= rounds; round++)
+		for (const AnimationEvent& event : clip.Events)
+		{
+			const float at = static_cast<float>(round) + event.Seconds / clip.Seconds;
+			if ((at >= from && at < to) || (!loops && at == 1 && to == 1))
+				animator.Events.push_back({event.Name, motion, step});
+		}
+	const auto isOld = [&](const MotionEvent& event) { return event.Step != step; };
+	while (animator.Events.size() > s_MostEvents && isOld(animator.Events.front()))
+		animator.Events.erase(animator.Events.begin());
+}
+
+void AnimationPlayer::Advance(Animator& animator, float seconds, uint64_t step)
+{
+	DropWhatChanged();
+	const Motion* asked = animator.Find(animator.Playing);
+	if (!asked)
+	{
+		if (!animator.Playing.empty())
+			SayOnce(std::format("An Animator is to play '{}', but has no motion of that name", animator.Playing));
+		animator.Tracks.clear();
+		return;
+	}
+	std::vector<MotionTrack>& tracks = animator.Tracks;
+	std::erase_if(tracks, [&](const MotionTrack& track) { return !animator.Find(track.Name); });
+	if (tracks.empty())
+	{
+		// All of them are read when it begins: later the game would stand still for that.
+		for (const Motion& motion : animator.Motions)
+			for (const MotionClip& clip : motion.Clips)
+				GetClip(clip.Clip, animator.Skeleton);
+		tracks.push_back({asked->Name, FirstPhase(animator, *asked), 1});
+	}
+	else if (tracks.back().Name != asked->Name)
+	{
+		// One that is still fading out goes on where it is.
+		const auto before = std::ranges::find(tracks, asked->Name, &MotionTrack::Name);
+		const float phase = asked->Loops && before != tracks.end() ? before->Phase : 0.0f;
+		tracks.push_back({asked->Name, phase, 0});
+	}
+
+	for (size_t i = 0; i < tracks.size(); i++)
+	{
+		MotionTrack& track = tracks[i];
+		const Motion& motion = *animator.Find(track.Name);
+		const Mix mix = MixOf(animator, motion);
+		const float go = mix.Seconds > 0 ? seconds * animator.Speed * motion.Speed / mix.Seconds
+						 : motion.Loops  ? 0.0f
+										 : 1.0f;
+		const float to = motion.Loops ? track.Phase + go : std::min(track.Phase + go, 1.0f);
+		const BoundClip* heaviest = mix.Share > 0.5f ? mix.Second : mix.First;
+		if (i + 1 == tracks.size() && heaviest && heaviest->Clip)
+			Fire(animator, motion.Name, *heaviest->Clip, track.Phase, to, motion.Loops, step);
+		track.Phase = motion.Loops ? to - std::floor(to) : to;
+		track.Faded = animator.FadeSeconds > 0 ? std::min(track.Faded + seconds / animator.FadeSeconds, 1.0f) : 1.0f;
+	}
+	if (tracks.back().Faded >= 1)
+		tracks.erase(tracks.begin(), tracks.end() - 1);
+	else if (tracks.size() > s_MostTracks)
+		tracks.erase(tracks.begin());
+	if (!asked->Loops && tracks.back().Phase >= 1 && animator.Find(asked->Next))
+		animator.Playing = std::string(asked->Next);
+}
+
+void AnimationPlayer::FindLayers(const Animator& animator)
+{
+	m_Layers.clear();
+	const auto add = [&](const MotionTrack& track, float weight)
+	{
+		const Motion* motion = animator.Find(track.Name);
+		const Mix mix = motion ? MixOf(animator, *motion) : Mix();
+		const auto addClip = [&](const BoundClip* clip, float share)
+		{
+			const bool isThere = clip && clip->Clip;
+			if (share > 0)
+				m_Layers.push_back({isThere ? clip : nullptr, isThere ? track.Phase * clip->Clip->Seconds : 0, share});
+		};
+		addClip(mix.First, weight * (1 - mix.Share));
+		addClip(mix.Second, weight * mix.Share);
+	};
+	if (animator.Tracks.empty())
+	{
+		const Motion* first = animator.Find(animator.Playing);
+		add({animator.Playing, first ? FirstPhase(animator, *first) : 0, 1}, 1);
+	}
+	float left = 1; // For those below: each covers as much of them as it has come in.
+	for (size_t i = animator.Tracks.size(); i-- > 0;)
+	{
+		const float faded = animator.Tracks[i].Faded;
+		const float share = i == 0 ? 1 : faded * faded * (3 - 2 * faded); // Begins and ends softly.
+		add(animator.Tracks[i], left * share);
+		left *= 1 - share;
+	}
+}
+
+Placement AnimationPlayer::PlaceOfJoint(const SkeletonJoint& joint, size_t number) const
+{
+	const auto sample = [&](const Layer& layer)
+	{ return layer.Clip ? Sample(*layer.Clip->Clip, joint, layer.Clip->Tracks[number], layer.Seconds) : joint.Rest; };
+	if (m_Layers.size() == 1)
+		return sample(m_Layers[0]);
+	Placement sum{vec3(0), quat(0, 0, 0, 0), vec3(0)};
+	for (const Layer& layer : m_Layers)
+	{
+		const Placement place = sample(layer);
+		sum.Position += place.Position * layer.Weight;
+		sum.Scale += place.Scale * layer.Weight;
+		// A rotation and its negative are the same: the one is taken that is nearer to the others.
+		const bool isNear = glm::dot(sum.Rotation, place.Rotation) >= 0;
+		sum.Rotation += place.Rotation * (isNear ? layer.Weight : -layer.Weight);
+	}
+	const float length = glm::length(sum.Rotation);
+	sum.Rotation = length > 1e-4f ? sum.Rotation / length : joint.Rest.Rotation;
+	return sum;
+}
+
+// From the root on, as PlaceJoints does it: both have to give the same to the last digit.
+mat4 AnimationPlayer::PlaceInModel(const Skeleton& skeleton, int joint) const
+{
+	std::vector<size_t> path;
+	for (int at = joint; at >= 0; at = skeleton.Joints[path.back()].Parent)
+		path.push_back(static_cast<size_t>(at));
+	mat4 place(1.0f);
+	for (size_t i = path.size(); i-- > 0;)
+		place = MultiplyPlaces(place, ToMatrix(PlaceOfJoint(skeleton.Joints[path[i]], path[i])));
+	return place;
+}
+
+std::shared_ptr<const Skeleton> AnimationPlayer::PlaceJoints(const Animator& animator, std::vector<mat4>& places)
+{
+	DropWhatChanged();
+	const std::shared_ptr<const Skeleton> skeleton = GetSkeleton(animator.Skeleton);
+	places.resize(skeleton ? skeleton->Joints.size() : 0);
+	if (!skeleton)
+		return nullptr;
+	FindLayers(animator);
+	for (size_t i = 0; i < places.size(); i++)
+	{
+		const SkeletonJoint& joint = skeleton->Joints[i];
+		const mat4 local = ToMatrix(PlaceOfJoint(joint, i));
+		places[i] = joint.Parent < 0 ? local : MultiplyPlaces(places[static_cast<size_t>(joint.Parent)], local);
+	}
+	return skeleton;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+
+// The nearest one above it.
+static Entity AnimatorOf(const World& world, Entity attached)
+{
+	Entity above = world.ParentOf(attached);
+	while (above != Entity::None && !world.Has<Animator>(above))
+		above = world.ParentOf(above);
+	return above;
+}
+
+int AnimationPlayer::JointOf(const World& world, Entity attached, const Skeleton& skeleton)
+{
+	const JointAttachment* attachment = world.TryGet<JointAttachment>(attached);
+	if (!attachment || attachment->Joint.empty())
+		return -1;
+	const int joint = skeleton.Find(attachment->Joint);
+	if (joint < 0)
+		SayOnce(std::format("\"{}\" is to hang on the joint '{}', which the skeleton of the Animator above it has not",
+			world.NameOf(attached), attachment->Joint));
+	return joint;
+}
+
+Entity AnimationPlayer::FindJoint(const World& world, Entity attached, mat4& place)
+{
+	const Entity above = world.Has<JointAttachment>(attached) ? AnimatorOf(world, attached) : Entity::None;
+	if (above == Entity::None)
+		return Entity::None;
+	DropWhatChanged();
+	const Animator& animator = *world.TryGet<Animator>(above);
+	const std::shared_ptr<const Skeleton> skeleton = GetSkeleton(animator.Skeleton);
+	const int joint = skeleton ? JointOf(world, attached, *skeleton) : -1;
+	if (joint < 0)
+		return Entity::None;
+	FindLayers(animator);
+	place = PlaceInModel(*skeleton, joint);
+	return above;
+}
+
+void AnimationPlayer::Advance(World& world, float seconds, uint64_t step)
+{
+	world.Each<Animator>([&](Entity, Animator& animator) { Advance(animator, seconds, step); });
+	m_Assets.CloseFiles();
+
+	std::vector<std::pair<int, Entity>> attached; // Those higher up first: others may hang below them.
+	world.Each<JointAttachment>(
+		[&](Entity entity, JointAttachment&)
+		{
+			int depth = 0;
+			for (Entity at = world.ParentOf(entity); at != Entity::None; at = world.ParentOf(at))
+				depth++;
+			attached.push_back({depth, entity});
+		});
+	std::ranges::sort(attached);
+	for (const auto& [_, entity] : attached)
+	{
+		mat4 place(1.0f);
+		const Entity animated = FindJoint(world, entity, place);
+		if (animated == Entity::None)
+			continue;
+		mat4 between(1.0f);
+		for (Entity at = world.ParentOf(entity); at != animated; at = world.ParentOf(at))
+			if (const Transform* transform = world.TryGet<Transform>(at))
+				between = LocalMatrix(*transform) * between;
+		const Placement local = FromMatrix(glm::inverse(between) * place);
+		const Transform moved{local.Position, local.Rotation, local.Scale};
+		if (Transform* transform = world.TryGet<Transform>(entity))
+			*transform = moved;
+		else
+			world.Add<Transform>(entity, moved);
+	}
+}
+
+mat4 WorldMatrix(const World& world, Entity entity, AnimationPlayer& player)
+{
+	mat4 matrix(1.0f);
+	for (Entity at = entity; at != Entity::None;)
+	{
+		mat4 place(1.0f);
+		if (const Entity animated = player.FindJoint(world, at, place); animated != Entity::None)
+		{
+			matrix = place * matrix;
+			at = animated;
+			continue;
+		}
+		if (const Transform* transform = world.TryGet<Transform>(at))
+			matrix = LocalMatrix(*transform) * matrix;
+		at = world.ParentOf(at);
+	}
+	return matrix;
+}
+
+} // namespace Engine

@@ -1,8 +1,7 @@
 #pragma once
 // The joints of a character, and how they stand. Joints are no entities: a crowd has thousands of them, and nearly
 // always one only wants to see them.
-#include "Engine/Assets/Asset.h"
-#include "Engine/Math/Math.h"
+#include "Engine/Assets/Mesh.h"
 
 #include <span>
 
@@ -24,12 +23,12 @@ struct Skeleton
 	int Find(std::string_view name) const; // -1: there is none.
 };
 
-using Pose = std::vector<Placement>; // For each joint, relative to its parent.
-
-Pose RestPose(const Skeleton& skeleton);
-// `pose` goes this far toward the other, 0 to 1.
-void Blend(Pose& pose, const Pose& other, float share);
-// Where each joint is in the model.
-void PlaceJoints(const Skeleton& skeleton, const Pose& pose, std::span<mat4> places);
+// Which joint of the skeleton each joint of a mesh is; -1: there is none of that name.
+std::vector<int> BindSkin(std::span<const SkinJoint> joints, const Skeleton& skeleton);
+// What takes the vertices of a mesh along with a joint. Without the joint they stay as they were bound.
+mat4 PlaceOf(const SkinJoint& joint, int number, std::span<const mat4> places);
+// Around all of the mesh. `otherwise` for one whose vertices follow nothing.
+Bounds BoxOf(std::span<const SkinJoint> joints, std::span<const int> numbers, std::span<const mat4> places,
+	const Bounds& otherwise);
 
 } // namespace Engine

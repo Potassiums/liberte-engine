@@ -99,11 +99,12 @@ struct MovingWorld
 		auto world = std::make_unique<World>(Registry);
 		Mover = world->Create("Mover");
 		world->Add<Transform>(Mover);
-		Game = std::make_unique<Simulation>(std::move(world), Settings, std::vector{MakeMover()});
+		Game = std::make_unique<Simulation>(std::move(world), Assets, Settings, std::vector{MakeMover()});
 	}
 	vec3 Place() const { return Game->Content().TryGet<Transform>(Mover)->Position; }
 
 	ComponentRegistry Registry;
+	AssetDatabase Assets;
 	ProjectSettings Settings;
 	Entity Mover = Entity::None;
 	std::unique_ptr<Simulation> Game;

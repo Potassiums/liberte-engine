@@ -5,8 +5,10 @@
 namespace Engine
 {
 
-Simulation::Simulation(std::unique_ptr<World> content, const ProjectSettings& settings, std::vector<System> systems)
+Simulation::Simulation(
+	std::unique_ptr<World> content, AssetDatabase& assets, const ProjectSettings& settings, std::vector<System> systems)
 	: m_Content(std::move(content)),
+	  m_Assets(assets),
 	  m_Systems(std::move(systems)),
 	  m_StepSeconds(1.0 / settings.StepsPerSecond)
 {
@@ -16,7 +18,7 @@ Simulation::Simulation(std::unique_ptr<World> content, const ProjectSettings& se
 void Simulation::Step()
 {
 	m_Input.Step();
-	StepContext context{*m_Content, m_Input, static_cast<float>(m_StepSeconds), ++m_StepCount};
+	StepContext context{*m_Content, m_Assets, m_Input, static_cast<float>(m_StepSeconds), ++m_StepCount};
 	for (const System& system : m_Systems)
 		system.Run(context);
 }

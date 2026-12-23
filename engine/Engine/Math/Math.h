@@ -47,13 +47,9 @@ mat4 ToMatrix(const Placement& placement); // Scales first, then turns, then mov
 // a * b, for matrices that only place things: their last row is 0, 0, 0, 1.
 inline mat4 MultiplyPlaces(const mat4& a, const mat4& b)
 {
-	mat4 out(0.0f);
-	for (int column = 0; column < 4; column++)
-		for (int row = 0; row < 3; row++)
-			out[column][row] = a[0][row] * b[column][0] + a[1][row] * b[column][1] + a[2][row] * b[column][2] +
-							   (column == 3 ? a[3][row] : 0.0f);
-	out[3][3] = 1;
-	return out;
+	// Whole columns, so that the compiler does four numbers at once: characters need thousands of these.
+	const auto turned = [&](const vec4& column) { return a[0] * column.x + a[1] * column.y + a[2] * column.z; };
+	return mat4(turned(b[0]), turned(b[1]), turned(b[2]), turned(b[3]) + a[3]);
 }
 // Shear is lost: a turned thing in a parent that is stretched one way has no exact placement of its own. A mirrored
 // matrix gets a negative scale along X.

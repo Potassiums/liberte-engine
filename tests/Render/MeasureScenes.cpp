@@ -48,7 +48,7 @@ static void Measure(Stage& stage, const char* name, uvec2 size)
 		const float turn = 15 * std::sin(static_cast<float>(i) * 0.02f);
 		stage.Eye.Rotation = FromEulerDegrees({0, turn, 0}) * start.Rotation;
 		const Clock::time_point begin = Clock::now();
-		const RenderScene scene = GatherScene(*stage.Scene);
+		const RenderScene scene = GatherScene(*stage.Scene, stage.Renderer->Animations());
 		const Clock::time_point gathered = Clock::now();
 		commands->open();
 		stage.Renderer->Render(commands, target, scene, {.Eye = stage.Eye, .Seconds = 1.0f / 60}, *buffers);
@@ -87,9 +87,11 @@ static void Measure(Stage& stage, const char* name, uvec2 size)
 	std::cout << std::format("  a picture: {:.2f} ms, 99 of 100 within {:.2f} ms, longest {:.2f} ms",
 					 Percentile(frames, 0.5f), Percentile(frames, 0.99f), Percentile(frames, 1))
 			  << '\n';
-	std::cout << std::format(
-		"  processor: {:.2f} ms, 99 of 100 within {:.2f} ms; {:.2f} ms of it for reading the world\n",
-		Percentile(processor, 0.5f), Percentile(processor, 0.99f), Percentile(gathering, 0.5f));
+	std::cout << std::format("  processor: {:.2f} ms, 99 of 100 within {:.2f} ms, at best {:.2f} ms; {:.2f} ms of it, "
+							 "at best {:.2f} ms, for "
+							 "reading the world\n",
+		Percentile(processor, 0.5f), Percentile(processor, 0.99f), Percentile(processor, 0.05f),
+		Percentile(gathering, 0.5f), Percentile(gathering, 0.05f));
 	float sum = 0;
 	for (const auto& [pass, times] : passes)
 	{
@@ -129,6 +131,50 @@ TEST_CASE("How long pictures of 1920 x 1080 take" * doctest::skip())
 			stage.Put("Box", vec3((i % 200) - 100, 4 + i % 7, (i / 200) - 50), vec3(0, i, 0), vec3(0.4f)),
 			{BuiltInMesh("Cube"), {}, true});
 	Measure(stage, "With 20,000 boxes above", {1920, 1080});
+	CHECK_EQ(stage.Errors(), 0);
+}
+
+TEST_CASE("How long a hundred characters take" * doctest::skip())
+{
+	using Clock = std::chrono::steady_clock;
+	Stage stage({"Mannequin"}, false);
+	MESSAGE(stage.Card->Adapter().Name);
+	stage.Put("Floor", "Plane", {.Color = vec4(0.5f, 0.5f, 0.5f, 1), .Roughness = 0.9f}, vec3(0), vec3(0), vec3(60));
+	stage.Scene->Add<DirectionalLight>(stage.Put("Sun", vec3(0), vec3(-45, 40, 0)));
+	stage.Look(vec3(0, 6, 17), vec3(0, 0, 0), 60);
+	Measure(stage, "An empty floor", {1920, 1080});
+
+	// Each goes between walking and running, and has something in its hand.
+	const auto clip = [&](const char* name)
+	{ return MotionClip{stage.Id("Mannequin/Mannequin.glb", "Animation", name)}; };
+	for (int i = 0; i < 100; i++)
+	{
+		const Entity figure = stage.PutModel("Mannequin/Mannequin.glb");
+		stage.Scene->TryGet<Transform>(figure)->Position = vec3((i % 10) * 1.6f - 7.2f, 0, (i / 10) * 1.6f - 7.2f);
+		Animator& animator = *stage.Scene->TryGet<Animator>(figure);
+		Motion move{
+			.Name = "Move", .Clips = {clip("Walk"), clip("Run")}, .Blend = 0.1f + 0.008f * static_cast<float>(i)};
+		move.Clips[1].At = 1;
+		animator.Motions.push_back(move);
+		animator.Playing = "Move";
+		animator.Start = 0.07f * static_cast<float>(i);
+		const Entity held = stage.Put("Held", vec3(0), vec3(0), vec3(0.05f, 0.05f, 0.4f), figure);
+		stage.Scene->Add<JointAttachment>(held, {"RightHand"});
+		stage.Scene->Add<MeshRenderer>(held, {BuiltInMesh("Cube"), {}, true});
+	}
+	AnimationPlayer player(stage.Assets);
+	std::vector<float> steps;
+	for (uint64_t i = 0; i < 1200; i++)
+	{
+		const Clock::time_point begin = Clock::now();
+		player.Advance(*stage.Scene, 1.0f / 60, i);
+		steps.push_back(std::chrono::duration<float, std::milli>(Clock::now() - begin).count());
+	}
+	std::cout << std::format(
+		"A step of the game for a hundred characters: {:.2f} ms, 99 of 100 within {:.2f} ms, at best {:.2f} ms\n",
+		Percentile(steps, 0.5f), Percentile(steps, 0.99f), Percentile(steps, 0.05f));
+	Measure(stage, "A hundred characters", {1920, 1080});
+	CHECK_EQ(stage.Renderer->Statistics().Skinned, 100);
 	CHECK_EQ(stage.Errors(), 0);
 }
 

@@ -14,6 +14,7 @@
 #include <format>
 #include <map>
 #include <tuple>
+#include <unordered_map>
 
 #include "Shaders/BloomDownMain.h"
 #include "Shaders/BloomUpMain.h"
@@ -34,6 +35,7 @@
 #include "Shaders/OcclusionDistanceMain.h"
 #include "Shaders/OcclusionOcclusionMain.h"
 #include "Shaders/OcclusionShrinkMain.h"
+#include "Shaders/SkinSkinMain.h"
 #include "Shaders/SurfaceSkyPixel.h"
 #include "Shaders/SurfaceSkyVertex.h"
 #include "Shaders/SurfaceSurfacePixel.h"
@@ -52,7 +54,7 @@ static_assert(Shaders::ClusterColumns == LightGrid::Columns && Shaders::ClusterR
 			  Shaders::ClusterSlices == LightGrid::Slices);
 static_assert(sizeof(Shaders::FrameConstants) == 320 && sizeof(Shaders::Instance) == 64 &&
 			  sizeof(Shaders::MaterialData) == 96 && sizeof(Shaders::LightData) == 64 &&
-			  sizeof(Shaders::ShadowView) == 80);
+			  sizeof(Shaders::ShadowView) == 80 && sizeof(Shaders::JointMatrix) == 48);
 
 static constexpr uint32_t s_SunShadowSize = 2048, s_LampShadowSize = 1024;
 static constexpr uint32_t s_MostLampShadows = 24; // Four megabytes each.
@@ -159,8 +161,17 @@ struct DrawItem // A part of a mesh somewhere in the scene.
 	bool IsTwoSided = false;
 	bool IsMirrored = false;
 	bool CastsShadows = false;
+	int Skin = -1;      // Its vertices are moved by joints: which of the skins.
 	uint64_t Order = 0; // The same for all that can be drawn at once.
 	Bounds Box;
+};
+
+struct Skin // A mesh that follows the joints of a character.
+{
+	const MeshOnCard* Mesh = nullptr;
+	const RenderCharacter* Character = nullptr;
+	bool IsSeen = false;      // By the camera or a light.
+	uint32_t FirstVertex = 0; // Where its moved vertices are.
 };
 
 struct Batch // Items with everything but their places in common.
@@ -272,14 +283,18 @@ struct SceneRenderer::Parts
 	nvrhi::BindingLayoutHandle SceneLayout, ShadowLayout, LightingLayout;
 	std::map<PipelineKey, nvrhi::GraphicsPipelineHandle> Pipelines;
 
-	ComputePass MakeDistances, ShrinkDistances, ComputeOcclusion, BlurOcclusion, BloomDown, BloomUp, BeginExposure,
-		CountLight, ChooseExposure;
+	ComputePass MoveSkins, MakeDistances, ShrinkDistances, ComputeOcclusion, BlurOcclusion, BloomDown, BloomUp,
+		BeginExposure, CountLight, ChooseExposure;
 	ScreenPass Tone, SmoothEdges, Copy;
 
 	nvrhi::SamplerHandle Smooth, Compare;
 	nvrhi::BufferHandle Frame;
 	GrowingBuffer Instances{"Instances", sizeof(Shaders::Instance)};
 	GrowingBuffer Drawn{"DrawnInstances", sizeof(uint32_t)};
+	GrowingBuffer Joints{"Joints", sizeof(Shaders::JointMatrix)};
+	nvrhi::BufferHandle MovedPositions, MovedAttributes; // The vertices of all skins that are seen.
+	uint32_t MovedCapacity = 0;
+	std::unordered_map<uint32_t, CachedBindings> SkinSets; // By the number of the mesh.
 	GrowingBuffer Lights{"Lights", sizeof(Shaders::LightData)};
 	GrowingBuffer Clusters{"Clusters", sizeof(Shaders::ClusterRange)};
 	GrowingBuffer ClusterLights{"ClusterLights", sizeof(uint32_t)};
@@ -299,14 +314,25 @@ struct SceneRenderer::Parts
 		nvrhi::TextureHandle& texture, std::vector<nvrhi::FramebufferHandle>& targets, uint32_t size, uint32_t slices);
 	nvrhi::BindingSetDesc SceneResources(bool isShadow) const;
 	nvrhi::IGraphicsPipeline* Pipeline(const PipelineKey& key, nvrhi::IFramebuffer* target);
-	// Fills Items and Places.
+	// Fills Items, Places and Skins.
 	void Gather(const RenderScene& scene);
+	// Which joints of the skeleton those of the mesh are; -1: it has none of that name.
+	const std::vector<int>& JointsOf(const MeshOnCard& mesh, const std::shared_ptr<const Skeleton>& skeleton);
+	void MoveSeenSkins(nvrhi::ICommandList* commands);
 
 	// Kept from picture to picture for their memory alone: asking the system for megabytes takes longer than filling
 	// them.
 	std::vector<DrawItem> Items, Unsorted;
 	std::vector<std::pair<uint64_t, uint32_t>> Order;
 	std::vector<Shaders::Instance> Places;
+	std::vector<Skin> Skins;
+	std::vector<Shaders::JointMatrix> JointMatrices;
+	struct Binding
+	{
+		std::weak_ptr<const Skeleton> Joints;
+		std::vector<int> Numbers;
+	};
+	std::map<std::pair<uint32_t, const Skeleton*>, Binding> Bindings; // By the number of the mesh.
 	std::vector<uint32_t> DrawnPlaces;
 	std::vector<const DrawItem*> ShadowCasters, SolidItems, NearLamp;
 };
@@ -340,6 +366,7 @@ Result<void> SceneRenderer::Parts::Create()
 	const ShaderCode screen{"ScreenMain", s_FinishScreenMain};
 	for (const Result<void>& created : {
 			 Sky.Create(Device),
+			 MoveSkins.Create(Device, {"SkinMain", s_SkinSkinMain}),
 			 MakeDistances.Create(Device, {"DistanceMain", s_OcclusionDistanceMain}),
 			 ShrinkDistances.Create(Device, {"ShrinkMain", s_OcclusionShrinkMain}),
 			 ComputeOcclusion.Create(Device, {"OcclusionMain", s_OcclusionOcclusionMain}),
@@ -479,13 +506,25 @@ void SceneRenderer::Parts::Gather(const RenderScene& scene)
 	Unsorted.clear();
 	Order.clear();
 	Places.clear();
+	Skins.clear();
 	for (const RenderThing& thing : scene.Things)
 	{
 		const MeshOnCard& mesh = Assets.GetMesh(thing.Renderer->Mesh);
-		const mat4 rows = glm::transpose(thing.WorldFromLocal);
-		const float turned = glm::determinant(mat3(thing.WorldFromLocal));
+		const bool isSkin = mesh.Weights && thing.Character >= 0;
+		const RenderCharacter* character = isSkin ? &scene.Characters[static_cast<size_t>(thing.Character)] : nullptr;
+		// Where its own entity is does not matter for a mesh that follows joints: they say where it is in the model.
+		const mat4& world = isSkin ? character->WorldFromModel : thing.WorldFromLocal;
+		const mat4 rows = glm::transpose(world);
+		const float turned = glm::determinant(mat3(world));
 		if (!std::isfinite(turned)) // Nothing sensible can be drawn, and one such number would reach every pixel.
 			continue;
+		Bounds moved;
+		if (isSkin)
+		{
+			moved = Transformed(
+				BoxOf(mesh.SkinJoints, JointsOf(mesh, character->Joints), character->Places, mesh.Box), world);
+			Skins.push_back({&mesh, character});
+		}
 		for (uint32_t part = 0; part < mesh.Parts.size(); part++)
 		{
 			AssetId id = mesh.Parts[part].Material;
@@ -502,7 +541,8 @@ void SceneRenderer::Parts::Gather(const RenderScene& scene)
 			item.CastsShadows = thing.Renderer->CastsShadows && material.Mode != MaterialMode::Transparent;
 			item.Order = uint64_t(item.Mode) << 62 | uint64_t(item.IsTwoSided) << 61 | uint64_t(item.IsMirrored) << 60 |
 						 uint64_t(mesh.Number) << 28 | part;
-			item.Box = Transformed(mesh.Parts[part].Box, thing.WorldFromLocal);
+			item.Skin = isSkin ? static_cast<int>(Skins.size()) - 1 : -1;
+			item.Box = isSkin ? moved : Transformed(mesh.Parts[part].Box, world);
 			Order.push_back({item.Order, item.Instance});
 			Unsorted.push_back(item);
 			Places.push_back({rows[0], rows[1], rows[2], material.Index, 0, 0, 0});
@@ -513,11 +553,98 @@ void SceneRenderer::Parts::Gather(const RenderScene& scene)
 		Items.push_back(Unsorted[index]);
 }
 
+const std::vector<int>& SceneRenderer::Parts::JointsOf(
+	const MeshOnCard& mesh, const std::shared_ptr<const Skeleton>& skeleton)
+{
+	Binding& binding = Bindings[{mesh.Number, skeleton.get()}];
+	if (binding.Joints.lock() == skeleton) // Another one may have come to lie where an old one was.
+		return binding.Numbers;
+	binding = {skeleton, BindSkin(mesh.SkinJoints, *skeleton)};
+	for (size_t i = 0; i < binding.Numbers.size(); i++)
+		if (binding.Numbers[i] < 0)
+		{
+			Log::Warning("Render", "A mesh is bound to the joint '{}', which the skeleton of its Animator has not",
+				mesh.SkinJoints[i].Name);
+			break;
+		}
+	return binding.Numbers;
+}
+
+void SceneRenderer::Parts::MoveSeenSkins(nvrhi::ICommandList* commands)
+{
+	// Mesh by mesh, so that all characters with the same one are moved at once.
+	std::vector<Skin*> seen;
+	uint32_t vertices = 0;
+	for (Skin& skin : Skins)
+		if (skin.IsSeen)
+			seen.push_back(&skin);
+	std::ranges::stable_sort(seen, {}, [](const Skin* skin) { return skin->Mesh->Number; });
+	JointMatrices.clear();
+	for (Skin* skin : seen)
+	{
+		skin->FirstVertex = vertices;
+		vertices += skin->Mesh->VertexCount;
+		const std::vector<int>& joints = JointsOf(*skin->Mesh, skin->Character->Joints);
+		for (size_t i = 0; i < joints.size(); i++)
+		{
+			const mat4 rows = glm::transpose(PlaceOf(skin->Mesh->SkinJoints[i], joints[i], skin->Character->Places));
+			JointMatrices.push_back({rows[0], rows[1], rows[2]});
+		}
+	}
+	if (seen.empty())
+		return;
+	if (vertices > MovedCapacity)
+	{
+		MovedCapacity = std::max(vertices, MovedCapacity * 2);
+		const auto make = [&](const char* name, uint32_t size)
+		{
+			return Device->createBuffer(nvrhi::BufferDesc()
+					.setDebugName(name)
+					.setByteSize(uint64_t(MovedCapacity) * size)
+					.setIsVertexBuffer(true)
+					.setCanHaveRawViews(true)
+					.setCanHaveUAVs(true)
+					.enableAutomaticStateTracking(ResourceStates::VertexBuffer));
+		};
+		MovedPositions = make("MovedPositions", sizeof(vec3));
+		MovedAttributes = make("MovedAttributes", s_VertexAttributesSize);
+	}
+	Joints.Write(Device, commands, JointMatrices.data(), JointMatrices.size());
+	// None writes where another does, so they need not wait for each other.
+	commands->setEnableUavBarriersForBuffer(MovedPositions, false);
+	commands->setEnableUavBarriersForBuffer(MovedAttributes, false);
+	uint32_t firstJoint = 0;
+	for (size_t i = 0; i < seen.size();)
+	{
+		const MeshOnCard& mesh = *seen[i]->Mesh;
+		size_t end = i;
+		while (end < seen.size() && seen[end]->Mesh == &mesh)
+			end++;
+		const auto count = static_cast<uint32_t>(end - i), joints = static_cast<uint32_t>(mesh.SkinJoints.size());
+		const Shaders::SkinPush push{mesh.VertexCount, joints, firstJoint, seen[i]->FirstVertex};
+		MoveSkins.Run(commands,
+			SkinSets[mesh.Number].Get(MoveSkins, nvrhi::BindingSetDesc()
+													 .addItem(BindingSetItem::PushConstants(0, sizeof(push)))
+													 .addItem(BindingSetItem::RawBuffer_SRV(0, mesh.Positions))
+													 .addItem(BindingSetItem::RawBuffer_SRV(1, mesh.Attributes))
+													 .addItem(BindingSetItem::RawBuffer_SRV(2, mesh.Weights))
+													 .addItem(BindingSetItem::StructuredBuffer_SRV(3, Joints.Get()))
+													 .addItem(BindingSetItem::RawBuffer_UAV(0, MovedPositions))
+													 .addItem(BindingSetItem::RawBuffer_UAV(1, MovedAttributes))),
+			push, (mesh.VertexCount + 63) / 64, count);
+		firstJoint += joints * count;
+		i = end;
+	}
+	commands->setEnableUavBarriersForBuffer(MovedPositions, true);
+	commands->setEnableUavBarriersForBuffer(MovedAttributes, true);
+}
+
 // ---------------------------------------------------------------------------------------------------------------------
 
 SceneRenderer::SceneRenderer(GraphicsDevice& device, AssetDatabase& assets)
 	: m_Device(device),
 	  m_Assets(assets),
+	  m_Animations(assets),
 	  m_Parts(std::make_unique<Parts>(device.Nvrhi(), assets))
 {
 }
@@ -545,8 +672,19 @@ Bounds SceneRenderer::BoundsOf(const RenderScene& scene)
 	Bounds bounds;
 	for (const RenderThing& thing : scene.Things)
 		if (const Result<std::shared_ptr<const Mesh>> mesh = m_Assets.Load<Mesh>(thing.Renderer->Mesh))
-			if (!(*mesh)->Box.IsEmpty())
+		{
+			if ((*mesh)->Box.IsEmpty())
+				continue;
+			if ((*mesh)->Skin.empty() || thing.Character < 0)
+			{
 				bounds.Add(Transformed((*mesh)->Box, thing.WorldFromLocal));
+				continue;
+			}
+			const RenderCharacter& character = scene.Characters[static_cast<size_t>(thing.Character)];
+			const std::vector<int> joints = BindSkin((*mesh)->SkinJoints, *character.Joints);
+			bounds.Add(Transformed(
+				BoxOf((*mesh)->SkinJoints, joints, character.Places, (*mesh)->Box), character.WorldFromModel));
+		}
 	return bounds;
 }
 
@@ -569,7 +707,11 @@ void SceneRenderer::Render(nvrhi::ICommandList* commands, nvrhi::IFramebuffer* t
 
 	// --- what there is ---
 
-	parts.Assets.Begin(commands);
+	if (parts.Assets.Begin(commands))
+	{
+		parts.SkinSets.clear();
+		parts.Bindings.clear();
+	}
 	parts.Gather(scene);
 	const std::vector<DrawItem>& items = parts.Items;
 	const SkyPicture sky = parts.Assets.GetSkyPicture(scene.Background.Texture);
@@ -678,7 +820,9 @@ void SceneRenderer::Render(nvrhi::ICommandList* commands, nvrhi::IFramebuffer* t
 			const DrawItem& item = *one;
 			if (!frustum.Touches(item.Box))
 				continue;
-			if (batches.empty() || batches.back().Item->Order != item.Order)
+			if (item.Skin >= 0)
+				parts.Skins[static_cast<size_t>(item.Skin)].IsSeen = true;
+			if (batches.empty() || batches.back().Item->Order != item.Order || item.Skin >= 0)
 				batches.push_back({&item, static_cast<uint32_t>(drawn.size()), 0});
 			batches.back().Count++;
 			drawn.push_back(item.Instance);
@@ -723,6 +867,8 @@ void SceneRenderer::Render(nvrhi::ICommandList* commands, nvrhi::IFramebuffer* t
 	for (const DrawItem& item : items)
 		if (item.Mode == MaterialMode::Transparent && seen.Touches(item.Box))
 		{
+			if (item.Skin >= 0)
+				parts.Skins[static_cast<size_t>(item.Skin)].IsSeen = true;
 			transparent.push_back({&item, static_cast<uint32_t>(drawn.size()), 1});
 			drawn.push_back(item.Instance);
 		}
@@ -731,6 +877,8 @@ void SceneRenderer::Render(nvrhi::ICommandList* commands, nvrhi::IFramebuffer* t
 	m_Statistics.Parts = static_cast<uint32_t>(transparent.size());
 	for (const Batch& batch : solid)
 		m_Statistics.Parts += batch.Count;
+	m_Statistics.Skinned =
+		static_cast<uint32_t>(std::ranges::count(parts.Skins, true, [](const Skin& skin) { return skin.IsSeen; }));
 	m_Statistics.Lamps = static_cast<uint32_t>(lamps.size());
 	m_Statistics.LampShadowMaps = static_cast<uint32_t>(maps.size() - s_CascadeCount);
 
@@ -778,6 +926,10 @@ void SceneRenderer::Render(nvrhi::ICommandList* commands, nvrhi::IFramebuffer* t
 	parts.ClusterLights.Write(device, commands, clusterLights.data(), clusterLights.size());
 	parts.ShadowViews.Write(device, commands, shadowViews.data(), shadowViews.size());
 
+	buffers.Timer.Begin(commands, "Skins");
+	parts.MoveSeenSkins(commands);
+	buffers.Timer.End(commands);
+
 	// --- shadows ---
 
 	nvrhi::IBindingSet* sceneSet = parts.SceneSet.Get(device, parts.SceneLayout, parts.SceneResources(false));
@@ -788,6 +940,7 @@ void SceneRenderer::Render(nvrhi::ICommandList* commands, nvrhi::IFramebuffer* t
 	{
 		const nvrhi::IGraphicsPipeline* lastPipeline = nullptr;
 		const MeshOnCard* lastMesh = nullptr;
+		bool wasSkin = false;
 		for (const Batch& batch : batches)
 		{
 			const DrawItem& item = *batch.Item;
@@ -795,16 +948,21 @@ void SceneRenderer::Render(nvrhi::ICommandList* commands, nvrhi::IFramebuffer* t
 				pass == DrawPass::Surface || pass == DrawPass::Transparent || pass == DrawPass::TransparentBack;
 			nvrhi::IGraphicsPipeline* pipeline = parts.Pipeline(
 				{pass, !isShaded && item.Mode == MaterialMode::Cutout, item.IsTwoSided, item.IsMirrored}, into);
-			if (pipeline != lastPipeline || item.Mesh != lastMesh)
+			const bool isSkin = item.Skin >= 0;
+			if (pipeline != lastPipeline || item.Mesh != lastMesh || isSkin != wasSkin)
 			{
 				nvrhi::GraphicsState state;
 				state.setPipeline(pipeline).setFramebuffer(into);
 				state.addBindingSet(push ? shadowSet : sceneSet).addBindingSet(parts.Assets.Textures());
 				if (isShaded)
 					state.addBindingSet(lightingSet);
-				state.addVertexBuffer(nvrhi::VertexBufferBinding().setBuffer(item.Mesh->Positions).setSlot(0));
+				state.addVertexBuffer(nvrhi::VertexBufferBinding()
+						.setBuffer(isSkin ? parts.MovedPositions : item.Mesh->Positions)
+						.setSlot(0));
 				if (!push || item.Mode == MaterialMode::Cutout)
-					state.addVertexBuffer(nvrhi::VertexBufferBinding().setBuffer(item.Mesh->Attributes).setSlot(1));
+					state.addVertexBuffer(nvrhi::VertexBufferBinding()
+							.setBuffer(isSkin ? parts.MovedAttributes : item.Mesh->Attributes)
+							.setSlot(1));
 				state.setIndexBuffer(
 					nvrhi::IndexBufferBinding().setBuffer(item.Mesh->Indices).setFormat(Format::R32_UINT));
 				state.viewport.addViewportAndScissorRect(into->getFramebufferInfo().getViewport());
@@ -813,12 +971,14 @@ void SceneRenderer::Render(nvrhi::ICommandList* commands, nvrhi::IFramebuffer* t
 					commands->setPushConstants(push, sizeof(*push));
 				lastPipeline = pipeline;
 				lastMesh = item.Mesh;
+				wasSkin = isSkin;
 			}
 			const MeshPart& part = item.Mesh->Parts[item.Part];
 			commands->drawIndexed(nvrhi::DrawArguments()
 					.setVertexCount(part.IndexCount)
 					.setInstanceCount(batch.Count)
 					.setStartIndexLocation(part.FirstIndex)
+					.setStartVertexLocation(isSkin ? parts.Skins[static_cast<size_t>(item.Skin)].FirstVertex : 0)
 					.setStartInstanceLocation(batch.First));
 			m_Statistics.DrawCalls++;
 			m_Statistics.Triangles += uint64_t(part.IndexCount) / 3 * batch.Count;

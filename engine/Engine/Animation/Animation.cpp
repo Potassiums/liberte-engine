@@ -77,23 +77,19 @@ std::vector<int> BindTracks(const Animation& animation, const Skeleton& skeleton
 	return tracks;
 }
 
-void Sample(
-	const Animation& animation, const Skeleton& skeleton, std::span<const int> tracks, float seconds, Pose& pose)
+Placement Sample(const Animation& animation, const SkeletonJoint& joint, int number, float seconds)
 {
-	assert(tracks.size() == skeleton.Joints.size() && pose.size() == tracks.size());
-	for (size_t i = 0; i < tracks.size(); i++)
-	{
-		pose[i] = skeleton.Joints[i].Rest;
-		if (tracks[i] < 0)
-			continue;
-		const AnimationTrack& track = animation.Tracks[static_cast<size_t>(tracks[i])];
-		if (!track.Position.IsEmpty())
-			pose[i].Position = track.Position.At(seconds);
-		if (!track.Rotation.IsEmpty())
-			pose[i].Rotation = track.Rotation.At(seconds);
-		if (!track.Scale.IsEmpty())
-			pose[i].Scale = track.Scale.At(seconds);
-	}
+	Placement place = joint.Rest;
+	if (number < 0)
+		return place;
+	const AnimationTrack& track = animation.Tracks[static_cast<size_t>(number)];
+	if (!track.Position.IsEmpty())
+		place.Position = track.Position.At(seconds);
+	if (!track.Rotation.IsEmpty())
+		place.Rotation = track.Rotation.At(seconds);
+	if (!track.Scale.IsEmpty())
+		place.Scale = track.Scale.At(seconds);
+	return place;
 }
 
 } // namespace Engine

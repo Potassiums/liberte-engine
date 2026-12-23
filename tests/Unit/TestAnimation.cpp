@@ -1,4 +1,5 @@
 #include "Engine/Animation/AnimationCurves.h"
+#include "Engine/Animation/AnimationPlayer.h"
 #include "Engine/Assets/Mesh.h"
 #include "Engine/Assets/Model.h"
 #include "Engine/Reflect/Value.h"
@@ -77,22 +78,23 @@ TEST_CASE("A clip from glTF begins with its first key, and is played between the
 	const std::vector<int> tracks = BindTracks(*clip, *skeleton);
 	REQUIRE_EQ(tracks, std::vector<int>{-1, 1, 0});
 
-	Pose pose = RestPose(*skeleton);
-	Sample(*clip, *skeleton, tracks, 0.5f, pose);
-	CHECK_EQ(ToEulerDegrees(pose[2].Rotation).z, doctest::Approx(45));
-	CHECK_EQ(pose[2].Position, vec3(0, 1, 0)); // No keys for it: as in the skeleton.
-	CHECK_EQ(pose[1].Position.z, 0);           // STEP stays until the next key.
-	Sample(*clip, *skeleton, tracks, 1, pose);
-	CHECK_EQ(pose[1].Position.z, 4);
-	Sample(*clip, *skeleton, tracks, 1.99f, pose);
-	CHECK_EQ(pose[1].Position.z, 4);
-	Sample(*clip, *skeleton, tracks, 7, pose);
-	CHECK_EQ(pose[1].Position.z, 8);
+	const auto at = [&](size_t joint, float seconds)
+	{ return Sample(*clip, skeleton->Joints[joint], tracks[joint], seconds); };
+	CHECK_EQ(ToEulerDegrees(at(2, 0.5f).Rotation).z, doctest::Approx(45));
+	CHECK_EQ(at(2, 0.5f).Position, vec3(0, 1, 0)); // No keys for it: as in the skeleton.
+	CHECK_EQ(at(1, 0.5f).Position.z, 0);           // STEP stays until the next key.
+	CHECK_EQ(at(1, 1).Position.z, 4);
+	CHECK_EQ(at(1, 1.99f).Position.z, 4);
+	CHECK_EQ(at(1, 7).Position.z, 8);
 
-	Sample(*clip, *skeleton, tracks, 1, pose);
-	std::vector<mat4> places(3);
-	PlaceJoints(*skeleton, pose, places);
-	const vec4 tip = places[2] * vec4(0, 1, 0, 1); // The upper joint is turned by 90 degrees.
+	AnimationPlayer player(file.Assets);
+	const Animator animator{.Skeleton = file.Find("Skeleton", "Skeleton"),
+		.Motions = {{"Wave", {{file.Find("Animation", "Wave")}}}},
+		.Playing = "Wave",
+		.Start = 1};
+	std::vector<mat4> places;
+	REQUIRE(player.PlaceJoints(animator, places));
+	const vec4 tip = places.at(2) * vec4(0, 1, 0, 1); // The upper joint is turned by 90 degrees.
 	CHECK_EQ(tip.x, doctest::Approx(-1));
 	CHECK_EQ(tip.y, doctest::Approx(1));
 	CHECK_EQ(tip.z, doctest::Approx(4));

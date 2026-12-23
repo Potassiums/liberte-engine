@@ -209,7 +209,7 @@ TEST_CASE_FIXTURE(SessionFixture, "A command that fails halfway changes nothing"
 				 With(R"({"Entities": [$2], "Component": "Health", "Values": {"Points": 1, "Most": -1}})", {a, b})),
 		"Health.Most has to be a whole number of at least 1, not the number -1");
 	const std::string unknown = FailureOf("Entity.Create", R"({"Components": {"Health": {}, "Halth": {}}})");
-	CHECK(unknown.starts_with("unknown component 'Halth'. Did you mean 'Health'? There are Camera, "));
+	CHECK(unknown.starts_with("unknown component 'Halth'. Did you mean 'Health'? There are Animator, "));
 	CHECK_EQ(Editor->GetHistory().Steps().size(), steps);
 }
 

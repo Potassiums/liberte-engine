@@ -260,22 +260,34 @@ Result<void> EditContext::CheckReferences(
 
 Result<void> EditContext::SetAsset(AssetId id, const Json& values)
 {
+	return ChangeAsset(id, {}, [&](const Type& type, void* content)
+		{ return Engine::SetFields(type, content, values, m_Assets.Find(id)->Kind); });
+}
+
+Result<void> EditContext::ChangeAsset(
+	AssetId id, std::string_view kind, const std::function<Result<void>(const Type& type, void* content)>& change)
+{
+	if (!kind.empty())
+		if (const Result<const AssetEntry*> found = m_Assets.Expect(id, kind); !found)
+			return found.GetError();
 	const AssetEntry* entry = m_Assets.Find(id);
 	if (!entry)
 		return Error{std::format("there is no asset {}. Asset.List lists those there are", id.ToText())};
 	const Type* type = m_Assets.EditableTypeOf(id);
-	if (!type && entry->Kind == Material::s_AssetKind)
-		return Error{std::format(
-			"the material '{}' {}. Asset.Create makes one that can be changed, also as a copy of it", entry->Name,
+	const bool isMadeHere = std::ranges::any_of(m_Assets.Importers(),
+		[&](const AssetImporter& importer) { return importer.Content && importer.Kind == entry->Kind; });
+	if (!type && isMadeHere)
+		return Error{std::format("the {} '{}' {}. Asset.Create makes one that can be changed, also as a copy of it",
+			entry->Kind, entry->Name,
 			entry->Whole ? "is a part of " + entry->Path + " and changes with that file only"
 						 : "belongs to the engine")};
 	if (!type)
-		return Error{std::format("nothing can be set of a {} like '{}'", entry->Kind, entry->Name)};
+		return Error{std::format("'{}' is a part of {}, and nothing can be set of it", entry->Name, entry->Path)};
 	const Result<AnyValue> before = m_Assets.ReadValues(id);
 	if (!before)
 		return before.GetError();
 	AnyValue after(*type, before->Data());
-	if (const Result<void> good = Engine::SetFields(*type, after.Data(), values, entry->Kind); !good)
+	if (const Result<void> good = change(*type, after.Data()); !good)
 		return good;
 	if (AreEqual(*type, before->Data(), after.Data()))
 		return {};

@@ -4,6 +4,7 @@
 //
 // It moves in steps of always the same length, so that the same input gives the same game on every machine. Nothing in
 // here asks what time it is: whoever runs it says how much has passed, or asks for steps.
+#include "Engine/Assets/AssetDatabase.h"
 #include "Engine/Game/Project.h"
 #include "Engine/World/World.h"
 
@@ -16,6 +17,7 @@ namespace Engine
 struct StepContext
 {
 	World& Content;
+	AssetDatabase& Assets;
 	const InputReader& Input;
 	float Seconds = 0; // How long the step is.
 	uint64_t Step = 0; // From 1.
@@ -33,7 +35,8 @@ class Simulation
 {
 public:
 	// The systems run in the order given.
-	Simulation(std::unique_ptr<World> content, const ProjectSettings& settings, std::vector<System> systems);
+	Simulation(std::unique_ptr<World> content, AssetDatabase& assets, const ProjectSettings& settings,
+		std::vector<System> systems);
 
 	void Push(const InputEvent& event) { m_Input.Push(event); }
 	void Step();
@@ -52,6 +55,7 @@ private:
 	static constexpr double s_MostSecondsAtOnce = 0.25;
 
 	std::unique_ptr<World> m_Content;
+	AssetDatabase& m_Assets;
 	std::vector<System> m_Systems;
 	InputReader m_Input;
 	double m_StepSeconds = 0;

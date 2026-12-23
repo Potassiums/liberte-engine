@@ -87,11 +87,16 @@ quat LookRotation(vec3 direction)
 
 mat4 ToMatrix(const Placement& placement)
 {
-	mat4 matrix = glm::mat4_cast(placement.Rotation);
-	for (int axis = 0; axis < 3; axis++)
-		matrix[axis] *= placement.Scale[axis];
-	matrix[3] = vec4(placement.Position, 1);
-	return matrix;
+	// Written out because it is needed for every joint of every character, and three times as fast like this.
+	const quat& q = placement.Rotation;
+	const vec3 &scale = placement.Scale, &position = placement.Position;
+	const float x2 = q.x + q.x, y2 = q.y + q.y, z2 = q.z + q.z;
+	const float xx = q.x * x2, yy = q.y * y2, zz = q.z * z2, xy = q.x * y2, xz = q.x * z2, yz = q.y * z2;
+	const float wx = q.w * x2, wy = q.w * y2, wz = q.w * z2;
+	return mat4((1 - yy - zz) * scale.x, (xy + wz) * scale.x, (xz - wy) * scale.x, 0, //
+		(xy - wz) * scale.y, (1 - xx - zz) * scale.y, (yz + wx) * scale.y, 0,         //
+		(xz + wy) * scale.z, (yz - wx) * scale.z, (1 - xx - yy) * scale.z, 0,         //
+		position.x, position.y, position.z, 1);
 }
 
 static bool IsFlat(vec3 v)

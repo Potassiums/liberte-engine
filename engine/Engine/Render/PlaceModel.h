@@ -1,5 +1,6 @@
 #pragma once
 // Turns a model into entities: one with the model's name, and below it one for each of its nodes.
+#include "Engine/Animation/Animator.h"
 #include "Engine/Assets/Model.h"
 #include "Engine/World/Transform.h"
 
@@ -13,6 +14,15 @@ Entity PlaceModel(const Model& model, const std::string& name, Create&& create, 
 {
 	const Entity whole = create(name, Entity::None);
 	add(whole, Transform{});
+	if (model.Skeleton)
+	{
+		Animator animator{.Skeleton = model.Skeleton};
+		for (const ModelAnimation& animation : model.Animations)
+			animator.Motions.push_back({.Name = animation.Name, .Clips = {{animation.Clip}}});
+		if (!animator.Motions.empty())
+			animator.Playing = animator.Motions.front().Name;
+		add(whole, animator);
+	}
 	std::vector<Entity> entities;
 	for (const ModelNode& node : model.Nodes)
 	{
@@ -20,6 +30,8 @@ Entity PlaceModel(const Model& model, const std::string& name, Create&& create, 
 		const Entity entity = create(node.Name, parent);
 		entities.push_back(entity);
 		add(entity, Transform{node.Place.Position, node.Place.Rotation, node.Place.Scale});
+		if (!node.Joint.empty())
+			add(entity, JointAttachment{node.Joint});
 		if (node.Mesh)
 			add(entity, MeshRenderer{node.Mesh, {}, true});
 		std::visit(

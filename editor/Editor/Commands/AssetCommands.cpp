@@ -2,6 +2,7 @@
 
 #include "Editor/Commands/Answers.h"
 #include "Editor/Session.h"
+#include "Engine/Animation/Animation.h"
 #include "Engine/Assets/Material.h"
 #include "Engine/Assets/Mesh.h"
 #include "Engine/Assets/Model.h"
@@ -34,7 +35,8 @@ void Describe(StructBuilder<ListArguments>& type)
 	type.Name("ListArguments");
 	type.Field("Name", &ListArguments::Name, {.Note = "* stands for any text: Crate*"});
 	type.Field("Path", &ListArguments::Path, {.Note = "Of the file, from the project's folder: Models/*"});
-	type.Field("Kind", &ListArguments::Kind, {.Note = "Model, Mesh, Material, Texture. Empty: all"});
+	type.Field(
+		"Kind", &ListArguments::Kind, {.Note = "Model, Mesh, Material, Texture, Skeleton, Animation. Empty: all"});
 	type.Field("Most", &ListArguments::Most, {.Note = "At most so many are returned", .Min = 1});
 }
 
@@ -73,7 +75,8 @@ void Describe(StructBuilder<CreateArguments>& type)
 {
 	type.Name("CreateArguments");
 	type.Field("Path", &CreateArguments::Path,
-		{.Note = "From the project's folder. Its ending says what is made: Materials/Red.material",
+		{.Note = "From the project's folder. Its ending says what is made: Materials/Red.material or "
+				 "Clips/Walk.animation",
 			.IsRequired = true});
 	type.Field("From", &CreateArguments::From,
 		{.Note = "Begins as a copy of this one, which may be a part of a model's file. Null: with default values",
@@ -241,6 +244,7 @@ Result<Json> ReadFacts(AssetDatabase& assets, const AssetEntry& entry)
 		facts.Set("Triangles", static_cast<int64_t>((*mesh)->Indices.size() / 3));
 		facts.Set("Box", DescribeBox((*mesh)->Box));
 		facts.Set("Materials", std::move(materials));
+		facts.Set("Joints", static_cast<int64_t>((*mesh)->SkinJoints.size()));
 	}
 	else if (entry.Kind == Model::s_AssetKind)
 	{
@@ -262,6 +266,32 @@ Result<Json> ReadFacts(AssetDatabase& assets, const AssetEntry& entry)
 		}
 		facts.Set("Entities", static_cast<int64_t>((*model)->Nodes.size() + 1));
 		facts.Set("Box", DescribeBox(box));
+		facts.Set("Skeleton", ToJson((*model)->Skeleton));
+		Json animations = Json::MakeArray();
+		for (const ModelAnimation& animation : (*model)->Animations)
+			animations.Append(Json::MakeObject({{"Name", animation.Name}, {"Asset", animation.Clip.ToText()}}));
+		facts.Set("Animations", std::move(animations));
+	}
+	else if (entry.Kind == Skeleton::s_AssetKind)
+	{
+		const Result<std::shared_ptr<const Skeleton>> skeleton = assets.Load<Skeleton>(entry.Id);
+		if (!skeleton)
+			return skeleton.GetError();
+		Json joints = Json::MakeArray();
+		for (const SkeletonJoint& joint : (*skeleton)->Joints)
+			joints.Append(Json::MakeObject({{"Name", joint.Name},
+				{"Parent",
+					joint.Parent < 0 ? Json() : Json((*skeleton)->Joints[static_cast<size_t>(joint.Parent)].Name)}}));
+		facts.Set("Joints", std::move(joints));
+	}
+	else if (entry.Kind == Animation::s_AssetKind)
+	{
+		const Result<std::shared_ptr<const Animation>> clip = assets.Load<Animation>(entry.Id);
+		if (!clip)
+			return clip.GetError();
+		facts.Set("Seconds", (*clip)->Seconds);
+		facts.Set("Joints", static_cast<int64_t>((*clip)->Tracks.size()));
+		facts.Set("Events", static_cast<int64_t>((*clip)->Events.size()));
 	}
 	return facts;
 }
@@ -281,7 +311,12 @@ Result<Json> ReadAssets(AssetDatabase& assets, const ReadArguments& arguments)
 		if (assets.EditableTypeOf(id))
 		{
 			if (const Result<AnyValue> values = assets.ReadValues(id))
-				out.Set("Values", ToJson(values->GetType(), values->Data()));
+			{
+				Json fields = ToJson(values->GetType(), values->Data());
+				if ((*entry)->Kind == Animation::s_AssetKind)
+					fields.Remove("Joints"); // Thousands of keys, which Animation.Read tells for those who want them.
+				out.Set("Values", std::move(fields));
+			}
 			else
 				problem = values.GetError().Describe();
 		}
@@ -452,7 +487,10 @@ Result<Json> Create(Session& session, const CreateArguments& arguments)
 		const Result<std::shared_ptr<const void>> from = assets.Load(arguments.From, importer->Kind);
 		if (!from)
 			return from.GetError();
-		content = AnyValue(type, from->get());
+		if (importer->MakeContent)
+			importer->MakeContent(from->get(), content.Data());
+		else
+			content = AnyValue(type, from->get());
 	}
 	if (const Result<void> good = SetFields(type, content.Data(), arguments.Values, importer->Kind); !good)
 		return good.GetError();
@@ -518,17 +556,16 @@ Result<Json> Place(EditContext& edit, const PlaceArguments& arguments)
 void AddAssetCommands(CommandRegistry& commands, Session& session)
 {
 	commands.AddQuery<ListArguments>({"Asset.List", "Assets there are",
-										 "The project's models, materials and textures, and the shapes the engine "
-										 "brings (Path null). A model's file "
-										 "has meshes, materials and textures as its parts. Everything names an asset "
-										 "by its id, which stays the same "
-										 "when the file is moved."},
+										 "The project's models, materials, textures and animations, and the shapes "
+										 "the engine brings (Path null). A model's file has meshes, materials, "
+										 "textures, animations and their skeleton as its parts. Everything names an "
+										 "asset by its id, which stays the same when the file is moved."},
 		[&](const ListArguments& arguments) { return ListAssets(session.Assets(), arguments); });
 	commands.AddQuery<ReadArguments>(
 		{"Asset.Read", "Read assets",
 			"Everything about assets: Values, which Asset.Set changes; the parts of a file; and Facts, such as the "
-			"size "
-			"of a picture in pixels or the box around a model in metres. Problem says why one cannot be read."},
+			"size of a picture in pixels, the box around a model in metres or the joints of a skeleton. Problem says "
+			"why one cannot be read. Animation.Read tells the keys of an animation."},
 		[&](const ReadArguments& arguments) { return ReadAssets(session.Assets(), arguments); });
 	commands.AddQuery<NoArguments>(
 		{"Asset.Kinds", "Kinds of assets",
@@ -547,9 +584,10 @@ void AddAssetCommands(CommandRegistry& commands, Session& session)
 			"what is wrong."},
 		[&](const NoArguments&) -> Result<Json>
 		{ return Json::MakeObject({{"Problems", ToAnswer(session.Assets().Refresh())}}); });
-	commands.AddAction<CreateArguments>(
-		{"Asset.Create", "New asset",
-			"Makes a file such as a material and returns its id as Asset. MeshRenderer.Materials puts it on a mesh."},
+	commands.AddAction<CreateArguments>({"Asset.Create", "New asset",
+											"Makes a file such as a material or an animation and returns its id as "
+											"Asset. MeshRenderer.Materials puts a material on a mesh, Animator.Motions "
+											"lets a character play an animation."},
 		[&](const CreateArguments& arguments) { return Create(session, arguments); });
 	commands.AddEdit<SetArguments>({"Asset.Set", "Change asset",
 									   "Changes what is in a material, or how a picture is imported. The file is "
@@ -564,7 +602,8 @@ void AddAssetCommands(CommandRegistry& commands, Session& session)
 	commands.AddEdit<PlaceArguments>(
 		{"Model.Place", "Place model",
 			"Puts a model into the scene: an entity with the model's name and below it one for each of its nodes, with "
-			"their meshes, lights and cameras. Returns the first as Entity."},
+			"their meshes, lights and cameras. One with a skeleton gets an Animator with a motion for each of its "
+			"animations. Returns the first as Entity."},
 		Place);
 }
 

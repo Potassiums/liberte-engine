@@ -126,9 +126,14 @@ TEST_CASE("Rotations are mixed along the shortest way, at an even speed")
 	CHECK_EQ(std::abs(ToEulerDegrees(MixRotations(turned(10), turned(350), 0.5f)).y), doctest::Approx(0).epsilon(0.01));
 }
 
-TEST_CASE("Placing matrices are multiplied as any others")
+TEST_CASE("Placing matrices are made and multiplied as any others")
 {
-	const mat4 a = ToMatrix({{1, 2, 3}, FromEulerDegrees({20, 130, -70}), {0.5f, 2, 3}});
+	const quat turn = FromEulerDegrees({20, 130, -70});
+	const mat4 a = ToMatrix({{1, 2, 3}, turn, {0.5f, 2, 3}});
+	const mat4 same =
+		glm::translate(mat4(1.0f), vec3(1, 2, 3)) * glm::mat4_cast(turn) * glm::scale(mat4(1.0f), vec3(0.5f, 2, 3));
+	for (int i = 0; i < 4; i++)
+		CHECK_LT(glm::distance(a[i], same[i]), 1e-5f);
 	const mat4 b = ToMatrix({{-4, 0, 1}, FromEulerDegrees({-60, 10, 5}), {1, -1, 1}});
 	for (int i = 0; i < 4; i++)
 		CHECK_LT(glm::distance(MultiplyPlaces(a, b)[i], (a * b)[i]), 1e-5f);

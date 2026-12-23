@@ -5,6 +5,7 @@
 #include "Engine/Core/Base64.h"
 #include "Engine/Core/File.h"
 
+#include <algorithm>
 #include <format>
 
 namespace Engine::Editor
@@ -21,6 +22,7 @@ struct ScreenshotArguments
 	float FieldOfView = 60;
 	int Width = 1280;
 	int Height = 720;
+	float Seconds = 0;
 	RenderShow Show = RenderShow::Picture;
 	std::string Path;
 	bool Overwrite = false;
@@ -38,6 +40,11 @@ void Describe(StructBuilder<ScreenshotArguments>& type)
 		{.Note = "With From and At: from the lower to the upper edge", .Unit = "degrees", .Min = 1, .Max = 170});
 	type.Field("Width", &ScreenshotArguments::Width, {.Unit = "pixels", .Min = 1, .Max = 8192});
 	type.Field("Height", &ScreenshotArguments::Height, {.Unit = "pixels", .Min = 1, .Max = 8192});
+	type.Field("Seconds", &ScreenshotArguments::Seconds,
+		{.Note = "Moves the characters this much further for the picture, and only there: how their Animators go on",
+			.Unit = "s",
+			.Min = 0,
+			.Max = 600});
 	type.Field("Show", &ScreenshotArguments::Show,
 		{.Note = "Occlusion: only how much of the sky each place sees. Normals: only which way surfaces face"});
 	type.Field("Path", &ScreenshotArguments::Path,
@@ -62,7 +69,7 @@ Result<RenderCamera> ChooseCamera(
 	if (!arguments.Camera)
 	{
 		const Entity found = FindCamera(world);
-		return found != Entity::None ? CameraOf(world, found)
+		return found != Entity::None ? CameraOf(world, found, renderer.Animations())
 									 : CameraAround(renderer.BoundsOf(scene),
 										   static_cast<float>(arguments.Width) / static_cast<float>(arguments.Height));
 	}
@@ -71,7 +78,7 @@ Result<RenderCamera> ChooseCamera(
 		return Error{std::format("there is no entity with the id {}", arguments.Camera.ToText())};
 	if (!world.Has<Camera>(entity))
 		return Error{std::format("\"{}\" has no Camera", world.NameOf(entity))};
-	return CameraOf(world, entity);
+	return CameraOf(world, entity, renderer.Animations());
 }
 
 Result<Json> TakeScreenshot(Session& session, const ScreenshotArguments& arguments)
@@ -92,8 +99,22 @@ Result<Json> TakeScreenshot(Session& session, const ScreenshotArguments& argumen
 	const Result<SceneRenderer*> renderer = session.Renderer();
 	if (!renderer)
 		return renderer.GetError();
-	const RenderScene scene = GatherScene(session.Shown());
-	const Result<RenderCamera> camera = ChooseCamera(session.Shown(), arguments, **renderer, scene);
+	std::unique_ptr<World> later;
+	if (arguments.Seconds > 0)
+	{
+		later = session.Shown().Copy();
+		// In small steps: a motion that ends goes on to its Next, and fades take their time.
+		constexpr float Step = 1.0f / 60;
+		later->Each<Animator>(
+			[&](Entity, Animator& animator)
+			{
+				for (float left = arguments.Seconds; left > 0; left -= Step)
+					(*renderer)->Animations().Advance(animator, std::min(left, Step), 0);
+			});
+	}
+	const World& world = later ? *later : session.Shown();
+	const RenderScene scene = GatherScene(world, (*renderer)->Animations());
+	const Result<RenderCamera> camera = ChooseCamera(world, arguments, **renderer, scene);
 	if (!camera)
 		return camera.GetError();
 	const Result<Image> image =

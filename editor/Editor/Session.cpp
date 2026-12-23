@@ -1,5 +1,6 @@
 #include "Editor/Session.h"
 
+#include "Editor/Commands/AnimationCommands.h"
 #include "Editor/Commands/AssetCommands.h"
 #include "Editor/Commands/EditorCommands.h"
 #include "Editor/Commands/EntityCommands.h"
@@ -28,6 +29,7 @@ Session::Session(const ComponentRegistry& components, std::vector<System> system
 	AddSessionCommands(m_Commands, *this);
 	AddProjectCommands(m_Commands, *this);
 	AddAssetCommands(m_Commands, *this);
+	AddAnimationCommands(m_Commands, *this);
 	AddPlayCommands(m_Commands, *this);
 	AddRenderCommands(m_Commands, *this);
 	AddEditorCommands(m_Commands, *this);
@@ -326,7 +328,7 @@ Result<void> Session::StartGame(bool isPaused)
 	if (const Result<void> good = CheckNoGroupIsOpen("playing"); !good)
 		return good;
 	const ProjectSettings settings = m_Project.value_or(ProjectSettings());
-	m_Game = std::make_unique<Simulation>(m_World->Copy(), settings, m_Systems);
+	m_Game = std::make_unique<Simulation>(m_World->Copy(), m_Assets, settings, m_Systems);
 	m_IsPaused = isPaused;
 	Log::Info("Play", "Started{}", isPaused ? ", paused" : "");
 	return {};

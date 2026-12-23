@@ -4,6 +4,8 @@
 #include "Engine/Animation/Animation.h"
 #include "Engine/Reflect/Type.h"
 
+#include <optional>
+
 namespace Engine
 {
 
@@ -99,6 +101,9 @@ Placement PlacementAt(const JointCurves& joint, float seconds);
 // Gives the key there the value, or puts one there. A new one goes on like the one before it, and where handles were
 // laid by hand they are cut, so that the curve stays as it was if it already had the value.
 CurveKey& SetKey(Curve& curve, float seconds, float value);
+// The same for one of three. Where these need their keys at the same times, for KeyWay::Turn, the other two get one as
+// well, with the values they had. `way`: how it goes on; none: as before.
+void SetKey(CurvesXyz& curves, int axis, float seconds, float value, std::optional<KeyWay> way = {});
 // Those from the one time to the other. How many there were.
 size_t RemoveKeys(Curve& curve, float from, float to);
 

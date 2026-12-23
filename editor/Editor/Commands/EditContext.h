@@ -58,6 +58,9 @@ public:
 	Result<void> SetProject(const Json& values);
 	// Of what is in its file or of its import settings: see AssetDatabase::EditableTypeOf. `values` as for SetFields.
 	Result<void> SetAsset(AssetId asset, const Json& values);
+	// The same by a function that changes the value itself, or says why it cannot be. With `kind` only one of that.
+	Result<void> ChangeAsset(AssetId asset, std::string_view kind,
+		const std::function<Result<void>(const Type& type, void* content)>& change);
 
 	void Rollback();
 	ChangeList TakeChanges() { return std::exchange(m_Changes, {}); }

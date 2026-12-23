@@ -89,4 +89,31 @@ TEST_CASE_FIXTURE(SessionFixture, "An agent sees the scene, from a camera, from 
 	CHECK(FailureOf("Render.Screenshot", R"({"Width": 0})").starts_with("Render.Screenshot.Width has to be"));
 }
 
+TEST_CASE_FIXTURE(SessionFixture, "A screenshot shows characters as they will stand in a while, and changes nothing")
+{
+	Tests::TemporaryFolder folder;
+	Run("Project.Create", WriteJson(Json::MakeObject({{"Folder", PathToUtf8(folder / "Game")}})));
+	const std::string source = PathToUtf8(PathFromUtf8(TESTS_FOLDER) / "Assets/Mannequin/Mannequin.glb");
+	const std::string model = Run("Asset.Import", WriteJson(Json::MakeObject({{"Files", Json::MakeArray({source})}})))
+								  .Find("Assets")
+								  ->AsArray()[0]
+								  .Find("Asset")
+								  ->AsString();
+	const std::string figure = Run("Model.Place", With(R"({"Model": $1})", {model})).Find("Entity")->AsString();
+	Run("Component.Set",
+		With(R"({"Entities": [$1], "Component": "Animator", "Values": {"Playing": "Walk"}})", {figure}));
+	const std::string before = Text();
+	const auto take = [&](const char* seconds)
+	{
+		const Json answer = Run("Render.Screenshot",
+			std::format(
+				R"({{"From": [2, 1, 2], "At": [0, 1, 0], "Width": 200, "Height": 200, "Seconds": {}}})", seconds));
+		return answer.Find("Picture")->Find("Data")->AsString();
+	};
+	const std::string now = take("0");
+	CHECK_NE(take("0.25"), now);
+	CHECK_EQ(take("0"), now);
+	CHECK_EQ(Text(), before);
+}
+
 TEST_SUITE_END();

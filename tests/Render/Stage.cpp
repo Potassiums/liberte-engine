@@ -64,7 +64,7 @@ Entity Stage::PutModel(std::string_view path)
 	REQUIRE_MESSAGE(model.IsOk(), model.GetError().Describe());
 	const Entity whole = PlaceModel(*Scene, **model, std::string(path));
 	if (const Entity camera = FindCamera(*Scene); camera != Entity::None)
-		Eye = CameraOf(*Scene, camera);
+		Eye = CameraOf(*Scene, camera, Renderer->Animations());
 	return whole;
 }
 
@@ -109,7 +109,7 @@ void Stage::Look(vec3 from, vec3 at, float fieldOfView)
 
 Image Stage::Picture(uvec2 size, RenderShow show)
 {
-	Result<Image> image = Renderer->Picture(GatherScene(*Scene), Eye, size, show);
+	Result<Image> image = Renderer->Picture(GatherScene(*Scene, Renderer->Animations()), Eye, size, show);
 	REQUIRE_MESSAGE(image.IsOk(), image.GetError().Describe());
 	return image.Take();
 }

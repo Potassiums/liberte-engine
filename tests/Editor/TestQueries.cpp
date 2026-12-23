@@ -119,7 +119,14 @@ TEST_CASE_FIXTURE(QueryFixture, "The state says what is open and what can be und
 
 TEST_CASE_FIXTURE(QueryFixture, "A query changes nothing")
 {
-	const std::string entity = Create("Tree");
+	const std::string entity =
+		Run("Entity.Create", R"({"Name": "Tree", "Components": {"Animator": {}}})").Find("Entity")->AsString();
+	const std::map<std::string, std::string> arguments{
+		{"Entity.Read", With(R"({"Entities": [$1]})", {entity})},
+		{"Animator.Read", With(R"({"Entity": $1})", {entity})},
+		{"Asset.Read", With(R"({"Assets": [$1]})", {BuiltInMesh("Cube").ToText()})},
+		{"Animation.Read", With(R"({"Animation": $1})", {BuiltInMesh("Cube").ToText()})},
+	};
 	const std::string before = Text();
 	const uint64_t state = Editor->GetHistory().State();
 	int count = 0;
@@ -127,13 +134,11 @@ TEST_CASE_FIXTURE(QueryFixture, "A query changes nothing")
 		if (command->Kind == CommandKind::Query)
 		{
 			INFO(command->Id);
-			const bool needsEntity = command->Id == "Entity.Read", needsAsset = command->Id == "Asset.Read";
-			const bool needsProject = command->Id == "Project.Read";
-			const Result<Json> result = Editor->Run(
-				command->Id, needsEntity  ? *ReadJson(With(R"({"Entities": [$1]})", {entity}))
-							 : needsAsset ? *ReadJson(With(R"({"Assets": [$1]})", {BuiltInMesh("Cube").ToText()}))
-										  : Json::MakeObject());
-			CHECK_EQ(result.IsOk(), !needsProject);
+			const auto given = arguments.find(command->Id);
+			const Result<Json> result =
+				Editor->Run(command->Id, *ReadJson(given == arguments.end() ? "{}" : given->second));
+			// There is neither a project here nor an animation.
+			CHECK_EQ(result.IsOk(), command->Id != "Project.Read" && command->Id != "Animation.Read");
 			count++;
 		}
 	CHECK_GE(count, 10);

@@ -190,7 +190,9 @@ TEST_CASE("A world becomes a scene to draw")
 	world.Add<Sky>(world.Create("Sky"), sky);
 	world.Add<Sky>(world.Create("Another sky"));
 
-	const RenderScene scene = GatherScene(world);
+	AssetDatabase assets;
+	AnimationPlayer player(assets);
+	const RenderScene scene = GatherScene(world, player);
 	REQUIRE_EQ(scene.Things.size(), 1);
 	CHECK(scene.Things[0].Source == thing);
 	CHECK_LT(glm::distance(vec3(scene.Things[0].WorldFromLocal[3]), vec3(-1, 0, 0)), 1e-5f);

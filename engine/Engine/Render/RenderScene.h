@@ -1,6 +1,7 @@
 #pragma once
 // What the renderer draws, taken out of a world: no entities, only things, lights and settings with their places. Can
 // be looked at without a graphics card.
+#include "Engine/Animation/AnimationPlayer.h"
 #include "Engine/Math/Bounds.h"
 #include "Engine/Render/Components.h"
 #include "Engine/World/Entity.h"
@@ -18,6 +19,14 @@ struct RenderThing
 	Entity Source = Entity::None;
 	mat4 WorldFromLocal{1.0f};
 	const MeshRenderer* Renderer = nullptr; // In the world, so good only until that changes.
+	int Character = -1;                     // The one it belongs to: it follows its joints if it is bound to any.
+};
+
+struct RenderCharacter
+{
+	mat4 WorldFromModel{1.0f};
+	std::shared_ptr<const Skeleton> Joints;
+	std::vector<mat4> Places; // Where the joints are, in the model.
 };
 
 struct RenderLight
@@ -43,13 +52,14 @@ struct RenderLight
 struct RenderScene
 {
 	std::vector<RenderThing> Things;
+	std::vector<RenderCharacter> Characters;
 	std::vector<RenderLight> Lights;
 	Sky Background;
 	PostEffects Effects;
 };
 
 // The world must not change while the scene is used.
-RenderScene GatherScene(const World& world);
+RenderScene GatherScene(const World& world, AnimationPlayer& player);
 
 struct RenderCamera
 {
@@ -57,7 +67,7 @@ struct RenderCamera
 	quat Rotation{1.0f, 0.0f, 0.0f, 0.0f};
 	Camera Lens;
 };
-RenderCamera CameraOf(const World& world, Entity entity); // It has to have a Camera.
+RenderCamera CameraOf(const World& world, Entity entity, AnimationPlayer& player); // It has to have a Camera.
 // The one with the highest priority; of several, the first in the outliner.
 Entity FindCamera(const World& world);
 // Everything in the picture, seen from above to the front right: for a scene that has no camera.

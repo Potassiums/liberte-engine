@@ -15,23 +15,52 @@ static vec3 Ahead(const mat4& matrix)
 	return length > 0 ? direction / length : vec3(0, 0, -1);
 }
 
-RenderScene GatherScene(const World& world)
+RenderScene GatherScene(const World& world, AnimationPlayer& player)
 {
 	RenderScene scene;
+	// Where the entities above the present one are, so that each has only its own place to add.
+	struct Above
+	{
+		Entity At = Entity::None;
+		mat4 Place{1.0f};
+		int Character = -1;
+	};
+	std::vector<Above> path{Above()};
 	// By the order of the outliner, so that the same scene gives the same picture whatever was done to get there.
 	bool hasSky = false, hasEffects = false;
 	for (const Entity entity : world.InOrder())
 	{
+		while (path.back().At != world.ParentOf(entity))
+			path.pop_back();
+		Above here = path.back();
+		here.At = entity;
+		const RenderCharacter* above =
+			here.Character < 0 ? nullptr : &scene.Characters[static_cast<size_t>(here.Character)];
+		const int joint = above ? player.JointOf(world, entity, *above->Joints) : -1;
+		if (joint >= 0)
+			here.Place = MultiplyPlaces(above->WorldFromModel, above->Places[static_cast<size_t>(joint)]);
+		else if (const Transform* transform = world.TryGet<Transform>(entity))
+			here.Place = MultiplyPlaces(here.Place, LocalMatrix(*transform));
+		if (const Animator* animator = world.TryGet<Animator>(entity))
+		{
+			RenderCharacter character{.WorldFromModel = here.Place};
+			character.Joints = player.PlaceJoints(*animator, character.Places);
+			here.Character = character.Joints ? static_cast<int>(scene.Characters.size()) : -1;
+			if (character.Joints)
+				scene.Characters.push_back(std::move(character));
+		}
+		path.push_back(here);
+
 		const auto* renderer = world.TryGet<MeshRenderer>(entity);
 		const auto* sun = world.TryGet<DirectionalLight>(entity);
 		const auto* point = world.TryGet<PointLight>(entity);
 		const auto* spot = world.TryGet<SpotLight>(entity);
 		if (renderer || sun || point || spot)
 		{
-			const mat4 place = WorldMatrix(world, entity);
+			const mat4& place = here.Place;
 			const vec3 position(place[3]);
 			if (renderer && renderer->Mesh)
-				scene.Things.push_back({entity, place, renderer});
+				scene.Things.push_back({entity, place, renderer, here.Character});
 			if (sun)
 			{
 				RenderLight light;
@@ -83,9 +112,9 @@ RenderScene GatherScene(const World& world)
 	return scene;
 }
 
-RenderCamera CameraOf(const World& world, Entity entity)
+RenderCamera CameraOf(const World& world, Entity entity, AnimationPlayer& player)
 {
-	const Placement place = FromMatrix(WorldMatrix(world, entity));
+	const Placement place = FromMatrix(WorldMatrix(world, entity, player));
 	return {place.Position, place.Rotation, *world.TryGet<Camera>(entity)};
 }
 

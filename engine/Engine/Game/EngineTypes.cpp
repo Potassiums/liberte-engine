@@ -1,5 +1,6 @@
 #include "Engine/Game/EngineTypes.h"
 
+#include "Engine/Animation/AnimationPlayer.h"
 #include "Engine/Render/Components.h"
 #include "Engine/World/Transform.h"
 
@@ -17,11 +18,19 @@ void AddEngineComponents(ComponentRegistry& components)
 {
 	Add<Transform>(components);
 	AddRenderComponents(components);
+	AddAnimationComponents(components);
 }
 
 std::vector<System> MakeEngineSystems()
 {
-	return {}; // Scripts and physics come with milestone 5.
+	// Each game makes its own player in its first step: what is copied from here has none yet.
+	System animation{"Animation", "", [player = std::shared_ptr<AnimationPlayer>()](StepContext& context) mutable
+		{
+			if (!player)
+				player = std::make_shared<AnimationPlayer>(context.Assets);
+			player->Advance(context.Content, context.Seconds, context.Step);
+		}};
+	return {animation}; // Scripts and physics come with milestone 5.
 }
 
 } // namespace Engine

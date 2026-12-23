@@ -1,6 +1,7 @@
 #include "Editor/Commands/EntityQueries.h"
 
 #include "Editor/Session.h"
+#include "Engine/Animation/AnimationPlayer.h"
 #include "Engine/Core/Text.h"
 #include "Engine/Reflect/Schema.h"
 #include "Engine/World/Transform.h"
@@ -121,15 +122,16 @@ Result<Json> FindEntities(const World& world, const FindArguments& arguments)
 	return Json::MakeObject({{"Entities", std::move(entities)}, {"Count", count}});
 }
 
-Json ReadPlace(const World& world, Entity entity)
+Json ReadPlace(const World& world, Entity entity, AnimationPlayer& player)
 {
-	const Placement place = FromMatrix(WorldMatrix(world, entity));
+	const Placement place = FromMatrix(WorldMatrix(world, entity, player));
 	return Json::MakeObject({{"Position", ToJson(place.Position)}, {"Rotation", ToJson(place.Rotation)},
 		{"Degrees", ToJson(ToEulerDegrees(place.Rotation))}, {"Scale", ToJson(place.Scale)}});
 }
 
-Result<Json> ReadEntities(const World& world, const ReadArguments& arguments)
+Result<Json> ReadEntities(const World& world, AssetDatabase& assets, const ReadArguments& arguments)
 {
+	AnimationPlayer player(assets);
 	if (const Result<void> good = CheckComponents(world, arguments.Components); !good)
 		return good.GetError();
 	Json entities = Json::MakeArray();
@@ -148,11 +150,12 @@ Result<Json> ReadEntities(const World& world, const ReadArguments& arguments)
 			unreadable.Set(kept.Name, kept.Reason);
 		Json out = Json::MakeObject({{"Entity", id.ToText()}, {"Name", world.NameOf(*entity)},
 			{"Parent", IdOrNull(world, world.ParentOf(*entity))}, {"Children", std::move(children)},
-			{"Components", std::move(components)}, {"InWorld", ReadPlace(world, *entity)}});
+			{"Components", std::move(components)}, {"InWorld", ReadPlace(world, *entity, player)}});
 		if (!unreadable.AsObject().empty())
 			out.Set("Unreadable", std::move(unreadable));
 		entities.Append(std::move(out));
 	}
+	assets.CloseFiles();
 	return Json::MakeObject({{"Entities", std::move(entities)}});
 }
 
@@ -178,7 +181,7 @@ Result<Json> ListTypes(const ComponentRegistry& registry, const TypesArguments& 
 
 } // namespace
 
-void AddEntityQueries(CommandRegistry& commands, const Session& session)
+void AddEntityQueries(CommandRegistry& commands, Session& session)
 {
 	commands.AddQuery<FindArguments>(
 		{"Entity.Find", "Find entities",
@@ -191,7 +194,7 @@ void AddEntityQueries(CommandRegistry& commands, const Session& session)
 			"Everything about entities: the fields of their components, their children, and InWorld, where they are "
 			"with all their parents counted in. Unreadable says why a component could not be understood. While a game "
 			"is played these are the values of that moment."},
-		[&](const ReadArguments& arguments) { return ReadEntities(session.Shown(), arguments); });
+		[&](const ReadArguments& arguments) { return ReadEntities(session.Shown(), session.Assets(), arguments); });
 	commands.AddQuery<TypesArguments>(
 		{"Component.Types", "Component types",
 			"The components there are, with their fields, types, valid ranges and defaults as a JSON Schema."},

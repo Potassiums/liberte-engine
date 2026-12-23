@@ -342,29 +342,23 @@ float ValueAt(const Curve& curve, float seconds, float otherwise)
 
 vec3 ValuesAt(const CurvesXyz& curves, float seconds, vec3 otherwise)
 {
-	return ValuesFrom(curves, KeysBefore(curves, seconds), seconds, otherwise);
+	const std::array<int, 3> keys = KeysBefore(curves, seconds);
+	const vec3 straight = ValuesFrom(curves, keys, seconds, otherwise);
+	if (keys[0] < 0 || static_cast<size_t>(keys[0]) + 1 >= curves.X.size())
+		return straight;
+	const float from = curves.X[static_cast<size_t>(keys[0])].Seconds;
+	const float to = curves.X[static_cast<size_t>(keys[0]) + 1].Seconds;
+	if (!IsTurn(curves, keys, from, to))
+		return straight;
+	const auto at = [&](float time) { return FromEulerDegrees(ValuesFrom(curves, keys, time, otherwise)); };
+	return ToEulerDegrees(MixRotations(at(from), at(to), (seconds - from) / (to - from)), straight);
 }
 
 Placement PlacementAt(const JointCurves& joint, float seconds)
 {
-	Placement out;
-	out.Position = ValuesAt(joint.Position, seconds, joint.RestPosition);
-	out.Scale = ValuesAt(joint.Scale, seconds, joint.RestScale);
-	const std::array<int, 3> keys = KeysBefore(joint.Rotation, seconds);
-	const auto at = [&](float time)
-	{ return Turned(joint.RestRotation, ValuesFrom(joint.Rotation, keys, time, vec3(0))); };
-	if (keys[0] >= 0 && static_cast<size_t>(keys[0]) + 1 < joint.Rotation.X.size())
-	{
-		const float from = joint.Rotation.X[static_cast<size_t>(keys[0])].Seconds;
-		const float to = joint.Rotation.X[static_cast<size_t>(keys[0]) + 1].Seconds;
-		if (IsTurn(joint.Rotation, keys, from, to))
-		{
-			out.Rotation = MixRotations(at(from), at(to), (seconds - from) / (to - from));
-			return out;
-		}
-	}
-	out.Rotation = at(seconds);
-	return out;
+	return {ValuesAt(joint.Position, seconds, joint.RestPosition),
+		Turned(joint.RestRotation, ValuesAt(joint.Rotation, seconds, vec3(0))),
+		ValuesAt(joint.Scale, seconds, joint.RestScale)};
 }
 
 CurveKey& SetKey(Curve& curve, float seconds, float value)
@@ -404,6 +398,23 @@ CurveKey& SetKey(Curve& curve, float seconds, float value)
 		key.In = key.Out = HandleKind::Aligned;
 	}
 	return *curve.insert(curve.begin() + static_cast<std::ptrdiff_t>(next), key);
+}
+
+void SetKey(CurvesXyz& curves, int axis, float seconds, float value, std::optional<KeyWay> way)
+{
+	bool together = way == KeyWay::Turn;
+	for (int one = 0; one < 3; one++)
+		if (const Curve& curve = curves[one]; !curve.empty())
+			together =
+				together ||
+				curve[static_cast<size_t>(std::max(KeyBefore(curve, seconds + SameKeySeconds), 0))].Way == KeyWay::Turn;
+	const vec3 values = ValuesAt(curves, seconds, vec3(0));
+	for (int one = 0; one < 3; one++)
+		if (one == axis || together)
+		{
+			CurveKey& key = SetKey(curves[one], seconds, one == axis ? value : values[one]);
+			key.Way = way.value_or(together ? KeyWay::Turn : key.Way);
+		}
 }
 
 size_t RemoveKeys(Curve& curve, float from, float to)

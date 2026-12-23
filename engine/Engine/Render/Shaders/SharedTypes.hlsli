@@ -65,6 +65,21 @@ struct FrameConstants
 	uint Show;
 };
 
+struct JointMatrix // Leads from a mesh as it was bound to its joints to where the joint takes it.
+{
+	float4 Row0;
+	float4 Row1;
+	float4 Row2;
+};
+
+struct SkinPush
+{
+	uint VertexCount;
+	uint JointCount;
+	uint FirstJoint;  // Of the first character. Those of the next follow.
+	uint FirstVertex; // Where to write them.
+};
+
 struct Instance
 {
 	float4 WorldRow0;
