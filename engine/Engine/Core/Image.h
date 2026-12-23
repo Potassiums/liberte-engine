@@ -1,5 +1,5 @@
 #pragma once
-// A picture in memory, and PNG files.
+// A picture in memory, and PNG and JPEG files.
 #include "Engine/Core/Result.h"
 
 #include <cstddef>
@@ -31,8 +31,15 @@ std::vector<std::byte> EncodePng(const Image& image);
 // Any PNG but interlaced ones. Sixteen bits become eight.
 Result<Image> DecodePng(std::span<const std::byte> bytes);
 
+bool IsJpeg(std::span<const std::byte> bytes); // By how it begins.
+// Of one that was cut short, the missing part may come out grey instead of as an error.
+Result<Image> DecodeJpeg(std::span<const std::byte> bytes);
+// Whichever of the two it is, whatever the file is called.
+Result<Image> DecodeImage(std::span<const std::byte> bytes);
+
 Result<void> SavePng(const std::filesystem::path& path, const Image& image);
 Result<Image> LoadPng(const std::filesystem::path& path);
+Result<Image> LoadPicture(const std::filesystem::path& path); // Not LoadImage: windows.h has a macro of that name.
 
 // How far two pictures are apart. Pictures of different size have nothing in common: Share is 1.
 struct ImageDifference

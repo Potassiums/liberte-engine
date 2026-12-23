@@ -1,9 +1,11 @@
 #include "Engine/Core/Deflate.h"
 #include "Engine/Core/Image.h"
+#include "Unit/JpegSamples.h"
 #include "Unit/PngSamples.h"
 
 #include <doctest/doctest.h>
 
+#include <cstdlib>
 #include <cstring>
 #include <string_view>
 
@@ -124,6 +126,62 @@ TEST_CASE("PNG pictures of other kinds are read")
 		CHECK_EQ(std::memcmp(image->At(0, 0), sample.First, 4), 0);
 		CHECK_EQ(std::memcmp(image->At(1, 1), sample.Last, 4), 0);
 	}
+}
+
+TEST_CASE("JPEG pictures of each kind are read")
+{
+	for (const Tests::JpegSample& sample : Tests::JpegSamples)
+	{
+		INFO("sample: ", std::string(sample.Name));
+		const auto image = DecodeImage(FromHex(sample.Hex));
+		REQUIRE_MESSAGE(image.IsOk(), image.GetError().Describe());
+		REQUIRE_EQ(image->Width, Tests::JpegSide);
+		REQUIRE_EQ(image->Height, Tests::JpegSide);
+		const uint32_t last = Tests::JpegSide - 1;
+		const uint8_t* corners[] = {image->At(0, 0), image->At(last, 0), image->At(0, last), image->At(last, last)};
+		for (int corner = 0; corner < 4; ++corner)
+		{
+			INFO("corner ", corner);
+			for (int c = 0; c < 3; ++c)
+				CHECK_LE(std::abs(corners[corner][c] - sample.Colours[corner][c]), 6);
+			CHECK_EQ(corners[corner][3], 255);
+		}
+	}
+}
+
+TEST_CASE("Damaged JPEG pictures do no harm")
+{
+	// They may be read wrongly, as JPEG has no checksum. AddressSanitizer sees whether anything out of bounds is
+	// touched.
+	for (const Tests::JpegSample& sample : Tests::JpegSamples)
+	{
+		const std::vector<std::byte> bytes = FromHex(sample.Hex);
+		for (size_t length = 0; length < bytes.size(); length += 7)
+			(void)DecodeJpeg(std::vector<std::byte>(bytes.begin(), bytes.begin() + ptrdiff_t(length)));
+		uint32_t seed = 1;
+		const auto random = [&seed] { return (seed = seed * 1664525 + 1013904223) >> 12; };
+		for (int i = 0; i < 300; ++i)
+		{
+			std::vector<std::byte> damaged = bytes;
+			for (int j = 0; j < 3; ++j)
+				damaged[3 + random() % (damaged.size() - 3)] = std::byte(random() & 0xff);
+			const auto image = DecodeJpeg(damaged);
+			if (image)
+				CHECK_LE(image->Width, 16384);
+			else
+				CHECK_FALSE(image.GetError().Message.empty());
+		}
+	}
+}
+
+TEST_CASE("A picture's kind is told by its content")
+{
+	CHECK(DecodeImage(EncodePng(Image(2, 3))).IsOk());
+	const auto neither = DecodeImage(Bytes("GIF89a, or anything else"));
+	REQUIRE_FALSE(neither.IsOk());
+	CHECK_EQ(neither.GetError().Message, "this is neither a PNG nor a JPEG picture");
+	CHECK_FALSE(DecodeImage({}).IsOk());
+	CHECK_FALSE(DecodeJpeg(EncodePng(Image(2, 3))).IsOk());
 }
 
 TEST_CASE("Comparing pictures counts what is off by more than the tolerance")

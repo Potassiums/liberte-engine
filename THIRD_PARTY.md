@@ -10,6 +10,7 @@ repository.
 | [GLFW](https://github.com/glfw/glfw) | 3.5.1 | `d9d6f0f1f967` | Zlib | yes | Window and input |
 | [glm](https://github.com/g-truc/glm) | 1.0.3 | `8d1fd52e5ab5` | MIT (or Happy Bunny) | yes (headers) | Math |
 | [EnTT](https://github.com/skypjack/entt) | 4.0.0 | `85c6bba01404` | MIT | yes (headers) | Storage of entities and components |
+| [stb_image](https://github.com/nothings/stb) | 2.34 | `21866938dc82` | public domain or MIT | yes | Reading JPEG |
 | [doctest](https://github.com/doctest/doctest) | 2.5.3 | `2d0a9359a60c` | MIT | no | Tests |
 | [DirectXShaderCompiler](https://github.com/microsoft/DirectXShaderCompiler) | 1.10.2611 | `dxc_2026_11_26.zip`, `linux_dxc_2026_11_25.x86_x64.tar.gz` | University of Illinois (LLVM), parts MIT, `dxil.dll` under Microsoft's terms | no | HLSL to SPIR-V while building |
 

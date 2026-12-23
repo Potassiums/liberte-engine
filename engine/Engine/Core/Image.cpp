@@ -74,6 +74,22 @@ bool Unfilter(std::vector<std::byte>& rows, size_t rowBytes, size_t height, size
 	return true;
 }
 
+bool IsPng(std::span<const std::byte> bytes)
+{
+	return bytes.size() >= Signature.size() && std::memcmp(bytes.data(), Signature.data(), Signature.size()) == 0;
+}
+
+Result<Image> Load(const std::filesystem::path& path, Result<Image> (*decode)(std::span<const std::byte>))
+{
+	Result<std::vector<std::byte>> bytes = ReadFile(path);
+	if (!bytes)
+		return bytes.GetError();
+	Result<Image> image = decode(*bytes);
+	if (!image)
+		return Error{image.GetError().Message, PathToUtf8(path)};
+	return image;
+}
+
 } // namespace
 
 std::vector<std::byte> EncodePng(const Image& image)
@@ -106,7 +122,7 @@ std::vector<std::byte> EncodePng(const Image& image)
 
 Result<Image> DecodePng(std::span<const std::byte> bytes)
 {
-	if (bytes.size() < 8 || std::memcmp(bytes.data(), Signature.data(), 8) != 0)
+	if (!IsPng(bytes))
 		return Error{"this is not a PNG picture"};
 
 	uint32_t width = 0, height = 0, depth = 0, kind = 0;
@@ -218,15 +234,23 @@ Result<void> SavePng(const std::filesystem::path& path, const Image& image)
 	return WriteFile(path, EncodePng(image));
 }
 
+Result<Image> DecodeImage(std::span<const std::byte> bytes)
+{
+	if (IsJpeg(bytes))
+		return DecodeJpeg(bytes);
+	if (IsPng(bytes))
+		return DecodePng(bytes);
+	return Error{"this is neither a PNG nor a JPEG picture"};
+}
+
 Result<Image> LoadPng(const std::filesystem::path& path)
 {
-	Result<std::vector<std::byte>> bytes = ReadFile(path);
-	if (!bytes)
-		return bytes.GetError();
-	Result<Image> image = DecodePng(*bytes);
-	if (!image)
-		return Error{image.GetError().Message, PathToUtf8(path)};
-	return image;
+	return Load(path, DecodePng);
+}
+
+Result<Image> LoadPicture(const std::filesystem::path& path)
+{
+	return Load(path, DecodeImage);
 }
 
 ImageDifference Compare(const Image& a, const Image& b, int tolerance)
