@@ -50,6 +50,21 @@ struct Fixture
 
 TEST_SUITE_BEGIN("Input");
 
+TEST_CASE("Every control has the name it is bound by")
+{
+	const Type& type = TypeOf<InputControl>();
+	const Result<void> good = CheckType(type);
+	CHECK_MESSAGE(good.IsOk(), good.GetError().Message);
+	CHECK_EQ(type.Values.size(), s_InputControlCount);
+	for (const char* key : {"A", "W", "X", "Y", "Z", "Space", "GamepadLeftX", "WheelY"})
+	{
+		const Result<InputControl> control = FromJson<InputControl>(key, "Control");
+		REQUIRE_MESSAGE(control.IsOk(), control.GetError().Message);
+		CHECK_EQ(ToJson(*control), Json(key));
+	}
+	CHECK_EQ(static_cast<int>(InputControl::X) - static_cast<int>(InputControl::A), 'X' - 'A');
+}
+
 TEST_CASE_FIXTURE(Fixture, "A key that is held is pressed once")
 {
 	Reader.Step();

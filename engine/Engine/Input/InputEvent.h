@@ -9,30 +9,30 @@ namespace Engine
 {
 
 // Keys are named by their place on a US keyboard, whatever is printed on them, so that WASD is a cross everywhere.
-// The names are the ones in input maps.
+// The names are the ones in input maps. The lists' parameter is a small x, because X is a key.
 // clang-format off
-#define ENGINE_INPUT_BUTTONS(X) \
-	X(A) X(B) X(C) X(D) X(E) X(F) X(G) X(H) X(I) X(J) X(K) X(L) X(M) \
-	X(N) X(O) X(P) X(Q) X(R) X(S) X(T) X(U) X(V) X(W) X(X) X(Y) X(Z) \
-	X(Digit0) X(Digit1) X(Digit2) X(Digit3) X(Digit4) X(Digit5) X(Digit6) X(Digit7) X(Digit8) X(Digit9) \
-	X(F1) X(F2) X(F3) X(F4) X(F5) X(F6) X(F7) X(F8) X(F9) X(F10) X(F11) X(F12) \
-	X(Escape) X(Enter) X(Tab) X(Space) X(Backspace) X(Insert) X(Delete) X(Home) X(End) X(PageUp) X(PageDown) \
-	X(Left) X(Right) X(Up) X(Down) \
-	X(CapsLock) X(ScrollLock) X(NumLock) X(PrintScreen) X(Pause) X(Menu) \
-	X(LeftShift) X(LeftControl) X(LeftAlt) X(LeftSuper) X(RightShift) X(RightControl) X(RightAlt) X(RightSuper) \
-	X(Apostrophe) X(Comma) X(Minus) X(Period) X(Slash) X(Semicolon) X(Equal) \
-	X(LeftBracket) X(Backslash) X(RightBracket) X(Backquote) X(IntlBackslash) \
-	X(Keypad0) X(Keypad1) X(Keypad2) X(Keypad3) X(Keypad4) X(Keypad5) X(Keypad6) X(Keypad7) X(Keypad8) X(Keypad9) \
-	X(KeypadDecimal) X(KeypadDivide) X(KeypadMultiply) X(KeypadSubtract) X(KeypadAdd) X(KeypadEnter) X(KeypadEqual) \
-	X(MouseLeft) X(MouseRight) X(MouseMiddle) X(MouseBack) X(MouseForward) \
-	X(GamepadSouth) X(GamepadEast) X(GamepadWest) X(GamepadNorth) X(GamepadLeftBumper) X(GamepadRightBumper) \
-	X(GamepadBack) X(GamepadStart) X(GamepadGuide) X(GamepadLeftStick) X(GamepadRightStick) \
-	X(GamepadUp) X(GamepadRight) X(GamepadDown) X(GamepadLeft)
+#define ENGINE_INPUT_BUTTONS(x) \
+	x(A) x(B) x(C) x(D) x(E) x(F) x(G) x(H) x(I) x(J) x(K) x(L) x(M) \
+	x(N) x(O) x(P) x(Q) x(R) x(S) x(T) x(U) x(V) x(W) x(X) x(Y) x(Z) \
+	x(Digit0) x(Digit1) x(Digit2) x(Digit3) x(Digit4) x(Digit5) x(Digit6) x(Digit7) x(Digit8) x(Digit9) \
+	x(F1) x(F2) x(F3) x(F4) x(F5) x(F6) x(F7) x(F8) x(F9) x(F10) x(F11) x(F12) \
+	x(Escape) x(Enter) x(Tab) x(Space) x(Backspace) x(Insert) x(Delete) x(Home) x(End) x(PageUp) x(PageDown) \
+	x(Left) x(Right) x(Up) x(Down) \
+	x(CapsLock) x(ScrollLock) x(NumLock) x(PrintScreen) x(Pause) x(Menu) \
+	x(LeftShift) x(LeftControl) x(LeftAlt) x(LeftSuper) x(RightShift) x(RightControl) x(RightAlt) x(RightSuper) \
+	x(Apostrophe) x(Comma) x(Minus) x(Period) x(Slash) x(Semicolon) x(Equal) \
+	x(LeftBracket) x(Backslash) x(RightBracket) x(Backquote) x(IntlBackslash) \
+	x(Keypad0) x(Keypad1) x(Keypad2) x(Keypad3) x(Keypad4) x(Keypad5) x(Keypad6) x(Keypad7) x(Keypad8) x(Keypad9) \
+	x(KeypadDecimal) x(KeypadDivide) x(KeypadMultiply) x(KeypadSubtract) x(KeypadAdd) x(KeypadEnter) x(KeypadEqual) \
+	x(MouseLeft) x(MouseRight) x(MouseMiddle) x(MouseBack) x(MouseForward) \
+	x(GamepadSouth) x(GamepadEast) x(GamepadWest) x(GamepadNorth) x(GamepadLeftBumper) x(GamepadRightBumper) \
+	x(GamepadBack) x(GamepadStart) x(GamepadGuide) x(GamepadLeftStick) x(GamepadRightStick) \
+	x(GamepadUp) x(GamepadRight) x(GamepadDown) x(GamepadLeft)
 // From -1 to 1, right and up being positive; triggers from 0 to 1.
-#define ENGINE_INPUT_AXES(X) \
-	X(GamepadLeftX) X(GamepadLeftY) X(GamepadRightX) X(GamepadRightY) X(GamepadLeftTrigger) X(GamepadRightTrigger)
+#define ENGINE_INPUT_AXES(x) \
+	x(GamepadLeftX) x(GamepadLeftY) x(GamepadRightX) x(GamepadRightY) x(GamepadLeftTrigger) x(GamepadRightTrigger)
 // How far something moved, not where it is: pixels to the right and upwards, notches of the wheel away from the user.
-#define ENGINE_INPUT_MOTIONS(X) X(MouseX) X(MouseY) X(WheelX) X(WheelY)
+#define ENGINE_INPUT_MOTIONS(x) x(MouseX) x(MouseY) x(WheelX) x(WheelY)
 // clang-format on
 
 enum class InputControl : uint8_t
