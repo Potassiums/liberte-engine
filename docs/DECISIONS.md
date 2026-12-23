@@ -16,8 +16,9 @@ by which one.
 - *"Finish each milestone before the next" against work that only waits for an answer.* A milestone that lacks nothing but an
   outside step (a repository, a payment) is called "done but for ..." in `STATUS.md`, and work goes on.
 
-**2. The name.** Not decided. It is written in one file, `cmake/Product.cmake`. The C++ namespace is `Engine` and stays so
-whatever the product is called, because renaming a namespace through all code and all plugins gains nothing.
+**2. The name** is Liberté Engine, chosen by the user on 22 December 2026, and `liberte-engine` wherever an accent would cause
+trouble. It is written in one file, `cmake/Product.cmake`. The C++ namespace is `Engine` and stays so whatever the product is
+called, because renaming a namespace through all code and all plugins gains nothing.
 
 ## Foundations
 
@@ -27,7 +28,7 @@ repository (200 MB of history). Cost: the first configure needs the network.
 
 **4. Own code instead of a library** for what the brief's 200-line rule covers: PNG and its compression
 (`Core/Deflate`, `Core/Image`), and JSON (milestone 1), where our own reader can also name line and column in every error.
-JPEG, which glTF files contain, is beyond that rule and not in the brief's table: open question in `STATUS.md`.
+JPEG, which glTF files contain, is beyond that rule: entry 22.
 
 **5. Vulkan is called directly only to open the device and to present** (`VulkanFunctions.h`, about 40 functions found at
 run time). Everything drawn goes through NVRHI. A machine without Vulkan gets a message instead of a program that won't

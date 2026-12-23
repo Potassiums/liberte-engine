@@ -6,6 +6,6 @@
 int main()
 {
 	Engine::SendFailuresToStderr();
-	std::printf("%s editor %s\n", Engine::ProductName, Engine::ProductVersion);
+	std::printf("%s editor %s\n", Engine::ProductFileName, Engine::ProductVersion);
 	return 0;
 }

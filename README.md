@@ -1,6 +1,6 @@
-# Engine
+# Liberté Engine
 
-A small 3D game engine with an editor, for Windows, Linux and macOS. The name is not decided yet.
+A small 3D game engine with an editor, for Windows, Linux and macOS.
 
 It is at its beginning: [docs/STATUS.md](docs/STATUS.md) says what works.
 
@@ -53,3 +53,5 @@ Put `release` in place of `debug` for the optimized build. The programs are in `
 - [docs/PLUGIN.md](docs/PLUGIN.md): how plugins work
 - [AGENTS.md](AGENTS.md): rules for working on the code
 - [THIRD_PARTY.md](THIRD_PARTY.md): libraries and their licences
+
+No licence has been chosen for this project yet, so all rights are reserved.

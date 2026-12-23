@@ -4,7 +4,8 @@
 namespace Engine
 {
 
-inline constexpr const char* ProductName = "@PRODUCT_NAME@";
+inline constexpr const char* ProductName = "@PRODUCT_NAME@"; // For people. UTF-8.
+inline constexpr const char* ProductFileName = "@PRODUCT_FILE_NAME@"; // For files, folders and command lines. ASCII.
 inline constexpr const char* ProductVersion = "@PRODUCT_VERSION@";
 
 } // namespace Engine

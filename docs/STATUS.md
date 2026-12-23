@@ -44,12 +44,11 @@ Measured in release: 50,000 entities are saved in 0.3 s and loaded in 0.6 s; one
 
 | Question | Until then |
 |---|---|
-| The engine's name | Called "Engine"; commits stay on this machine, because the repository needs the name |
 | The licence. Without one others may read the public code but not use it | None is given |
 
-Answered on 22 December 2026: the repository is public and Dioinecail is invited to it, nobody else. CI may run as long as it is
-free. ImGuizmo is left out (`DECISIONS.md`, 13), `stb_image` is in (22). The editor ships with the font Inter (SIL Open Font
-License), from milestone 4.
+Answered on 22 December 2026: the engine is called Liberté Engine. The repository is public and Dioinecail is invited to it,
+nobody else. CI may run as long as it is free. ImGuizmo is left out (`DECISIONS.md`, 13), `stb_image` is in (22). The editor
+ships with the font Inter (SIL Open Font License), from milestone 4.
 
 ## Known problems
 

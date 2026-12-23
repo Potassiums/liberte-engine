@@ -47,7 +47,8 @@ Fewer processes while other work runs: `cmake --build --preset windows-debug -- 
 - A component is registered once; serialization, inspector, Lua and automation follow from that.
 - What a user can get wrong returns `Result<T>` with a message that says what is wrong and what would be valid, with file and
   line where there are any. `assert` is for mistakes in this code only.
-- The product's name is written in `cmake/Product.cmake` and nowhere else.
+- The product's name is written in `cmake/Product.cmake` and nowhere else in the code. `ProductFileName`, without the accent, is
+  for files, folders and command lines.
 - Space is right-handed, +Y up, metres, forward -Z, column vectors, reversed depth (`Engine/Math/Math.h`).
 - Drawing goes through NVRHI. Only `GraphicsDevice` and `Swapchain` call Vulkan.
 - A new library goes into `cmake/Dependencies.cmake` with commit and checksum, and into `THIRD_PARTY.md`. One that the brief does
