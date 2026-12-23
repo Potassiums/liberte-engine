@@ -164,7 +164,7 @@ std::vector<std::byte> EncodeHdr(const HdrImage& image)
 		const float* rgb = &image.Pixels[i];
 		int exponent = 0;
 		const float most = std::max({rgb[0], rgb[1], rgb[2]});
-		std::frexp(most, &exponent);
+		static_cast<void>(std::frexp(most, &exponent));
 		// Three ones would be read as a run; no pixel this makes has them, since the largest number is at least 128.
 		for (int channel = 0; channel < 3; channel++)
 			out.push_back(std::byte(
