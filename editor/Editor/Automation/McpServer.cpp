@@ -23,13 +23,19 @@ constexpr const char* s_HandshakeVersions[] = {"2025-11-25", "2025-06-18", "2025
 constexpr int s_UnsupportedVersion = -32022;
 
 constexpr const char* s_Instructions =
-	"The editor of a 3D game engine. A project is a folder with settings and scenes. A scene is a tree of entities; "
+	"The editor of a 3D game engine. A project is a folder with settings, scenes and assets. A scene is a tree of "
+	"entities; "
 	"what an entity is comes from its components, and its Transform says where it is relative to its parent.\n"
 	"Begin with Editor_State. Project_Create or Project_Open opens a project. Component_Types says which components "
 	"there are and what is valid in them. Entity_Create, Component_Set and the other edits change the open scene, each "
 	"as "
 	"one step that Edit_Undo takes back. Entity_Find and Entity_Read show what is there. Scene_Save writes the scene: "
 	"nothing is saved by itself.\n"
+	"Asset_Import copies models and pictures into the project, Asset_List and Asset_Read tell what there is, "
+	"Asset_Create makes a material, and Model_Place puts a model into the scene. A MeshRenderer with one of the "
+	"engine's own shapes (Asset_List with Kind Mesh) needs no file at all. Render_Screenshot shows the scene: look at "
+	"it after every step that changes how it looks. A scene needs a DirectionalLight or another light, and a Sky for "
+	"what is not lit by it.\n"
 	"To try the game: Play_Start with Paused true, then Play_Press and Play_Step, which advances it by an exact number "
 	"of frames, Entity_Read for what has become of it, and Play_Stop, which leaves the scene as it was.\n"
 	"Lengths are in metres, +Y is up, forward is -Z, angles are in degrees. Entities are named by their ids, 16 "
@@ -68,6 +74,22 @@ Json MakeText(std::string_view text, bool isError)
 {
 	return Json::MakeObject(
 		{{"content", Json::MakeArray({Json::MakeObject({{"type", "text"}, {"text", text}})})}, {"isError", isError}});
+}
+
+// A picture among the answer is taken out of the text and given as one, so that the agent sees it.
+Json MakeContent(Json answer)
+{
+	const Json* picture = answer.IsObject() ? answer.Find("Picture") : nullptr;
+	const Json* data = picture ? picture->Find("Data") : nullptr;
+	const Json* mime = picture ? picture->Find("MimeType") : nullptr;
+	if (!data || !mime)
+		return MakeText(WriteJson(answer, JsonStyle::Compact), false);
+	Json image = Json::MakeObject({{"type", "image"}, {"data", *data}, {"mimeType", *mime}});
+	answer.Remove("Picture");
+	return Json::MakeObject(
+		{{"content", Json::MakeArray({std::move(image),
+						 Json::MakeObject({{"type", "text"}, {"text", WriteJson(answer, JsonStyle::Compact)}})})},
+			{"isError", false}});
 }
 
 Json SupportedVersions()
@@ -191,8 +213,7 @@ Json McpServer::CallTool(const Json& id, const Json& parameters)
 	const Result<Json> result = m_Ask(command->second, arguments ? *arguments : Json::MakeObject());
 	if (result && command->second == "Editor.Quit")
 		m_IsOver = true;
-	return MakeRpcAnswer(id, result ? MakeText(WriteJson(*result, JsonStyle::Compact), false)
-									: MakeText(result.GetError().Describe(), true));
+	return MakeRpcAnswer(id, result ? MakeContent(*result) : MakeText(result.GetError().Describe(), true));
 }
 
 void RunMcpServer(McpServer& server)

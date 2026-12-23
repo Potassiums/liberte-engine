@@ -1,6 +1,7 @@
 #pragma once
-// What was done to a scene or to the project's settings, as data: enough to take it back and to do it again. It holds
-// JSON and names, never a pointer or a function, so it outlives the plugin whose component was changed.
+// What was done to a scene, to the project's settings or to an asset, as data: enough to take it back and to do it
+// again. It holds JSON and names, never a pointer or a function, so it outlives the plugin whose component was changed.
+#include "Engine/Assets/AssetDatabase.h"
 #include "Engine/Game/Project.h"
 #include "Engine/World/World.h"
 
@@ -14,6 +15,7 @@ namespace Engine::Editor
 struct Document
 {
 	World& Scene;
+	AssetDatabase& Assets;
 	ProjectSettings* Project = nullptr; // Null: no project is open.
 };
 
@@ -65,7 +67,15 @@ struct ProjectChanged
 	Json Before, After; // The settings.
 };
 
-using Change = std::variant<EntityCreated, EntityDeleted, EntityRenamed, EntityMoved, ComponentChanged, ProjectChanged>;
+// What is in its file, or how it is imported. That is written to the disk at once, also when it is undone.
+struct AssetChanged
+{
+	AssetId Id;
+	Json Before, After;
+};
+
+using Change = std::variant<EntityCreated, EntityDeleted, EntityRenamed, EntityMoved, ComponentChanged, ProjectChanged,
+	AssetChanged>;
 
 // Changes in the order they were made. Dragging something for a minute changes the same component thousands of times:
 // only where it began and where it is now is remembered.
@@ -75,7 +85,7 @@ public:
 	void Add(Change change);
 	void Append(ChangeList later);
 	bool IsEmpty() const { return m_Changes.empty(); }
-	bool TouchesScene() const; // And not only the project.
+	bool TouchesScene() const; // And not only the project and its assets.
 	// Drops what ended as it began.
 	void RemoveUnchanged();
 	void Clear();

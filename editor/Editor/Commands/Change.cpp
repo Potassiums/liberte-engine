@@ -1,5 +1,6 @@
 #include "Editor/Commands/Change.h"
 
+#include "Engine/Core/Log.h"
 #include "Engine/Reflect/Value.h"
 
 #include <algorithm>
@@ -38,9 +39,31 @@ void SetProject(ProjectSettings* project, const Json& settings)
 	assert(good.IsOk());
 }
 
+void SetAsset(AssetDatabase& assets, AssetId id, const Json& from, const Json& to)
+{
+	const AssetEntry* entry = assets.Find(id);
+	const auto set = [&]() -> Result<void>
+	{
+		if (!entry || !assets.EditableTypeOf(id))
+			return Error{"it is not there any more"};
+		Result<AnyValue> values = assets.ReadValues(id);
+		if (!values)
+			return values.GetError();
+		if (ToJson(values->GetType(), values->Data()) != from)
+			return Error{"another program changed it since, so it is left as it is"};
+		if (const Result<void> good = FromJson(values->GetType(), values->Data(), to, "values"); !good)
+			return good;
+		return assets.WriteValues(id, *values);
+	};
+	if (const Result<void> good = set(); !good)
+		Log::Error("Assets", "The change to {} cannot be taken back or done again: {}",
+			entry ? entry->Path : id.ToText(), good.GetError().Describe());
+}
+
 struct Redoer
 {
 	World& Target;
+	AssetDatabase& Assets;
 	ProjectSettings* Project;
 	void operator()(const EntityCreated& change) const { Create(Target, change.Id, change.Name, change.Place); }
 	void operator()(const EntityDeleted& change) const { Target.Destroy(Find(Target, change.Id)); }
@@ -54,11 +77,13 @@ struct Redoer
 		SetComponent(Target, change.Id, change.Name, change.After);
 	}
 	void operator()(const ProjectChanged& change) const { SetProject(Project, change.After); }
+	void operator()(const AssetChanged& change) const { SetAsset(Assets, change.Id, change.Before, change.After); }
 };
 
 struct Undoer
 {
 	World& Target;
+	AssetDatabase& Assets;
 	ProjectSettings* Project;
 	void operator()(const EntityCreated& change) const { Target.Destroy(Find(Target, change.Id)); }
 	void operator()(const EntityDeleted& change) const { Create(Target, change.Id, change.Name, change.Place); }
@@ -72,6 +97,7 @@ struct Undoer
 		SetComponent(Target, change.Id, change.Name, change.Before);
 	}
 	void operator()(const ProjectChanged& change) const { SetProject(Project, change.Before); }
+	void operator()(const AssetChanged& change) const { SetAsset(Assets, change.Id, change.After, change.Before); }
 };
 
 } // namespace
@@ -97,6 +123,15 @@ void ChangeList::Add(Change change)
 			return;
 		}
 	}
+	else if (auto* asset = std::get_if<AssetChanged>(&change))
+	{
+		auto* last = m_Changes.empty() ? nullptr : std::get_if<AssetChanged>(&m_Changes.back());
+		if (last && last->Id == asset->Id)
+		{
+			last->After = std::move(asset->After);
+			return;
+		}
+	}
 	else if (std::holds_alternative<EntityCreated>(change) || std::holds_alternative<EntityDeleted>(change))
 	{
 		const auto* created = std::get_if<EntityCreated>(&change);
@@ -114,8 +149,8 @@ void ChangeList::Append(ChangeList later)
 
 bool ChangeList::TouchesScene() const
 {
-	return std::ranges::any_of(
-		m_Changes, [](const Change& change) { return !std::holds_alternative<ProjectChanged>(change); });
+	return std::ranges::any_of(m_Changes, [](const Change& change)
+		{ return !std::holds_alternative<ProjectChanged>(change) && !std::holds_alternative<AssetChanged>(change); });
 }
 
 void ChangeList::RemoveUnchanged()
@@ -131,6 +166,8 @@ void ChangeList::RemoveUnchanged()
 				return moved->Before == moved->After;
 			if (const auto* project = std::get_if<ProjectChanged>(&change))
 				return project->Before == project->After;
+			if (const auto* asset = std::get_if<AssetChanged>(&change))
+				return asset->Before == asset->After;
 			return false;
 		});
 	m_LatestOfComponent.clear();
@@ -150,13 +187,13 @@ void ChangeList::Clear()
 void ChangeList::Undo(const Document& document) const
 {
 	for (auto change = m_Changes.rbegin(); change != m_Changes.rend(); ++change)
-		std::visit(Undoer{document.Scene, document.Project}, *change);
+		std::visit(Undoer{document.Scene, document.Assets, document.Project}, *change);
 }
 
 void ChangeList::Redo(const Document& document) const
 {
 	for (const Change& change : m_Changes)
-		std::visit(Redoer{document.Scene, document.Project}, change);
+		std::visit(Redoer{document.Scene, document.Assets, document.Project}, change);
 }
 
 } // namespace Engine::Editor

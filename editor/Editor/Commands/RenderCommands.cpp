@@ -1,0 +1,131 @@
+#include "Editor/Commands/RenderCommands.h"
+
+#include "Editor/Commands/Answers.h"
+#include "Editor/Session.h"
+#include "Engine/Core/Base64.h"
+#include "Engine/Core/File.h"
+
+#include <format>
+
+namespace Engine::Editor
+{
+
+namespace
+{
+
+struct ScreenshotArguments
+{
+	EntityId Camera;
+	vec3 From{0.0f};
+	vec3 At{0.0f};
+	float FieldOfView = 60;
+	int Width = 1280;
+	int Height = 720;
+	RenderShow Show = RenderShow::Picture;
+	std::string Path;
+	bool Overwrite = false;
+};
+void Describe(StructBuilder<ScreenshotArguments>& type)
+{
+	type.Name("ScreenshotArguments");
+	type.Field("Camera", &ScreenshotArguments::Camera,
+		{.Note = "An entity with a Camera. Null: the one with the highest priority or, if there is none, a view of "
+				 "the whole scene"});
+	type.Field("From", &ScreenshotArguments::From,
+		{.Note = "Together with At, in place of a camera: from where", .Unit = "m"});
+	type.Field("At", &ScreenshotArguments::At, {.Note = "What is in the middle of the picture then", .Unit = "m"});
+	type.Field("FieldOfView", &ScreenshotArguments::FieldOfView,
+		{.Note = "With From and At: from the lower to the upper edge", .Unit = "degrees", .Min = 1, .Max = 170});
+	type.Field("Width", &ScreenshotArguments::Width, {.Unit = "pixels", .Min = 1, .Max = 8192});
+	type.Field("Height", &ScreenshotArguments::Height, {.Unit = "pixels", .Min = 1, .Max = 8192});
+	type.Field("Show", &ScreenshotArguments::Show,
+		{.Note = "Occlusion: only how much of the sky each place sees. Normals: only which way surfaces face"});
+	type.Field("Path", &ScreenshotArguments::Path,
+		{.Note = "Writes the picture to this file, ending in .png, instead of returning it. In a folder of the project "
+				 "whose name begins with a dot, as in .Pictures/Hall.png, it does not become an asset"});
+	type.Field("Overwrite", &ScreenshotArguments::Overwrite, {.Note = "True: a file at Path may be replaced"});
+}
+
+Result<RenderCamera> ChooseCamera(
+	const World& world, const ScreenshotArguments& arguments, SceneRenderer& renderer, const RenderScene& scene)
+{
+	if (arguments.From != arguments.At)
+	{
+		if (arguments.Camera)
+			return Error{"either a Camera can be given or From and At, not both"};
+		RenderCamera camera;
+		camera.Position = arguments.From;
+		camera.Rotation = LookRotation(arguments.At - arguments.From);
+		camera.Lens.FieldOfView = arguments.FieldOfView;
+		return camera;
+	}
+	if (!arguments.Camera)
+	{
+		const Entity found = FindCamera(world);
+		return found != Entity::None ? CameraOf(world, found)
+									 : CameraAround(renderer.BoundsOf(scene),
+										   static_cast<float>(arguments.Width) / static_cast<float>(arguments.Height));
+	}
+	const Entity entity = world.Find(arguments.Camera);
+	if (entity == Entity::None)
+		return Error{std::format("there is no entity with the id {}", arguments.Camera.ToText())};
+	if (!world.Has<Camera>(entity))
+		return Error{std::format("\"{}\" has no Camera", world.NameOf(entity))};
+	return CameraOf(world, entity);
+}
+
+Result<Json> TakeScreenshot(Session& session, const ScreenshotArguments& arguments)
+{
+	std::filesystem::path path;
+	if (!arguments.Path.empty())
+	{
+		Result<std::filesystem::path> found = session.FindFile(arguments.Path);
+		if (!found)
+			return found.GetError();
+		path = found.Take();
+		if (path.extension() != ".png")
+			return Error{"the name of the picture's file has to end in .png", arguments.Path};
+		std::error_code code;
+		if (!arguments.Overwrite && std::filesystem::exists(path, code))
+			return Error{"is there already. Overwrite: true replaces it", session.NameFile(path)};
+	}
+	const Result<SceneRenderer*> renderer = session.Renderer();
+	if (!renderer)
+		return renderer.GetError();
+	const RenderScene scene = GatherScene(session.Shown());
+	const Result<RenderCamera> camera = ChooseCamera(session.Shown(), arguments, **renderer, scene);
+	if (!camera)
+		return camera.GetError();
+	const Result<Image> image =
+		(*renderer)->Picture(scene, *camera, uvec2(arguments.Width, arguments.Height), arguments.Show);
+	if (!image)
+		return image.GetError();
+
+	const RenderStatistics& statistics = (*renderer)->Statistics();
+	Json out = Json::MakeObject({{"Width", arguments.Width}, {"Height", arguments.Height},
+		{"From", ToJson(camera->Position)}, {"Degrees", ToJson(ToEulerDegrees(camera->Rotation))},
+		{"MeshParts", statistics.Parts}, {"DrawCalls", statistics.DrawCalls}, {"Triangles", statistics.Triangles},
+		{"Lamps", statistics.Lamps}, {"LampsWithoutTheirShadow", statistics.LampsWithoutTheirShadow}});
+	const std::vector<std::byte> png = EncodePng(*image);
+	if (path.empty())
+		out.Set("Picture", Json::MakeObject({{"MimeType", "image/png"}, {"Data", EncodeBase64(png)}}));
+	else if (const Result<void> good = WriteFile(path, png); !good)
+		return good.GetError();
+	else
+		out.Set("Path", session.NameFile(path));
+	return out;
+}
+
+} // namespace
+
+void AddRenderCommands(CommandRegistry& commands, Session& session)
+{
+	commands.AddAction<ScreenshotArguments>(
+		{"Render.Screenshot", "Screenshot",
+			"Draws the scene, or the game while it is played, as one of its cameras sees it or from any place. Returns "
+			"the picture, or writes it to a file. MeshParts is how many things are in the picture. A thing whose mesh, "
+			"material or texture is missing is checkered in magenta; Log.Read says why."},
+		[&](const ScreenshotArguments& arguments) { return TakeScreenshot(session, arguments); });
+}
+
+} // namespace Engine::Editor

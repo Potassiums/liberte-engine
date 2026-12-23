@@ -4,6 +4,7 @@
 #include "Editor/Commands/CommandRegistry.h"
 #include "Editor/Commands/History.h"
 #include "Engine/Game/Simulation.h"
+#include "Engine/Render/SceneRenderer.h"
 
 #include <filesystem>
 
@@ -26,6 +27,10 @@ public:
 	const ProjectSettings* Project() const { return m_Project ? &*m_Project : nullptr; } // Null: none is open.
 	const std::filesystem::path& ProjectFolder() const { return m_ProjectFolder; }
 	bool IsProjectModified() const;
+
+	// The project's and, without one, those the engine brings.
+	const AssetDatabase& Assets() const { return m_Assets; }
+	AssetDatabase& Assets() { return m_Assets; }
 
 	const World& Scene() const { return *m_World; }
 	const std::filesystem::path& ScenePath() const { return m_ScenePath; } // Empty: never saved.
@@ -50,6 +55,10 @@ public:
 	const World& Shown() const { return m_Game ? m_Game->Content() : *m_World; }
 	// To be called again and again with the time that has passed; the game runs on unless it is paused.
 	void Advance(double seconds);
+
+	// Draws the scene and the game. The graphics card is only opened when this is called for the first time, so that
+	// everything else works on a computer without one.
+	Result<SceneRenderer*> Renderer();
 
 	bool WantsToQuit() const { return m_WantsToQuit; }
 
@@ -85,7 +94,7 @@ public:
 
 private:
 	void Reset(std::unique_ptr<World> world);
-	Document Edited() { return {*m_World, m_Project ? &*m_Project : nullptr}; }
+	Document Edited() { return {*m_World, m_Assets, m_Project ? &*m_Project : nullptr}; }
 	Result<void> CheckNoGroupIsOpen(std::string_view before) const;
 	Result<void> CheckNotPlaying(std::string_view before) const;
 	Result<void> CheckPlaying() const;
@@ -97,6 +106,7 @@ private:
 	std::optional<ProjectSettings> m_Project;
 	std::filesystem::path m_ProjectFolder;
 	Json m_SavedProject; // The settings as they are in the file.
+	AssetDatabase m_Assets;
 
 	std::unique_ptr<World> m_World;
 	std::filesystem::path m_ScenePath;
@@ -110,6 +120,9 @@ private:
 	std::unique_ptr<Simulation> m_Game;
 	bool m_IsPaused = false;
 	bool m_WantsToQuit = false;
+
+	std::unique_ptr<GraphicsDevice> m_Card;
+	std::unique_ptr<SceneRenderer> m_Renderer;
 };
 
 } // namespace Engine::Editor

@@ -1,5 +1,6 @@
 #include "Editor/Commands/EditContext.h"
 
+#include "Engine/Assets/Material.h"
 #include "Engine/Core/Text.h"
 #include "Engine/Reflect/Value.h"
 
@@ -126,6 +127,8 @@ Result<void> EditContext::AddComponent(Entity entity, const std::string& name, c
 	AnyValue value(type->Description);
 	if (const Result<void> good = FromJson(type->Description, value.Data(), fields, name); !good)
 		return good;
+	if (const Result<void> good = CheckReferences(type->Description, nullptr, value.Data(), name); !good)
+		return good;
 	type->Description.MoveAssign(m_World.Add(entity, *type), value.Data());
 	Record(entity, name, {});
 	return {};
@@ -161,6 +164,8 @@ Result<void> EditContext::SetFields(Entity entity, const std::string& component,
 		return good;
 	if (AreEqual(description, target, changed.Data()))
 		return {};
+	if (const Result<void> good = CheckReferences(description, target, changed.Data(), component); !good)
+		return good;
 	std::optional<ComponentData> before = m_World.Read(entity, component);
 	description.MoveAssign(target, changed.Data());
 	Record(entity, component, std::move(before));
@@ -230,9 +235,61 @@ Result<void> EditContext::SetProject(const Json& values)
 	return {};
 }
 
+Result<void> EditContext::CheckReferences(
+	const Type& type, const void* before, const void* after, const std::string& name) const
+{
+	std::unordered_set<AssetId> known;
+	if (before)
+		static_cast<void>(CheckAssets(
+			type, before,
+			[&](AssetId id, const std::string&) -> Result<void>
+			{
+				known.insert(id);
+				return {};
+			},
+			name));
+	return CheckAssets(
+		type, after,
+		[&](AssetId id, const std::string& kind) -> Result<void>
+		{
+			const Result<const AssetEntry*> found = m_Assets.Expect(id, kind);
+			return found || known.contains(id) ? Result<void>() : found.GetError();
+		},
+		name);
+}
+
+Result<void> EditContext::SetAsset(AssetId id, const Json& values)
+{
+	const AssetEntry* entry = m_Assets.Find(id);
+	if (!entry)
+		return Error{std::format("there is no asset {}. Asset.List lists those there are", id.ToText())};
+	const Type* type = m_Assets.EditableTypeOf(id);
+	if (!type && entry->Kind == Material::s_AssetKind)
+		return Error{std::format(
+			"the material '{}' {}. Asset.Create makes one that can be changed, also as a copy of it", entry->Name,
+			entry->Whole ? "is a part of " + entry->Path + " and changes with that file only"
+						 : "belongs to the engine")};
+	if (!type)
+		return Error{std::format("nothing can be set of a {} like '{}'", entry->Kind, entry->Name)};
+	const Result<AnyValue> before = m_Assets.ReadValues(id);
+	if (!before)
+		return before.GetError();
+	AnyValue after(*type, before->Data());
+	if (const Result<void> good = Engine::SetFields(*type, after.Data(), values, entry->Kind); !good)
+		return good;
+	if (AreEqual(*type, before->Data(), after.Data()))
+		return {};
+	if (const Result<void> good = CheckReferences(*type, before->Data(), after.Data(), entry->Kind); !good)
+		return good;
+	if (const Result<void> good = m_Assets.WriteValues(id, after); !good)
+		return good;
+	m_Changes.Add(AssetChanged{id, ToJson(*type, before->Data()), ToJson(*type, after.Data())});
+	return {};
+}
+
 void EditContext::Rollback()
 {
-	TakeChanges().Undo({m_World, m_Project});
+	TakeChanges().Undo({m_World, m_Assets, m_Project});
 }
 
 } // namespace Engine::Editor

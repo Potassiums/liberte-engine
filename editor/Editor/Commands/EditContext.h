@@ -1,6 +1,7 @@
 #pragma once
-// The only way to change a scene or the project's settings in the editor. Every command that edits gets one; whatever
-// it does through it becomes one step of the history, and is taken back as a whole when the command fails.
+// The only way to change a scene, the project's settings or what is in an asset in the editor. Every command that edits
+// gets one; whatever it does through it becomes one step of the history, and is taken back as a whole when the command
+// fails.
 #include "Editor/Commands/Change.h"
 
 namespace Engine::Editor
@@ -14,10 +15,12 @@ class EditContext
 public:
 	explicit EditContext(const Document& document)
 		: m_World(document.Scene),
+		  m_Assets(document.Assets),
 		  m_Project(document.Project)
 	{
 	}
 	const World& Scene() const { return m_World; }
+	AssetDatabase& Assets() const { return m_Assets; } // To read. What is in them is changed by SetAsset.
 
 	// The entity with this id, or an error that says it does not exist.
 	Result<Entity> Find(EntityId id) const;
@@ -53,6 +56,8 @@ public:
 
 	// `values` as for SetFields.
 	Result<void> SetProject(const Json& values);
+	// Of what is in its file or of its import settings: see AssetDatabase::EditableTypeOf. `values` as for SetFields.
+	Result<void> SetAsset(AssetId asset, const Json& values);
 
 	void Rollback();
 	ChangeList TakeChanges() { return std::exchange(m_Changes, {}); }
@@ -62,7 +67,13 @@ private:
 	void Record(Entity entity, const std::string& component, std::optional<ComponentData> before);
 	Error NoSuchComponent(Entity entity, const std::string& component) const;
 
+	// Whether all assets it names are there. What `before` named already may be missing: that is no reason to refuse
+	// another change.
+	Result<void> CheckReferences(
+		const Type& type, const void* before, const void* after, const std::string& name) const;
+
 	World& m_World;
+	AssetDatabase& m_Assets;
 	ProjectSettings* m_Project;
 	ChangeList m_Changes;
 };

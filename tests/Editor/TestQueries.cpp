@@ -1,4 +1,5 @@
 #include "Editor/SessionFixture.h"
+#include "Engine/Assets/BuiltIn.h"
 #include "Engine/Core/File.h"
 
 using namespace Engine;
@@ -126,10 +127,12 @@ TEST_CASE_FIXTURE(QueryFixture, "A query changes nothing")
 		if (command->Kind == CommandKind::Query)
 		{
 			INFO(command->Id);
-			const bool needsEntity = command->Id == "Entity.Read";
+			const bool needsEntity = command->Id == "Entity.Read", needsAsset = command->Id == "Asset.Read";
 			const bool needsProject = command->Id == "Project.Read";
 			const Result<Json> result = Editor->Run(
-				command->Id, needsEntity ? *ReadJson(With(R"({"Entities": [$1]})", {entity})) : Json::MakeObject());
+				command->Id, needsEntity  ? *ReadJson(With(R"({"Entities": [$1]})", {entity}))
+							 : needsAsset ? *ReadJson(With(R"({"Assets": [$1]})", {BuiltInMesh("Cube").ToText()}))
+										  : Json::MakeObject());
 			CHECK_EQ(result.IsOk(), !needsProject);
 			count++;
 		}

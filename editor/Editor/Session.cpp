@@ -1,16 +1,20 @@
 #include "Editor/Session.h"
 
+#include "Editor/Commands/AssetCommands.h"
 #include "Editor/Commands/EditorCommands.h"
 #include "Editor/Commands/EntityCommands.h"
 #include "Editor/Commands/EntityQueries.h"
 #include "Editor/Commands/PlayCommands.h"
 #include "Editor/Commands/ProjectCommands.h"
+#include "Editor/Commands/RenderCommands.h"
 #include "Editor/Commands/SessionCommands.h"
 #include "Engine/Core/File.h"
 #include "Engine/Core/Log.h"
+#include "Engine/Reflect/Value.h"
 #include "Engine/World/Scene.h"
 
 #include <format>
+#include <unordered_set>
 
 namespace Engine::Editor
 {
@@ -23,7 +27,9 @@ Session::Session(const ComponentRegistry& components, std::vector<System> system
 	AddEntityQueries(m_Commands, *this);
 	AddSessionCommands(m_Commands, *this);
 	AddProjectCommands(m_Commands, *this);
+	AddAssetCommands(m_Commands, *this);
 	AddPlayCommands(m_Commands, *this);
+	AddRenderCommands(m_Commands, *this);
 	AddEditorCommands(m_Commands, *this);
 	Reset(std::make_unique<World>(m_Components));
 }
@@ -142,17 +148,24 @@ Result<std::vector<Error>> Session::OpenProject(const std::filesystem::path& pat
 	m_ProjectFolder = folder;
 	m_SavedProject = ToJson(*m_Project);
 	Reset(std::make_unique<World>(m_Components));
+	std::vector<Error> all = m_Assets.Open(folder);
+	for (const Error& problem : all)
+		Log::Warning("Assets", "{}", problem.Describe());
 	Log::Info("Project", "Opened {} ({})", m_Project->Name, PathToUtf8(folder));
 	if (m_Project->StartScene.empty())
-		return std::vector<Error>();
+		return all;
 
 	// A start scene that cannot be opened is no reason to keep somebody out of the project.
 	const Result<std::filesystem::path> scene = FindFile(m_Project->StartScene);
 	Result<std::vector<Error>> problems = scene ? OpenScene(*scene) : Result<std::vector<Error>>(scene.GetError());
 	if (problems)
-		return problems;
-	Log::Error("Project", "The start scene cannot be opened. {}", problems.GetError().Describe());
-	return std::vector<Error>{problems.GetError()};
+		all.insert(all.end(), problems->begin(), problems->end());
+	else
+	{
+		Log::Error("Project", "The start scene cannot be opened. {}", problems.GetError().Describe());
+		all.push_back(problems.GetError());
+	}
+	return all;
 }
 
 Result<void> Session::SaveProject()
@@ -194,6 +207,28 @@ Result<void> Session::NewScene()
 	return {};
 }
 
+// What the scene uses but is not there, each once.
+static void FindMissingAssets(
+	const World& world, const AssetDatabase& assets, const std::string& file, std::vector<Error>& problems)
+{
+	std::unordered_set<AssetId> told;
+	for (const Entity entity : world.InOrder())
+		for (const ComponentType* type : world.Registry().All())
+			if (const void* component = world.TryGet(entity, *type))
+				static_cast<void>(CheckAssets(
+					type->Description, component,
+					[&](AssetId id, const std::string& kind) -> Result<void>
+					{
+						if (const Result<const AssetEntry*> found = assets.Expect(id, kind);
+							!found && told.insert(id).second)
+							problems.push_back({std::format("\"{}\" and maybe others: {}: {}", world.NameOf(entity),
+													type->Name, found.GetError().Message),
+								file});
+						return {};
+					},
+					type->Name));
+}
+
 Result<std::vector<Error>> Session::OpenScene(const std::filesystem::path& path)
 {
 	if (const Result<void> good = CheckNotPlaying("opening a scene"); !good)
@@ -203,6 +238,7 @@ Result<std::vector<Error>> Session::OpenScene(const std::filesystem::path& path)
 		return scene.GetError();
 	Reset(std::move(scene->Content));
 	m_ScenePath = path;
+	FindMissingAssets(*m_World, m_Assets, PathToUtf8(path), scene->Problems);
 	for (const Error& problem : scene->Problems)
 		Log::Warning("Scene", "{}", problem.Describe());
 	Log::Info("Scene", "Opened {} ({} entities)", PathToUtf8(path), m_World->Count());
@@ -344,6 +380,27 @@ void Session::Advance(double seconds)
 {
 	if (m_Game && !m_IsPaused)
 		m_Game->Advance(seconds);
+}
+
+Result<SceneRenderer*> Session::Renderer()
+{
+	if (m_Renderer)
+		return m_Renderer.get();
+#ifdef NDEBUG
+	constexpr bool isChecked = false;
+#else
+	constexpr bool isChecked = true;
+#endif
+	Result<std::unique_ptr<GraphicsDevice>> card =
+		GraphicsDevice::Create({.Adapter = "", .Validation = isChecked, .SurfaceExtensions = {}});
+	if (!card)
+		return card.GetError();
+	Result<std::unique_ptr<SceneRenderer>> renderer = SceneRenderer::Create(**card, m_Assets);
+	if (!renderer)
+		return renderer.GetError();
+	m_Card = card.Take();
+	m_Renderer = renderer.Take();
+	return m_Renderer.get();
 }
 
 Result<void> Session::CheckNotPlaying(std::string_view before) const
