@@ -24,4 +24,21 @@ using glm::vec4;
 // To clip space with reversed depth and no far plane. verticalFov: radians.
 mat4 PerspectiveReversed(float verticalFov, float aspect, float nearPlane);
 
+// Degrees around X (pitch), Y (yaw) and Z (roll), turning around Z first, then X, then Y: how people think of a camera.
+quat FromEulerDegrees(vec3 degrees);
+// One of the many ways to write it: pitch from -90 to 90, the others from -180 to 180. Looking straight up or down
+// roll is 0.
+vec3 ToEulerDegrees(quat rotation);
+
+struct Placement
+{
+	vec3 Position{0.0f};
+	quat Rotation{1.0f, 0.0f, 0.0f, 0.0f};
+	vec3 Scale{1.0f};
+};
+mat4 ToMatrix(const Placement& placement); // Scales first, then turns, then moves.
+// Shear is lost: a turned thing in a parent that is stretched one way has no exact placement of its own. A mirrored
+// matrix gets a negative scale along X.
+Placement FromMatrix(const mat4& matrix);
+
 } // namespace Engine

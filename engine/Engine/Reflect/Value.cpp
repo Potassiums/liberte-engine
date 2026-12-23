@@ -1,0 +1,503 @@
+#include "Engine/Reflect/Value.h"
+
+#include "Engine/Core/Text.h"
+
+#include <charconv>
+#include <cmath>
+#include <cstring>
+#include <format>
+
+namespace Engine
+{
+
+namespace
+{
+
+int64_t LoadInteger(const Type& type, const void* value)
+{
+	const auto load = [&]<class T>(T number)
+	{
+		std::memcpy(&number, value, sizeof(T));
+		return static_cast<int64_t>(number);
+	};
+	switch (type.Size)
+	{
+	case 1:
+		return type.IsSigned ? load(int8_t{}) : load(uint8_t{});
+	case 2:
+		return type.IsSigned ? load(int16_t{}) : load(uint16_t{});
+	case 4:
+		return type.IsSigned ? load(int32_t{}) : load(uint32_t{});
+	default:
+		return load(int64_t{});
+	}
+}
+
+void StoreInteger(const Type& type, void* value, int64_t number)
+{
+	// Little-endian, as every system this runs on is: the low bytes come first.
+	std::memcpy(value, &number, type.Size);
+}
+
+// What the C++ type can hold. A uint64_t is limited to what JSON's reader takes.
+std::pair<int64_t, int64_t> IntegerRange(const Type& type)
+{
+	const int bits = static_cast<int>(type.Size) * 8;
+	if (bits == 64)
+		return {type.IsSigned ? std::numeric_limits<int64_t>::min() : 0, std::numeric_limits<int64_t>::max()};
+	return type.IsSigned ? std::pair(-(int64_t{1} << (bits - 1)), (int64_t{1} << (bits - 1)) - 1)
+						 : std::pair(int64_t{0}, (int64_t{1} << bits) - 1);
+}
+
+std::string DescribeRange(const Type& type, const Field* field)
+{
+	double low = field ? field->Min : -std::numeric_limits<double>::infinity();
+	double high = field ? field->Max : std::numeric_limits<double>::infinity();
+	if (type.Kind == TypeKind::Integer)
+	{
+		if (!type.IsSigned)
+			low = std::max(low, 0.0);
+		if (type.Size < 4)
+		{
+			low = std::max(low, static_cast<double>(IntegerRange(type).first));
+			high = std::min(high, static_cast<double>(IntegerRange(type).second));
+		}
+	}
+	const auto text = [](double number) { return WriteJson(Json(number), JsonStyle::Compact); };
+	if (std::isfinite(low) && std::isfinite(high))
+		return std::format(" from {} to {}", text(low), text(high));
+	if (std::isfinite(low))
+		return std::format(" of at least {}", text(low));
+	if (std::isfinite(high))
+		return std::format(" of at most {}", text(high));
+	return {};
+}
+
+std::vector<std::string> NamesOf(const std::vector<Field>& fields)
+{
+	std::vector<std::string> names;
+	for (const Field& field : fields)
+		names.push_back(field.Name);
+	return names;
+}
+
+std::vector<std::string> NamesOf(const std::vector<EnumValue>& values)
+{
+	std::vector<std::string> names;
+	for (const EnumValue& value : values)
+		names.push_back(value.Name);
+	return names;
+}
+
+Error WrongValue(const Type& type, const Json& json, const std::string& name, const Field* field)
+{
+	return json.ErrorHere(
+		std::format("{} has to be {}, not {}", name, DescribeValid(type, field), json.DescribeValue()));
+}
+
+bool IsInside(double number, const Field* field)
+{
+	return !field || (number >= field->Min && number <= field->Max);
+}
+
+Result<void> ReadFloats(
+	const Type& type, float* out, int count, const Json& json, const std::string& name, const Field* field)
+{
+	if (!json.IsArray() || json.AsArray().size() != static_cast<size_t>(count))
+		return WrongValue(type, json, name, field);
+	float numbers[4] = {};
+	for (int i = 0; i < count; i++)
+	{
+		const Json& element = json.AsArray()[i];
+		if (!element.IsNumber() || !std::isfinite(static_cast<float>(element.AsReal())) ||
+			!IsInside(element.AsReal(), field))
+			return element.ErrorHere(std::format("{} has to be {}, but its number {} is {}", name,
+				DescribeValid(type, field), i + 1, element.DescribeValue()));
+		numbers[i] = static_cast<float>(element.AsReal());
+	}
+	std::copy_n(numbers, count, out);
+	return {};
+}
+
+Result<void> ReadRotation(const Type& type, quat& out, const Json& json, const std::string& name)
+{
+	if (json.IsArray() && json.AsArray().size() == 3)
+	{
+		vec3 degrees;
+		if (const Result<void> good = ReadFloats(type, &degrees.x, 3, json, name, nullptr); !good)
+			return good;
+		out = FromEulerDegrees(degrees);
+		return {};
+	}
+	vec4 q;
+	if (const Result<void> good = ReadFloats(type, &q.x, 4, json, name, nullptr); !good)
+		return good;
+	const float length = glm::length(q);
+	if (length < 1e-6f)
+		return json.ErrorHere(
+			std::format("{} is no rotation: all four numbers are 0. No rotation is [0, 0, 0, 1]", name));
+	// One that is as good as normalized stays as it is, so that saving what was loaded gives the same file.
+	if (std::abs(length - 1.0f) > 1e-5f)
+		q /= length;
+	out = quat(q.w, q.x, q.y, q.z);
+	return {};
+}
+
+Result<void> ReadStruct(const Type& type, void* value, const Json& json, const std::string& name)
+{
+	if (!json.IsObject())
+		return WrongValue(type, json, name, nullptr);
+	for (const Json::Member& member : json.AsObject())
+		if (!type.FindField(member.Name))
+		{
+			const std::vector<std::string> known = NamesOf(type.Fields);
+			return member.Value.ErrorHere(std::format("{} has no field '{}'.{} It has {}", name, member.Name,
+				Suggest(member.Name, known), known.empty() ? "none" : JoinWords(known)));
+		}
+	AnyValue read(type);
+	for (const Field& field : type.Fields)
+	{
+		const std::string fieldName = name + "." + field.Name;
+		if (const Json* member = json.Find(field.Name))
+		{
+			void* target = static_cast<std::byte*>(read.Data()) + field.Offset;
+			if (const Result<void> good = FromJson(*field.ValueType, target, *member, fieldName, &field); !good)
+				return good;
+		}
+		else if (field.IsRequired)
+			return json.ErrorHere(
+				std::format("{} is missing. It has to be {}", fieldName, DescribeValid(*field.ValueType, &field)));
+	}
+	if (type.Check)
+		if (const Result<void> good = type.Check(read.Data()); !good)
+			return json.ErrorHere(std::format("{}: {}", name, good.GetError().Message));
+	type.MoveAssign(value, read.Data());
+	return {};
+}
+
+} // namespace
+
+std::string DescribeValid(const Type& type, const Field* field)
+{
+	const std::string unit = field && !field->Unit.empty() ? std::format(" ({})", field->Unit) : "";
+	switch (type.Kind)
+	{
+	case TypeKind::Bool:
+		return "true or false";
+	case TypeKind::Integer:
+		return "a whole number" + DescribeRange(type, field) + unit;
+	case TypeKind::Real:
+		return "a number" + DescribeRange(type, field) + unit;
+	case TypeKind::String:
+		return "a text";
+	case TypeKind::Vector:
+		return std::format("a list of {} numbers", type.Count) +
+			   (field && field->IsColor ? " (red, green, blue" + std::string(type.Count == 4 ? ", opacity)" : ")")
+										: "") +
+			   (DescribeRange(type, field).empty() ? "" : ", each" + DescribeRange(type, field)) + unit;
+	case TypeKind::Rotation:
+		return "a rotation: three numbers (degrees around X, Y and Z) or four (a quaternion x, y, z, w)";
+	case TypeKind::Entity:
+		return "the id of an entity (16 hexadecimal digits) or null";
+	case TypeKind::Any:
+		return "any value";
+	case TypeKind::Enum:
+		return "one of " + JoinWords(NamesOf(type.Values), "or");
+	case TypeKind::List:
+		return "a list, each element " + DescribeValid(*type.Element, field);
+	case TypeKind::Struct:
+	{
+		const std::vector<std::string> names = NamesOf(type.Fields);
+		return names.empty() ? "an empty object" : "an object with " + JoinWords(names);
+	}
+	}
+	return {};
+}
+
+Json ToJson(const Type& type, const void* value)
+{
+	switch (type.Kind)
+	{
+	case TypeKind::Bool:
+		return *static_cast<const bool*>(value);
+	case TypeKind::Integer:
+		return LoadInteger(type, value);
+	case TypeKind::Real:
+		return type.Size == sizeof(float) ? Json(*static_cast<const float*>(value))
+										  : Json(*static_cast<const double*>(value));
+	case TypeKind::String:
+		return *static_cast<const std::string*>(value);
+	case TypeKind::Vector:
+	{
+		Json out = Json::MakeArray();
+		for (int i = 0; i < type.Count; i++)
+			out.Append(static_cast<const float*>(value)[i]);
+		return out;
+	}
+	case TypeKind::Rotation:
+	{
+		const quat& q = *static_cast<const quat*>(value);
+		return Json::MakeArray({q.x, q.y, q.z, q.w});
+	}
+	case TypeKind::Entity:
+	{
+		const EntityId id = *static_cast<const EntityId*>(value);
+		return id ? Json(id.ToText()) : Json();
+	}
+	case TypeKind::Any:
+		return *static_cast<const Json*>(value);
+	case TypeKind::Enum:
+	{
+		const int64_t number = LoadInteger(type, value);
+		for (const EnumValue& candidate : type.Values)
+			if (candidate.Value == number)
+				return candidate.Name;
+		return number;
+	}
+	case TypeKind::List:
+	{
+		Json out = Json::MakeArray();
+		const size_t count = type.ListCount(value);
+		out.AsArray().reserve(count);
+		for (size_t i = 0; i < count; i++)
+			out.Append(ToJson(*type.Element, type.ListAt(const_cast<void*>(value), i)));
+		return out;
+	}
+	case TypeKind::Struct:
+	{
+		Json out = Json::MakeObject();
+		out.AsObject().reserve(type.Fields.size());
+		for (const Field& field : type.Fields)
+			out.AsObject().push_back(
+				{field.Name, ToJson(*field.ValueType, static_cast<const std::byte*>(value) + field.Offset)});
+		return out;
+	}
+	}
+	return {};
+}
+
+Result<void> FromJson(const Type& type, void* value, const Json& json, const std::string& name, const Field* field)
+{
+	switch (type.Kind)
+	{
+	case TypeKind::Bool:
+		if (!json.IsBool())
+			return WrongValue(type, json, name, field);
+		*static_cast<bool*>(value) = json.AsBool();
+		return {};
+	case TypeKind::Integer:
+	{
+		if (!json.IsNumber() || json.AsReal() != std::floor(json.AsReal()) || std::abs(json.AsReal()) > 9.3e18)
+			return WrongValue(type, json, name, field);
+		const int64_t number = json.IsInteger() ? json.AsInteger() : static_cast<int64_t>(json.AsReal());
+		const auto [low, high] = IntegerRange(type);
+		if (number < low || number > high || !IsInside(static_cast<double>(number), field))
+			return WrongValue(type, json, name, field);
+		StoreInteger(type, value, number);
+		return {};
+	}
+	case TypeKind::Real:
+	{
+		if (!json.IsNumber() || !IsInside(json.AsReal(), field))
+			return WrongValue(type, json, name, field);
+		if (type.Size == sizeof(double))
+			*static_cast<double*>(value) = json.AsReal();
+		else if (const float number = static_cast<float>(json.AsReal()); std::isfinite(number))
+			*static_cast<float*>(value) = number;
+		else
+			return WrongValue(type, json, name, field);
+		return {};
+	}
+	case TypeKind::String:
+		if (!json.IsString())
+			return WrongValue(type, json, name, field);
+		*static_cast<std::string*>(value) = json.AsString();
+		return {};
+	case TypeKind::Vector:
+		return ReadFloats(type, static_cast<float*>(value), type.Count, json, name, field);
+	case TypeKind::Rotation:
+		return ReadRotation(type, *static_cast<quat*>(value), json, name);
+	case TypeKind::Entity:
+	{
+		std::optional<EntityId> id;
+		if (json.IsNull())
+			id = EntityId();
+		else if (json.IsString())
+			id = EntityId::Parse(json.AsString());
+		if (!id)
+			return WrongValue(type, json, name, field);
+		*static_cast<EntityId*>(value) = *id;
+		return {};
+	}
+	case TypeKind::Any:
+		*static_cast<Json*>(value) = json;
+		return {};
+	case TypeKind::Enum:
+	{
+		if (json.IsString())
+			for (const EnumValue& candidate : type.Values)
+				if (candidate.Name == json.AsString())
+				{
+					StoreInteger(type, value, candidate.Value);
+					return {};
+				}
+		Error error = WrongValue(type, json, name, field);
+		if (json.IsString())
+			error.Message += "." + Suggest(json.AsString(), NamesOf(type.Values));
+		return error;
+	}
+	case TypeKind::List:
+	{
+		if (!json.IsArray())
+			return WrongValue(type, json, name, field);
+		AnyValue read(type);
+		type.ListResize(read.Data(), json.AsArray().size());
+		for (size_t i = 0; i < json.AsArray().size(); i++)
+			if (const Result<void> good = FromJson(*type.Element, type.ListAt(read.Data(), i), json.AsArray()[i],
+					std::format("{}[{}]", name, i), field);
+				!good)
+				return good;
+		type.MoveAssign(value, read.Data());
+		return {};
+	}
+	case TypeKind::Struct:
+		return ReadStruct(type, value, json, name);
+	}
+	return {};
+}
+
+bool AreEqual(const Type& type, const void* a, const void* b)
+{
+	switch (type.Kind)
+	{
+	case TypeKind::Bool:
+	case TypeKind::Integer:
+	case TypeKind::Entity:
+	case TypeKind::Enum:
+		return std::memcmp(a, b, type.Size) == 0;
+	case TypeKind::Real:
+		return type.Size == sizeof(float) ? *static_cast<const float*>(a) == *static_cast<const float*>(b)
+										  : *static_cast<const double*>(a) == *static_cast<const double*>(b);
+	case TypeKind::String:
+		return *static_cast<const std::string*>(a) == *static_cast<const std::string*>(b);
+	case TypeKind::Vector:
+	case TypeKind::Rotation:
+		return std::equal(static_cast<const float*>(a), static_cast<const float*>(a) + type.Size / sizeof(float),
+			static_cast<const float*>(b));
+	case TypeKind::Any:
+		return *static_cast<const Json*>(a) == *static_cast<const Json*>(b);
+	case TypeKind::List:
+	{
+		const size_t count = type.ListCount(a);
+		if (count != type.ListCount(b))
+			return false;
+		for (size_t i = 0; i < count; i++)
+			if (!AreEqual(*type.Element, type.ListAt(const_cast<void*>(a), i), type.ListAt(const_cast<void*>(b), i)))
+				return false;
+		return true;
+	}
+	case TypeKind::Struct:
+		for (const Field& field : type.Fields)
+			if (!AreEqual(*field.ValueType, static_cast<const std::byte*>(a) + field.Offset,
+					static_cast<const std::byte*>(b) + field.Offset))
+				return false;
+		return true;
+	}
+	return false;
+}
+
+Result<ValueRef> FindValue(const Type& type, void* value, std::string_view path, const std::string& name)
+{
+	ValueRef at = {&type, value, nullptr};
+	std::string soFar = name;
+	while (!path.empty())
+	{
+		if (path[0] == '[')
+		{
+			const size_t end = path.find(']');
+			size_t index = 0;
+			const std::string_view digits = path.substr(1, end == std::string_view::npos ? 0 : end - 1);
+			const auto [stop, error] = std::from_chars(digits.data(), digits.data() + digits.size(), index);
+			if (digits.empty() || error != std::errc() || stop != digits.data() + digits.size())
+				return Error{std::format("'{}' after {} is no index. An index looks like [2]", path, soFar)};
+			if (at.ValueType->Kind != TypeKind::List)
+				return Error{std::format("{} is not a list: it is {}", soFar, DescribeValid(*at.ValueType, at.Limits))};
+			const size_t count = at.ValueType->ListCount(at.Value);
+			if (index >= count)
+				return Error{
+					std::format("{} has {} elements, so there is no [{}]. The first is [0]", soFar, count, index)};
+			at.Value = at.ValueType->ListAt(at.Value, index);
+			at.ValueType = at.ValueType->Element;
+			soFar += std::format("[{}]", index);
+			path.remove_prefix(end + 1);
+			if (path.starts_with('.') && path.size() > 1)
+				path.remove_prefix(1);
+			else if (!path.empty() && path[0] != '[')
+				return Error{std::format("'{}' after {} is neither .Name nor [index]", path, soFar)};
+			continue;
+		}
+		const size_t end = std::min(path.find_first_of(".["), path.size());
+		const std::string_view part = path.substr(0, end);
+		if (at.ValueType->Kind == TypeKind::Struct)
+		{
+			const Field* field = at.ValueType->FindField(part);
+			if (!field)
+			{
+				const std::vector<std::string> known = NamesOf(at.ValueType->Fields);
+				return Error{std::format("{} has no field '{}'.{} It has {}", soFar, part, Suggest(part, known),
+					known.empty() ? "none" : JoinWords(known))};
+			}
+			at = {field->ValueType, static_cast<std::byte*>(at.Value) + field->Offset, field};
+		}
+		else if (at.ValueType->Kind == TypeKind::Vector)
+		{
+			const bool isColor = at.Limits && at.Limits->IsColor;
+			const std::string_view letters = std::string_view(isColor ? "rgba" : "xyzw").substr(0, at.ValueType->Count);
+			const size_t index = part.size() == 1 ? letters.find(part[0]) : std::string_view::npos;
+			if (index == std::string_view::npos)
+				return Error{std::format("{} has no part '{}'. Its parts are {}", soFar, part, letters)};
+			at = {&TypeOf<float>(), static_cast<float*>(at.Value) + index, at.Limits};
+		}
+		else
+			return Error{
+				std::format("{} has no part '{}': it is {}", soFar, part, DescribeValid(*at.ValueType, at.Limits))};
+		soFar += std::format(".{}", part);
+		path.remove_prefix(end);
+		if (path == ".")
+			return Error{std::format("the path ends after the '.' behind {}", soFar)};
+		if (path.starts_with('.'))
+			path.remove_prefix(1);
+	}
+	return at;
+}
+
+AnyValue::AnyValue(const Type& type)
+	: m_Type(&type),
+	  m_Memory(static_cast<std::byte*>(::operator new(type.Size, std::align_val_t(type.Alignment))),
+		  Free{std::align_val_t(type.Alignment)})
+{
+	type.Construct(m_Memory.get());
+}
+
+AnyValue::AnyValue(const Type& type, const void* copyFrom)
+	: m_Type(&type),
+	  m_Memory(static_cast<std::byte*>(::operator new(type.Size, std::align_val_t(type.Alignment))),
+		  Free{std::align_val_t(type.Alignment)})
+{
+	type.CopyConstruct(m_Memory.get(), copyFrom);
+}
+
+AnyValue& AnyValue::operator=(AnyValue&& other)
+{
+	std::swap(m_Type, other.m_Type);
+	std::swap(m_Memory, other.m_Memory);
+	return *this;
+}
+
+AnyValue::~AnyValue()
+{
+	if (m_Memory)
+		m_Type->Destroy(m_Memory.get());
+}
+
+} // namespace Engine

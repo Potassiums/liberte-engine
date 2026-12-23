@@ -1,0 +1,184 @@
+#pragma once
+// Entities, their tree and their components.
+//
+// Every entity has an id that is saved, a name, a place in the tree and components, at most one of each type. A
+// component that cannot be understood (its plugin is missing, its file was written by a newer version, a field makes no
+// sense) is *kept*: it stays on the entity as the JSON it was, is saved again unchanged, and does nothing.
+#include "Engine/World/ComponentPool.h"
+#include "Engine/World/ComponentRegistry.h"
+#include "Engine/World/Entity.h"
+
+#include <entt/entity/storage.hpp>
+
+#include <array>
+#include <optional>
+#include <span>
+#include <tuple>
+
+namespace Engine
+{
+
+// A component as it is written.
+struct ComponentData
+{
+	int Version = 1;
+	Json Fields;
+
+	bool operator==(const ComponentData&) const = default;
+};
+
+struct KeptComponent
+{
+	std::string Name;
+	ComponentData Data;
+	std::string Reason; // Why it could not be read.
+};
+
+class World
+{
+public:
+	static constexpr size_t AtEnd = static_cast<size_t>(-1);
+
+	explicit World(const ComponentRegistry& registry);
+	~World();
+	World(const World&) = delete;
+	World& operator=(const World&) = delete;
+	const ComponentRegistry& Registry() const { return m_Registry; }
+
+	// --- entities ---
+	// Without a parent it is a root. `index` is its place among its siblings. Without an id it gets a new one.
+	Entity Create(std::string name, Entity parent = Entity::None, size_t index = AtEnd, EntityId id = {});
+	void Destroy(Entity entity); // With everything below it.
+	bool IsAlive(Entity entity) const { return m_Nodes.contains(entity); }
+	size_t Count() const { return m_Ids.size(); }
+
+	EntityId IdOf(Entity entity) const { return Get(entity).Id; }
+	Entity Find(EntityId id) const; // None if there is none.
+	const std::string& NameOf(Entity entity) const { return Get(entity).Name; }
+	void SetName(Entity entity, std::string name) { Get(entity).Name = std::move(name); }
+
+	// --- the tree ---
+	Entity ParentOf(Entity entity) const { return Get(entity).Parent; }
+	// In the order of the outliner. Entity::None: the roots.
+	const std::vector<Entity>& ChildrenOf(Entity entity) const
+	{
+		return entity == Entity::None ? m_Roots : Get(entity).Children;
+	}
+	size_t IndexOf(Entity entity) const;                 // Among its siblings.
+	bool IsInside(Entity entity, Entity ancestor) const; // Also true for the same.
+	// `index` counts after it was taken out of its old place. The parent must not be inside the entity.
+	void SetParent(Entity entity, Entity parent, size_t index = AtEnd);
+	// The entity and everything below it, parents first, in the order of the outliner. None: the whole world.
+	std::vector<Entity> InOrder(Entity from = Entity::None) const;
+
+	// --- components, by C++ type ---
+	// The type has to be registered. A component stays where it is until it or another of its type is removed.
+	template <class T>
+	T& Add(Entity entity, T value = {})
+	{
+		T& component = *static_cast<T*>(Add(entity, TypeFor<T>()));
+		component = std::move(value);
+		return component;
+	}
+	template <class T>
+	T* TryGet(Entity entity) const
+	{
+		return static_cast<T*>(TryGet(entity, TypeFor<T>()));
+	}
+	template <class T>
+	bool Has(Entity entity) const
+	{
+		return TryGet<T>(entity) != nullptr;
+	}
+	template <class T>
+	void Remove(Entity entity)
+	{
+		Remove(entity, TypeFor<T>());
+	}
+	// Calls run(entity, first&, rest&...) for every entity that has all of them. It may add components and
+	// remove those of the entity it was called with, but not of others, and it must not destroy entities.
+	template <class First, class... Rest, class Run>
+	void Each(Run&& run) const
+	{
+		const ComponentPool* first = PoolOf(TypeFor<First>());
+		const std::array<const ComponentPool*, sizeof...(Rest)> rest = {PoolOf(TypeFor<Rest>())...};
+		if (!first)
+			return;
+		for (size_t i = first->Count(); i-- > 0;)
+		{
+			const Entity entity = first->EntityAt(i);
+			EachOne<First, Rest...>(run, entity, first->At(i), rest, std::index_sequence_for<Rest...>());
+		}
+	}
+
+	// --- components, by registered type ---
+	void* Add(Entity entity, const ComponentType& type); // With default values.
+	void* TryGet(Entity entity, const ComponentType& type) const;
+	void Remove(Entity entity, const ComponentType& type);
+
+	// --- components, as they are written; kept ones included ---
+	std::vector<std::string> ComponentsOf(Entity entity) const; // Sorted.
+	std::optional<ComponentData> Read(Entity entity, std::string_view name) const;
+	// Adds or replaces it. One that cannot be understood is kept, and the error says why.
+	Result<void> Write(Entity entity, const std::string& name, const ComponentData& data);
+	bool Remove(Entity entity, std::string_view name); // False if it has none.
+	std::span<const KeptComponent> KeptOf(Entity entity) const { return Get(entity).Kept; }
+
+	// Before a type is taken out of the registry: turns all its components into kept ones.
+	void KeepAll(const ComponentType& type, const std::string& reason);
+	// After types were added: reads what was kept of them. The problems name the entities where that fails.
+	std::vector<Error> ReadKept();
+
+private:
+	struct Node
+	{
+		EntityId Id;
+		std::string Name;
+		Entity Parent = Entity::None;
+		std::vector<Entity> Children;
+		std::vector<KeptComponent> Kept;
+	};
+
+	const Node& Get(Entity entity) const
+	{
+		assert(IsAlive(entity));
+		return m_Nodes.get(entity);
+	}
+	Node& Get(Entity entity)
+	{
+		assert(IsAlive(entity));
+		return m_Nodes.get(entity);
+	}
+	std::vector<Entity>& SiblingsUnder(Entity parent)
+	{
+		return parent == Entity::None ? m_Roots : Get(parent).Children;
+	}
+	template <class T>
+	const ComponentType& TypeFor() const
+	{
+		const ComponentType* type = m_Registry.Find<T>();
+		assert(type && "this component type was never registered");
+		return *type;
+	}
+	const ComponentPool* PoolOf(const ComponentType& type) const
+	{
+		return type.Index < m_Pools.size() ? m_Pools[type.Index].get() : nullptr;
+	}
+	template <class First, class... Rest, class Run, size_t... I>
+	static void EachOne(Run& run, Entity entity, void* first,
+		const std::array<const ComponentPool*, sizeof...(Rest)>& pools, std::index_sequence<I...>)
+	{
+		const std::array<void*, sizeof...(Rest)> rest = {(pools[I] ? pools[I]->TryGet(entity) : nullptr)...};
+		if ((rest[I] && ...))
+			run(entity, *static_cast<First*>(first), *static_cast<Rest*>(rest[I])...);
+	}
+
+	const ComponentRegistry& m_Registry;
+	entt::basic_storage<Entity, Entity> m_Entities; // Gives out the handles.
+	entt::basic_storage<Node, Entity> m_Nodes;
+	std::unordered_map<EntityId, Entity> m_Ids;
+	std::vector<Entity> m_Roots;
+	std::vector<std::unique_ptr<ComponentPool>> m_Pools; // By ComponentType::Index; empty until the first is added.
+};
+
+} // namespace Engine

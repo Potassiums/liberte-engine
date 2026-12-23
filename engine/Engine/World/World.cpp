@@ -1,0 +1,220 @@
+#include "Engine/World/World.h"
+
+#include "Engine/Reflect/Value.h"
+
+#include <algorithm>
+#include <format>
+
+namespace Engine
+{
+
+World::World(const ComponentRegistry& registry)
+	: m_Registry(registry)
+{
+}
+
+World::~World() = default;
+
+Entity World::Create(std::string name, Entity parent, size_t index, EntityId id)
+{
+	if (!id)
+		id = EntityId::Make();
+	assert(!m_Ids.contains(id));
+	const Entity entity = m_Entities.generate();
+	m_Nodes.emplace(entity, Node{id, std::move(name), parent, {}, {}});
+	m_Ids[id] = entity;
+	std::vector<Entity>& siblings = SiblingsUnder(parent);
+	siblings.insert(siblings.begin() + std::min(index, siblings.size()), entity);
+	return entity;
+}
+
+void World::Destroy(Entity entity)
+{
+	std::erase(SiblingsUnder(ParentOf(entity)), entity);
+	const std::vector<Entity> all = InOrder(entity);
+	for (auto it = all.rbegin(); it != all.rend(); ++it)
+	{
+		for (const auto& pool : m_Pools)
+			if (pool && pool->Has(*it))
+				pool->Remove(*it);
+		m_Ids.erase(IdOf(*it));
+		m_Nodes.erase(*it);
+		m_Entities.erase(*it);
+	}
+}
+
+Entity World::Find(EntityId id) const
+{
+	const auto found = m_Ids.find(id);
+	return found == m_Ids.end() ? Entity::None : found->second;
+}
+
+size_t World::IndexOf(Entity entity) const
+{
+	const std::vector<Entity>& siblings = ChildrenOf(ParentOf(entity));
+	return std::ranges::find(siblings, entity) - siblings.begin();
+}
+
+bool World::IsInside(Entity entity, Entity ancestor) const
+{
+	for (Entity at = entity; at != Entity::None; at = ParentOf(at))
+		if (at == ancestor)
+			return true;
+	return false;
+}
+
+void World::SetParent(Entity entity, Entity parent, size_t index)
+{
+	assert(parent == Entity::None || !IsInside(parent, entity));
+	std::erase(SiblingsUnder(ParentOf(entity)), entity);
+	std::vector<Entity>& siblings = SiblingsUnder(parent);
+	siblings.insert(siblings.begin() + std::min(index, siblings.size()), entity);
+	Get(entity).Parent = parent;
+}
+
+std::vector<Entity> World::InOrder(Entity from) const
+{
+	std::vector<Entity> out;
+	// Not recursive: a tree from a file may be deeper than the stack.
+	std::vector<Entity> open;
+	const auto push = [&](const std::vector<Entity>& entities)
+	{ open.insert(open.end(), entities.rbegin(), entities.rend()); };
+	if (from == Entity::None)
+		push(m_Roots);
+	else
+		open.push_back(from);
+	while (!open.empty())
+	{
+		out.push_back(open.back());
+		open.pop_back();
+		push(ChildrenOf(out.back()));
+	}
+	return out;
+}
+
+void* World::Add(Entity entity, const ComponentType& type)
+{
+	assert(IsAlive(entity));
+	if (type.Index >= m_Pools.size())
+		m_Pools.resize(type.Index + 1);
+	std::unique_ptr<ComponentPool>& pool = m_Pools[type.Index];
+	if (!pool)
+		pool = std::make_unique<ComponentPool>(type.Description);
+	return pool->Add(entity);
+}
+
+void* World::TryGet(Entity entity, const ComponentType& type) const
+{
+	assert(IsAlive(entity));
+	const ComponentPool* pool = PoolOf(type);
+	return pool ? pool->TryGet(entity) : nullptr;
+}
+
+void World::Remove(Entity entity, const ComponentType& type)
+{
+	assert(TryGet(entity, type));
+	m_Pools[type.Index]->Remove(entity);
+}
+
+std::vector<std::string> World::ComponentsOf(Entity entity) const
+{
+	std::vector<std::string> names;
+	for (const ComponentType* type : m_Registry.All())
+		if (TryGet(entity, *type))
+			names.push_back(type->Name);
+	for (const KeptComponent& kept : KeptOf(entity))
+		names.push_back(kept.Name);
+	std::ranges::sort(names);
+	return names;
+}
+
+std::optional<ComponentData> World::Read(Entity entity, std::string_view name) const
+{
+	if (const ComponentType* type = m_Registry.Find(name))
+		if (const void* component = TryGet(entity, *type))
+			return ComponentData{type->Description.Version, ToJson(type->Description, component)};
+	const auto kept = std::ranges::find(KeptOf(entity), name, &KeptComponent::Name);
+	return kept == KeptOf(entity).end() ? std::nullopt : std::optional(kept->Data);
+}
+
+// Brings older data to the present version and reads it.
+static Result<void> ReadComponent(const Type& type, void* component, const std::string& name, const ComponentData& data)
+{
+	if (data.Version > type.Version)
+		return data.Fields.ErrorHere(std::format(
+			"{} was written by a newer version ({}; this program knows up to {})", name, data.Version, type.Version));
+	if (data.Version == type.Version)
+		return FromJson(type, component, data.Fields, name);
+	if (data.Version < 1 || !data.Fields.IsObject())
+		return data.Fields.ErrorHere(
+			std::format("{} has version {} and is {}", name, data.Version, data.Fields.DescribeValue()));
+	Json fields = data.Fields;
+	for (int version = data.Version; version < type.Version; version++)
+		std::ranges::find(type.Upgrades, version, &TypeUpgrade::From)->Run(fields);
+	return FromJson(type, component, fields, name);
+}
+
+Result<void> World::Write(Entity entity, const std::string& name, const ComponentData& data)
+{
+	Error problem;
+	if (const ComponentType* type = m_Registry.Find(name))
+	{
+		AnyValue value(type->Description);
+		const Result<void> good = ReadComponent(type->Description, value.Data(), name, data);
+		if (good)
+		{
+			std::erase_if(Get(entity).Kept, [&](const KeptComponent& kept) { return kept.Name == name; });
+			void* component = TryGet(entity, *type);
+			type->Description.MoveAssign(component ? component : Add(entity, *type), value.Data());
+			return {};
+		}
+		problem = good.GetError();
+	}
+	else
+		problem = data.Fields.ErrorHere(m_Registry.DescribeUnknown(name));
+	Remove(entity, name);
+	Get(entity).Kept.push_back({name, data, problem.Message});
+	return problem;
+}
+
+bool World::Remove(Entity entity, std::string_view name)
+{
+	if (const ComponentType* type = m_Registry.Find(name))
+		if (TryGet(entity, *type))
+		{
+			Remove(entity, *type);
+			return true;
+		}
+	return std::erase_if(Get(entity).Kept, [&](const KeptComponent& kept) { return kept.Name == name; }) > 0;
+}
+
+void World::KeepAll(const ComponentType& type, const std::string& reason)
+{
+	const ComponentPool* pool = PoolOf(type);
+	if (!pool)
+		return;
+	for (size_t i = 0; i < pool->Count(); i++)
+		Get(pool->EntityAt(i))
+			.Kept.push_back({type.Name, {type.Description.Version, ToJson(type.Description, pool->At(i))}, reason});
+	m_Pools[type.Index].reset();
+}
+
+std::vector<Error> World::ReadKept()
+{
+	std::vector<Error> problems;
+	for (const Entity entity : InOrder())
+	{
+		const std::vector<KeptComponent> kept = Get(entity).Kept;
+		for (const KeptComponent& component : kept)
+			if (m_Registry.Find(component.Name))
+				if (const Result<void> good = Write(entity, component.Name, component.Data); !good)
+				{
+					Error problem = good.GetError();
+					problem.Message = std::format("{}: {}", NameOf(entity), problem.Message);
+					problems.push_back(std::move(problem));
+				}
+	}
+	return problems;
+}
+
+} // namespace Engine

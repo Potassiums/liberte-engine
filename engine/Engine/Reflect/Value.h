@@ -1,0 +1,76 @@
+#pragma once
+// Values of described types: to and from JSON, comparing, and finding a part of one by its path.
+#include "Engine/Reflect/Type.h"
+
+#include <memory>
+
+namespace Engine
+{
+
+Json ToJson(const Type& type, const void* value);
+
+// Sets `value`, or leaves it untouched and says what is wrong and what would be valid. A struct has to be an object;
+// fields it does not mention get their default, one that does not exist is an error. `name` is what messages call it
+// ("Light.Range"). `field` gives the limits.
+//
+// Rotations may be written as four numbers (the quaternion x, y, z, w) or three (degrees around X, Y and Z, turning
+// around Z first, then X, then Y).
+Result<void> FromJson(
+	const Type& type, void* value, const Json& json, const std::string& name, const Field* field = nullptr);
+
+// Exactly equal, as opposed to nearly.
+bool AreEqual(const Type& type, const void* a, const void* b);
+
+template <class T>
+Json ToJson(const T& value)
+{
+	return ToJson(TypeOf<T>(), &value);
+}
+
+template <class T>
+Result<T> FromJson(const Json& json, const std::string& name)
+{
+	T value{};
+	if (const Result<void> good = FromJson(TypeOf<T>(), &value, json, name); !good)
+		return good.GetError();
+	return value;
+}
+
+struct ValueRef
+{
+	const Type* ValueType = nullptr;
+	void* Value = nullptr;
+	const Field* Limits = nullptr; // The field it is, or is a part of.
+};
+
+// "Position", "Position.y", "Color.r", "Keys[2].Time". `name` as above.
+Result<ValueRef> FindValue(const Type& type, void* value, std::string_view path, const std::string& name);
+
+// What may be written there: "a number of at least 0 (m)", "one of Low, Medium or High".
+std::string DescribeValid(const Type& type, const Field* field = nullptr);
+
+// A value of a type that is known only at run time.
+class AnyValue
+{
+public:
+	explicit AnyValue(const Type& type); // The default value.
+	AnyValue(const Type& type, const void* copyFrom);
+	AnyValue(AnyValue&&) = default;
+	AnyValue& operator=(AnyValue&& other);
+	~AnyValue();
+
+	const Type& GetType() const { return *m_Type; }
+	void* Data() { return m_Memory.get(); }
+	const void* Data() const { return m_Memory.get(); }
+
+private:
+	struct Free
+	{
+		std::align_val_t Alignment;
+		void operator()(std::byte* memory) const { ::operator delete(memory, Alignment); }
+	};
+	const Type* m_Type;
+	std::unique_ptr<std::byte, Free> m_Memory;
+};
+
+} // namespace Engine

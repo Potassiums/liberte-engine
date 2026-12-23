@@ -1,0 +1,182 @@
+#include "Engine/Reflect/Value.h"
+#include "Unit/SampleComponents.h"
+
+using namespace Engine;
+using namespace Engine::Samples;
+
+namespace
+{
+
+std::string FailureOf(std::string_view text)
+{
+	const Result<Everything> value = FromJson<Everything>(*ReadJson(text), "Everything");
+	if (value)
+		return "no error";
+	Error error = value.GetError();
+	error.File = "A";
+	return error.Describe();
+}
+
+std::string PathFailure(std::string_view path)
+{
+	Everything value;
+	value.Keys.resize(2);
+	const Result<ValueRef> found = FindValue(TypeOf<Everything>(), &value, path, "Everything");
+	return found ? "no error" : found.GetError().Message;
+}
+
+struct Twice
+{
+	int A = 0;
+};
+void Describe(StructBuilder<Twice>& type)
+{
+	type.Name("Twice").Field("A", &Twice::A).Field("A", &Twice::A);
+}
+struct Unnamed
+{
+};
+void Describe(StructBuilder<Unnamed>&) {}
+struct NoWayUp
+{
+};
+void Describe(StructBuilder<NoWayUp>& type)
+{
+	type.Name("NoWayUp").Version(3).Upgrade(1, [](Json&) {});
+}
+
+} // namespace
+
+TEST_SUITE_BEGIN("Reflect");
+
+TEST_CASE("A value goes to JSON and comes back the same")
+{
+	Everything value;
+	value.IsOn = false;
+	value.Number = -3;
+	value.Small = 255;
+	value.Real = 1.0f / 3;
+	value.Precise = 1.0 / 3;
+	value.Text = "Ärger";
+	value.Turn = FromEulerDegrees({10, 20, 30});
+	value.Target = EntityId::Make();
+	value.Extra = Json::MakeObject({{"a", 1}});
+	value.Feeling = Mood::Sleepy;
+	value.Keys = {{0.5f, {1, 2}}, {1.5f, {3, 4}}};
+	value.Words = {"one", "two"};
+	const Json json = ToJson(value);
+	CHECK_EQ(json.AsObject().size(), 14);
+	CHECK_EQ(json.Find("Feeling")->AsString(), "Sleepy");
+	const Result<Everything> back = FromJson<Everything>(*ReadJson(WriteJson(json)), "Everything");
+	REQUIRE_MESSAGE(back.IsOk(), back.GetError().Describe());
+	CHECK(AreEqual(TypeOf<Everything>(), &value, &*back));
+	CHECK_EQ(ToJson(*back), json);
+	CHECK_FALSE(AreEqual(TypeOf<Everything>(), &value, AnyValue(TypeOf<Everything>()).Data()));
+}
+
+TEST_CASE("Fields that are not mentioned get their default")
+{
+	const Result<Everything> value = FromJson<Everything>(*ReadJson(R"({"Number": 3})"), "Everything");
+	REQUIRE(value.IsOk());
+	CHECK_EQ(value->Number, 3);
+	CHECK_EQ(value->Text, "hello");
+	CHECK_EQ(value->Turn.w, 1);
+}
+
+TEST_CASE("A rotation may be written in degrees")
+{
+	const Result<Everything> value = FromJson<Everything>(*ReadJson(R"({"Turn": [0, 90, 0]})"), "Everything");
+	REQUIRE(value.IsOk());
+	const vec3 ahead = value->Turn * vec3(0, 0, -1);
+	CHECK_EQ(ahead.x, doctest::Approx(-1)); // Counter-clockwise seen from above: from ahead to the left.
+	CHECK_EQ(glm::length(FromJson<Everything>(*ReadJson(R"({"Turn": [0, 0, 3, 4]})"), "Everything")->Turn),
+		doctest::Approx(1));
+	CHECK_EQ(FailureOf(R"({"Turn": [0, 0, 0, 0]})"),
+		"A:1:10: Everything.Turn is no rotation: all four numbers are 0. No rotation is [0, 0, 0, 1]");
+}
+
+TEST_CASE("Wrong values are refused with what would be valid")
+{
+	CHECK_EQ(FailureOf("3"), "A:1:1: Everything has to be an object with IsOn, Number, Small, Real, Precise, Text, "
+							 "Tint, Four, Turn, Target, Extra, Feeling, Keys and Words, not the number 3");
+	CHECK_EQ(FailureOf(R"({"IsOn": 1})"), "A:1:10: Everything.IsOn has to be true or false, not the number 1");
+	CHECK_EQ(FailureOf(R"({"Number": 11})"),
+		"A:1:12: Everything.Number has to be a whole number from -10 to 10, not the number 11");
+	CHECK_EQ(FailureOf(R"({"Number": 1.5})"),
+		"A:1:12: Everything.Number has to be a whole number from -10 to 10, not the number 1.5");
+	CHECK_EQ(FailureOf(R"({"Small": 256})"),
+		"A:1:11: Everything.Small has to be a whole number from 0 to 255, not the number 256");
+	CHECK_EQ(FailureOf(R"({"Real": -1})"),
+		"A:1:10: Everything.Real has to be a number of at least 0 (m), not the number -1");
+	CHECK_EQ(FailureOf(R"({"Real": 1e300})"),
+		"A:1:10: Everything.Real has to be a number of at least 0 (m), not the number 1e+300");
+	CHECK_EQ(FailureOf(R"({"Text": null})"), "A:1:10: Everything.Text has to be a text, not null");
+	CHECK_EQ(FailureOf(R"({"Tint": [1, 1]})"), "A:1:10: Everything.Tint has to be a list of 3 numbers (red, green, "
+											   "blue), each of at least 0, not a list of 2");
+	CHECK_EQ(FailureOf(R"({"Tint": [1, -1, 0]})"), "A:1:14: Everything.Tint has to be a list of 3 numbers (red, green, "
+												   "blue), each of at least 0, but its number 2 is the number -1");
+	CHECK_EQ(FailureOf(R"({"Target": "me"})"),
+		"A:1:12: Everything.Target has to be the id of an entity (16 hexadecimal digits) or null, not the text \"me\"");
+	CHECK_EQ(FailureOf(R"({"Feeling": "angri"})"), "A:1:13: Everything.Feeling has to be one of Calm, Angry or Sleepy, "
+												   "not the text \"angri\". Did you mean 'Angry'?");
+	CHECK_EQ(FailureOf(R"({"Keys": [{"Time": 1}, {"Time": -1}]})"),
+		"A:1:33: Everything.Keys[1].Time has to be a number of at least 0, not the number -1");
+	CHECK_EQ(FailureOf(R"({"Txet": "a"})"),
+		"A:1:10: Everything has no field 'Txet'. Did you mean 'Text'? It has IsOn, Number, Small, Real, Precise, Text, "
+		"Tint, Four, Turn, Target, Extra, Feeling, Keys and Words");
+	CHECK_EQ(FromJson<Health>(*ReadJson(R"({"Points": 5, "Most": 4})"), "Health").GetError().Message,
+		"Health: Points must not be above Most");
+}
+
+TEST_CASE("A value that is refused changes nothing")
+{
+	Everything value;
+	value.Number = 5;
+	const Json bad = *ReadJson(R"({"Number": 6, "Text": 1})");
+	CHECK_FALSE(FromJson(TypeOf<Everything>(), &value, bad, "Everything").IsOk());
+	CHECK_EQ(value.Number, 5);
+	value.Keys.resize(1);
+	CHECK_FALSE(FromJson(TypeOf<std::vector<Key>>(), &value.Keys, *ReadJson(R"([{}, {}, 3])"), "Keys").IsOk());
+	CHECK_EQ(value.Keys.size(), 1);
+}
+
+TEST_CASE("Parts are found by their path")
+{
+	Everything value;
+	value.Keys.resize(3);
+	const auto find = [&](std::string_view path)
+	{
+		const Result<ValueRef> found = FindValue(TypeOf<Everything>(), &value, path, "Everything");
+		REQUIRE_MESSAGE(found.IsOk(), found.GetError().Message);
+		return *found;
+	};
+	CHECK_EQ(find("Number").Value, &value.Number);
+	CHECK_EQ(find("Tint.g").Value, &value.Tint.y);
+	CHECK_EQ(find("Tint.g").Limits->Min, 0);
+	CHECK_EQ(find("Four.w").Value, &value.Four.w);
+	CHECK_EQ(find("Keys[2].Value.y").Value, &value.Keys[2].Value.y);
+	CHECK_EQ(find("Keys[2]").ValueType, &TypeOf<Key>());
+	CHECK_EQ(find("").Value, &value);
+
+	CHECK_EQ(PathFailure("Nmuber").substr(0, 60), "Everything has no field 'Nmuber'. Did you mean 'Number'? It ");
+	CHECK_EQ(PathFailure("Keys[2]"), "Everything.Keys has 2 elements, so there is no [2]. The first is [0]");
+	CHECK_EQ(PathFailure("Keys[x]"), "'[x]' after Everything.Keys is no index. An index looks like [2]");
+	CHECK_EQ(PathFailure("Keys[1"), "'[1' after Everything.Keys is no index. An index looks like [2]");
+	CHECK_EQ(PathFailure("Keys[1]Time"), "'Time' after Everything.Keys[1] is neither .Name nor [index]");
+	CHECK_EQ(PathFailure("Number[0]"), "Everything.Number is not a list: it is a whole number from -10 to 10");
+	CHECK_EQ(PathFailure("Tint.x"), "Everything.Tint has no part 'x'. Its parts are rgb");
+	CHECK_EQ(PathFailure("Number.x"), "Everything.Number has no part 'x': it is a whole number from -10 to 10");
+	CHECK_EQ(PathFailure("Number."), "the path ends after the '.' behind Everything.Number");
+}
+
+TEST_CASE("Descriptions that make no sense are refused")
+{
+	CHECK(CheckType(TypeOf<Everything>()).IsOk());
+	CHECK_EQ(CheckType(TypeOf<Twice>()).GetError().Message, "Twice has 'A' twice");
+	CHECK_EQ(CheckType(TypeOf<Unnamed>()).GetError().Message,
+		"'' is no name for a type: it takes letters and digits, a letter first");
+	CHECK_EQ(CheckType(TypeOf<NoWayUp>()).GetError().Message,
+		"NoWayUp is at version 3, but there is not exactly one upgrade from version 2");
+}
+
+TEST_SUITE_END();

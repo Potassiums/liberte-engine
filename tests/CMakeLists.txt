@@ -22,7 +22,11 @@ endfunction()
 
 AddSuite(UnitTests Core)
 AddSuite(UnitTests Image)
+AddSuite(UnitTests Json)
 AddSuite(UnitTests Math)
+AddSuite(UnitTests Reflect)
+AddSuite(UnitTests World)
+AddSuite(UnitTests Scene)
 
 set(renderEnvironment)
 if(EXISTS ${CMAKE_SOURCE_DIR}/.deps/validation/install/bin)

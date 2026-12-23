@@ -39,15 +39,23 @@ DeclareDependency(glm # 1.0.3
 	https://github.com/g-truc/glm/archive/8d1fd52e5ab5590e2c81768ace50c72bae28f2ed.tar.gz
 	36eefbae41503e6822e8d9e1b4cc85c6a6621f17676f6258aaf0a64c2de0a09c)
 
+# --- entities ---
+DeclareDependency(entt # 4.0.0
+	https://github.com/skypjack/entt/archive/85c6bba014049b5de8fad49d25424df2f1f6a8c1.tar.gz
+	1160aaa50e9f28dc0e250079d6bc507e1566a9ee6db5f4f968a29d357ef17a00 NO_BUILD_SCRIPT)
+
 # --- tests ---
 DeclareDependency(doctest # 2.5.3
 	https://github.com/doctest/doctest/archive/2d0a9359a60c51affe2a9bebb1be1dca47868151.tar.gz
 	e64542c4ea68e9f381ccf6eae924cfdd652567c87c142d76fe92644fb4608149 NO_BUILD_SCRIPT)
 
-FetchContent_MakeAvailable(vulkan_headers nvrhi glfw glm doctest)
+FetchContent_MakeAvailable(vulkan_headers nvrhi glfw glm entt doctest)
 
 # One set of conventions for the whole project, wherever glm is included: depth 0 to 1, angles in radians.
 target_compile_definitions(glm INTERFACE GLM_FORCE_DEPTH_ZERO_TO_ONE GLM_FORCE_RADIANS GLM_FORCE_EXPLICIT_CTOR)
+
+add_library(entt_headers INTERFACE)
+target_include_directories(entt_headers SYSTEM INTERFACE ${entt_SOURCE_DIR}/src)
 
 add_library(doctest_headers INTERFACE)
 target_include_directories(doctest_headers SYSTEM INTERFACE ${doctest_SOURCE_DIR})
