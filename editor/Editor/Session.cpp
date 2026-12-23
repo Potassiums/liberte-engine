@@ -12,6 +12,7 @@
 #include "Editor/Commands/ProjectCommands.h"
 #include "Editor/Commands/RenderCommands.h"
 #include "Editor/Commands/SessionCommands.h"
+#include "Editor/Commands/ViewCommands.h"
 #include "Engine/Core/File.h"
 #include "Engine/Core/Log.h"
 #include "Engine/Platform/Folders.h"
@@ -34,9 +35,10 @@ Session::Session(ComponentRegistry& components, std::vector<System> systems, Plu
 	const PluginTargets targets{
 		m_Components, m_Systems, m_Assets, [this](const std::function<void(World&)>& run) { run(*m_World); }};
 	m_Plugins = std::make_unique<EditorPlugins>(*this, targets, std::move(plugins));
-	AddEntityCommands(m_Commands);
+	AddEntityCommands(m_Commands, m_Animations);
 	AddEntityQueries(m_Commands, *this);
 	AddSessionCommands(m_Commands, *this);
+	AddViewCommands(m_Commands, *this);
 	AddProjectCommands(m_Commands, *this);
 	AddAssetCommands(m_Commands, *this);
 	AddAnimationCommands(m_Commands, *this);
@@ -143,7 +145,7 @@ Result<Json> Session::RunEdit(const Command& command, const AnyValue& arguments,
 	if (m_OpenGroups > 0)
 		m_GroupChanges.Append(edit.TakeChanges());
 	else
-		m_History.Add(command.Label, edit.TakeChanges(), options.MergeKey);
+		m_History.Add(command.Label, edit.TakeChanges(), options.MergeKey, m_Selected);
 	return result;
 }
 
@@ -153,6 +155,7 @@ void Session::Reset(std::unique_ptr<World> world)
 	m_ScenePath.clear();
 	m_OpenGroups = 0;
 	m_GroupChanges.Clear();
+	m_Selected.clear();
 	m_History.Clear();
 	m_SavedState = m_History.State();
 }
@@ -372,7 +375,7 @@ Result<std::string> Session::Undo()
 		return good.GetError();
 	if (!m_History.CanUndo())
 		return Error{"there is nothing to undo"};
-	m_History.Undo(Edited());
+	m_History.Undo(Edited(), m_Selected);
 	return m_History.Steps()[m_History.Position()].Label;
 }
 
@@ -384,14 +387,16 @@ Result<std::string> Session::Redo()
 		return good.GetError();
 	if (!m_History.CanRedo())
 		return Error{"there is nothing to redo"};
-	m_History.Redo(Edited());
+	m_History.Redo(Edited(), m_Selected);
 	return m_History.Steps()[m_History.Position() - 1].Label;
 }
 
 void Session::BeginGroup(std::string label)
 {
-	if (m_OpenGroups++ == 0)
-		m_GroupLabel = std::move(label);
+	if (m_OpenGroups++ > 0)
+		return;
+	m_GroupLabel = std::move(label);
+	m_GroupSelected = m_Selected;
 }
 
 Result<void> Session::EndGroup()
@@ -399,7 +404,7 @@ Result<void> Session::EndGroup()
 	if (m_OpenGroups == 0)
 		return Error{"no group is open. Edit.BeginGroup opens one"};
 	if (--m_OpenGroups == 0)
-		m_History.Add(std::move(m_GroupLabel), std::exchange(m_GroupChanges, {}));
+		m_History.Add(std::move(m_GroupLabel), std::exchange(m_GroupChanges, {}), {}, m_GroupSelected);
 	return {};
 }
 
@@ -409,6 +414,7 @@ Result<void> Session::CancelGroup()
 		return Error{"no group is open. Edit.BeginGroup opens one"};
 	m_OpenGroups = 0;
 	std::exchange(m_GroupChanges, {}).Undo(Edited());
+	m_Selected = m_GroupSelected;
 	return {};
 }
 
@@ -419,6 +425,17 @@ Result<void> Session::CheckNoGroupIsOpen(std::string_view before) const
 			std::format("the group \"{}\" is still open. Close it with Edit.EndGroup or Edit.CancelGroup before {}",
 				m_GroupLabel, before)};
 	return {};
+}
+
+// --- what the user looks at ---
+
+std::vector<EntityId> Session::Selected() const
+{
+	std::vector<EntityId> found;
+	for (const EntityId id : m_Selected)
+		if (Shown().Find(id) != Entity::None)
+			found.push_back(id);
+	return found;
 }
 
 // --- playing ---

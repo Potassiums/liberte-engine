@@ -44,9 +44,10 @@ void ComputePass::Run(nvrhi::ICommandList* commands, nvrhi::IBindingSet* resourc
 	commands->dispatch(groupsX, groupsY, groupsZ);
 }
 
-Result<void> ScreenPass::Create(nvrhi::IDevice* device, const ShaderCode& vertex, const ShaderCode& pixel)
+Result<void> ScreenPass::Create(nvrhi::IDevice* device, const ShaderCode& vertex, const ShaderCode& pixel, bool isMixed)
 {
 	m_Device = device;
+	m_IsMixed = isMixed;
 	m_Vertex = MakeShader(device, nvrhi::ShaderType::Vertex, vertex);
 	m_Pixel = MakeShader(device, nvrhi::ShaderType::Pixel, pixel);
 	if (!m_Vertex || !m_Pixel)
@@ -73,6 +74,13 @@ void ScreenPass::Run(nvrhi::ICommandList* commands, nvrhi::IBindingSet* resource
 		desc.setVertexShader(m_Vertex).setPixelShader(m_Pixel).addBindingLayout(m_Layout);
 		desc.renderState.depthStencilState.setDepthTestEnable(false).setDepthWriteEnable(false);
 		desc.renderState.rasterState.setCullMode(nvrhi::RasterCullMode::None);
+		if (m_IsMixed)
+			desc.renderState.blendState.targets[0]
+				.enableBlend()
+				.setSrcBlend(nvrhi::BlendFactor::SrcAlpha)
+				.setDestBlend(nvrhi::BlendFactor::InvSrcAlpha)
+				.setSrcBlendAlpha(nvrhi::BlendFactor::Zero)
+				.setDestBlendAlpha(nvrhi::BlendFactor::One);
 		m_Pipeline = m_Device->createGraphicsPipeline(desc, info);
 		m_Target = info;
 	}

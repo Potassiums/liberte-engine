@@ -1,8 +1,8 @@
 # Status
 
 **Milestones 0, Foundations, 1, Core, 2, Automation, 3, Renderer, 3A, skeletal animation, and 3B, the atmosphere: done on
-Windows.** Linux and macOS are postponed. Milestone 4, the editor, has begun: the interface for plugins is done, the window is
-next.
+Windows.** Linux and macOS are postponed. Milestone 4, the editor, has begun: the interface for plugins is done, and
+what the window will stand on: the selection, the view and the gizmo. The window itself is next.
 
 ## What works
 
@@ -32,7 +32,7 @@ out for want of a graphics card.
 **Automation**
 - The editor runs without a window: `--headless` for JSON-RPC, `--mcp` as an MCP server, `--mcp --attach` for one that is running
   (`README.md` says how).
-- 60 commands: projects and their settings, plugins, scenes, entities, components, assets, animations, the atmosphere, history,
+- 67 commands: projects and their settings, plugins, scenes, entities, components, assets, animations, the atmosphere, history,
   playing, screenshots, log. Each tells its arguments as a JSON Schema. The parity test asks for every one of them over the
   wire.
 - A game is played in a copy of the scene, in real time or by an exact number of steps, with keys, sticks and pointer
@@ -86,6 +86,15 @@ Measured in release: 50,000 entities are saved in 0.3 s and loaded in 0.6 s; one
   were.
 - A plugin can be built in a repository of its own. A test does that.
 
+**What the editor's window stands on** (none of it needs the window, and there is none yet)
+- What is selected and where the user looks at the scene from belong to the session. An agent reads and sets both, brings
+  entities into the picture, asks what is at a pixel, and takes a screenshot of what the user sees.
+- Undo and redo select again what was selected then.
+- What is under the pointer is found by the triangles of the meshes, characters as they stand at the moment.
+- The gizmo as logic: which handle is under the pointer, what pulling it does, six kinds of axes, five pivots, steps. It is not
+  drawn yet.
+- The renderer draws lines around what is selected, weaker where something hides it, and a grid on the ground.
+
 ## What is missing from milestones 0 to 3B
 
 Of the brief's list for the automation interface, these come with what they are about: scripts and their errors (5), sounds
@@ -111,7 +120,7 @@ and other assets (5), export (6). "With the editor window open" comes with the w
 
 ## Next
 
-1. The rest of milestone 4: the editor's window with viewport, outliner, inspector, Content Browser, log and history, and
+1. The rest of milestone 4: the editor's window with viewport and gizmo, outliner, inspector, Content Browser, log and history, and
    playing in it; then its larger parts (Create menu, modelling, Shader Editor, Animation page), the start screen and what
    plugins can add to all of that.
 2. 4A: 2D, drawing and editing (`DECISIONS.md`, 59).

@@ -17,6 +17,7 @@ namespace
 struct ScreenshotArguments
 {
 	EntityId Camera;
+	bool OfView = false;
 	vec3 From{0.0f};
 	vec3 At{0.0f};
 	float FieldOfView = 60;
@@ -33,6 +34,8 @@ void Describe(StructBuilder<ScreenshotArguments>& type)
 	type.Field("Camera", &ScreenshotArguments::Camera,
 		{.Note = "An entity with a Camera. Null: the one with the highest priority or, if there is none, a view of "
 				 "the whole scene"});
+	type.Field("OfView", &ScreenshotArguments::OfView,
+		{.Note = "True, in place of a camera: as the user sees the scene in the editor. View.Set changes that"});
 	type.Field("From", &ScreenshotArguments::From,
 		{.Note = "Together with At, in place of a camera: from where", .Unit = "m"});
 	type.Field("At", &ScreenshotArguments::At, {.Note = "What is in the middle of the picture then", .Unit = "m"});
@@ -54,12 +57,15 @@ void Describe(StructBuilder<ScreenshotArguments>& type)
 }
 
 Result<RenderCamera> ChooseCamera(
-	const World& world, const ScreenshotArguments& arguments, SceneRenderer& renderer, const RenderScene& scene)
+	Session& session, const World& world, const ScreenshotArguments& arguments, const RenderScene& scene)
 {
-	if (arguments.From != arguments.At)
+	const bool isBetween = arguments.From != arguments.At;
+	if ((arguments.Camera ? 1 : 0) + (arguments.OfView ? 1 : 0) + (isBetween ? 1 : 0) > 1)
+		return Error{"only one of these can be given: a Camera, OfView, or From and At"};
+	if (arguments.OfView)
+		return session.View().Eye(session.Shapes().BoundsOf(scene));
+	if (isBetween)
 	{
-		if (arguments.Camera)
-			return Error{"either a Camera can be given or From and At, not both"};
 		RenderCamera camera;
 		camera.Position = arguments.From;
 		camera.Rotation = LookRotation(arguments.At - arguments.From);
@@ -69,8 +75,8 @@ Result<RenderCamera> ChooseCamera(
 	if (!arguments.Camera)
 	{
 		const Entity found = FindCamera(world);
-		return found != Entity::None ? CameraOf(world, found, renderer.Animations())
-									 : CameraAround(renderer.BoundsOf(scene),
+		return found != Entity::None ? CameraOf(world, found, session.Animations())
+									 : CameraAround(session.Shapes().BoundsOf(scene),
 										   static_cast<float>(arguments.Width) / static_cast<float>(arguments.Height));
 	}
 	const Entity entity = world.Find(arguments.Camera);
@@ -78,7 +84,7 @@ Result<RenderCamera> ChooseCamera(
 		return Error{std::format("there is no entity with the id {}", arguments.Camera.ToText())};
 	if (!world.Has<Camera>(entity))
 		return Error{std::format("\"{}\" has no Camera", world.NameOf(entity))};
-	return CameraOf(world, entity, renderer.Animations());
+	return CameraOf(world, entity, session.Animations());
 }
 
 Result<Json> TakeScreenshot(Session& session, const ScreenshotArguments& arguments)
@@ -114,7 +120,7 @@ Result<Json> TakeScreenshot(Session& session, const ScreenshotArguments& argumen
 	}
 	const World& world = later ? *later : session.Shown();
 	const RenderScene scene = GatherScene(world, (*renderer)->Animations());
-	const Result<RenderCamera> camera = ChooseCamera(world, arguments, **renderer, scene);
+	const Result<RenderCamera> camera = ChooseCamera(session, world, arguments, scene);
 	if (!camera)
 		return camera.GetError();
 	const Result<Image> image =

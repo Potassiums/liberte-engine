@@ -97,6 +97,14 @@ but it lacks things the user approved one by one: the 3D cursor as a pivot, eigh
 snapping to vertices, edges, faces and volumes, constraint to several objects each along its own axes, right-angle snapping
 to edges, and the look. The user struck it from the table on 22 December 2026.
 
+**60. What is selected and the view belong to the session, but are no steps of the history.** An agent and the user look at
+the same scene, so an agent has to be able to ask what the user means by "this one", and to show them something. Each step
+remembers what was selected before it, and undoing it selects that again. Rejected: selecting as a step of its own, which
+would put a dozen clicks between two changes one wants to take back.
+
+**61. Commands never act on the selection.** They are told which entities they are for. The window fills that in. So a script or an
+agent does the same thing whatever the user clicks on meanwhile.
+
 ## The core
 
 **14. A type is described by one function beside it** (`Reflect/Type.h`): names, limits, units, notes, version. JSON, checks,

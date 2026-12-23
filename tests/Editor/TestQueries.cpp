@@ -129,6 +129,7 @@ TEST_CASE_FIXTURE(QueryFixture, "A query changes nothing")
 		{"Atmosphere.Read", With(R"({"Entity": $1})", {entity})},
 		{"Asset.Read", With(R"({"Assets": [$1]})", {BuiltInMesh("Cube").ToText()})},
 		{"Animation.Read", With(R"({"Animation": $1})", {BuiltInMesh("Cube").ToText()})},
+		{"View.Pick", R"({"At": [640, 360]})"},
 	};
 	const std::string before = Text();
 	const uint64_t state = Editor->GetHistory().State();

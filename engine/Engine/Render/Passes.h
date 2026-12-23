@@ -52,7 +52,9 @@ private:
 class ScreenPass
 {
 public:
-	Result<void> Create(nvrhi::IDevice* device, const ShaderCode& vertex, const ShaderCode& pixel);
+	// `isMixed`: it goes over what is there already, by its opacity.
+	Result<void> Create(
+		nvrhi::IDevice* device, const ShaderCode& vertex, const ShaderCode& pixel, bool isMixed = false);
 	nvrhi::BindingSetHandle Bind(const nvrhi::BindingSetDesc& resources);
 	template <class Push>
 	void Run(
@@ -67,6 +69,7 @@ private:
 
 	nvrhi::IDevice* m_Device = nullptr;
 	nvrhi::ShaderHandle m_Vertex, m_Pixel;
+	bool m_IsMixed = false;
 	nvrhi::BindingLayoutHandle m_Layout;
 	nvrhi::GraphicsPipelineHandle m_Pipeline;
 	nvrhi::FramebufferInfo m_Target; // What the pipeline was made for.

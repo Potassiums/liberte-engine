@@ -19,17 +19,21 @@ public:
 		// button stays down. Empty: never.
 		std::string MergeKey;
 		uint64_t State = 0; // Names what the scene is after it.
+		// What was selected when it was made and when it was undone. Going back and forth selects it again, so that one
+		// sees what changes.
+		std::vector<EntityId> SelectedBefore, SelectedAfter;
 	};
 
 	// What was undone before can then no longer be redone. A step without changes is not added.
-	void Add(std::string label, ChangeList changes, const std::string& mergeKey = {});
+	void Add(
+		std::string label, ChangeList changes, const std::string& mergeKey = {}, std::vector<EntityId> selected = {});
 	void EndMerging();
 	void Clear();
 
 	bool CanUndo() const { return m_Position > 0; }
 	bool CanRedo() const { return m_Position < m_Steps.size(); }
-	void Undo(const Document& document);
-	void Redo(const Document& document);
+	void Undo(const Document& document, std::vector<EntityId>& selected);
+	void Redo(const Document& document, std::vector<EntityId>& selected);
 
 	const std::vector<Step>& Steps() const { return m_Steps; }
 	size_t Position() const { return m_Position; } // How many of the steps are done.

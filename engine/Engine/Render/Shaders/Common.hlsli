@@ -20,6 +20,11 @@ float Luminance(float3 color)
 	return dot(color, float3(0.2126, 0.7152, 0.0722));
 }
 
+float3 FromSrgb(float3 color)
+{
+	return select(color <= 0.04045, color / 12.92, pow(max((color + 0.055) / 1.055, 0), 2.4));
+}
+
 // A direction as two numbers: the sphere folded open into a square.
 float2 PackNormal(float3 normal)
 {

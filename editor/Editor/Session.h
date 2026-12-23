@@ -4,6 +4,8 @@
 #include "Editor/Commands/CommandRegistry.h"
 #include "Editor/Commands/History.h"
 #include "Editor/Plugin/EditorPlugins.h"
+#include "Editor/View/SceneShapes.h"
+#include "Editor/View/ViewCamera.h"
 #include "Engine/Game/Simulation.h"
 #include "Engine/Render/SceneRenderer.h"
 
@@ -65,6 +67,17 @@ public:
 	void Advance(double seconds);
 	// To be called again and again as well: goes on with what plugins do on other threads.
 	void Poll();
+
+	// --- what the user looks at, which is neither part of the scene nor a step of the history ---
+	// Those of them that are there, in the scene or in the game that is shown. The last one is the main one: what is
+	// shown of only one entity is shown of it.
+	std::vector<EntityId> Selected() const;
+	void Select(std::vector<EntityId> entities) { m_Selected = std::move(entities); }
+	ViewCamera& View() { return m_View; }
+	const ViewCamera& View() const { return m_View; }
+	SceneShapes& Shapes() { return m_Shapes; }
+	// For looking at how characters stand. The renderer and the game have others.
+	AnimationPlayer& Animations() { return m_Animations; }
 
 	// Draws the scene and the game. The graphics card is only opened when this is called for the first time, so that
 	// everything else works on a computer without one.
@@ -132,6 +145,12 @@ private:
 	int m_OpenGroups = 0;
 	std::string m_GroupLabel;
 	ChangeList m_GroupChanges;
+	std::vector<EntityId> m_GroupSelected; // When it was begun.
+
+	std::vector<EntityId> m_Selected;
+	ViewCamera m_View;
+	SceneShapes m_Shapes{m_Assets};
+	AnimationPlayer m_Animations{m_Assets};
 
 	std::unique_ptr<Simulation> m_Game;
 	bool m_IsPaused = false;

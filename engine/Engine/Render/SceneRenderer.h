@@ -17,12 +17,30 @@ enum class RenderShow : uint8_t
 };
 void Describe(EnumBuilder<RenderShow>& type);
 
+// What an editor shows over the picture. It changes nothing in it, neither its light nor its exposure.
+struct RenderOverlay
+{
+	// Things with a line around them, also where something else hides them: there it is weaker.
+	std::vector<Entity> Outlined;
+	std::vector<Entity> MainOutlined; // In the other colour, and on top.
+	float OutlineWidth = 2;           // Pixels.
+	bool HasGrid = false;             // On the ground, where Y is 0.
+	float GridStep = 1;               // Metres between the finest lines; from farther away there are fewer.
+	// In the screen's numbers, 0 to 1.
+	vec4 OutlineColor{0.45f, 0.67f, 0.95f, 0.8f};
+	vec4 MainOutlineColor{0.38f, 0.67f, 1.0f, 1.0f};
+	vec4 GridColor{0.55f, 0.57f, 0.6f, 0.45f};
+	vec3 AxisX{0.88f, 0.31f, 0.30f};
+	vec3 AxisZ{0.31f, 0.73f, 0.91f};
+};
+
 struct RenderView
 {
 	RenderCamera Eye;
 	// Since the last picture, by which AutoExposure adapts. Infinite: at once.
 	float Seconds = std::numeric_limits<float>::infinity();
 	RenderShow Show = RenderShow::Picture;
+	RenderOverlay Overlay;
 	bool Dither = true; // Noise too weak to see that hides the steps between a screen's shades.
 };
 
@@ -57,10 +75,12 @@ public:
 
 	// A single picture, for a file. Waits for the card.
 	Result<Image> Picture(
-		const RenderScene& scene, const RenderCamera& eye, uvec2 size, RenderShow show = RenderShow::Picture);
+		const RenderScene& scene, const RenderCamera& eye, uvec2 size, RenderShow show = RenderShow::Picture)
+	{
+		return Picture(scene, RenderView{.Eye = eye, .Show = show, .Dither = false}, size);
+	}
+	Result<Image> Picture(const RenderScene& scene, const RenderView& view, uvec2 size);
 
-	// The box around all that is drawn. Loads the meshes.
-	Bounds BoundsOf(const RenderScene& scene);
 	// For GatherScene.
 	AnimationPlayer& Animations() { return m_Animations; }
 

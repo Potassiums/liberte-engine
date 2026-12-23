@@ -136,7 +136,7 @@ struct Instance
 	float4 WorldRow1;
 	float4 WorldRow2;
 	uint Material;
-	uint Unused0;
+	uint Outline; // 0: none. 1: selected. 2: the main one of what is selected.
 	uint Unused1;
 	uint Unused2;
 };
@@ -246,6 +246,21 @@ struct FinishPush
 	uint Dither;
 	uint Unused0;
 	uint Unused1;
+};
+
+struct OverlayPush // Colours in the screen's numbers.
+{
+	float4 Outline;
+	float4 MainOutline;
+	float4 GridColor;
+	float3 AxisX;
+	float GridStep; // Metres. 0: no grid.
+	float3 AxisZ;
+	float OutlineWidth; // Pixels. 0: nothing is outlined.
+	uint IsTargetSrgb;
+	uint Unused0;
+	uint Unused1;
+	uint Unused2;
 };
 
 // What the exposure pass keeps from one picture to the next.

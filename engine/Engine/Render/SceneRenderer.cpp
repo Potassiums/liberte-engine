@@ -38,6 +38,9 @@
 #include "Shaders/OcclusionDistanceMain.h"
 #include "Shaders/OcclusionOcclusionMain.h"
 #include "Shaders/OcclusionShrinkMain.h"
+#include "Shaders/OverlayMaskPixel.h"
+#include "Shaders/OverlayMaskVertex.h"
+#include "Shaders/OverlayOverlayPixel.h"
 #include "Shaders/SkinSkinMain.h"
 #include "Shaders/SurfaceSkyPixel.h"
 #include "Shaders/SurfaceSkyVertex.h"
@@ -80,7 +83,8 @@ class ViewBuffers
 public:
 	uvec2 Size{0};
 	nvrhi::TextureHandle Depth, Normals, Distances, NoisyOcclusion, Occlusion, Light, Toned, BloomDown, BloomUp;
-	nvrhi::FramebufferHandle PrepassTarget, SurfaceTarget, TonedTarget;
+	nvrhi::TextureHandle Mask; // Of what is outlined. Null until something is.
+	nvrhi::FramebufferHandle PrepassTarget, SurfaceTarget, TonedTarget, MaskTarget;
 	uint32_t BloomMips = 0;
 	nvrhi::BufferHandle Exposure, Counts;
 	bool IsNew = true;  // Nothing was drawn yet, so there is nothing to adapt from.
@@ -88,7 +92,7 @@ public:
 	AirVolume Haze;
 
 	CachedBindings Lighting, Atmosphere, MakeDistances, ComputeOcclusion, BlurOcclusion, BeginExposure, CountLight,
-		ChooseExposure, Tone, SmoothEdges, Copy;
+		ChooseExposure, Tone, SmoothEdges, Copy, MaskDepth, Overlay;
 	std::array<CachedBindings, s_OcclusionMips> ShrinkDistances;
 	std::array<CachedBindings, s_MostBloomMips> BloomDownSets, BloomUpSets;
 	PassTimer Timer;
@@ -113,6 +117,7 @@ public:
 		if (Size == size)
 			return true;
 		Size = size;
+		Mask = nullptr;
 		const auto make = [&](const char* name, Format format, bool isTarget, uvec2 extent, uint32_t mips = 1)
 		{
 			nvrhi::TextureDesc desc;
@@ -150,6 +155,22 @@ public:
 		TonedTarget = device->createFramebuffer(nvrhi::FramebufferDesc().addColorAttachment(Toned));
 		return true;
 	}
+	// False: there is no room for it.
+	bool MakeMask(nvrhi::IDevice* device)
+	{
+		if (Mask)
+			return true;
+		Mask = device->createTexture(nvrhi::TextureDesc()
+				.setDebugName("Mask")
+				.setWidth(Size.x)
+				.setHeight(Size.y)
+				.setFormat(Format::RG8_UNORM)
+				.setIsRenderTarget(true)
+				.enableAutomaticStateTracking(ResourceStates::ShaderResource));
+		if (Mask)
+			MaskTarget = device->createFramebuffer(nvrhi::FramebufferDesc().addColorAttachment(Mask));
+		return Mask != nullptr;
+	}
 	bool HasOcclusion() const { return std::min(Size.x, Size.y) >= 32; }
 };
 
@@ -167,8 +188,9 @@ struct DrawItem // A part of a mesh somewhere in the scene.
 	bool IsTwoSided = false;
 	bool IsMirrored = false;
 	bool CastsShadows = false;
-	int Skin = -1;      // Its vertices are moved by joints: which of the skins.
-	uint64_t Order = 0; // The same for all that can be drawn at once.
+	int Skin = -1;       // Its vertices are moved by joints: which of the skins.
+	uint8_t Outline = 0; // As in Shaders::Instance.
+	uint64_t Order = 0;  // The same for all that can be drawn at once.
 	Bounds Box;
 };
 
@@ -197,6 +219,7 @@ enum class DrawPass : uint8_t
 	Transparent,
 	Background,
 	Atmosphere,
+	Mask,
 };
 
 struct PipelineKey
@@ -241,6 +264,15 @@ nvrhi::GraphicsPipelineDesc DescribePipeline(const PipelineKey& key)
 	case DrawPass::Background:
 	case DrawPass::Atmosphere:
 		raster.setCullMode(nvrhi::RasterCullMode::None).setDepthClipEnable(false);
+		break;
+	case DrawPass::Mask: // All of it, whatever hides it. The shader asks for the depth.
+		raster.setCullMode(nvrhi::RasterCullMode::None);
+		depth.setDepthTestEnable(false);
+		// The strongest of all that is drawn there.
+		desc.renderState.blendState.targets[0]
+			.enableBlend()
+			.setDestBlend(nvrhi::BlendFactor::One)
+			.setBlendOp(nvrhi::BlendOp::Max);
 		break;
 	}
 	if (key.Pass == DrawPass::Transparent || key.Pass == DrawPass::TransparentBack)
@@ -288,14 +320,14 @@ struct SceneRenderer::Parts
 	DaylightMaker Day;
 
 	nvrhi::ShaderHandle ShadowVertex, ShadowCutoutVertex, ShadowCutoutPixel, PrepassVertex, PrepassPixel,
-		PrepassCutoutPixel, SurfaceVertex, SurfacePixel, SkyVertex, SkyPixel, AtmospherePixel;
+		PrepassCutoutPixel, SurfaceVertex, SurfacePixel, SkyVertex, SkyPixel, AtmospherePixel, MaskVertex, MaskPixel;
 	nvrhi::InputLayoutHandle PositionInput, CutoutInput, DepthInput, FullInput;
-	nvrhi::BindingLayoutHandle SceneLayout, ShadowLayout, LightingLayout;
+	nvrhi::BindingLayoutHandle SceneLayout, ShadowLayout, LightingLayout, MaskLayout;
 	std::map<PipelineKey, nvrhi::GraphicsPipelineHandle> Pipelines;
 
 	ComputePass MoveSkins, MakeDistances, ShrinkDistances, ComputeOcclusion, BlurOcclusion, BloomDown, BloomUp,
 		BeginExposure, CountLight, ChooseExposure;
-	ScreenPass Tone, SmoothEdges, Copy;
+	ScreenPass Tone, SmoothEdges, Copy, Overlay;
 
 	nvrhi::SamplerHandle Smooth, Compare;
 	nvrhi::BufferHandle Frame;
@@ -325,7 +357,7 @@ struct SceneRenderer::Parts
 	nvrhi::BindingSetDesc SceneResources(bool isShadow) const;
 	nvrhi::IGraphicsPipeline* Pipeline(const PipelineKey& key, nvrhi::IFramebuffer* target);
 	// Fills Items, Places and Skins.
-	void Gather(const RenderScene& scene);
+	void Gather(const RenderScene& scene, const RenderOverlay& overlay);
 	// Which joints of the skeleton those of the mesh are; -1: it has none of that name.
 	const std::vector<int>& JointsOf(const MeshOnCard& mesh, const std::shared_ptr<const Skeleton>& skeleton);
 	void MoveSeenSkins(nvrhi::ICommandList* commands);
@@ -368,6 +400,8 @@ Result<void> SceneRenderer::Parts::Create()
 			 {SkyVertex, vertex, {"SkyVertex", s_SurfaceSkyVertex}},
 			 {SkyPixel, pixel, {"SkyPixel", s_SurfaceSkyPixel}},
 			 {AtmospherePixel, pixel, {"AtmospherePixel", s_AtmosphereSkyAtmospherePixel}},
+			 {MaskVertex, vertex, {"MaskVertex", s_OverlayMaskVertex}},
+			 {MaskPixel, pixel, {"MaskPixel", s_OverlayMaskPixel}},
 		 })
 	{
 		shader.Handle = MakeShader(Device, shader.Stage, shader.Code);
@@ -391,6 +425,7 @@ Result<void> SceneRenderer::Parts::Create()
 			 Tone.Create(Device, screen, {"TonePixel", s_FinishTonePixel}),
 			 SmoothEdges.Create(Device, screen, {"EdgePixel", s_FinishEdgePixel}),
 			 Copy.Create(Device, screen, {"CopyPixel", s_FinishCopyPixel}),
+			 Overlay.Create(Device, screen, {"OverlayPixel", s_OverlayOverlayPixel}, true),
 		 })
 		if (!created)
 			return created;
@@ -436,7 +471,8 @@ Result<void> SceneRenderer::Parts::Create()
 			Item::StructuredBuffer_SRV(6), Item::Texture_SRV(7), Item::Texture_SRV(8), Item::Texture_SRV(9),
 			Item::Texture_SRV(10), Item::Texture_SRV(11), Item::Texture_SRV(12), Item::StructuredBuffer_SRV(13),
 			Item::Texture_SRV(14), Item::Texture_SRV(15), Item::Texture_SRV(16), Item::Sampler(18), Item::Sampler(19)});
-	if (!SceneLayout || !ShadowLayout || !LightingLayout)
+	MaskLayout = layout({Item::Texture_SRV(20)});
+	if (!SceneLayout || !ShadowLayout || !LightingLayout || !MaskLayout)
 		return Error{"the renderer's resources could not be laid out"};
 
 	Smooth = Device->createSampler(nvrhi::SamplerDesc().setAllAddressModes(nvrhi::SamplerAddressMode::Clamp));
@@ -502,6 +538,10 @@ nvrhi::IGraphicsPipeline* SceneRenderer::Parts::Pipeline(const PipelineKey& key,
 		desc.setPixelShader(key.IsCutout ? PrepassCutoutPixel : PrepassPixel);
 		desc.addBindingLayout(SceneLayout).addBindingLayout(Assets.TextureLayout());
 		break;
+	case DrawPass::Mask:
+		desc.setVertexShader(MaskVertex).setPixelShader(MaskPixel).setInputLayout(CutoutInput);
+		desc.addBindingLayout(SceneLayout).addBindingLayout(Assets.TextureLayout()).addBindingLayout(MaskLayout);
+		break;
 	case DrawPass::Atmosphere:
 		desc.setVertexShader(SkyVertex).setPixelShader(AtmospherePixel);
 		desc.addBindingLayout(SceneLayout).addBindingLayout(Air.SkyLayout());
@@ -517,8 +557,13 @@ nvrhi::IGraphicsPipeline* SceneRenderer::Parts::Pipeline(const PipelineKey& key,
 	return pipeline = Device->createGraphicsPipeline(desc, target->getFramebufferInfo());
 }
 
-void SceneRenderer::Parts::Gather(const RenderScene& scene)
+void SceneRenderer::Parts::Gather(const RenderScene& scene, const RenderOverlay& overlay)
 {
+	std::unordered_map<Entity, uint8_t> outlined;
+	for (const Entity entity : overlay.Outlined)
+		outlined[entity] = 1;
+	for (const Entity entity : overlay.MainOutlined)
+		outlined[entity] = 2;
 	Items.clear();
 	Unsorted.clear();
 	Order.clear();
@@ -542,6 +587,7 @@ void SceneRenderer::Parts::Gather(const RenderScene& scene)
 				BoxOf(mesh.SkinJoints, JointsOf(mesh, character->Joints), character->Places, mesh.Box), world);
 			Skins.push_back({&mesh, character});
 		}
+		const auto outline = outlined.find(thing.Source);
 		for (uint32_t part = 0; part < mesh.Parts.size(); part++)
 		{
 			AssetId id = mesh.Parts[part].Material;
@@ -555,6 +601,7 @@ void SceneRenderer::Parts::Gather(const RenderScene& scene)
 			item.Mode = material.Mode;
 			item.IsTwoSided = material.IsTwoSided;
 			item.IsMirrored = turned < 0;
+			item.Outline = outline == outlined.end() ? uint8_t(0) : outline->second;
 			item.CastsShadows = thing.Renderer->CastsShadows && material.Mode != MaterialMode::Transparent;
 			item.Order = uint64_t(item.Mode) << 62 | uint64_t(item.IsTwoSided) << 61 | uint64_t(item.IsMirrored) << 60 |
 						 uint64_t(mesh.Number) << 28 | part;
@@ -562,7 +609,7 @@ void SceneRenderer::Parts::Gather(const RenderScene& scene)
 			item.Box = isSkin ? moved : Transformed(mesh.Parts[part].Box, world);
 			Order.push_back({item.Order, item.Instance});
 			Unsorted.push_back(item);
-			Places.push_back({rows[0], rows[1], rows[2], material.Index, 0, 0, 0});
+			Places.push_back({rows[0], rows[1], rows[2], material.Index, item.Outline, 0, 0});
 		}
 	}
 	std::ranges::sort(Order); // Not the items themselves, which are large.
@@ -684,27 +731,6 @@ std::shared_ptr<ViewBuffers> SceneRenderer::MakeBuffers() const
 	return std::make_shared<ViewBuffers>();
 }
 
-Bounds SceneRenderer::BoundsOf(const RenderScene& scene)
-{
-	Bounds bounds;
-	for (const RenderThing& thing : scene.Things)
-		if (const Result<std::shared_ptr<const Mesh>> mesh = m_Assets.Load<Mesh>(thing.Renderer->Mesh))
-		{
-			if ((*mesh)->Box.IsEmpty())
-				continue;
-			if ((*mesh)->Skin.empty() || thing.Character < 0)
-			{
-				bounds.Add(Transformed((*mesh)->Box, thing.WorldFromLocal));
-				continue;
-			}
-			const RenderCharacter& character = scene.Characters[static_cast<size_t>(thing.Character)];
-			const std::vector<int> joints = BindSkin((*mesh)->SkinJoints, *character.Joints);
-			bounds.Add(Transformed(
-				BoxOf((*mesh)->SkinJoints, joints, character.Places, (*mesh)->Box), character.WorldFromModel));
-		}
-	return bounds;
-}
-
 void SceneRenderer::Render(nvrhi::ICommandList* commands, nvrhi::IFramebuffer* target, const RenderScene& scene,
 	const RenderView& view, ViewBuffers& buffers)
 {
@@ -732,7 +758,7 @@ void SceneRenderer::Render(nvrhi::ICommandList* commands, nvrhi::IFramebuffer* t
 		parts.SkinSets.clear();
 		parts.Bindings.clear();
 	}
-	parts.Gather(scene);
+	parts.Gather(scene, view.Overlay);
 	const std::vector<DrawItem>& items = parts.Items;
 	const Daylight* day = scene.Air ? &parts.Day.Of(*scene.Air) : nullptr;
 	const SkyPicture sky = day ? SkyPicture{} : parts.Assets.GetSkyPicture(scene.Background.Texture);
@@ -903,6 +929,11 @@ void SceneRenderer::Render(nvrhi::ICommandList* commands, nvrhi::IFramebuffer* t
 			shadowBatches[i] = collect(nearLamp, FrustumOf(maps[i].ClipFromWorld));
 	}
 	const std::vector<Batch> solid = collect(solidItems, seen);
+	std::vector<const DrawItem*> outlinedItems;
+	for (const DrawItem& item : items)
+		if (item.Outline > 0)
+			outlinedItems.push_back(&item);
+	const std::vector<Batch> outlined = collect(outlinedItems, seen);
 	std::vector<Batch> transparent;
 	for (const DrawItem& item : items)
 		if (item.Mode == MaterialMode::Transparent && seen.Touches(item.Box))
@@ -989,7 +1020,10 @@ void SceneRenderer::Render(nvrhi::ICommandList* commands, nvrhi::IFramebuffer* t
 			const bool isShaded =
 				pass == DrawPass::Surface || pass == DrawPass::Transparent || pass == DrawPass::TransparentBack;
 			nvrhi::IGraphicsPipeline* pipeline = parts.Pipeline(
-				{pass, !isShaded && item.Mode == MaterialMode::Cutout, item.IsTwoSided, item.IsMirrored}, into);
+				pass == DrawPass::Mask ? PipelineKey{pass}
+									   : PipelineKey{pass, !isShaded && item.Mode == MaterialMode::Cutout,
+											 item.IsTwoSided, item.IsMirrored},
+				into);
 			const bool isSkin = item.Skin >= 0;
 			if (pipeline != lastPipeline || item.Mesh != lastMesh || isSkin != wasSkin)
 			{
@@ -998,6 +1032,9 @@ void SceneRenderer::Render(nvrhi::ICommandList* commands, nvrhi::IFramebuffer* t
 				state.addBindingSet(push ? shadowSet : sceneSet).addBindingSet(parts.Assets.Textures());
 				if (isShaded)
 					state.addBindingSet(lightingSet);
+				if (pass == DrawPass::Mask)
+					state.addBindingSet(buffers.MaskDepth.Get(device, parts.MaskLayout,
+						nvrhi::BindingSetDesc().addItem(BindingSetItem::Texture_SRV(20, buffers.Depth))));
 				state.addVertexBuffer(nvrhi::VertexBufferBinding()
 						.setBuffer(isSkin ? parts.MovedPositions : item.Mesh->Positions)
 						.setSlot(0));
@@ -1272,10 +1309,38 @@ void SceneRenderer::Render(nvrhi::ICommandList* commands, nvrhi::IFramebuffer* t
 	else
 		parts.Copy.Run(commands, buffers.Copy.Get(parts.Copy, last), target, finish);
 	buffers.Timer.End(commands);
+
+	const RenderOverlay& overlay = view.Overlay;
+	if ((overlay.HasGrid || !outlined.empty()) && buffers.MakeMask(device))
+	{
+		buffers.Timer.Begin(commands, "Overlay");
+		if (!outlined.empty())
+		{
+			commands->clearTextureFloat(buffers.Mask, nvrhi::AllSubresources, nvrhi::Color(0));
+			draw(DrawPass::Mask, buffers.MaskTarget, outlined);
+		}
+		Shaders::OverlayPush push{};
+		push.Outline = overlay.OutlineColor;
+		push.MainOutline = overlay.MainOutlineColor;
+		push.GridColor = overlay.GridColor;
+		push.AxisX = overlay.AxisX;
+		push.GridStep = overlay.HasGrid ? overlay.GridStep : 0;
+		push.AxisZ = overlay.AxisZ;
+		push.OutlineWidth = outlined.empty() ? 0 : overlay.OutlineWidth;
+		push.IsTargetSrgb = finish.IsTargetSrgb;
+		parts.Overlay.Run(commands,
+			buffers.Overlay.Get(parts.Overlay, nvrhi::BindingSetDesc()
+												   .addItem(BindingSetItem::ConstantBuffer(0, parts.Frame))
+												   .addItem(BindingSetItem::PushConstants(1, sizeof(push)))
+												   .addItem(BindingSetItem::Texture_SRV(0, buffers.Depth))
+												   .addItem(BindingSetItem::Texture_SRV(1, buffers.Mask))),
+			target, push);
+		buffers.Timer.End(commands);
+	}
 	m_Statistics.Passes = buffers.Timer.Passes();
 }
 
-Result<Image> SceneRenderer::Picture(const RenderScene& scene, const RenderCamera& eye, uvec2 size, RenderShow show)
+Result<Image> SceneRenderer::Picture(const RenderScene& scene, const RenderView& view, uvec2 size)
 {
 	nvrhi::IDevice* device = m_Device.Nvrhi();
 	const nvrhi::TextureHandle picture = device->createTexture(nvrhi::TextureDesc()
@@ -1290,7 +1355,6 @@ Result<Image> SceneRenderer::Picture(const RenderScene& scene, const RenderCamer
 		return Error{std::format("the graphics card has no memory left for a picture of {} x {}", size.x, size.y)};
 	const nvrhi::FramebufferHandle target =
 		device->createFramebuffer(nvrhi::FramebufferDesc().addColorAttachment(picture));
-	const RenderView view{.Eye = eye, .Show = show, .Dither = false};
 	// How bright a scene is only shows once it was drawn; and how exactly depends on that as well.
 	const int rounds = scene.Effects.AutoExposure ? 3 : 1;
 	for (int i = 0; i < rounds; i++)

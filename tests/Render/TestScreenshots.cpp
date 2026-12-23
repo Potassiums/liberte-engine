@@ -55,6 +55,33 @@ TEST_CASE_FIXTURE(SessionFixture, "An agent sees the scene, from a camera, from 
 	CHECK(redAt(whole, 32));
 	CHECK_FALSE(redAt(whole, 1));
 	CHECK(redAt(take(R"({"From": [0, 5, 0], "At": [0, 0, 0], "Width": 64, "Height": 64})"), 32));
+	// As the user sees it in the editor, and what is at a pixel of that.
+	Run("View.Set", R"({"From": [4, 3, 5], "At": [1, 0, 0]})");
+	const Image ofView = take(R"({"OfView": true, "Width": 64, "Height": 64})");
+	// The view keeps its direction as two angles, which rounds a few pixels to the next shade.
+	const Image same = take(R"({"From": [4, 3, 5], "At": [1, 0, 0], "Width": 64, "Height": 64})");
+	CHECK_LE(Compare(ofView, same, 0).Greatest, 1);
+	int onCube = 0, onEdge = 0;
+	for (uint32_t x = 0; x < 64; x++)
+	{
+		INFO(x);
+		const std::string at = R"({"Width": 64, "Height": 64, "At": [)" + std::to_string(x) + ".5, 32.5]}";
+		const bool isPicked = !Run("View.Pick", at).Find("Entity")->IsNull();
+		const uint8_t* pixel = ofView.At(x, 32);
+		if (pixel[0] > 230 && pixel[1] < 60)
+		{
+			CHECK(isPicked);
+			onCube++;
+		}
+		else if (pixel[1] > 150)
+			CHECK_FALSE(isPicked);
+		else // Smoothed: a mixture of the cube and what is behind it.
+			onEdge++;
+	}
+	CHECK_GE(onCube, 8);
+	CHECK_LE(onEdge, 2);
+	CHECK_EQ(FailureOf("Render.Screenshot", With(R"({"OfView": true, "Camera": $1})", {cube})),
+		"only one of these can be given: a Camera, OfView, or From and At");
 	const std::string camera =
 		Run("Entity.Create", R"({"Name": "Eye", "Components": {"Transform": {"Position": [0, 0, 5]}, "Camera": {}}})")
 			.Find("Entity")

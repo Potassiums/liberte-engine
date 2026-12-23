@@ -1,10 +1,12 @@
 #include "Editor/Commands/EntityCommands.h"
 
+#include "Engine/Animation/AnimationPlayer.h"
 #include "Engine/World/Transform.h"
 #include "Engine/World/World.h"
 
 #include <algorithm>
 #include <format>
+#include <unordered_map>
 
 namespace Engine::Editor
 {
@@ -112,6 +114,34 @@ void Describe(StructBuilder<SetArguments>& type)
 			.IsRequired = true});
 }
 
+struct EntityPlacement
+{
+	EntityId Entity;
+	Json Position, Rotation, Scale;
+};
+void Describe(StructBuilder<EntityPlacement>& type)
+{
+	type.Name("EntityPlacement");
+	type.Field("Entity", &EntityPlacement::Entity, {.IsRequired = true});
+	type.Field("Position", &EntityPlacement::Position, {.Note = "[x, y, z] in metres"});
+	type.Field("Rotation", &EntityPlacement::Rotation, {.Note = "[x, y, z] in degrees, or a quaternion [x, y, z, w]"});
+	type.Field("Scale", &EntityPlacement::Scale, {.Note = "[x, y, z]"});
+}
+
+struct PlaceArguments
+{
+	std::vector<EntityPlacement> Entities;
+	bool InWorld = true;
+};
+void Describe(StructBuilder<PlaceArguments>& type)
+{
+	type.Name("PlaceArguments");
+	type.Field("Entities", &PlaceArguments::Entities,
+		{.Note = "Each with what is to change; what is left out or null stays as it is", .IsRequired = true});
+	type.Field("InWorld", &PlaceArguments::InWorld,
+		{.Note = "True: as seen from the world, whatever their parents are. False: relative to the parent"});
+}
+
 size_t ToIndex(int index)
 {
 	return index < 0 ? World::AtEnd : static_cast<size_t>(index);
@@ -205,7 +235,7 @@ size_t PlaceForFirst(const World& world, const std::vector<Entity>& moved, Entit
 	return place;
 }
 
-Result<Json> Reparent(EditContext& edit, const ReparentArguments& arguments)
+Result<Json> Reparent(EditContext& edit, const ReparentArguments& arguments, AnimationPlayer& animations)
 {
 	const Result<std::vector<Entity>> entities = edit.FindTopmost(arguments.Entities);
 	if (!entities)
@@ -215,7 +245,7 @@ Result<Json> Reparent(EditContext& edit, const ReparentArguments& arguments)
 		return parent.GetError();
 
 	const World& world = edit.Scene();
-	const mat4 toWorld = *parent == Entity::None ? mat4(1.0f) : WorldMatrix(world, *parent);
+	const mat4 toWorld = *parent == Entity::None ? mat4(1.0f) : WorldMatrix(world, *parent, animations);
 	const bool isFlat = std::abs(glm::determinant(mat3(toWorld))) < 1e-30f;
 	Entity previous = Entity::None;
 	for (const Entity entity : *entities)
@@ -229,7 +259,7 @@ Result<Json> Reparent(EditContext& edit, const ReparentArguments& arguments)
 			if (previous != Entity::None && isSameParent && world.IndexOf(entity) < index)
 				index--; // Taking it out moves the others up.
 		}
-		const mat4 before = WorldMatrix(world, entity);
+		const mat4 before = WorldMatrix(world, entity, animations);
 		if (const Result<void> good = edit.Move(entity, *parent, index); !good)
 			return good.GetError();
 		previous = entity;
@@ -241,6 +271,83 @@ Result<Json> Reparent(EditContext& edit, const ReparentArguments& arguments)
 				world.NameOf(entity), world.NameOf(*parent))};
 		const Placement local = FromMatrix(glm::inverse(toWorld) * before);
 		edit.SetComponent(entity, Transform{local.Position, local.Rotation, local.Scale});
+	}
+	return Json::MakeObject();
+}
+
+template <class T>
+Result<void> ReadPart(const Json& json, const char* name, T& out)
+{
+	if (json.IsNull())
+		return {};
+	Result<T> value = FromJson<T>(json, std::string("Entity.Place.Entities.") + name);
+	if (!value)
+		return value.GetError();
+	out = value.Take();
+	return {};
+}
+
+Result<Json> Place(EditContext& edit, const PlaceArguments& arguments, AnimationPlayer& animations)
+{
+	const World& world = edit.Scene();
+	std::unordered_map<Entity, const EntityPlacement*> wanted;
+	for (const EntityPlacement& placement : arguments.Entities)
+	{
+		const Result<Entity> entity = edit.Find(placement.Entity);
+		if (!entity)
+			return entity.GetError();
+		if (!world.Has<Transform>(*entity))
+			return Error{std::format("\"{}\" has no Transform. Component.Add gives it one", world.NameOf(*entity))};
+		mat4 joint;
+		if (animations.FindJoint(world, *entity, joint) != Entity::None)
+			return Error{std::format("\"{}\" hangs on a joint and is where that is, whatever its Transform says. What "
+									 "is below it can be placed",
+				world.NameOf(*entity))};
+		if (!wanted.emplace(*entity, &placement).second)
+			return Error{std::format("\"{}\" is named twice", world.NameOf(*entity))};
+	}
+	for (const Entity entity : world.InOrder()) // Parents first: where the others are depends on them.
+	{
+		const auto found = wanted.find(entity);
+		if (found == wanted.end())
+			continue;
+		const EntityPlacement& placement = *found->second;
+		Transform local = *world.TryGet<Transform>(entity);
+		const Entity parent = arguments.InWorld ? world.ParentOf(entity) : Entity::None;
+		const mat4 toWorld = parent == Entity::None ? mat4(1.0f) : WorldMatrix(world, parent, animations);
+		if (glm::determinant(mat3(toWorld)) == 0)
+			return Error{std::format("\"{}\" cannot be placed in the world, because \"{}\" is scaled to nothing",
+				world.NameOf(entity), world.NameOf(parent))};
+		const mat4 matrix = MultiplyPlaces(toWorld, LocalMatrix(local));
+		const Placement before =
+			parent == Entity::None ? Placement{local.Position, local.Rotation, local.Scale} : FromMatrix(matrix);
+		Placement place = before;
+		for (const Result<void>& good : {ReadPart(placement.Position, "Position", place.Position),
+				 ReadPart(placement.Rotation, "Rotation", place.Rotation),
+				 ReadPart(placement.Scale, "Scale", place.Scale)})
+			if (!good)
+				return good.GetError();
+		if (parent != Entity::None)
+		{
+			// By how it changes: a parent that is stretched one way leaves its children no exact placement in the
+			// world, and what is put where it is already must not jump.
+			const mat4 toLocal = glm::inverse(toWorld);
+			place.Position = vec3(toLocal * vec4(place.Position, 1));
+			const quat turn = place.Rotation * glm::conjugate(before.Rotation);
+			place.Rotation = FromMatrix(toLocal * glm::mat4_cast(turn) * mat4(mat3(matrix))).Rotation;
+			for (int axis = 0; axis < 3; axis++)
+				place.Scale[axis] = before.Scale[axis] != 0
+										? local.Scale[axis] * (place.Scale[axis] / before.Scale[axis])
+										: place.Scale[axis] / glm::length(vec3(toWorld[axis]));
+		}
+		// Only what is asked for, so that nothing else changes a little by the way through the world and back.
+		if (!placement.Position.IsNull())
+			local.Position = place.Position;
+		if (!placement.Rotation.IsNull())
+			local.Rotation = place.Rotation;
+		if (!placement.Scale.IsNull())
+			local.Scale = place.Scale;
+		edit.SetComponent(entity, local);
 	}
 	return Json::MakeObject();
 }
@@ -269,7 +376,7 @@ Result<Json> Set(EditContext& edit, const SetArguments& arguments)
 
 } // namespace
 
-void AddEntityCommands(CommandRegistry& commands)
+void AddEntityCommands(CommandRegistry& commands, AnimationPlayer& animations)
 {
 	commands.AddEdit<CreateArguments>(
 		{"Entity.Create", "Create entity", "Adds an entity and returns its id as Entity."}, Create);
@@ -279,7 +386,12 @@ void AddEntityCommands(CommandRegistry& commands)
 	commands.AddEdit<ReparentArguments>(
 		{"Entity.Reparent", "Move in the tree",
 			"Puts entities below another one, or to another place among their siblings."},
-		Reparent);
+		[&](EditContext& edit, const ReparentArguments& arguments) { return Reparent(edit, arguments, animations); });
+	commands.AddEdit<PlaceArguments>(
+		{"Entity.Place", "Place",
+			"Moves, turns and scales entities, each in its own way. For the same change to all of them there is "
+			"Component.Set. Entity.Read says as InWorld where they are."},
+		[&](EditContext& edit, const PlaceArguments& arguments) { return Place(edit, arguments, animations); });
 	commands.AddEdit<EntitiesArguments>(
 		{"Entity.Duplicate", "Duplicate",
 			"Copies entities with everything below them, each copy right after its original, and returns the copies' "

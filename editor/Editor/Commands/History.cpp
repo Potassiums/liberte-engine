@@ -3,7 +3,7 @@
 namespace Engine::Editor
 {
 
-void History::Add(std::string label, ChangeList changes, const std::string& mergeKey)
+void History::Add(std::string label, ChangeList changes, const std::string& mergeKey, std::vector<EntityId> selected)
 {
 	changes.RemoveUnchanged();
 	if (changes.IsEmpty())
@@ -22,7 +22,7 @@ void History::Add(std::string label, ChangeList changes, const std::string& merg
 		m_Steps.erase(m_Steps.begin());
 		m_Position--;
 	}
-	m_Steps.push_back({std::move(label), std::move(changes), mergeKey, state});
+	m_Steps.push_back({std::move(label), std::move(changes), mergeKey, state, std::move(selected), {}});
 	m_Position++;
 }
 
@@ -39,17 +39,21 @@ void History::Clear()
 	m_FirstState = ++m_LastState;
 }
 
-void History::Undo(const Document& document)
+void History::Undo(const Document& document, std::vector<EntityId>& selected)
 {
 	assert(CanUndo());
 	EndMerging();
-	m_Steps[--m_Position].Changes.Undo(document);
+	Step& step = m_Steps[--m_Position];
+	step.Changes.Undo(document);
+	step.SelectedAfter = std::exchange(selected, step.SelectedBefore);
 }
 
-void History::Redo(const Document& document)
+void History::Redo(const Document& document, std::vector<EntityId>& selected)
 {
 	assert(CanRedo());
-	m_Steps[m_Position++].Changes.Redo(document);
+	const Step& step = m_Steps[m_Position++];
+	step.Changes.Redo(document);
+	selected = step.SelectedAfter;
 }
 
 } // namespace Engine::Editor
