@@ -46,6 +46,9 @@ struct ValueRef
 // "Position", "Position.y", "Color.r", "Keys[2].Time". `name` as above.
 Result<ValueRef> FindValue(const Type& type, void* value, std::string_view path, const std::string& name);
 
+// Every reference to an entity anywhere in it, except inside Json values, whose meaning only their owner knows.
+void ForEachEntityId(const Type& type, void* value, const std::function<void(EntityId&)>& run);
+
 // What may be written there: "a number of at least 0 (m)", "one of Low, Medium or High".
 std::string DescribeValid(const Type& type, const Field* field = nullptr);
 

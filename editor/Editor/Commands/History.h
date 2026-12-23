@@ -1,0 +1,47 @@
+#pragma once
+// The steps that can be undone and redone.
+#include "Editor/Commands/Change.h"
+
+namespace Engine::Editor
+{
+
+class History
+{
+public:
+	// The oldest are forgotten beyond this many.
+	static constexpr size_t MostSteps = 1000;
+
+	struct Step
+	{
+		std::string Label;
+		ChangeList Changes;
+		// Steps with the same key that follow each other directly become one: all that is changed while the mouse
+		// button stays down. Empty: never.
+		std::string MergeKey;
+		uint64_t State = 0; // Names what the world is after it.
+	};
+
+	// What was undone before can then no longer be redone. A step without changes is not added.
+	void Add(std::string label, ChangeList changes, const std::string& mergeKey = {});
+	void EndMerging();
+	void Clear();
+
+	bool CanUndo() const { return m_Position > 0; }
+	bool CanRedo() const { return m_Position < m_Steps.size(); }
+	void Undo(World& world);
+	void Redo(World& world);
+
+	const std::vector<Step>& Steps() const { return m_Steps; }
+	size_t Position() const { return m_Position; } // How many of the steps are done.
+
+	// The same number means the same content, also after going back and forth.
+	uint64_t State() const { return m_Position == 0 ? m_FirstState : m_Steps[m_Position - 1].State; }
+
+private:
+	std::vector<Step> m_Steps;
+	size_t m_Position = 0;
+	uint64_t m_FirstState = 0;
+	uint64_t m_LastState = 0;
+};
+
+} // namespace Engine::Editor

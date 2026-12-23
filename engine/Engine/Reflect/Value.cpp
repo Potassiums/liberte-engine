@@ -471,6 +471,18 @@ Result<ValueRef> FindValue(const Type& type, void* value, std::string_view path,
 	return at;
 }
 
+void ForEachEntityId(const Type& type, void* value, const std::function<void(EntityId&)>& run)
+{
+	if (type.Kind == TypeKind::Entity)
+		run(*static_cast<EntityId*>(value));
+	else if (type.Kind == TypeKind::List)
+		for (size_t i = 0; i < type.ListCount(value); i++)
+			ForEachEntityId(*type.Element, type.ListAt(value, i), run);
+	else if (type.Kind == TypeKind::Struct)
+		for (const Field& field : type.Fields)
+			ForEachEntityId(*field.ValueType, static_cast<std::byte*>(value) + field.Offset, run);
+}
+
 AnyValue::AnyValue(const Type& type)
 	: m_Type(&type),
 	  m_Memory(static_cast<std::byte*>(::operator new(type.Size, std::align_val_t(type.Alignment))),

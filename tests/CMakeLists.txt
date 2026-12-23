@@ -1,8 +1,8 @@
 # UnitTests need no graphics card; RenderTests do (a real one, or lavapipe).
-file(GLOB unitSources CONFIGURE_DEPENDS Unit/*.cpp)
+file(GLOB unitSources CONFIGURE_DEPENDS Unit/*.cpp Editor/*.cpp)
 add_executable(UnitTests TestMain.cpp ${unitSources})
 ApplyProjectOptions(UnitTests)
-target_link_libraries(UnitTests PRIVATE engine doctest_headers)
+target_link_libraries(UnitTests PRIVATE editor_core doctest_headers)
 target_include_directories(UnitTests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 
 file(GLOB renderSources CONFIGURE_DEPENDS Render/*.cpp Render/*.h)
@@ -27,6 +27,7 @@ AddSuite(UnitTests Math)
 AddSuite(UnitTests Reflect)
 AddSuite(UnitTests World)
 AddSuite(UnitTests Scene)
+AddSuite(UnitTests Session)
 
 set(renderEnvironment)
 if(EXISTS ${CMAKE_SOURCE_DIR}/.deps/validation/install/bin)

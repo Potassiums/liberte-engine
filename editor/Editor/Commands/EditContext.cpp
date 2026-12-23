@@ -1,0 +1,237 @@
+#include "Editor/Commands/EditContext.h"
+
+#include "Engine/Core/Text.h"
+#include "Engine/Reflect/Value.h"
+
+#include <algorithm>
+#include <format>
+#include <unordered_set>
+
+namespace Engine::Editor
+{
+
+Result<Entity> EditContext::Find(EntityId id) const
+{
+	const Entity entity = m_World.Find(id);
+	if (entity == Entity::None)
+		return Error{
+			id ? std::format("there is no entity with the id {}", id.ToText()) : "an entity is needed, not null"};
+	return entity;
+}
+
+Result<std::vector<Entity>> EditContext::FindTopmost(const std::vector<EntityId>& ids) const
+{
+	std::unordered_set<Entity> chosen;
+	for (const EntityId id : ids)
+	{
+		const Result<Entity> entity = Find(id);
+		if (!entity)
+			return entity.GetError();
+		chosen.insert(*entity);
+	}
+	std::vector<Entity> topmost;
+	for (const Entity entity : m_World.InOrder())
+	{
+		if (!chosen.contains(entity))
+			continue;
+		bool isInside = false;
+		for (Entity at = m_World.ParentOf(entity); at != Entity::None && !isInside; at = m_World.ParentOf(at))
+			isInside = chosen.contains(at);
+		if (!isInside)
+			topmost.push_back(entity);
+	}
+	return topmost;
+}
+
+EntityPlace EditContext::PlaceOf(Entity entity) const
+{
+	const Entity parent = m_World.ParentOf(entity);
+	return {parent == Entity::None ? EntityId() : m_World.IdOf(parent), m_World.IndexOf(entity)};
+}
+
+void EditContext::Record(Entity entity, const std::string& component, std::optional<ComponentData> before)
+{
+	m_Changes.Add(
+		ComponentChanged{m_World.IdOf(entity), component, std::move(before), m_World.Read(entity, component)});
+}
+
+Error EditContext::NoSuchComponent(Entity entity, const std::string& component) const
+{
+	if (!m_World.Registry().Find(component))
+		return Error{m_World.Registry().DescribeUnknown(component)};
+	const std::vector<std::string> names = m_World.ComponentsOf(entity);
+	return Error{std::format("\"{}\" has no {}. It has {}", m_World.NameOf(entity), component,
+		names.empty() ? "no components" : JoinWords(names))};
+}
+
+static Result<void> CheckName(const std::string& name)
+{
+	if (name.empty())
+		return Error{"an entity needs a name"};
+	if (std::ranges::any_of(name, [](char c) { return static_cast<unsigned char>(c) < 0x20; }))
+		return Error{"an entity's name is one line of text"};
+	return {};
+}
+
+Result<Entity> EditContext::Create(const std::string& name, Entity parent, size_t index)
+{
+	if (const Result<void> good = CheckName(name); !good)
+		return good.GetError();
+	const Entity entity = m_World.Create(name, parent, index);
+	m_Changes.Add(EntityCreated{m_World.IdOf(entity), name, PlaceOf(entity)});
+	return entity;
+}
+
+void EditContext::Delete(Entity entity)
+{
+	const std::vector<Entity> all = m_World.InOrder(entity);
+	for (auto it = all.rbegin(); it != all.rend(); ++it)
+	{
+		for (const std::string& name : m_World.ComponentsOf(*it))
+			static_cast<void>(RemoveComponent(*it, name));
+		m_Changes.Add(EntityDeleted{m_World.IdOf(*it), m_World.NameOf(*it), PlaceOf(*it)});
+		m_World.Destroy(*it);
+	}
+}
+
+Result<void> EditContext::Rename(Entity entity, const std::string& name)
+{
+	if (const Result<void> good = CheckName(name); !good)
+		return good;
+	m_Changes.Add(EntityRenamed{m_World.IdOf(entity), m_World.NameOf(entity), name});
+	m_World.SetName(entity, name);
+	return {};
+}
+
+Result<void> EditContext::Move(Entity entity, Entity parent, size_t index)
+{
+	if (parent != Entity::None && m_World.IsInside(parent, entity))
+		return Error{parent == entity ? std::format("\"{}\" cannot be its own parent", m_World.NameOf(entity))
+									  : std::format("\"{}\" cannot go into \"{}\", which is inside it",
+											m_World.NameOf(entity), m_World.NameOf(parent))};
+	const EntityPlace before = PlaceOf(entity);
+	m_World.SetParent(entity, parent, index);
+	m_Changes.Add(EntityMoved{m_World.IdOf(entity), before, PlaceOf(entity)});
+	return {};
+}
+
+Result<void> EditContext::AddComponent(Entity entity, const std::string& name, const Json& fields)
+{
+	const ComponentType* type = m_World.Registry().Find(name);
+	if (!type)
+		return Error{m_World.Registry().DescribeUnknown(name)};
+	if (m_World.Read(entity, name))
+		return Error{std::format("\"{}\" already has a {}", m_World.NameOf(entity), name)};
+	// Tried on a value of its own first, because the world would keep what it cannot read.
+	AnyValue value(type->Description);
+	if (const Result<void> good = FromJson(type->Description, value.Data(), fields, name); !good)
+		return good;
+	type->Description.MoveAssign(m_World.Add(entity, *type), value.Data());
+	Record(entity, name, {});
+	return {};
+}
+
+Result<void> EditContext::RemoveComponent(Entity entity, const std::string& name)
+{
+	const std::optional<ComponentData> before = m_World.Read(entity, name);
+	if (!before)
+		return NoSuchComponent(entity, name);
+	m_World.Remove(entity, name);
+	Record(entity, name, before);
+	return {};
+}
+
+Result<void> EditContext::SetFields(Entity entity, const std::string& component, const Json& values)
+{
+	const ComponentType* type = m_World.Registry().Find(component);
+	void* target = type ? m_World.TryGet(entity, *type) : nullptr;
+	if (!target)
+	{
+		const auto& kept = m_World.KeptOf(entity);
+		const auto found = std::ranges::find(kept, component, &KeptComponent::Name);
+		if (found != kept.end())
+			return Error{std::format("{} of \"{}\" cannot be changed, because it could not be read: {}", component,
+				m_World.NameOf(entity), found->Reason)};
+		return NoSuchComponent(entity, component);
+	}
+	// On a copy, so that a value that is refused leaves the component as it was.
+	const Type& description = type->Description;
+	AnyValue changed(description, target);
+	for (const auto& [path, value] : values.AsObject())
+	{
+		const Result<ValueRef> field = FindValue(description, changed.Data(), path, component);
+		if (!field)
+			return field.GetError();
+		const std::string name = std::format("{}{}{}", component, path.empty() || path[0] == '[' ? "" : ".", path);
+		if (const Result<void> good = FromJson(*field->ValueType, field->Value, value, name, field->Limits); !good)
+			return good;
+	}
+	if (description.Check)
+		if (const Result<void> good = description.Check(changed.Data()); !good)
+			return values.ErrorHere(std::format("{}: {}", component, good.GetError().Message));
+	if (AreEqual(description, target, changed.Data()))
+		return {};
+	std::optional<ComponentData> before = m_World.Read(entity, component);
+	description.MoveAssign(target, changed.Data());
+	Record(entity, component, std::move(before));
+	return {};
+}
+
+// "Crate" gives "Crate 2", "Crate 2" gives "Crate 3", the first that no sibling has.
+static std::string NextName(const World& world, Entity entity)
+{
+	const std::string& name = world.NameOf(entity);
+	size_t digits = name.size();
+	while (digits > 0 && name[digits - 1] >= '0' && name[digits - 1] <= '9')
+		digits--;
+	const bool isNumbered = digits > 1 && digits < name.size() && name.size() - digits < 9 && name[digits - 1] == ' ';
+	const std::string base = isNumbered ? name.substr(0, digits - 1) : name;
+	std::unordered_set<std::string> taken;
+	for (const Entity sibling : world.ChildrenOf(world.ParentOf(entity)))
+		taken.insert(world.NameOf(sibling));
+	for (int number = isNumbered ? std::stoi(name.substr(digits)) + 1 : 2;; number++)
+		if (std::string next = std::format("{} {}", base, number); !taken.contains(next))
+			return next;
+}
+
+Entity EditContext::Duplicate(Entity entity)
+{
+	const std::vector<Entity> originals = m_World.InOrder(entity);
+	std::unordered_map<Entity, Entity> copies;
+	std::unordered_map<EntityId, EntityId> ids;
+	for (const Entity original : originals)
+	{
+		const bool isTop = original == entity;
+		const Entity parent = isTop ? m_World.ParentOf(entity) : copies.at(m_World.ParentOf(original));
+		const std::string name = isTop ? NextName(m_World, entity) : m_World.NameOf(original);
+		const Entity copy = m_World.Create(name, parent, isTop ? m_World.IndexOf(entity) + 1 : World::AtEnd);
+		m_Changes.Add(EntityCreated{m_World.IdOf(copy), name, PlaceOf(copy)});
+		copies[original] = copy;
+		ids[m_World.IdOf(original)] = m_World.IdOf(copy);
+	}
+	for (const Entity original : originals)
+		for (const std::string& name : m_World.ComponentsOf(original))
+		{
+			const Entity copy = copies.at(original);
+			// The copy of a kept component is kept as well, with the ids in it as they are: nobody knows where they
+			// are.
+			static_cast<void>(m_World.Write(copy, name, *m_World.Read(original, name)));
+			if (const ComponentType* type = m_World.Registry().Find(name))
+				if (void* component = m_World.TryGet(copy, *type))
+					ForEachEntityId(type->Description, component,
+						[&](EntityId& id)
+						{
+							if (const auto found = ids.find(id); found != ids.end())
+								id = found->second;
+						});
+			Record(copy, name, {});
+		}
+	return copies.at(entity);
+}
+
+void EditContext::Rollback()
+{
+	TakeChanges().Undo(m_World);
+}
+
+} // namespace Engine::Editor
