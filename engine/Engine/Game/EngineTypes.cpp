@@ -4,6 +4,7 @@
 #include "Engine/Render/Components.h"
 #include "Engine/Sky/Atmosphere.h"
 #include "Engine/World/Transform.h"
+#include "Engine/World/World.h"
 
 namespace Engine
 {

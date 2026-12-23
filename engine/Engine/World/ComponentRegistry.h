@@ -40,14 +40,13 @@ public:
 	{
 		return FindKey(TypeKey<T>);
 	}
+	const ComponentType* FindKey(uint64_t key) const; // TypeKey<T>
 	// In order of their names.
 	std::vector<const ComponentType*> All() const;
 	// "unknown component 'Lihgt'. Did you mean 'Light'? There are ..."
 	std::string DescribeUnknown(std::string_view name) const;
 
 private:
-	const ComponentType* FindKey(uint64_t key) const;
-
 	std::vector<std::unique_ptr<ComponentType>> m_Types; // By index; empty where one was removed.
 	std::unordered_map<uint64_t, uint32_t> m_ByKey;
 };

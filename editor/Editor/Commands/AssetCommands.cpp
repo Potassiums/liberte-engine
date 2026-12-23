@@ -141,6 +141,8 @@ Json DescribeAsset(const AssetEntry& entry)
 		{{"Asset", entry.Id.ToText()}, {"Kind", entry.Kind}, {"Name", entry.Name}, {"Path", TextOrNull(entry.Path)}});
 	if (entry.Whole && !entry.Path.empty())
 		out.Set("PartOf", entry.Whole.ToText());
+	if (!entry.Provider.empty())
+		out.Set("Provider", entry.Provider);
 	if (!entry.Problem.empty())
 		out.Set("Problem", entry.Problem);
 	return out;
@@ -175,6 +177,9 @@ Result<const AssetEntry*> FindWholeFile(const AssetDatabase& assets, AssetId id)
 	const Result<const AssetEntry*> entry = FindAsset(assets, id);
 	if (entry && (*entry)->Path.empty())
 		return Error{std::format("the {} '{}' belongs to the engine", (*entry)->Kind, (*entry)->Name)};
+	if (entry && !(*entry)->Provider.empty())
+		return Error{std::format("the {} '{}' lies outside of the project and comes from {}", (*entry)->Kind,
+			(*entry)->Name, (*entry)->Provider)};
 	if (entry && (*entry)->Whole)
 		return Error{std::format("the {} '{}' is only a part of {}, which is {}", (*entry)->Kind, (*entry)->Name,
 			(*entry)->Path, (*entry)->Whole.ToText())};

@@ -2,6 +2,7 @@
 
 #include "Engine/Core/Log.h"
 #include "Engine/World/Transform.h"
+#include "Engine/World/World.h"
 
 #include <algorithm>
 #include <cmath>

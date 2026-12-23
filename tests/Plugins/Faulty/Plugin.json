@@ -1,0 +1,17 @@
+{
+	"format": 1,
+	"kind": "Plugin",
+	"version": 1,
+	"plugin": {
+		"Id": "example.faulty",
+		"Name": "Faulty",
+		"Note": "Fails in the function that FAULTY_PLUGIN names.",
+		"Version": "0.3",
+		"EngineApi": "1.0",
+		"Runtime": "Faulty.Runtime",
+		"Editor": "Faulty.Editor",
+		"Requires": [
+			{ "Id": "example.buoys", "Version": "1.1" }
+		]
+	}
+}

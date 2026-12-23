@@ -58,10 +58,21 @@ struct ActionState
 	bool WasReleased = false;
 };
 
+// To look only.
+class InputView
+{
+public:
+	virtual ~InputView() = default;
+	// Null when the map has no such action.
+	virtual const ActionState* Find(std::string_view action) const = 0;
+	virtual float ValueOf(InputControl control) const = 0;
+	virtual vec2 Pointer() const = 0;
+};
+
 // Turns events into the state of the actions, step by step. The game's fixed steps and the frames on the screen don't
 // come in time with each other, so each has a reader of its own and gets every event: a key pressed between two fixed
 // steps is seen by exactly one of them.
-class InputReader
+class InputReader final : public InputView
 {
 public:
 	// What is held stays held.
@@ -70,11 +81,10 @@ public:
 	// What came in since the last call becomes what the functions below say.
 	void Step();
 
-	// Null when the map has no such action.
-	const ActionState* Find(std::string_view action) const;
+	const ActionState* Find(std::string_view action) const override;
 	const InputMap& Map() const { return m_Map; }
-	float ValueOf(InputControl control) const { return m_Shown[static_cast<size_t>(control)]; }
-	vec2 Pointer() const { return m_Pointer; }
+	float ValueOf(InputControl control) const override { return m_Shown[static_cast<size_t>(control)]; }
+	vec2 Pointer() const override { return m_Pointer; }
 
 private:
 	using Values = std::array<float, s_InputControlCount>;

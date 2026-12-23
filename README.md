@@ -57,7 +57,8 @@ command and arguments:
 Then ask, for example: "Make a project in C:/Games/Hall, import this glTF model, light it with a sun and show me a picture of
 it."
 
-`"--project", "<folder>"` opens a project at once. `"--attach"` uses an editor that is running already.
+`"--project", "<folder>"` opens a project at once, `"--plugins", "<folder>"` finds plugins there. `"--attach"` uses an editor
+that is running already.
 
 Without MCP, `editor --headless` prints one line with its address and the token of this run, and answers JSON-RPC 2.0:
 

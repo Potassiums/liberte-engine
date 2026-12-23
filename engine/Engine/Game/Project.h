@@ -12,12 +12,25 @@ namespace Engine
 inline constexpr const char* s_ProjectFileName = "Project.json";
 inline constexpr int s_ProjectFormat = 1;
 
+// A plugin that the project needs.
+struct PluginUse
+{
+	std::string Id;
+	std::string Version; // The one it was last used with. An older one is not loaded, because it may not know the data.
+	int SettingsVersion = 1;
+	Json Settings; // What the plugin has set for this project; it alone knows what they are. Null: nothing.
+
+	bool operator==(const PluginUse&) const = default;
+};
+void Describe(StructBuilder<PluginUse>& type);
+
 struct ProjectSettings
 {
 	std::string Name;
 	std::string StartScene;
 	int StepsPerSecond = 60;
 	InputMap Input;
+	std::vector<PluginUse> Plugins;
 };
 void Describe(StructBuilder<ProjectSettings>& type);
 

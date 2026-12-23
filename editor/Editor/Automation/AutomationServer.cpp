@@ -5,14 +5,10 @@
 #include "Engine/Core/Id.h"
 #include "Engine/Core/Log.h"
 #include "Engine/Platform/Folders.h"
+#include "Engine/Platform/Processes.h"
 
 #include <algorithm>
 #include <format>
-#ifdef _WIN32
-#include <process.h>
-#else
-#include <unistd.h>
-#endif
 
 namespace Engine::Editor
 {
@@ -88,11 +84,7 @@ Result<std::unique_ptr<RunningEditor>> RunningEditor::Announce(const AutomationS
 	std::filesystem::create_directories(folder, code);
 	// On Windows the user's folder is closed to others as it is.
 	std::filesystem::permissions(folder, std::filesystem::perms::owner_all, code);
-#ifdef _WIN32
-	const int process = _getpid();
-#else
-	const int process = getpid();
-#endif
+	const int process = ThisProcess();
 	std::filesystem::path file = folder / std::format("{}.json", process);
 	const Json content = Json::MakeObject({{"Port", server.Port()}, {"Token", server.Token()}, {"Process", process}});
 	if (const Result<void> good = WriteJsonFile(file, content); !good)

@@ -1,30 +1,39 @@
 #include "Editor/Session.h"
 
 #include "Editor/Commands/AnimationCommands.h"
+#include "Editor/Commands/Answers.h"
 #include "Editor/Commands/AssetCommands.h"
 #include "Editor/Commands/AtmosphereCommands.h"
 #include "Editor/Commands/EditorCommands.h"
 #include "Editor/Commands/EntityCommands.h"
 #include "Editor/Commands/EntityQueries.h"
 #include "Editor/Commands/PlayCommands.h"
+#include "Editor/Commands/PluginCommands.h"
 #include "Editor/Commands/ProjectCommands.h"
 #include "Editor/Commands/RenderCommands.h"
 #include "Editor/Commands/SessionCommands.h"
 #include "Engine/Core/File.h"
 #include "Engine/Core/Log.h"
+#include "Engine/Platform/Folders.h"
 #include "Engine/Reflect/Value.h"
 #include "Engine/World/Scene.h"
 
+#include <algorithm>
 #include <format>
 #include <unordered_set>
 
 namespace Engine::Editor
 {
 
-Session::Session(const ComponentRegistry& components, std::vector<System> systems)
+Session::Session(ComponentRegistry& components, std::vector<System> systems, PluginFolders plugins)
 	: m_Components(components),
 	  m_Systems(std::move(systems))
 {
+	if (plugins.User.empty())
+		plugins.User = UserFolder();
+	const PluginTargets targets{
+		m_Components, m_Systems, m_Assets, [this](const std::function<void(World&)>& run) { run(*m_World); }};
+	m_Plugins = std::make_unique<EditorPlugins>(*this, targets, std::move(plugins));
 	AddEntityCommands(m_Commands);
 	AddEntityQueries(m_Commands, *this);
 	AddSessionCommands(m_Commands, *this);
@@ -34,8 +43,15 @@ Session::Session(const ComponentRegistry& components, std::vector<System> system
 	AddAtmosphereCommands(m_Commands, *this);
 	AddPlayCommands(m_Commands, *this);
 	AddRenderCommands(m_Commands, *this);
+	AddPluginCommands(m_Commands, *this);
 	AddEditorCommands(m_Commands, *this);
 	Reset(std::make_unique<World>(m_Components));
+}
+
+Session::~Session()
+{
+	m_Game.reset(); // It may have components of plugins.
+	m_Plugins.reset();
 }
 
 bool Session::IsModified() const
@@ -84,13 +100,41 @@ static Result<Json> RunGuarded(const Command& command, EditContext* edit, const 
 
 Result<Json> Session::Run(const Command& command, const AnyValue& arguments, const RunOptions& options)
 {
-	if (command.Kind != CommandKind::Edit)
-		return RunGuarded(command, nullptr, arguments.Data());
+	m_RunDepth++;
+	const bool isOfPlugin = !command.Owner.empty();
+	Result<Json> result = command.Kind == CommandKind::Edit ? RunEdit(command, arguments, options)
+															: RunGuarded(command, nullptr, arguments.Data());
+	// After a plugin's command whoever ran it still holds the arguments, which need its code: Poll comes later.
+	if (--m_RunDepth == 0 && !isOfPlugin)
+		if (const std::vector<Error> problems = SyncPlugins(); result && result->IsObject() && !problems.empty())
+			result->Set("Problems", ToAnswer(problems));
+	return result;
+}
+
+Result<Json> Session::RunForPlugin(std::string_view command, const Json& arguments)
+{
+	if (m_IsStepping)
+		return Error{
+			std::format("{} was asked for in the middle of a game's step, where no commands can be run", command)};
+	m_PluginDepth++;
+	Result<Json> result = Run(command, arguments);
+	m_PluginDepth--;
+	return result;
+}
+
+Result<Json> Session::RunEdit(const Command& command, const AnyValue& arguments, const RunOptions& options)
+{
 	if (const Result<void> good = CheckNotPlaying(command.Id); !good)
 		return good.GetError();
+	if (m_IsEditing)
+		return Error{std::format("{} was asked for in the middle of another edit. One that is running makes all its "
+								 "changes through what it was given",
+			command.Id)};
 
 	EditContext edit(Edited());
+	m_IsEditing = true;
 	Result<Json> result = RunGuarded(command, &edit, arguments.Data());
+	m_IsEditing = false;
 	if (!result)
 	{
 		edit.Rollback();
@@ -111,6 +155,48 @@ void Session::Reset(std::unique_ptr<World> world)
 	m_GroupChanges.Clear();
 	m_History.Clear();
 	m_SavedState = m_History.State();
+}
+
+// --- plugins ---
+
+std::vector<Error> Session::SyncPlugins()
+{
+	static const std::vector<PluginUse> s_None;
+	const std::vector<PluginUse>& wanted = m_Project ? m_Project->Plugins : s_None;
+	if (m_Game || m_PluginDepth > 0 || wanted == m_SyncedPlugins)
+		return {};
+	m_SyncedPlugins = wanted;
+	return m_Plugins->Sync(m_ProjectFolder, m_SyncedPlugins);
+}
+
+Result<std::vector<Error>> Session::ReloadPlugin(const std::string& id)
+{
+	if (const Result<void> good = CheckNotPlaying("reloading a plugin"); !good)
+		return good.GetError();
+	if (const Result<void> good = CheckNoPluginIsRunning("Plugin.Reload"); !good)
+		return good.GetError();
+	if (!m_Project)
+		return Error{std::string(NoProjectIsOpen)};
+	if (std::ranges::find(m_Project->Plugins, id, &PluginUse::Id) == m_Project->Plugins.end())
+		return Error{std::format("the project does not use a plugin '{}'. Plugin.Use adds one", id)};
+	m_Plugins->Forget(id);
+	m_SyncedPlugins = m_Project->Plugins;
+	return m_Plugins->Sync(m_ProjectFolder, m_SyncedPlugins);
+}
+
+Result<void> Session::CheckNoPluginIsRunning(std::string_view before) const
+{
+	if (m_PluginDepth > 0)
+		return Error{std::format(
+			"{} may take plugins out, so none of them can ask for it while its own code is running", before)};
+	return {};
+}
+
+void Session::Poll()
+{
+	m_Plugins->Poll();
+	if (m_RunDepth == 0)
+		static_cast<void>(SyncPlugins()); // What went wrong is in the log.
 }
 
 // --- projects ---
@@ -137,6 +223,8 @@ Result<std::vector<Error>> Session::OpenProject(const std::filesystem::path& pat
 {
 	if (const Result<void> good = CheckNotPlaying("opening a project"); !good)
 		return good.GetError();
+	if (const Result<void> good = CheckNoPluginIsRunning("Project.Open"); !good)
+		return good.GetError();
 	std::error_code code;
 	const std::filesystem::path whole = std::filesystem::weakly_canonical(path, code);
 	const std::filesystem::path folder = whole.filename() == s_ProjectFileName ? whole.parent_path() : whole;
@@ -152,9 +240,16 @@ Result<std::vector<Error>> Session::OpenProject(const std::filesystem::path& pat
 	m_ProjectFolder = folder;
 	m_SavedProject = ToJson(*m_Project);
 	Reset(std::make_unique<World>(m_Components));
-	std::vector<Error> all = m_Assets.Open(folder);
-	for (const Error& problem : all)
+	// The plugins of the last one go before its folder does, and the new ones come before files are read that need
+	// them.
+	m_Assets.Close();
+	m_Plugins->UnloadAll();
+	m_SyncedPlugins.clear();
+	std::vector<Error> all = SyncPlugins();
+	const std::vector<Error> files = m_Assets.Open(folder);
+	for (const Error& problem : files)
 		Log::Warning("Assets", "{}", problem.Describe());
+	all.insert(all.end(), files.begin(), files.end());
 	Log::Info("Project", "Opened {} ({})", m_Project->Name, PathToUtf8(folder));
 	if (m_Project->StartScene.empty())
 		return all;
@@ -176,6 +271,11 @@ Result<void> Session::SaveProject()
 {
 	if (!m_Project)
 		return Error{std::string(NoProjectIsOpen)};
+	// What is saved from now on may be more than an older version of a plugin understands.
+	for (PluginUse& use : m_Project->Plugins)
+		if (const LoadedPlugin* loaded = m_Plugins->Find(use.Id);
+			loaded && CompareVersions(loaded->Version, use.Version) > 0)
+			use.Version = loaded->Version;
 	const std::filesystem::path file = m_ProjectFolder / s_ProjectFileName;
 	if (const Result<void> good = SaveProjectFile(file, *m_Project); !good)
 		return good;
@@ -357,8 +457,10 @@ Result<void> Session::StepGame(int frames)
 {
 	if (const Result<void> good = PauseGame(true); !good)
 		return good;
+	m_IsStepping = true;
 	for (int i = 0; i < frames; i++)
 		m_Game->Step();
+	m_IsStepping = false;
 	return {};
 }
 
@@ -382,8 +484,11 @@ Result<void> Session::MovePointer(vec2 to)
 
 void Session::Advance(double seconds)
 {
-	if (m_Game && !m_IsPaused)
-		m_Game->Advance(seconds);
+	if (!m_Game || m_IsPaused)
+		return;
+	m_IsStepping = true;
+	m_Game->Advance(seconds);
+	m_IsStepping = false;
 }
 
 Result<SceneRenderer*> Session::Renderer()

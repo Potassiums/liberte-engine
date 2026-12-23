@@ -12,12 +12,12 @@ namespace Engine::Editor
 // An editor without a window, with the components of the tests.
 struct SessionFixture
 {
-	SessionFixture()
+	explicit SessionFixture(std::vector<System> systems = {MakeMover()}, PluginFolders plugins = {})
 	{
 		Log::SetEcho(false);
 		AddEngineComponents(Components);
 		Samples::Register(Components);
-		Editor = std::make_unique<Session>(Components, std::vector{MakeMover()});
+		Editor = std::make_unique<Session>(Components, std::move(systems), std::move(plugins));
 	}
 
 	// Something that happens in a game: everything with a Transform goes three metres a second to where the project's

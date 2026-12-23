@@ -19,6 +19,11 @@ namespace Engine
 static constexpr const char* s_LabelExtension = ".asset";
 static constexpr int s_LabelFormat = 1;
 
+static std::string NoImporterFor(const std::string& path)
+{
+	return path + ", which nothing here can read. The plugin that does may not be loaded";
+}
+
 struct AssetDatabase::Label
 {
 	AssetId Id;
@@ -46,6 +51,63 @@ AssetDatabase::AssetDatabase()
 void AssetDatabase::AddImporter(AssetImporter importer)
 {
 	m_Importers.push_back(std::move(importer));
+}
+
+void AssetDatabase::AddProvider(std::shared_ptr<AssetProvider> provider, std::string owner)
+{
+	std::string name = owner + "/" + provider->Name();
+	m_Providers.push_back(
+		{std::move(owner), std::move(provider), std::move(name), {}, {}, static_cast<uint32_t>(++m_Revision)});
+}
+
+void AssetDatabase::RemoveOwner(std::string_view owner)
+{
+	m_Revision++;
+	m_OpenFiles.clear();
+	const auto forget = [&](AssetId id)
+	{
+		m_Entries.erase(id);
+		m_Loaded.erase(id);
+	};
+	std::erase_if(m_Providers,
+		[&](const Provided& provided)
+		{
+			if (provided.Owner != owner)
+				return false;
+			std::ranges::for_each(provided.Order, forget);
+			return true;
+		});
+	std::erase_if(m_Files,
+		[&](const auto& file)
+		{
+			if (file.second.Importer->Owner != owner)
+				return false;
+			forget(file.second.Id);
+			if (const auto parts = m_Parts.find(file.second.Id); parts != m_Parts.end())
+			{
+				std::ranges::for_each(parts->second, forget);
+				m_Parts.erase(parts);
+			}
+			m_Missing[file.second.Id] = NoImporterFor(file.first);
+			return true;
+		});
+	std::erase_if(m_Importers, [&](const AssetImporter& importer) { return importer.Owner == owner; });
+}
+
+Result<void> AssetDatabase::RenewProviders(std::string_view owner)
+{
+	Result<void> all;
+	if (m_Folder.empty())
+		return all;
+	m_Revision++;
+	for (Provided& provided : m_Providers)
+		if (provided.Owner == owner)
+		{
+			provided.Version = static_cast<uint32_t>(m_Revision);
+			if (const Result<void> good = ListProvided(provided); !good)
+				all = good;
+		}
+	return all;
 }
 
 const AssetImporter* AssetDatabase::ImporterFor(const std::filesystem::path& path) const
@@ -153,6 +215,11 @@ void AssetDatabase::Close()
 	m_Missing.clear();
 	m_Loaded.clear();
 	m_OpenFiles.clear();
+	for (Provided& provided : m_Providers)
+	{
+		provided.Assets.clear();
+		provided.Order.clear();
+	}
 	ListBuiltIn();
 }
 
@@ -167,6 +234,7 @@ std::vector<Error> AssetDatabase::Refresh()
 	// What is there.
 	std::map<std::string, File> files;
 	std::map<std::string, std::filesystem::path> labels; // By the path of the file they belong to.
+	std::set<std::string> unread;                        // What is there but no asset.
 	std::error_code code;
 	std::filesystem::recursive_directory_iterator at(
 		m_Folder, std::filesystem::directory_options::skip_permission_denied, code);
@@ -177,6 +245,11 @@ std::vector<Error> AssetDatabase::Refresh()
 		{
 			if (at->is_directory(ignored))
 				at.disable_recursion_pending();
+			continue;
+		}
+		if (at.depth() == 0 && at->path().filename() == s_PluginsFolder && at->is_directory(ignored))
+		{
+			at.disable_recursion_pending(); // What lies there belongs to the plugins.
 			continue;
 		}
 		if (!at->is_regular_file(ignored))
@@ -194,6 +267,8 @@ std::vector<Error> AssetDatabase::Refresh()
 			file.Size = at->file_size(ignored);
 			files.emplace(relative, std::move(file));
 		}
+		else
+			unread.insert(relative);
 	}
 	if (code)
 		problems.push_back({"cannot be looked through: " + code.message(), PathToUtf8(m_Folder)});
@@ -249,8 +324,8 @@ std::vector<Error> AssetDatabase::Refresh()
 		const auto from = std::ranges::find_if(orphans,
 			[&](const auto& orphan)
 			{
-				return orphan.second.Size == file.Size && orphan.second.Hash == file.Hash &&
-					   ImporterFor(PathFromUtf8(orphan.first)) == file.Importer;
+				return !unread.contains(orphan.first) && orphan.second.Size == file.Size &&
+					   orphan.second.Hash == file.Hash && ImporterFor(PathFromUtf8(orphan.first)) == file.Importer;
 			});
 		if (from != orphans.end())
 		{
@@ -339,10 +414,16 @@ std::vector<Error> AssetDatabase::Refresh()
 		files.erase(relative);
 	for (const auto& [relative, label] : orphans)
 	{
-		m_Missing[label.Id] = relative;
-		problems.push_back({"is missing, but its label is still there. Whatever uses it cannot find it", relative});
+		const bool isThere = unread.contains(relative);
+		m_Missing[label.Id] = isThere ? NoImporterFor(relative) : relative;
+		problems.push_back({isThere ? "cannot be read by anything here. The plugin that does may not be loaded"
+									: "is missing, but its label is still there. Whatever uses it cannot find it",
+			relative});
 	}
 	m_Files = std::move(files);
+	for (Provided& provided : m_Providers)
+		if (const Result<void> good = ListProvided(provided); !good)
+			problems.push_back({provided.Name + " cannot be listed: " + good.GetError().Describe()});
 	return problems;
 }
 
@@ -351,14 +432,46 @@ void AssetDatabase::ListBuiltIn()
 	for (const AssetPart& part : m_BuiltIn->Parts())
 	{
 		const AssetId id = PartId(s_BuiltInFile, part.Kind, part.Name);
-		m_Entries[id] = {id, part.Kind, part.Name, {}, {}, 1, {}};
+		m_Entries[id] = {.Id = id, .Kind = part.Kind, .Name = part.Name};
 		m_Parts[s_BuiltInFile].push_back(id);
 	}
 }
 
+Result<void> AssetDatabase::ListProvided(Provided& provided)
+{
+	for (const AssetId id : provided.Order)
+		m_Entries.erase(id);
+	provided.Order.clear();
+	provided.Assets.clear();
+	Result<std::vector<ProvidedAsset>> all = provided.Source->List();
+	if (!all)
+		return all.GetError();
+	const std::string name = provided.Source->Name();
+	for (ProvidedAsset& asset : *all)
+	{
+		const AssetId id = ProvidedId(provided.Owner, name, asset.Kind, asset.Key);
+		const std::string_view path = asset.Path;
+		AssetEntry entry{.Id = id,
+			.Kind = asset.Kind,
+			.Name = std::string(path.substr(path.find_last_of('/') + 1)),
+			.Path = asset.Path,
+			.Version = provided.Version,
+			.Provider = provided.Name};
+		if (!provided.Assets.emplace(id, std::move(asset)).second)
+			continue; // It gave the same key twice.
+		m_Entries[id] = std::move(entry);
+		provided.Order.push_back(id);
+	}
+	return {};
+}
+
 void AssetDatabase::List(File& file, uint32_t version, std::vector<Error>& problems)
 {
-	AssetEntry entry{file.Id, file.Importer->Kind, PathToUtf8(file.Path.stem()), file.Relative, {}, version, {}};
+	AssetEntry entry{.Id = file.Id,
+		.Kind = file.Importer->Kind,
+		.Name = PathToUtf8(file.Path.stem()),
+		.Path = file.Relative,
+		.Version = version};
 	file.Companions.clear();
 	if (file.Importer->ListCompanions)
 		if (Result<std::vector<std::string>> companions = file.Importer->ListCompanions(file.Path))
@@ -370,7 +483,12 @@ void AssetDatabase::List(File& file, uint32_t version, std::vector<Error>& probl
 		for (const AssetPart& part : (*opened)->Parts())
 		{
 			const AssetId id = PartId(file.Id, part.Kind, part.Name);
-			m_Entries[id] = {id, part.Kind, part.Name, file.Relative, file.Id, version, {}};
+			m_Entries[id] = {.Id = id,
+				.Kind = part.Kind,
+				.Name = part.Name,
+				.Path = file.Relative,
+				.Whole = file.Id,
+				.Version = version};
 			m_Parts[file.Id].push_back(id);
 		}
 	else
@@ -409,6 +527,9 @@ std::vector<const AssetEntry*> AssetDatabase::All() const
 		all.push_back(Find(file.Id));
 		addParts(file.Id);
 	}
+	for (const Provided& provided : m_Providers)
+		for (const AssetId id : provided.Order)
+			all.push_back(Find(id));
 	addParts(s_BuiltInFile);
 	return all;
 }
@@ -436,6 +557,14 @@ Result<std::shared_ptr<const void>> AssetDatabase::Load(AssetId id, std::string_
 	if (std::shared_ptr<const void> data = loaded.Data.lock(); data && loaded.Version == entry.Version)
 		return data;
 
+	if (!entry.Provider.empty())
+	{
+		const auto from = std::ranges::find(m_Providers, entry.Provider, &Provided::Name);
+		Result<std::shared_ptr<const void>> data = from->Source->Read(from->Assets.at(id));
+		if (data)
+			m_Loaded[id] = {*data, entry.Version};
+		return data;
+	}
 	const AssetPart part{entry.Kind, entry.Name};
 	AssetFile* opened = m_BuiltIn.get();
 	if (!entry.Path.empty())
@@ -461,7 +590,7 @@ Result<std::shared_ptr<const void>> AssetDatabase::Load(AssetId id, std::string_
 const AssetDatabase::File* AssetDatabase::FindWhole(AssetId id) const
 {
 	const AssetEntry* entry = Find(id);
-	const auto found = entry && !entry->Whole ? m_Files.find(entry->Path) : m_Files.end();
+	const auto found = entry && !entry->Whole && entry->Provider.empty() ? m_Files.find(entry->Path) : m_Files.end();
 	return found == m_Files.end() ? nullptr : &found->second;
 }
 
@@ -526,11 +655,16 @@ Result<std::filesystem::path> AssetDatabase::PlaceOf(const std::string& path) co
 		return Error{"assets lie in a project's folder, and no project is open"};
 	Result<std::filesystem::path> whole = FindInside(m_Folder, PathFromUtf8(path));
 	if (whole)
-		for (const std::filesystem::path& part : whole->lexically_relative(m_Folder))
+	{
+		const std::filesystem::path relative = whole->lexically_relative(m_Folder);
+		for (const std::filesystem::path& part : relative)
 			if (PathToUtf8(part).starts_with('.'))
 				return Error{
 					"no assets are looked for there: folders and files whose names begin with a dot are left out",
 					path};
+		if (*relative.begin() == s_PluginsFolder)
+			return Error{std::format("no assets are looked for there: {} is for plugins", s_PluginsFolder), path};
+	}
 	return whole;
 }
 

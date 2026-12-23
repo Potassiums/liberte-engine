@@ -1,0 +1,13 @@
+{
+	"format": 1,
+	"kind": "Plugin",
+	"version": 1,
+	"plugin": {
+		"Id": "example.stranger",
+		"Name": "Stranger",
+		"Note": "Says that another compiler built it.",
+		"Version": "1.0.0",
+		"EngineApi": "1.0",
+		"Runtime": "Stranger.Runtime"
+	}
+}

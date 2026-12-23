@@ -5,6 +5,7 @@
 #include "Engine/Core/Text.h"
 #include "Engine/Reflect/Schema.h"
 #include "Engine/World/Transform.h"
+#include "Engine/World/World.h"
 
 #include <algorithm>
 #include <format>

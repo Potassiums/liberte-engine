@@ -1,10 +1,12 @@
 # The engine: a static library that knows nothing of the editor.
 file(GLOB_RECURSE sources CONFIGURE_DEPENDS Engine/*.cpp Engine/*.h)
+get_target_property(baseSources engine_base SOURCES)
+list(REMOVE_ITEM sources ${baseSources})
 add_library(engine STATIC ${sources})
 ApplyProjectOptions(engine)
 configure_file(Engine/Core/Product.h.in ${CMAKE_CURRENT_BINARY_DIR}/Generated/Engine/Core/Product.h @ONLY)
 target_include_directories(engine PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_BINARY_DIR}/Generated)
-target_link_libraries(engine PUBLIC glm::glm entt_headers nvrhi PRIVATE nvrhi_vk Vulkan::Headers glfw stb_headers ${CMAKE_DL_LIBS})
+target_link_libraries(engine PUBLIC engine_base engine_plugin_api entt_headers nvrhi PRIVATE nvrhi_vk Vulkan::Headers glfw stb_headers ${CMAKE_DL_LIBS})
 
 set(shaders Engine/Render/Shaders)
 AddShader(engine ${shaders}/Depth.hlsl vs ShadowVertex)

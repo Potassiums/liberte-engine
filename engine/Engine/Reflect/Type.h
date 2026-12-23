@@ -348,6 +348,9 @@ const Type& TypeOf()
 	return s_Type;
 }
 
+// Letters and digits only, a letter first: names are written in paths ("Keys[2].Time") and in Lua.
+bool IsGoodName(std::string_view name);
+
 // Finds what makes no sense in a description, in it and in everything it consists of: names that are missing or used
 // twice, versions without a way up from the one before.
 Result<void> CheckType(const Type& type);

@@ -339,11 +339,13 @@ TEST_CASE("The program's options")
 		const Result<ProgramOptions> options = ReadOptions(arguments);
 		return options ? "" : options.GetError().Message;
 	};
-	const Result<ProgramOptions> options = ReadOptions({"--headless", "--project", "A B", "--port", "80"});
+	const Result<ProgramOptions> options =
+		ReadOptions({"--headless", "--project", "A B", "--plugins", "C", "--port", "80", "--plugins", "D"});
 	REQUIRE(options.IsOk());
 	CHECK(options->Mode == ProgramMode::Headless);
 	CHECK_EQ(options->Project, "A B");
 	CHECK_EQ(options->Port, 80);
+	CHECK_EQ(options->Plugins, std::vector<std::string>{"C", "D"});
 	CHECK(ReadOptions({"--mcp", "--headless"})->Mode == ProgramMode::Mcp);
 	CHECK(ReadOptions({"--mcp", "--attach"})->Mode == ProgramMode::Attach);
 	CHECK(ReadOptions({"--mcp", "--version"})->Mode == ProgramMode::Version);

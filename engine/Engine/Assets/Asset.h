@@ -19,6 +19,9 @@ namespace Engine
 
 struct Type;
 
+// In a project, for the plugins it brings itself. What lies there is no asset.
+inline constexpr const char* s_PluginsFolder = "Plugins";
+
 // The type of a loaded asset says of which kind it is: static constexpr const char* s_AssetKind = "Mesh".
 template <class T>
 concept AssetType = requires { std::string_view(T::s_AssetKind); };
@@ -48,6 +51,73 @@ public:
 	// its importer's kind names.
 	virtual Result<std::shared_ptr<const void>> Read(const AssetPart* part) = 0;
 };
+
+// An asset as lists show it.
+struct AssetEntry
+{
+	AssetId Id;
+	std::string Kind;
+	std::string Name;
+	// Of the file, from the project's folder. Empty: the engine brings it. With a Provider: its place there.
+	std::string Path;
+	AssetId Whole;        // Of a part of a file: the asset that is the file itself.
+	uint32_t Version = 1; // Another one, never used before, when the file, its settings or a file it needs changed.
+	std::string Problem;  // Why the file cannot be opened, if it cannot.
+	std::string Provider; // Not in the project but from this AssetProvider: "example.other/Library".
+};
+
+// To look and to load only.
+class AssetView
+{
+public:
+	virtual ~AssetView() = default;
+	virtual const AssetEntry* Find(AssetId id) const = 0;
+	virtual std::vector<const AssetEntry*> All() const = 0;
+	// Another number whenever anything may have changed.
+	virtual uint64_t Revision() const = 0;
+
+	// Read once and then shared for as long as somebody holds it.
+	template <AssetType T>
+	Result<std::shared_ptr<const T>> Load(AssetId id)
+	{
+		Result<std::shared_ptr<const void>> data = Load(id, T::s_AssetKind);
+		if (!data)
+			return data.GetError();
+		return std::static_pointer_cast<const T>(data.Take());
+	}
+	// For a kind that is only known while running: the data is of the type that belongs to it.
+	virtual Result<std::shared_ptr<const void>> Load(AssetId id, std::string_view kind) = 0;
+};
+
+struct ProvidedAsset
+{
+	std::string Key;  // What the provider calls it. It must stay the same, because the asset's id is made from it.
+	std::string Kind; // "Mesh"
+	std::string Path; // Where lists show it: "Models/Soldier". What follows the last slash is its name.
+};
+
+// Assets that lie outside of the project, in another program's files or an archive, say, and are not copied into it.
+// They can be used like any other but not changed.
+class AssetProvider
+{
+public:
+	virtual ~AssetProvider() = default;
+	virtual std::string Name() const = 0; // Letters and digits: "Library".
+	// Whether an exported game may contain them. If not, the export names those that are used, and leaves them out.
+	virtual bool MayExport() const { return false; }
+	// Asked again whenever the assets are refreshed, so it has to be quick.
+	virtual Result<std::vector<ProvidedAsset>> List() = 0;
+	// A std::shared_ptr<const T> of the type that belongs to the kind.
+	virtual Result<std::shared_ptr<const void>> Read(const ProvidedAsset& asset) = 0;
+};
+
+// The id of an asset from a provider, for one that names another: a mesh its materials.
+inline AssetId ProvidedId(
+	std::string_view plugin, std::string_view provider, std::string_view kind, std::string_view key)
+{
+	const uint64_t hash = HashText(provider, HashText("/", HashText(plugin)));
+	return PartId({hash ? hash : 1}, kind, key);
+}
 
 struct AssetSource
 {

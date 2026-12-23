@@ -50,6 +50,8 @@ public:
 			m_World.Add<T>(entity, value);
 		Record(entity, type.Name, before);
 	}
+	// For a value that comes from a plugin: it is checked as one from a file would be.
+	Result<void> SetComponent(Entity entity, const ComponentType& type, const void* value);
 	// Copies it and everything below it, right after it among its siblings. References between the copied entities
 	// lead to the copies.
 	Entity Duplicate(Entity entity);

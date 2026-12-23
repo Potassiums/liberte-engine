@@ -184,6 +184,13 @@ bool World::Remove(Entity entity, std::string_view name)
 	return std::erase_if(Get(entity).Kept, [&](const KeptComponent& kept) { return kept.Name == name; }) > 0;
 }
 
+void World::EachOfType(const ComponentType& type, const std::function<void(Entity, void*)>& run)
+{
+	if (const ComponentPool* pool = PoolOf(type))
+		for (size_t i = pool->Count(); i-- > 0;)
+			run(pool->EntityAt(i), pool->At(i));
+}
+
 void World::KeepAll(const ComponentType& type, const std::string& reason)
 {
 	const ComponentPool* pool = PoolOf(type);

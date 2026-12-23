@@ -122,6 +122,8 @@ public:
 	void* TryGet(Entity entity, const ComponentType& type) { return Locate(entity, type); }
 	const void* TryGet(Entity entity, const ComponentType& type) const { return Locate(entity, type); }
 	void Remove(Entity entity, const ComponentType& type);
+	// As Each.
+	void EachOfType(const ComponentType& type, const std::function<void(Entity entity, void* component)>& run);
 
 	// --- components, as they are written; kept ones included ---
 	std::vector<std::string> ComponentsOf(Entity entity) const; // Sorted.

@@ -1,5 +1,7 @@
 #include "Engine/World/Transform.h"
 
+#include "Engine/World/World.h"
+
 namespace Engine
 {
 

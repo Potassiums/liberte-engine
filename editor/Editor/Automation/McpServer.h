@@ -24,6 +24,8 @@ public:
 
 	// The answer to a message as one line, without the line's end. Empty: there is nothing to answer.
 	std::string Answer(std::string_view message);
+	// To be sent after the answer: that there are other tools now, because plugins came or went. Mostly empty.
+	std::string TakeNotice();
 	// The editor was told to quit, so there is nothing left to ask.
 	bool IsOver() const { return m_IsOver; }
 
@@ -34,6 +36,9 @@ private:
 
 	Ask m_Ask;
 	std::map<std::string, std::string> m_Commands; // By the name of their tool.
+	int64_t m_Revision = 0;                        // Of that list.
+	int64_t m_ToldRevision = 0;                    // Of the one that the client has. 0: it has none.
+	bool m_HasShakenHands = false;                 // Only such a client can be told something without asking.
 	bool m_IsOver = false;
 };
 

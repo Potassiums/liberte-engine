@@ -7,6 +7,7 @@
 #include "Engine/Core/Log.h"
 #include "Engine/Core/Product.h"
 #include "Engine/Game/EngineTypes.h"
+#include "Engine/Platform/Folders.h"
 
 #include <algorithm>
 #include <charconv>
@@ -23,13 +24,15 @@ namespace Engine::Editor
 namespace
 {
 
-constexpr const char* s_Help = "usage: editor --headless | --mcp [--attach] [--project <folder>] [--port <number>]\n"
+constexpr const char* s_Help = "usage: editor --headless | --mcp [--attach] [--project <folder>] [--plugins <folder>]\n"
+							   "              [--port <number>]\n"
 							   "\n"
 							   "  --headless          runs without a window; other programs use it through JSON-RPC.\n"
 							   "                      Its first line of output says where, and which token to give\n"
 							   "  --mcp               the same, and is an MCP server on its standard input and output\n"
 							   "  --mcp --attach      an MCP server for the editor that is running already\n"
 							   "  --project <folder>  opens a project\n"
+							   "  --plugins <folder>  looks for plugins there as well. May be given more than once\n"
 							   "  --port <number>     listens on this port instead of any that is free\n"
 							   "  --version           says which version this is\n"
 							   "\n"
@@ -44,13 +47,15 @@ void RunLoop(Session& session, AutomationServer& server)
 	while (!session.WantsToQuit())
 	{
 		const bool wasRunning = session.Game() && !session.IsPaused();
-		const double seconds = wasRunning ? std::clamp(session.Game()->SecondsToNextStep(), 0.0, 0.1) : 1.0;
+		const double most = session.Plugins().HasTasks() ? 0.05 : 1.0;
+		const double seconds = wasRunning ? std::clamp(session.Game()->SecondsToNextStep(), 0.0, 0.1) : most;
 		server.Poll(std::chrono::milliseconds(static_cast<int>(std::ceil(seconds * 1000))));
 		const Clock::time_point now = Clock::now();
 		// The time before it was started or resumed is not the game's.
 		if (wasRunning)
 			session.Advance(std::chrono::duration<double>(now - last).count());
 		last = now;
+		session.Poll();
 	}
 }
 
@@ -64,7 +69,11 @@ int RunEditor(const ProgramOptions& options)
 {
 	ComponentRegistry components;
 	AddEngineComponents(components);
-	Session session(components, MakeEngineSystems());
+	PluginFolders plugins{.Places = {}, .User = UserFolder()};
+	for (const std::string& folder : options.Plugins)
+		plugins.Places.push_back(std::filesystem::absolute(PathFromUtf8(folder)));
+	plugins.Places.push_back(plugins.User / s_PluginsFolder);
+	Session session(components, MakeEngineSystems(), std::move(plugins));
 	if (!options.Project.empty())
 	{
 		const Result<std::vector<Error>> opened = session.OpenProject(PathFromUtf8(options.Project));
@@ -148,13 +157,15 @@ Result<ProgramOptions> ReadOptions(const std::vector<std::string>& arguments)
 			isMcp = true;
 		else if (argument == "--attach")
 			isAttached = true;
-		else if (argument == "--project" || argument == "--port")
+		else if (argument == "--project" || argument == "--plugins" || argument == "--port")
 		{
 			if (i + 1 == arguments.size())
 				return Error{std::format("{} needs a value after it", argument)};
 			const std::string& value = arguments[++i];
 			if (argument == "--project")
 				options.Project = value;
+			else if (argument == "--plugins")
+				options.Plugins.push_back(value);
 			else if (const auto [stop, error] =
 						 std::from_chars(value.data(), value.data() + value.size(), options.Port);
 				error != std::errc() || stop != value.data() + value.size())
@@ -165,7 +176,7 @@ Result<ProgramOptions> ReadOptions(const std::vector<std::string>& arguments)
 	}
 	if (isAttached && !isMcp)
 		return Error{"--attach goes with --mcp only"};
-	if (isAttached && (isHeadless || !options.Project.empty() || options.Port != 0))
+	if (isAttached && (isHeadless || !options.Project.empty() || !options.Plugins.empty() || options.Port != 0))
 		return Error{"--attach uses the editor that is running, so nothing else can be asked for with it"};
 	if (isMcp || isHeadless)
 		options.Mode = isAttached ? ProgramMode::Attach : isMcp ? ProgramMode::Mcp : ProgramMode::Headless;

@@ -1,0 +1,156 @@
+#include "Buoys.h"
+#include "Engine/Assets/Mesh.h"
+#include "Engine/Core/File.h"
+#include "Engine/PluginApi/PluginExport.h"
+#include "Engine/Reflect/Value.h"
+#include "Engine/World/Transform.h"
+
+#include <cmath>
+#include <format>
+
+namespace Buoys
+{
+
+namespace
+{
+
+constexpr float s_Circle = 6.2831853f;
+
+Result<void> ReadWave(const std::filesystem::path& path, void* wave)
+{
+	const Result<Json> json = ReadJsonFile(path);
+	return json ? FromJson(TypeOf<Wave>(), wave, *json, "wave") : json.GetError();
+}
+
+Result<void> WriteWave(const std::filesystem::path& path, const void* wave)
+{
+	return WriteJsonFile(path, ToJson(TypeOf<Wave>(), wave));
+}
+
+class WaveFile final : public AssetFile
+{
+public:
+	explicit WaveFile(std::filesystem::path path)
+		: m_Path(std::move(path))
+	{
+	}
+	Result<std::shared_ptr<const void>> Read(const AssetPart*) override
+	{
+		const auto wave = std::make_shared<Wave>();
+		if (const Result<void> good = ReadWave(m_Path, wave.get()); !good)
+			return good.GetError();
+		return std::shared_ptr<const void>(wave);
+	}
+
+private:
+	std::filesystem::path m_Path;
+};
+
+// Cones with three sides, four sides, ... None of them is in a file: they are calculated when somebody wants one.
+class Cones final : public AssetProvider
+{
+public:
+	explicit Cones(std::function<int()> most)
+		: m_Most(std::move(most))
+	{
+	}
+	std::string Name() const override { return "Cones"; }
+	bool MayExport() const override { return true; }
+	Result<std::vector<ProvidedAsset>> List() override
+	{
+		std::vector<ProvidedAsset> all;
+		for (int sides = 3; sides <= m_Most(); sides++)
+			all.push_back({std::to_string(sides), "Mesh", std::format("Cones/With {} sides", sides)});
+		return all;
+	}
+	Result<std::shared_ptr<const void>> Read(const ProvidedAsset& asset) override
+	{
+		const auto mesh = std::make_shared<Mesh>();
+		const uint32_t sides = static_cast<uint32_t>(std::stoi(asset.Key));
+		mesh->Positions = {{0, 1, 0}, {0, 0, 0}};
+		for (uint32_t i = 0; i < sides; i++)
+		{
+			const float angle = s_Circle * static_cast<float>(i) / static_cast<float>(sides);
+			mesh->Positions.emplace_back(0.5f * std::cos(angle), 0, -0.5f * std::sin(angle));
+			const uint32_t here = 2 + i, next = 2 + (i + 1) % sides;
+			mesh->Indices.insert(mesh->Indices.end(), {0, here, next, 1, next, here});
+		}
+		mesh->Parts.push_back({.FirstIndex = 0, .IndexCount = sides * 6, .Material = {}, .Box = {}});
+		mesh->Complete();
+		return std::shared_ptr<const void>(mesh);
+	}
+
+private:
+	std::function<int()> m_Most;
+};
+
+} // namespace
+
+class BuoysPlugin final : public Plugin
+{
+public:
+	Result<void> Register(PluginRegistrar& registrar) override
+	{
+		if (const Result<void> good = registrar.AddComponent<Buoy>(); !good)
+			return good;
+		if (const Result<void> good = registrar.AddSettings<ProjectChoices>(SettingsScope::Project); !good)
+			return good;
+		if (const Result<void> good = registrar.AddSettings<UserChoices>(SettingsScope::User); !good)
+			return good;
+		if (const Result<void> good = registrar.AddImporter({
+				.Kind = Wave::s_AssetKind,
+				.Extensions = {".wave"},
+				.Open = [](const AssetSource& source) -> Result<std::unique_ptr<AssetFile>>
+				{ return std::unique_ptr<AssetFile>(std::make_unique<WaveFile>(source.Path)); },
+				.Content = &TypeOf<Wave>(),
+				.ReadContent = ReadWave,
+				.WriteContent = WriteWave,
+			});
+			!good)
+			return good;
+		if (const Result<void> good =
+				registrar.AddProvider(std::make_unique<Cones>([this] { return Choices().MostSides; }));
+			!good)
+			return good;
+		return registrar.AddSystem(
+			{.Name = "Float", .Run = [this](PluginStep& step) { Float(step); }, .After = "Clock"});
+	}
+	Result<void> Start(PluginHost& host) override
+	{
+		m_Host = &host;
+		host.Log(PluginHost::Level::Info, host.Settings<UserChoices>(SettingsScope::User).Greeting);
+		return {};
+	}
+	void SettingsChanged() override
+	{
+		m_Host->Log(
+			PluginHost::Level::Info, "now it is " + m_Host->Settings<UserChoices>(SettingsScope::User).Greeting);
+	}
+
+private:
+	ProjectChoices Choices() const
+	{
+		return m_Host ? m_Host->Settings<ProjectChoices>(SettingsScope::Project) : ProjectChoices();
+	}
+	void Float(PluginStep& step)
+	{
+		const float usual = Choices().WaveSeconds;
+		const float time = static_cast<float>(step.Step) * step.Seconds;
+		step.World.Each<Buoy, Transform>(
+			[&](Entity, const Buoy& buoy, Transform& transform)
+			{
+				float seconds = usual;
+				if (buoy.Wave)
+					if (const Result<std::shared_ptr<const Wave>> wave = step.Assets.Load<Wave>(buoy.Wave))
+						seconds = (*wave)->Seconds;
+				const float before = std::sin(s_Circle * (time - step.Seconds) / seconds);
+				transform.Position.y += buoy.Height * (std::sin(s_Circle * time / seconds) - before);
+			});
+	}
+
+	PluginHost* m_Host = nullptr;
+};
+
+} // namespace Buoys
+
+ENGINE_PLUGIN(Buoys::BuoysPlugin)

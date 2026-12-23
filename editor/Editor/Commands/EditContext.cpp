@@ -134,6 +134,22 @@ Result<void> EditContext::AddComponent(Entity entity, const std::string& name, c
 	return {};
 }
 
+Result<void> EditContext::SetComponent(Entity entity, const ComponentType& type, const void* value)
+{
+	AnyValue checked(type.Description);
+	if (const Result<void> good =
+			FromJson(type.Description, checked.Data(), ToJson(type.Description, value), type.Name);
+		!good)
+		return good;
+	const std::optional<ComponentData> before = m_World.Read(entity, type.Name);
+	void* component = m_World.TryGet(entity, type);
+	if (const Result<void> good = CheckReferences(type.Description, component, checked.Data(), type.Name); !good)
+		return good;
+	type.Description.MoveAssign(component ? component : m_World.Add(entity, type), checked.Data());
+	Record(entity, type.Name, before);
+	return {};
+}
+
 Result<void> EditContext::RemoveComponent(Entity entity, const std::string& name)
 {
 	const std::optional<ComponentData> before = m_World.Read(entity, name);
@@ -279,8 +295,12 @@ Result<void> EditContext::ChangeAsset(
 	if (!type && isMadeHere)
 		return Error{std::format("the {} '{}' {}. Asset.Create makes one that can be changed, also as a copy of it",
 			entry->Kind, entry->Name,
-			entry->Whole ? "is a part of " + entry->Path + " and changes with that file only"
-						 : "belongs to the engine")};
+			entry->Whole               ? "is a part of " + entry->Path + " and changes with that file only"
+			: !entry->Provider.empty() ? "comes from " + entry->Provider + ", outside of the project"
+									   : "belongs to the engine")};
+	if (!type && !entry->Provider.empty())
+		return Error{std::format(
+			"'{}' comes from {}, outside of the project, and nothing can be set of it", entry->Name, entry->Provider)};
 	if (!type)
 		return Error{std::format("'{}' is a part of {}, and nothing can be set of it", entry->Name, entry->Path)};
 	const Result<AnyValue> before = m_Assets.ReadValues(id);

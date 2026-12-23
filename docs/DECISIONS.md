@@ -58,7 +58,7 @@ copies it to `tests/References`. Whoever changes a reference looks at it first.
 
 ## Plugins
 
-**11. Plugins are native modules in two parts, behind a header-only interface**, declared by a manifest, loaded per project.
+**11. Plugins are native modules in two parts, behind an interface**, declared by a manifest, loaded per project.
 The design, with what was rejected, is `PLUGIN.md`. The brief has no plugin section; these follow from its rules:
 
 - one registration of a component drives serialization, inspector, Lua and automation, for plugins as for the engine;
@@ -66,8 +66,7 @@ The design, with what was rejected, is `PLUGIN.md`. The brief has no plugin sect
 - an exported game takes the runtime part only;
 - data of a plugin that is missing is kept and written back unchanged, never dropped.
 
-The interface is made with milestone 4, when there is an editor to plug into; the component registry of milestone 1 and
-the command layer are built so that it fits (string ids with an owner, registration that can be taken back).
+The interface was made at the beginning of milestone 4. More about it in 56 to 58.
 
 ## Section 10: features without a milestone
 
@@ -78,6 +77,7 @@ automation, in the feature test project, exported.
 |---|---|---|
 | **3A**, right after the renderer | Skeletal animation | A skinned glTF character plays, loops, cross-fades and blends clips by a parameter; events fire at their time; clips are assets with keys that can be edited (the Animation page needs that); a hundred characters of 60 joints cost under 2 ms of processor time; reference pictures at fixed times. It comes this early because the editor's Animation page and the first plugin wait for it |
 | **3B**, after 3A | Atmosphere | A sky from a place, a date and a time: sun, moon with its phase, stars, clouds high up and haze, which light the scene as a picture of a sky does now, change while running without a jump, and dim what is far away. Reference pictures at fixed times of a day; under 1 ms on the development machine (43) |
+| **4A**, after the editor | 2D, a wish of the user's (59) | Sprites from pictures and sheets, animated ones, tile maps and several layers are drawn in the right order, sharp to the pixel if wanted, and edited in a flat view: placing, cutting sheets, painting tiles. A new project can be a flat one. 100,000 sprites in under 2 ms on the development machine. What moves and collides in it comes with gameplay (5), the proof is Tetris and a small platformer (7) |
 | **5A**, after gameplay | Particles | Emitters simulated on the graphics card: bursts, rates, curves over life, forces, sprite sheets, collision with depth, soft edges. The same seed gives the same picture. 100,000 particles in under 2 ms on the development machine |
 | 6, 7 | *Export and proof as in the brief* | From here on both proof games are rebuilt and replayed as tests, so nothing later can break them unnoticed |
 | **8** | Terrain | A height field up to 4096 x 4096 with levels of detail without cracks, four painted layers, collision through Jolt; sculpting and painting are commands |
@@ -302,3 +302,32 @@ would save 0.13 ms and need a rule for what can be seen. The card's tables are s
 **55. Haze ends at mist.** The method adds up light that was scattered many times as if it came from all sides, which is wrong
 in fog, where it sinks down from above: the horizon gets darker than the ground. `Distance` makes fog out of mist by
 bringing it closer. Rejected for now: a component for fog in hollows and rooms. The brief does not ask for one.
+
+## Plugins, as they were built
+
+**56. A plugin links the part of the engine that has no state** (`engine_base`), and gets the rest as interfaces. The first plan
+was headers only. The first plugin showed what that costs: it needs the engine's PNG and JPEG readers, its JSON and its
+described types, all of which would have become virtual functions that only pass things on.
+
+**57. Whether a module fits is decided by a checksum over the headers** a plugin may use, besides the compiler. A version number
+is a promise that somebody has to keep by hand, and one that is broken shows as a crash somewhere else. The price: a plugin
+has to be built again after every change to one of these headers.
+
+**58. What fails in a plugin is not switched off after a number of times**, as was planned, but by what it is. A system stops at its
+first mistake, for that game. A command or a file is asked for by somebody, who gets the message and may try again: three
+damaged files are no reason to stop reading the good ones.
+
+## 2D
+
+**59. Full 2D games are a goal**, added to the brief by the user on 23 December 2026. The brief has Tetris as a proof and says no
+more about it. It becomes step 4A (12).
+
+2D is not a mode of the engine. A sprite is an entity with a `Transform` in the same space, drawn flat, so that everything there
+is works for it too: scenes, prefabs, commands, scripts, particles, a 3D object among sprites and a sprite in a 3D scene. What is
+new is a camera without perspective, an order for what is drawn that does not come from depth alone, and tools that work in a
+plane.
+
+- Physics in the plane (5) is Jolt's, with bodies that may neither leave the plane nor tilt out of it. Rejected: Box2D beside it,
+  a second engine with a second set of components for the same things.
+- Rejected: a scene of its own kind for 2D with places in pixels. Every component, tool and command would exist twice. A picture
+  says how many of its pixels are a metre instead.

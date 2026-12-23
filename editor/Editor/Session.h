@@ -3,6 +3,7 @@
 // of it is changed: Run. The windows, the menus and the automation interface all come through here.
 #include "Editor/Commands/CommandRegistry.h"
 #include "Editor/Commands/History.h"
+#include "Editor/Plugin/EditorPlugins.h"
 #include "Engine/Game/Simulation.h"
 #include "Engine/Render/SceneRenderer.h"
 
@@ -19,8 +20,9 @@ struct RunOptions
 class Session
 {
 public:
-	// The systems are those of the games that are played here.
-	explicit Session(const ComponentRegistry& components, std::vector<System> systems = {});
+	// The systems are those of the games that are played here. Plugins add to both and take it out again.
+	explicit Session(ComponentRegistry& components, std::vector<System> systems = {}, PluginFolders plugins = {});
+	~Session();
 	Session(const Session&) = delete;
 	Session& operator=(const Session&) = delete;
 
@@ -31,6 +33,10 @@ public:
 	// The project's and, without one, those the engine brings.
 	const AssetDatabase& Assets() const { return m_Assets; }
 	AssetDatabase& Assets() { return m_Assets; }
+
+	// Those the project uses are loaded, as far as that is possible, after every command that has to do with it.
+	PluginLoader& Plugins() { return *m_Plugins; }
+	const PluginLoader& Plugins() const { return *m_Plugins; }
 
 	const World& Scene() const { return *m_World; }
 	const std::filesystem::path& ScenePath() const { return m_ScenePath; } // Empty: never saved.
@@ -47,6 +53,8 @@ public:
 	// The same in two steps, for whoever has to tell wrong arguments from a command that failed.
 	static Result<AnyValue> ReadArguments(const Command& command, const Json& arguments);
 	Result<Json> Run(const Command& command, const AnyValue& arguments, const RunOptions& options = {});
+	// Asked for by a plugin whose own code is running, so none may be loaded or taken out before that is over.
+	Result<Json> RunForPlugin(std::string_view command, const Json& arguments);
 
 	// --- the game that is played. It has a world of its own, so the scene stays exactly as it was ---
 	const Simulation* Game() const { return m_Game.get(); } // Null: nothing is played.
@@ -55,6 +63,8 @@ public:
 	const World& Shown() const { return m_Game ? m_Game->Content() : *m_World; }
 	// To be called again and again with the time that has passed; the game runs on unless it is paused.
 	void Advance(double seconds);
+	// To be called again and again as well: goes on with what plugins do on other threads.
+	void Poll();
 
 	// Draws the scene and the game. The graphics card is only opened when this is called for the first time, so that
 	// everything else works on a computer without one.
@@ -68,6 +78,8 @@ public:
 	// The folder, or the project file in it. Returns what could not be read of the start scene.
 	Result<std::vector<Error>> OpenProject(const std::filesystem::path& path);
 	Result<void> SaveProject();
+	// Loads a plugin anew, with those that need it, and whatever else the project uses and could not be loaded before.
+	Result<std::vector<Error>> ReloadPlugin(const std::string& id);
 	Result<void> NewScene();
 	// Returns what could not be read and was kept.
 	Result<std::vector<Error>> OpenScene(const std::filesystem::path& path);
@@ -94,12 +106,16 @@ public:
 
 private:
 	void Reset(std::unique_ptr<World> world);
+	// Has the plugins loaded that the project names now. Returns what went wrong.
+	std::vector<Error> SyncPlugins();
+	Result<void> CheckNoPluginIsRunning(std::string_view before) const;
+	Result<Json> RunEdit(const Command& command, const AnyValue& arguments, const RunOptions& options);
 	Document Edited() { return {*m_World, m_Assets, m_Project ? &*m_Project : nullptr}; }
 	Result<void> CheckNoGroupIsOpen(std::string_view before) const;
 	Result<void> CheckNotPlaying(std::string_view before) const;
 	Result<void> CheckPlaying() const;
 
-	const ComponentRegistry& m_Components;
+	ComponentRegistry& m_Components;
 	std::vector<System> m_Systems;
 	CommandRegistry m_Commands;
 
@@ -123,6 +139,13 @@ private:
 
 	std::unique_ptr<GraphicsDevice> m_Card;
 	std::unique_ptr<SceneRenderer> m_Renderer;
+
+	std::unique_ptr<EditorPlugins> m_Plugins;
+	std::vector<PluginUse> m_SyncedPlugins; // What the project named when they were loaded.
+	int m_RunDepth = 0;                     // Commands that run inside each other.
+	int m_PluginDepth = 0;                  // Of those the ones that plugins asked for.
+	bool m_IsEditing = false;
+	bool m_IsStepping = false;
 };
 
 } // namespace Engine::Editor

@@ -3,10 +3,21 @@
 #include "Engine/Core/File.h"
 #include "Engine/Reflect/Value.h"
 
+#include <algorithm>
 #include <format>
 
 namespace Engine
 {
+
+void Describe(StructBuilder<PluginUse>& type)
+{
+	type.Name("PluginUse");
+	type.Field("Id", &PluginUse::Id, {.Note = "Plugin.List has those there are", .IsRequired = true});
+	type.Field("Version", &PluginUse::Version, {.Note = "At least this one is needed"});
+	type.Field("SettingsVersion", &PluginUse::SettingsVersion, {.Min = 1});
+	type.Field("Settings", &PluginUse::Settings,
+		{.Note = "Plugin.SetForProject changes them, and Plugin.Read describes them"});
+}
 
 void Describe(StructBuilder<ProjectSettings>& type)
 {
@@ -17,11 +28,16 @@ void Describe(StructBuilder<ProjectSettings>& type)
 	type.Field("StepsPerSecond", &ProjectSettings::StepsPerSecond,
 		{.Note = "How often the simulation takes a step, whatever the frame rate is", .Min = 1, .Max = 1000});
 	type.Field("Input", &ProjectSettings::Input);
+	type.Field("Plugins", &ProjectSettings::Plugins, {.Note = "What it needs. Plugin.Use changes that"});
 	type.Check(
 		[](const ProjectSettings& settings) -> Result<void>
 		{
 			if (settings.Name.empty())
 				return Error{"Name must not be empty"};
+			for (auto at = settings.Plugins.begin(); at != settings.Plugins.end(); ++at)
+				if (std::find_if(
+						settings.Plugins.begin(), at, [&](const PluginUse& use) { return use.Id == at->Id; }) != at)
+					return Error{std::format("Plugins names '{}' twice", at->Id)};
 			return {};
 		});
 }

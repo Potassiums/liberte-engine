@@ -1,6 +1,7 @@
 #include "Editor/Automation/McpServer.h"
 
 #include "Editor/Automation/JsonRpc.h"
+#include "Editor/Commands/CommandRegistry.h"
 #include "Engine/Core/Product.h"
 
 #include <algorithm>
@@ -48,16 +49,12 @@ Json AboutServer()
 	return Json::MakeObject({{"name", ProductFileName}, {"title", ProductName}, {"version", ProductVersion}});
 }
 
-Json Capabilities()
+Json Capabilities(bool tellsOfChanges)
 {
-	return Json::MakeObject({{"tools", Json::MakeObject()}});
-}
-
-// Clients take letters, digits, _ and - only.
-std::string ToolName(std::string command)
-{
-	std::ranges::replace_if(command, [](char c) { return c == '.' || c == '/'; }, '_');
-	return command;
+	Json tools = Json::MakeObject();
+	if (tellsOfChanges)
+		tools.Set("listChanged", true);
+	return Json::MakeObject({{"tools", std::move(tools)}});
 }
 
 Json MakeTool(const Json& command)
@@ -66,7 +63,7 @@ Json MakeTool(const Json& command)
 	Json hints = Json::MakeObject({{"readOnlyHint", kind == "Query"}, {"openWorldHint", false}});
 	if (kind == "Edit")
 		hints.Set("destructiveHint", false); // It can be undone.
-	return Json::MakeObject({{"name", ToolName(command.Find("Id")->AsString())}, {"title", *command.Find("Label")},
+	return Json::MakeObject({{"name", ToolNameOf(command.Find("Id")->AsString())}, {"title", *command.Find("Label")},
 		{"description", *command.Find("Note")}, {"inputSchema", *command.Find("Arguments")},
 		{"annotations", std::move(hints)}});
 }
@@ -141,16 +138,18 @@ Json McpServer::AnswerRequest(const Json& id, const std::string& method, const J
 	Json answer;
 	if (method == "server/discover")
 		answer = MakeRpcAnswer(
-			id, Json::MakeObject({{"supportedVersions", SupportedVersions()}, {"capabilities", Capabilities()},
+			id, Json::MakeObject({{"supportedVersions", SupportedVersions()}, {"capabilities", Capabilities(false)},
 					{"instructions", s_Instructions}, {"ttlMs", 0}, {"cacheScope", "private"}}));
 	else if (method == "initialize" && !version)
 	{
+		m_HasShakenHands = true;
 		const Json* wanted = parameters.Find("protocolVersion");
 		const bool isKnown = wanted && std::ranges::any_of(s_HandshakeVersions,
 										   [&](const char* known) { return *wanted == Json(known); });
-		answer = MakeRpcAnswer(id,
-			Json::MakeObject({{"protocolVersion", isKnown ? *wanted : Json(s_HandshakeVersions[0])},
-				{"capabilities", Capabilities()}, {"serverInfo", AboutServer()}, {"instructions", s_Instructions}}));
+		answer =
+			MakeRpcAnswer(id, Json::MakeObject({{"protocolVersion", isKnown ? *wanted : Json(s_HandshakeVersions[0])},
+								  {"capabilities", Capabilities(true)}, {"serverInfo", AboutServer()},
+								  {"instructions", s_Instructions}}));
 	}
 	else if (method == "ping" && !version)
 		answer = MakeRpcAnswer(id, Json::MakeObject());
@@ -159,6 +158,7 @@ Json McpServer::AnswerRequest(const Json& id, const std::string& method, const J
 		Result<Json> tools = ListTools();
 		if (!tools)
 			return MakeRpcError(id, RpcCode::Failed, tools.GetError().Message);
+		m_ToldRevision = m_Revision;
 		Json result = Json::MakeObject({{"tools", tools.Take()}});
 		if (version)
 		{
@@ -188,12 +188,24 @@ Result<Json> McpServer::ListTools()
 		return commands.GetError();
 	Json tools = Json::MakeArray();
 	m_Commands.clear();
+	m_Revision = commands->Find("Revision")->AsInteger();
 	for (const Json& command : commands->Find("Commands")->AsArray())
 	{
 		tools.Append(MakeTool(command));
-		m_Commands[ToolName(command.Find("Id")->AsString())] = command.Find("Id")->AsString();
+		m_Commands[ToolNameOf(command.Find("Id")->AsString())] = command.Find("Id")->AsString();
 	}
 	return tools;
+}
+
+std::string McpServer::TakeNotice()
+{
+	if (!m_HasShakenHands || m_ToldRevision == 0 || m_IsOver)
+		return "";
+	const Result<Json> state = m_Ask("Editor.State", Json::MakeObject());
+	if (!state || state->Find("CommandsRevision")->AsInteger() == m_ToldRevision)
+		return "";
+	m_ToldRevision = 0; // Until it has asked for the new one.
+	return R"({"jsonrpc":"2.0","method":"notifications/tools/list_changed"})";
 }
 
 Json McpServer::CallTool(const Json& id, const Json& parameters)
@@ -229,12 +241,14 @@ void RunMcpServer(McpServer& server)
 	{
 		if (line.find_first_not_of(" \t\r") == std::string::npos)
 			continue;
-		std::string answer = server.Answer(line);
-		if (answer.empty())
-			continue;
-		answer += '\n';
-		std::fwrite(answer.data(), 1, answer.size(), stdout);
-		std::fflush(stdout);
+		for (std::string message : {server.Answer(line), server.TakeNotice()})
+		{
+			if (message.empty())
+				continue;
+			message += '\n';
+			std::fwrite(message.data(), 1, message.size(), stdout);
+			std::fflush(stdout);
+		}
 	}
 }
 

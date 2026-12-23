@@ -1,10 +1,6 @@
 # Plugins
 
-How a plugin joins the engine.
-
-State: the design. Of this the core has what the interface will rest on (described types, components stored without knowing
-their C++ type, kept components, undo without plugin code, commands that become automation methods and MCP tools by
-themselves, a guard around each); the interface itself comes with milestone 4.
+How a plugin joins the engine. `tests/Plugins/Example` is a small one that adds one of everything.
 
 ## What a plugin is
 
@@ -19,146 +15,168 @@ MyPlugin/
 
 ```json
 {
-  "format": 1,
-  "id": "example.terrain-tools",
-  "name": "Terrain tools",
-  "version": "1.2.0",
-  "engineApi": "1.0",
-  "runtime": "MyPlugin.Runtime",
-  "editor": "MyPlugin.Editor",
-  "requires": { "example.other": "1.0" }
+  "format": 1, "kind": "Plugin", "version": 1,
+  "plugin": {
+    "Id": "example.terrain-tools",
+    "Name": "Terrain tools",
+    "Note": "What it is for, in a sentence.",
+    "Version": "1.2.0",
+    "EngineApi": "1.0",
+    "Runtime": "MyPlugin.Runtime",
+    "Editor": "MyPlugin.Editor",
+    "Requires": [{ "Id": "example.other", "Version": "1.0" }]
+  }
 }
 ```
 
-- `id` never changes; it is the prefix of everything the plugin registers: component `example.terrain-tools/Brush`,
-  command `example.terrain-tools/Raise`. Two plugins can therefore not collide, and a name says whose it is.
-- The runtime module never links or loads the editor module. An exported game gets the manifest and the runtime module
-  only, so the rule "no plugin's editor part in a game" is kept by what is copied, not by care. The export test lists the
-  folder and fails if anything else is there.
-- A project names the plugins it uses, with the version it was last saved with, in its project file. Plugins are loaded
-  when a project opens, not when the editor starts.
+- `Id` never changes; it is the prefix of everything the plugin registers: component `example.terrain-tools/Brush`, command
+  `example.terrain-tools/Raise`. Two plugins can therefore not collide, and a name says whose it is.
+- `<platform>` is `windows-x64`, with `-debug` and `-asan` after it for builds of that kind. `AddEnginePlugin` finds the name.
+- The runtime module never links or loads the editor module. An exported game gets the manifest and the runtime module only, so
+  the rule "no plugin's editor part in a game" is kept by what is copied, not by care.
+- A project names the plugins it uses in its project file, each with the version it was last used with and what the plugin has
+  set for this project. Plugins are loaded when a project opens, not when the editor starts.
+- **A plugin is a program.** Opening a project runs its plugins, also those in its own `Plugins/` folder. Open only projects
+  whose plugins you trust.
+
+## How to make one
+
+In a repository of its own:
+
+```cmake
+cmake_minimum_required(VERSION 3.28...4.4)
+project(TerrainTools LANGUAGES C CXX)
+include(${ENGINE_FOLDER}/cmake/EnginePlugin.cmake)   # the engine's source folder; the engine itself is not built
+AddEnginePlugin(TerrainTools FOLDER ${CMAKE_BINARY_DIR}/TerrainTools MANIFEST Plugin.json
+	RUNTIME Runtime.cpp EDITOR Editor.cpp)
+```
+
+```cpp
+#include "Engine/PluginApi/PluginExport.h"
+
+class TerrainPlugin final : public Engine::Plugin
+{
+	Engine::Result<void> Register(Engine::PluginRegistrar& registrar) override { return registrar.AddComponent<Brush>(); }
+};
+ENGINE_PLUGIN(TerrainPlugin)
+```
+
+The editor finds it with `--plugins <folder>`, or in the project's `Plugins/`, or in `Plugins/` of the user's folder.
+`Plugin.List` tells what was found, `Plugin.Use` adds one to the project, `Plugin.Reload` loads it anew after a build.
+
+What it may use: the headers listed in `cmake/PluginApi.cmake`, nothing else. `Engine/PluginApi/Plugin.h` and
+`Editor/PluginApi/EditorPlugin.h` are where to begin.
 
 ## Why native modules behind an interface
 
-The engine is a static library (spec, section 4), so a plugin cannot link it: it would carry a second copy of every
-static object, with a second log and a second type registry. A plugin therefore links only `engine_plugin_api`, a
-header-only CMake target of abstract classes and plain structures. Everything else it reaches through the `PluginHost`
-it is handed. (Rejected: the engine as a shared library, which breaks a fixed choice; plugins compiled into the
-editor, which makes users of a plugin build the engine; Lua plugins, which cannot read binary formats fast enough. A Lua
-kind may still come later for editor tools; the interface has nothing against it.)
+The engine is a static library (`SPEC.md`, section 4), so a plugin cannot link it: it would carry a second copy of the log, the
+device and the type registry. It links `engine_base` instead, the part of the engine that keeps no state (values, files, JSON,
+pictures, described types), of which two copies do no harm. Everything else it reaches through the interfaces it is handed. The
+log is not in `engine_base`, so a plugin that uses it by mistake does not link.
 
-Plugins are built from source against the engine they are for, with the same compiler, as in Unreal. C++ types of the
-standard library cross the border, so this is checked before any of them does (next section).
+Rejected: the engine as a shared library, which breaks a fixed choice; plugins compiled into the editor, which makes users of a
+plugin build the engine; Lua plugins, which cannot read binary formats fast enough. A Lua kind may still come later for editor
+tools; the interface has nothing against it.
+
+Plugins are built from source for the engine they are for, with the same compiler, as in Unreal. C++ types of the standard
+library cross the border, so this is checked before any of them does.
 
 ## Versions
 
-Each module exports two C functions. The first gives out plain data only and is safe to call whatever built it:
-
-```cpp
-extern "C" const EnginePluginStamp* EnginePluginGetStamp();   // sizes, versions, build key: no C++ types
-extern "C" Engine::Plugin* EnginePluginCreate();              // only called when the stamp fits
-```
+Each module exports a C function that gives out plain data only and is safe to call whatever built it (`PluginStamp.h`):
 
 | Checked | Rule |
 |---|---|
-| `structSize`, `magic` | not a plugin module otherwise |
-| `apiMajor` | equal. It goes up when something that exists changes its meaning or goes away |
-| `apiMinor` | not newer than the engine's. It goes up when something is added |
-| `buildKey` | equal: compiler and its major version, C++ runtime (debug or release), platform |
-| `requires` in the manifest | those plugins are there, with the same major version, and load first |
+| `StructSize`, `Magic` | not a module of a plugin otherwise |
+| `ApiMajor` | equal. It goes up when something that exists changes its meaning or goes away |
+| `ApiMinor` | not newer than the engine's. It goes up when something is added |
+| `Build` | equal: compiler and its version, C++ runtime (debug or release), platform |
+| `Key` | equal: a checksum over all headers a plugin may use, made while building |
+| `Requires` in the manifest | those plugins are used by the project, with the same first number and at least this version, and load first |
+| `Version` in the project | the plugin is not older than the one the project was used with, because it may not know the data |
 
-Data has versions of its own, independent of the plugin's: each component type and asset kind has a number, and the
-plugin registers a function that brings older data to the present one. This is the same mechanism the engine's own
-components use.
+A header for plugins that includes one that is not for them stops the build: the key would say nothing about it.
+
+Data has versions of its own, independent of the plugin's: each described type has a number, and an `Upgrade` brings older data
+to the present one, as for the engine's own components.
 
 ## What a plugin can register
 
-All through `PluginRegistrar`, inside `Plugin::Register`. Each call returns an error that says what is wrong and what
-would be valid, and what was registered is remembered as the plugin's, so that it can all be taken out again.
+All through `PluginRegistrar`, inside `Plugin::Register`. Each call returns an error that says what is wrong and what would be
+valid, and what was registered is remembered as the plugin's, so that it can all be taken out again.
 
 | What | Module | How it behaves |
 |---|---|---|
-| **Component types** | runtime | The same registration the engine's own components use: name, fields with type, range, unit and note, version. Serialization, the inspector, Lua and automation follow from it; the plugin writes none of that |
-| **Systems** | runtime | Called at fixed step or at frame, after or before named engine systems |
-| **Asset kinds** | runtime | A new kind of asset with its loader |
-| **Asset sources** | runtime | A tree of assets that lie outside the project, read-only, listed and loaded on demand: another program's data files, an archive, a server. Each asset has a stable ID made from the source's id and its key there, so references survive restarts. A source says whether its assets may be copied into an export; if not, the export names them and leaves them out |
-| **Prefab sources** | runtime | Entities made from a source's data: a whole level of a foreign format as one prefab. What the user changes on them is saved as the instance's overrides, exactly as for any other prefab, so only the differences are ever written |
-| **Material kinds** | runtime | Parameters, and an HLSL function that fills the engine's surface structure. Lighting, shadows and fog stay the engine's |
-| **Lua functions** | runtime | A table under the plugin's name. They appear in the generated API reference |
-| **Importers** | editor | File extensions to assets, with settings described as fields |
+| **Component types** | both | The same registration the engine's own components use. Serialization, inspector, Lua and automation follow from it |
+| **Systems** | both | Called in every step of a game, after or before named ones |
+| **Importers** | both | Files of the project to assets, of the engine's kinds or its own. With `Content` they are made and changed in the editor like materials |
+| **Asset providers** | both | Assets that lie outside the project, read-only, listed at once and loaded on demand: another program's files, an archive. Each has a stable id made from the plugin, the provider and its key there, so references survive. A provider says whether its assets may be copied into an export; if not, the export names them and leaves them out |
+| **Settings** | both | A described struct for each user, one for each project. What a project has set is undone like everything in it |
 | **Commands** | editor | See below |
 | **Queries** | editor | Commands that only tell something. They have no menu entry and no undo step |
-| **Settings** | editor | Fields, per user or per project; they appear in the settings window and in automation |
-| **Panels** | editor | A dockable window with icon, default place, and the page of the bottom bar it belongs to |
-| **Pages** | editor | A button in the bottom status bar with panels of its own |
-| **Asset views** | editor | What opens when an asset is double-clicked; thumbnails; facts for the Content Browser |
-| **Inspector parts** | editor | A drawer for one field type or component, in place of the plain rows |
-| **Viewport parts** | editor | Icons, lines and handles for a component; an entry in the Show menu; an overlay |
-| **Shader nodes** | editor | Nodes for the Shader Editor: sockets and the HLSL each writes |
-| **Project types** | editor | A template for new projects, with its start scene, settings and layout |
 
-Not offered: access to Vulkan or NVRHI, to EnTT, to ImGui's internals or to files of the editor. A panel draws with
-`EditorUi`, the engine's own widgets (theme, buttons, property rows, lists, canvas), so a plugin looks like the rest and
-survives a change of the UI library. What proves missing is added to the interface, not worked around.
+To come, each with what it is about:
+
+| What | With |
+|---|---|
+| Panels, pages of the bottom bar, asset views and thumbnails, inspector parts, viewport parts (icons, lines, handles, overlays), shader nodes, project types | the editor window (milestone 4) |
+| Prefab sources: a whole level of a foreign format as one prefab. What is changed on it is saved as the instance's overrides | prefabs (5) |
+| Lua functions, as a table under the plugin's name | Lua (5) |
+| Material kinds: parameters, and an HLSL function that fills the engine's surface structure | the Shader Editor (4) |
+
+Not offered: Vulkan, NVRHI, EnTT, ImGui or files of the editor. What proves missing is added to the interface, not worked
+around.
 
 ## Commands: one layer, no private path
 
-The spec's rule is that every edit goes through one command layer, and that a test fails if an editor command has no
-automation equivalent. For plugins both hold by construction:
-
-- A command is registered once: id, name, icon, shortcut, note, **parameters as fields**, and a function. From that come
-  the menu entry, the automation method with its schema, and the undo step. There is no way to register one of these alone.
-- The function gets an `EditContext` with the engine's edits: set a field, create, delete, reparent, instantiate a prefab,
-  write a project file. All of them made in one call are one undo step. A plugin never writes undo code, and history
-  never holds a plugin's code, only the engine's own records of values before and after. A plugin can thus be unloaded
-  without breaking the history.
-- A panel has no other way to change anything: it is given the scene to read as `const`, and `EditorUi`'s property rows
-  and `Host().Run(command, arguments)` to change it.
-- What only looks (selection, camera, open panels) is not an edit and is not undone, but it is a command too, so an agent
-  can do it.
-
-The parity test walks the registries with every known plugin loaded. Editing that writes outside the project (a mod's
-overlay files, for example) is a command marked `WritesOutside`: it is logged with the paths it wrote, is not undone, and
-the plugin has to declare the folders in its manifest (`"writes"`), which the user confirms the first time.
+- A command is registered once: name, label, note, **arguments as a described struct**, and a function. From that come the menu
+  entry, the automation method with its schema, the MCP tool and the undo step. None of these can be registered alone.
+- The function of an edit gets an `EditAccess`. All that it does with it in one call is one undo step, and is taken back as a
+  whole when it fails. A plugin never writes undo code, and the history never holds a plugin's code, only records of values
+  before and after. A plugin can thus go without breaking the history.
+- `EditorHost::Run` runs any other command, also several between `Edit.BeginGroup` and `Edit.EndGroup`. Only not in the middle
+  of an edit.
+- What is written outside of the project (a mod's files, for example) is an action, not an edit: it cannot be undone, and its
+  note has to say so.
 
 ## Life
 
 ```
-found -> checked -> loaded -> registered -> active -> stopped -> unregistered -> unloaded
-              \________\____________\__________\-> failed (with the reason, kept until the project closes)
+found -> checked -> loaded -> registered -> started -> stopped -> taken out -> unloaded
 ```
 
 | Step | What happens |
 |---|---|
-| found | Folders are searched: the project's `Plugins/`, then the user's plugin folder. Manifests are read; nothing is run |
-| checked | Manifest, versions and requirements. Order by requirement; a circle is an error that names its members |
-| loaded | The module is opened, its stamp compared, its `Plugin` made |
+| found | Folders are searched: the project's `Plugins/`, those given to the program, the user's. Manifests are read; nothing is run |
+| checked | Manifest, versions, requirements. A circle is an error that names its members |
+| loaded | A copy of the module is opened, so that a compiler can replace the file meanwhile. Its stamp is compared, its `Plugin` made |
 | registered | `Register` is called. If it fails halfway, all of it is taken out again: a plugin is there whole or not at all |
-| active | `Start(host)`: may begin background work, through the host's task runner only |
-| stopped | `Stop()`: must have ended its work. Tasks still running are waited for, and named in the log if that takes long |
-| unregistered | Everything it registered is taken out. Its components on entities become *kept* components (below), its panels close, its assets are let go |
-| unloaded | The object is destroyed, then the module closed. If anything of it is still held (counted by the host) the module stays in memory and the log says what: never a dangling pointer |
+| started | `Start(host)`: may begin work on other threads, through `RunTask` only |
+| stopped | `Stop()`. Tasks still running are asked to end and waited for, and named in the log if that takes longer than a second |
+| taken out | Its commands, systems, importers and providers go. Its components on entities become *kept* components (below) |
+| unloaded | The object is destroyed, then the module closed. If somebody still holds one of its assets, the module stays in memory until that is let go: whatever a plugin gave out holds the module that made it |
 
-A plugin can be reloaded while a project is open: the same path down and up again. On Windows the module is copied before
-it is opened, so that a compiler can replace it meanwhile.
+The editor's module comes after the one for games and goes before it. A plugin is not loaded or taken out while a game is
+played or while a plugin's own code is running; it happens right after.
 
 ## When it fails
 
-- **It cannot be loaded** (missing, other version, other compiler, its own error): the project opens without it. Its
-  components are *kept*: shown in the inspector as raw read-only data with the plugin's name, and written back when saving,
-  byte for byte the same JSON. Opening a project without a plugin therefore never loses work.
-- **It throws**: every call from the host into a plugin goes through one guard that catches exceptions, logs plugin, call
-  and message, and marks that part as failed. A panel shows the message and a button to try again; a system stops; a
-  command is rolled back as a whole. After three failures of the same part it stays off until reloaded.
-- **It hangs or crashes**: native code in the same process can take the editor with it, and no design short of a second
-  process changes that. What is done: before a plugin is entered at load time its name is written to a marker file; when the
-  editor finds the marker at the next start it asks before loading that plugin again. And unsaved work is written to a
-  recovery file regularly, with or without plugins.
-- **In an exported game** a runtime module that cannot be loaded ends the game with a message, since the game would not be
-  itself without it.
+- **It cannot be loaded**: the project opens without it. Its components are *kept*: shown as raw data with the plugin's name,
+  and written back when saving, byte for byte the same. Opening a project without a plugin never loses work. The same holds for
+  settings that cannot be read.
+- **It throws**: every call into a plugin goes through one guard (`PluginGuard.h`) that catches exceptions and logs plugin, part
+  and message. An edit is rolled back as a whole; a system stops for that game, because nobody knows what it would do without
+  the step that failed; a file is an asset with a problem; a check or an upgrade that throws is data that cannot be read.
+  `Plugin.List` shows the last message of each part.
+- **It uses an entity that is gone**: an exception too, not a crash.
+- **It crashes or hangs**: native code in the same process takes the editor with it, and only a second process would change
+  that. While a plugin is loaded, a file says so (`PluginsBeingLoaded/`). One that ended the program is left out the next time,
+  until `Plugin.Reload` asks for it.
+- **In an exported game** a runtime module that cannot be loaded ends the game with a message (milestone 6).
 
-## Tests that come with it
+## Tests
 
-A small example plugin in `tests/Plugins/` that registers one of everything; one with a wrong stamp; one that throws in
-every function in turn; unload and reload in a loop under AddressSanitizer; a scene with its components opened without
-it, saved, and compared byte for byte; the export folder's listing.
+`tests/Editor/TestPlugins.cpp` with three plugins: one that adds one of everything, one that throws in each of its functions in
+turn, one from "another compiler". Among them: loading and taking out in a loop, also under AddressSanitizer and with assets
+still held; a scene saved without its plugin, compared byte for byte; the history across the coming and going of a plugin. A
+fourth builds the example outside of the engine's build, as somebody else would.

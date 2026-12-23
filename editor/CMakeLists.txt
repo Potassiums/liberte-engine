@@ -5,7 +5,7 @@ list(REMOVE_ITEM sources ${CMAKE_CURRENT_SOURCE_DIR}/Editor/Main.cpp)
 add_library(editor_core STATIC ${sources})
 ApplyProjectOptions(editor_core)
 target_include_directories(editor_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(editor_core PUBLIC engine PRIVATE $<$<BOOL:${WIN32}>:ws2_32>)
+target_link_libraries(editor_core PUBLIC engine editor_plugin_api PRIVATE $<$<BOOL:${WIN32}>:ws2_32>)
 source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES ${sources})
 
 add_executable(editor Editor/Main.cpp)

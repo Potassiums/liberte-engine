@@ -7,12 +7,36 @@
 #include <cmath>
 #include <cstring>
 #include <format>
+#include <functional>
 
 namespace Engine
 {
 
 namespace
 {
+
+// These functions may be a plugin's. One that throws is an error like any other: whatever the value is for, a scene
+// that is opened, say, goes on without it.
+Result<void> Guard(const std::string& what, const std::function<Result<void>()>& run)
+{
+	try
+	{
+		return run();
+	}
+	catch (const std::exception& exception)
+	{
+		return Error{std::format("{} failed by a mistake in its code: {}", what, exception.what())};
+	}
+	catch (...)
+	{
+		return Error{std::format("{} failed by a mistake in its code", what)};
+	}
+}
+
+Result<void> RunCheck(const Type& type, const void* value)
+{
+	return Guard("the check of " + type.Name, [&] { return type.Check(value); });
+}
 
 int64_t LoadInteger(const Type& type, const void* value)
 {
@@ -137,7 +161,7 @@ Result<void> ReadRotation(const Type& type, quat& out, const Json& json, const s
 Result<void> CheckAndSet(const Type& type, void* value, AnyValue& read, const Json& json, const std::string& name)
 {
 	if (type.Check)
-		if (const Result<void> good = type.Check(read.Data()); !good)
+		if (const Result<void> good = RunCheck(type, read.Data()); !good)
 			return json.ErrorHere(std::format("{}: {}", name, good.GetError().Message));
 	type.MoveAssign(value, read.Data());
 	return {};
@@ -229,7 +253,7 @@ Result<void> CheckAll(const Type& type, const void* value, const std::string& na
 			!good)
 			return good;
 	if (type.Check)
-		if (const Result<void> good = type.Check(value); !good)
+		if (const Result<void> good = RunCheck(type, value); !good)
 			return Error{std::format("{}: {}", name, good.GetError().Message)};
 	return {};
 }
@@ -459,7 +483,14 @@ Result<void> FromVersionedJson(const Type& type, void* value, int version, const
 		return json.ErrorHere(std::format("{} has version {} and is {}", name, version, json.DescribeValue()));
 	Json fields = json;
 	for (; version < type.Version; version++)
-		std::ranges::find(type.Upgrades, version, &TypeUpgrade::From)->Run(fields);
+		if (const Result<void> good = Guard(std::format("the upgrade of {} from version {}", type.Name, version),
+				[&]
+				{
+					std::ranges::find(type.Upgrades, version, &TypeUpgrade::From)->Run(fields);
+					return Result<void>();
+				});
+			!good)
+			return json.ErrorHere(good.GetError().Message);
 	return FromJson(type, value, fields, name);
 }
 

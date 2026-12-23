@@ -77,7 +77,8 @@ Result<Json> ReadState(const Session& session)
 									  : "Playing"},
 		{"Undo", history.CanUndo() ? Json(history.Steps()[history.Position() - 1].Label) : Json()},
 		{"Redo", history.CanRedo() ? Json(history.Steps()[history.Position()].Label) : Json()},
-		{"OpenGroups", session.OpenGroups()}, {"LastLogLine", Log::LastNumber()}});
+		{"OpenGroups", session.OpenGroups()}, {"CommandsRevision", session.Commands().Revision()},
+		{"LastLogLine", Log::LastNumber()}});
 }
 
 Result<Json> ListCommands(const CommandRegistry& commands)
@@ -86,7 +87,7 @@ Result<Json> ListCommands(const CommandRegistry& commands)
 	for (const auto& command : commands.All())
 		list.Append(Json::MakeObject({{"Id", command->Id}, {"Label", command->Label}, {"Note", command->Note},
 			{"Kind", ToString(command->Kind)}, {"Arguments", MakeSchema(*command->Arguments)}}));
-	return Json::MakeObject({{"Commands", std::move(list)}});
+	return Json::MakeObject({{"Commands", std::move(list)}, {"Revision", commands.Revision()}});
 }
 
 } // namespace
@@ -95,7 +96,8 @@ void AddEditorCommands(CommandRegistry& commands, Session& session)
 {
 	commands.AddQuery<NoArguments>(
 		{"Editor.State", "State of the editor",
-			"What is open, whether it is saved, whether a game is played, and what Edit.Undo and Edit.Redo would do."},
+			"What is open, whether it is saved, whether a game is played, and what Edit.Undo and Edit.Redo would do. "
+			"CommandsRevision is another number when plugins changed what Editor.Commands lists."},
 		[&](const NoArguments&) { return ReadState(session); });
 	commands.AddQuery<NoArguments>(
 		{"Editor.Commands", "Commands there are",

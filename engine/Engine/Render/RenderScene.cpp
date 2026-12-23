@@ -1,6 +1,7 @@
 #include "Engine/Render/RenderScene.h"
 
 #include "Engine/World/Transform.h"
+#include "Engine/World/World.h"
 
 #include <algorithm>
 #include <cmath>

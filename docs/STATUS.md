@@ -1,7 +1,8 @@
 # Status
 
 **Milestones 0, Foundations, 1, Core, 2, Automation, 3, Renderer, 3A, skeletal animation, and 3B, the atmosphere: done on
-Windows.** Linux and macOS are postponed. Milestone 4, the editor, is next.
+Windows.** Linux and macOS are postponed. Milestone 4, the editor, has begun: the interface for plugins is done, the window is
+next.
 
 ## What works
 
@@ -31,7 +32,7 @@ out for want of a graphics card.
 **Automation**
 - The editor runs without a window: `--headless` for JSON-RPC, `--mcp` as an MCP server, `--mcp --attach` for one that is running
   (`README.md` says how).
-- 54 commands: projects and their settings, scenes, entities, components, assets, animations, the atmosphere, history,
+- 60 commands: projects and their settings, plugins, scenes, entities, components, assets, animations, the atmosphere, history,
   playing, screenshots, log. Each tells its arguments as a JSON Schema. The parity test asks for every one of them over the
   wire.
 - A game is played in a copy of the scene, in real time or by an exact number of steps, with keys, sticks and pointer
@@ -77,6 +78,14 @@ Measured in release: 50,000 entities are saved in 0.3 s and loaded in 0.6 s; one
 - An agent asks where everything stands and places the sun by its height. Tried through MCP with the real editor.
 - Seven new reference pictures, from noon to stars, were looked at before they were accepted.
 
+**Plugins** (`PLUGIN.md` says how they work and how to make one)
+- A plugin adds component types, systems, importers, assets from outside of the project, settings, and in the editor commands
+  and queries, which are automation methods and MCP tools at once.
+- They come and go with the project, and can be built again and reloaded while it is open. Nothing is lost without them.
+- One that does not fit is refused with the reason. One that throws, wherever it does, leaves the editor and the scene as they
+  were.
+- A plugin can be built in a repository of its own. A test does that.
+
 ## What is missing from milestones 0 to 3B
 
 Of the brief's list for the automation interface, these come with what they are about: scripts and their errors (5), sounds
@@ -102,8 +111,11 @@ and other assets (5), export (6). "With the editor window open" comes with the w
 
 ## Next
 
-Milestone 4, the editor, with the interface for plugins (`PLUGIN.md`). The first plugin's file readers are done, in its own
-repository. What they showed: plugins need the engine's PNG reader through that interface.
+1. The rest of milestone 4: the editor's window with viewport, outliner, inspector, Content Browser, log and history, and
+   playing in it; then its larger parts (Create menu, modelling, Shader Editor, Animation page), the start screen and what
+   plugins can add to all of that.
+2. 4A: 2D, drawing and editing (`DECISIONS.md`, 59).
+3. Milestone 5, gameplay, 2D physics included.
 
 ## Questions for the user
 
@@ -113,7 +125,7 @@ repository. What they showed: plugins need the engine's PNG reader through that 
 
 Answered on 22 December 2026: the engine is called Liberté Engine. The repository is public and Dioinecail is invited to it,
 nobody else. CI may run as long as it is free. ImGuizmo is left out (`DECISIONS.md`, 13), `stb_image` is in (22). The editor
-ships with the font Inter (SIL Open Font License), from milestone 4.
+ships with the font Inter (SIL Open Font License), from milestone 4. On 23 December 2026: full 2D games are to be possible.
 
 ## Known problems
 

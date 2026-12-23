@@ -140,8 +140,9 @@ TEST_CASE_FIXTURE(QueryFixture, "A query changes nothing")
 			const auto given = arguments.find(command->Id);
 			const Result<Json> result =
 				Editor->Run(command->Id, *ReadJson(given == arguments.end() ? "{}" : given->second));
-			// There is neither a project here nor an animation.
-			CHECK_EQ(result.IsOk(), command->Id != "Project.Read" && command->Id != "Animation.Read");
+			// There is neither a project here nor an animation nor a plugin.
+			CHECK_EQ(result.IsOk(),
+				command->Id != "Project.Read" && command->Id != "Animation.Read" && command->Id != "Plugin.Read");
 			count++;
 		}
 	CHECK_GE(count, 10);

@@ -1,9 +1,11 @@
 #pragma once
 #include "Engine/Reflect/Type.h"
-#include "Engine/World/World.h"
+#include "Engine/World/Entity.h"
 
 namespace Engine
 {
+
+class World;
 
 // Where an entity is, relative to its parent. An entity without one is where its parent is.
 struct Transform

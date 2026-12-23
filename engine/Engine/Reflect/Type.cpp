@@ -13,8 +13,7 @@ const Field* Type::FindField(std::string_view name) const
 	return found == Fields.end() ? nullptr : &*found;
 }
 
-// Letters and digits only, a letter first: names are written in paths ("Keys[2].Time") and in Lua.
-static bool IsGoodName(std::string_view name)
+bool IsGoodName(std::string_view name)
 {
 	const auto isLetter = [](char c) { return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z'); };
 	return !name.empty() && isLetter(name[0]) &&

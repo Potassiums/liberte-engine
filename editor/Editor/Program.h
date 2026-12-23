@@ -21,8 +21,9 @@ enum class ProgramMode : uint8_t
 struct ProgramOptions
 {
 	ProgramMode Mode = ProgramMode::Help;
-	std::string Project; // Its folder. Empty: none is opened.
-	uint16_t Port = 0;   // 0: any that is free.
+	std::string Project;              // Its folder. Empty: none is opened.
+	std::vector<std::string> Plugins; // Folders in which there may be some, besides the usual ones.
+	uint16_t Port = 0;                // 0: any that is free.
 };
 
 Result<ProgramOptions> ReadOptions(const std::vector<std::string>& arguments);

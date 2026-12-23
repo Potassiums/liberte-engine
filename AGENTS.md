@@ -27,12 +27,14 @@ To use the editor yourself: `editor --mcp` (`README.md`). For a quick look, pipe
   `Engine/Assets` (the database, glTF, materials, textures), `Engine/Animation` (skeletons, clips and what plays them: read
   `docs/ANIMATION.md`), `Engine/Sky` (the atmosphere: read `docs/ATMOSPHERE.md`), `Engine/Render` (device, swapchain, and
   the renderer with its `Shaders`: read `docs/RENDERER.md`),
-  `Engine/Game` (projects, and the simulation that plays them)
-- `editor/`: `editor_core`, a library with everything (`Editor/Session.h`, `Editor/Commands`, `Editor/Automation`), and
-  `editor`, the program
+  `Engine/Game` (projects, and the simulation that plays them), `Engine/PluginApi` (what plugins see of all this) and
+  `Engine/Plugin` (what loads them: read `docs/PLUGIN.md`). `Core` without log, `Math` and `Reflect` are `engine_base`, a
+  library that plugins link too, so it must keep no state
+- `editor/`: `editor_core`, a library with everything (`Editor/Session.h`, `Editor/Commands`, `Editor/Automation`,
+  `Editor/PluginApi`, `Editor/Plugin`), and `editor`, the program
 - `runtime/`: plays an exported project, links `engine`, contains no editor code
 - `tests/`: `Unit` and `Editor` (no graphics card), `Programs` (starts the real editor; Windows only), `Render` (needs a card),
-  `Assets` (what they draw), `References` (accepted pictures), `Output` (not in git)
+  `Plugins` (built for the tests), `Assets` (what they draw), `References` (accepted pictures), `Output` (not in git)
 - `cmake/`, `tools/` (among them the scripts that make the models in `tests/Assets`)
 
 ## How to add
@@ -48,6 +50,10 @@ To use the editor yourself: `editor --mcp` (`README.md`). For a quick look, pipe
 - **Something that is drawn**: the last part of `docs/RENDERER.md`.
 - **A project setting**: a field of `ProjectSettings` (`Engine/Game/Project.h`). `Project.Set` and its schema follow.
 - **Something that happens in a game**: a `System` in `MakeEngineSystems`. It gets the length of the step and never asks the clock.
+- **Something plugins can use**: a header in the list of `cmake/PluginApi.cmake`, or a function of an interface in
+  `Engine/PluginApi` or `Editor/PluginApi`, and a use of it in `tests/Plugins/Example`. Raise the numbers in `PluginStamp.h`
+  once somebody else builds plugins. Whatever calls into a plugin goes through its `PluginGuard`, and what a plugin gives out
+  holds its module.
 - **A program**: `Engine::SendFailuresToStderr()` is the first line of its `main`, and `ApplyProjectOptions` its last in CMake.
 - **A test suite**: `TEST_SUITE_BEGIN("Name")` and a line in `tests/CMakeLists.txt`; a test fails when the line is missing.
 

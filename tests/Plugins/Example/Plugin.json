@@ -1,0 +1,14 @@
+{
+	"format": 1,
+	"kind": "Plugin",
+	"version": 1,
+	"plugin": {
+		"Id": "example.buoys",
+		"Name": "Buoys",
+		"Note": "Things that float on waves. Shows one of everything a plugin can add.",
+		"Version": "1.2.0",
+		"EngineApi": "1.0",
+		"Runtime": "Example.Runtime",
+		"Editor": "Example.Editor"
+	}
+}

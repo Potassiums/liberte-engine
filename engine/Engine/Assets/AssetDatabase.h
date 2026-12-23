@@ -7,7 +7,7 @@
 #include "Engine/Assets/Asset.h"
 #include "Engine/Reflect/Value.h"
 
-#include <deque>
+#include <list>
 #include <map>
 #include <optional>
 #include <unordered_map>
@@ -15,18 +15,7 @@
 namespace Engine
 {
 
-struct AssetEntry
-{
-	AssetId Id;
-	std::string Kind;
-	std::string Name;
-	std::string Path;     // Of the file, from the project's folder. Empty: the engine brings it.
-	AssetId Whole;        // Of a part of a file: the asset that is the file itself.
-	uint32_t Version = 1; // Another one, never used before, when the file, its settings or a file it needs changed.
-	std::string Problem;  // Why the file cannot be opened, if it cannot.
-};
-
-class AssetDatabase
+class AssetDatabase final : public AssetView
 {
 public:
 	AssetDatabase(); // With what the engine reads and brings itself.
@@ -34,7 +23,13 @@ public:
 	AssetDatabase& operator=(const AssetDatabase&) = delete;
 
 	void AddImporter(AssetImporter importer);
-	const std::deque<AssetImporter>& Importers() const { return m_Importers; }
+	// Its assets are listed with the next Refresh or RenewProviders.
+	void AddProvider(std::shared_ptr<AssetProvider> provider, std::string owner);
+	// Takes out the importers and providers of a plugin, and lets go of everything that needs its code.
+	void RemoveOwner(std::string_view owner);
+	// What the providers of a plugin gave out may be something else now, because its settings changed.
+	Result<void> RenewProviders(std::string_view owner);
+	const std::list<AssetImporter>& Importers() const { return m_Importers; }
 	const AssetImporter* ImporterFor(const std::filesystem::path& path) const; // Null: no asset.
 
 	// Looks through the folder and labels what has no id yet. Returns what is wrong with single files, which are assets
@@ -44,25 +39,17 @@ public:
 	void Close();
 	const std::filesystem::path& Folder() const { return m_Folder; }
 	// Another number whenever anything may have changed.
-	uint64_t Revision() const { return m_Revision; }
+	uint64_t Revision() const override { return m_Revision; }
 
-	const AssetEntry* Find(AssetId id) const;
+	const AssetEntry* Find(AssetId id) const override;
 	const AssetEntry* FindFile(std::string_view path) const; // From the project's folder.
-	std::vector<const AssetEntry*> All() const;              // By path, each file followed by its parts.
+	// By path, each file followed by its parts; then what providers have, and what the engine brings.
+	std::vector<const AssetEntry*> All() const override;
 	// Whether it is there and of this kind; the message says what is wrong otherwise.
 	Result<const AssetEntry*> Expect(AssetId id, std::string_view kind) const;
 
-	// Read once and then shared for as long as somebody holds it.
-	template <AssetType T>
-	Result<std::shared_ptr<const T>> Load(AssetId id)
-	{
-		Result<std::shared_ptr<const void>> data = Load(id, T::s_AssetKind);
-		if (!data)
-			return data.GetError();
-		return std::static_pointer_cast<const T>(data.Take());
-	}
-	// For a kind that is only known while running: the data is of the type that belongs to it.
-	Result<std::shared_ptr<const void>> Load(AssetId id, std::string_view kind);
+	using AssetView::Load;
+	Result<std::shared_ptr<const void>> Load(AssetId id, std::string_view kind) override;
 	// Files are kept open so that their parts are read quickly one after the other. To be called when that is over.
 	void CloseFiles() { m_OpenFiles.clear(); }
 
@@ -104,13 +91,13 @@ private:
 	void List(File& file, uint32_t version, std::vector<Error>& problems);
 	void ListBuiltIn();
 
-	std::deque<AssetImporter> m_Importers; // Files point at them.
+	std::list<AssetImporter> m_Importers; // Files point at them.
 	std::filesystem::path m_Folder;
 	uint64_t m_Revision = 1;
 	std::map<std::string, File> m_Files; // By their path in the project.
 	std::unordered_map<AssetId, AssetEntry> m_Entries;
 	std::unordered_map<AssetId, std::vector<AssetId>> m_Parts;
-	std::unordered_map<AssetId, std::string> m_Missing; // Labels whose file is gone, by the path it had.
+	std::unordered_map<AssetId, std::string> m_Missing; // Labels without an asset, and what became of their file.
 	struct Loaded
 	{
 		std::weak_ptr<const void> Data;
@@ -119,6 +106,18 @@ private:
 	std::unordered_map<AssetId, Loaded> m_Loaded;
 	std::unordered_map<AssetId, std::unique_ptr<AssetFile>> m_OpenFiles;
 	std::unique_ptr<AssetFile> m_BuiltIn;
+
+	struct Provided
+	{
+		std::string Owner;
+		std::shared_ptr<AssetProvider> Source;
+		std::string Name; // "example.other/Library"
+		std::unordered_map<AssetId, ProvidedAsset> Assets;
+		std::vector<AssetId> Order;
+		uint32_t Version = 1; // Of all of them: another one when they were listed again.
+	};
+	Result<void> ListProvided(Provided& provided);
+	std::vector<Provided> m_Providers;
 };
 
 } // namespace Engine
