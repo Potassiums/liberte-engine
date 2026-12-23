@@ -1,5 +1,6 @@
 #include "Engine/Game/EngineTypes.h"
 
+#include "Engine/Render/Components.h"
 #include "Engine/World/Transform.h"
 
 namespace Engine
@@ -15,6 +16,7 @@ static void Add(ComponentRegistry& components)
 void AddEngineComponents(ComponentRegistry& components)
 {
 	Add<Transform>(components);
+	AddRenderComponents(components);
 }
 
 std::vector<System> MakeEngineSystems()

@@ -27,6 +27,7 @@ public:
 	TemporaryFolder(const TemporaryFolder&) = delete;
 	TemporaryFolder& operator=(const TemporaryFolder&) = delete;
 
+	const std::filesystem::path& Path() const { return m_Path; }
 	std::filesystem::path operator/(const std::filesystem::path& name) const { return m_Path / name; }
 
 private:

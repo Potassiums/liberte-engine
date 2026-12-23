@@ -62,6 +62,7 @@ if(WIN32)
 		PASS_REGULAR_EXPRESSION "missing DLL: no window, crash: no window")
 endif()
 
+AddSuite(UnitTests Assets)
 AddSuite(UnitTests Core)
 AddSuite(UnitTests Image)
 AddSuite(UnitTests Input)
