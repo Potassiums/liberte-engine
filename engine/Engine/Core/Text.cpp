@@ -88,6 +88,34 @@ std::optional<double> ParseReal(std::string_view text)
 	return value;
 }
 
+bool MatchesPattern(std::string_view text, std::string_view pattern)
+{
+	// Where to go on when what follows the last * does not fit: one letter further than the last time.
+	size_t star = std::string_view::npos, retry = 0;
+	size_t at = 0, in = 0;
+	while (at < text.size())
+	{
+		if (in < pattern.size() && pattern[in] == '*')
+		{
+			star = in++;
+			retry = at;
+		}
+		else if (in < pattern.size() && pattern[in] == text[at])
+		{
+			in++;
+			at++;
+		}
+		else if (star != std::string_view::npos)
+		{
+			in = star + 1;
+			at = ++retry;
+		}
+		else
+			return false;
+	}
+	return pattern.find_first_not_of('*', in) == std::string_view::npos;
+}
+
 std::string JoinWords(std::span<const std::string> words, std::string_view last)
 {
 	std::string out;

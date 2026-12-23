@@ -13,4 +13,13 @@ void Describe(EnumBuilder<InputControl>& type)
 #undef ENGINE_INPUT_NAME
 }
 
+void AppendPointerEvents(vec2 from, vec2 to, std::vector<InputEvent>& events)
+{
+	events.push_back({InputControl::Count, 0, to});
+	if (to.x != from.x)
+		events.push_back({InputControl::MouseX, to.x - from.x});
+	if (to.y != from.y)
+		events.push_back({InputControl::MouseY, from.y - to.y}); // Up is positive, as on a stick.
+}
+
 } // namespace Engine

@@ -44,6 +44,8 @@ public:
 	World(const World&) = delete;
 	World& operator=(const World&) = delete;
 	const ComponentRegistry& Registry() const { return m_Registry; }
+	// Another world with the same entities, ids and components. Handles of entities are not the same in it.
+	std::unique_ptr<World> Copy() const;
 
 	// --- entities ---
 	// Without a parent it is a root. `index` is its place among its siblings. Without an id it gets a new one.

@@ -17,6 +17,9 @@ void AppendUtf8(std::string& out, uint32_t codePoint);
 // A decimal number, all of the text, whatever the system's language is. Empty when it is none or cannot be held.
 std::optional<double> ParseReal(std::string_view text);
 
+// Whether all of the text is as the pattern says, in which * stands for any text, also for none.
+bool MatchesPattern(std::string_view text, std::string_view pattern);
+
 // "A, B and C"
 std::string JoinWords(std::span<const std::string> words, std::string_view last = "and");
 // " Did you mean 'Range'?" when one of them is close to what was written, else nothing. Goes at the end of a message.

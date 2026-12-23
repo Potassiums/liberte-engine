@@ -19,6 +19,13 @@ Json ToJson(const Type& type, const void* value);
 Result<void> FromJson(
 	const Type& type, void* value, const Json& json, const std::string& name, const Field* field = nullptr);
 
+// The same for a struct that was written as an older version of its type: it is brought to the present one first.
+Result<void> FromVersionedJson(const Type& type, void* value, int version, const Json& json, const std::string& name);
+
+// Changes fields of a struct, all or none. `values` is an object: the path of each field, as in FindValue below, with
+// its new value: {"Position.y": 2, "Scale": [1, 1, 1]}.
+Result<void> SetFields(const Type& type, void* value, const Json& values, const std::string& name);
+
 // Exactly equal, as opposed to nearly.
 bool AreEqual(const Type& type, const void* a, const void* b);
 
@@ -46,6 +53,9 @@ struct ValueRef
 
 // "Position", "Position.y", "Color.r", "Keys[2].Time". `name` as above.
 Result<ValueRef> FindValue(const Type& type, void* value, std::string_view path, const std::string& name);
+
+// What a whole number of this type can be. The upper half of an unsigned one of 64 bits is left out: JSON has it not.
+std::pair<int64_t, int64_t> IntegerRange(const Type& type);
 
 // Every reference to an entity anywhere in it, except inside Json values, whose meaning only their owner knows.
 void ForEachEntityId(const Type& type, void* value, const std::function<void(EntityId&)>& run);

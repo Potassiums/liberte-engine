@@ -16,6 +16,10 @@ std::filesystem::path PathFromUtf8(std::string_view text);
 // With forward slashes.
 std::string PathToUtf8(const std::filesystem::path& path);
 
+// The whole path of something in a folder. `path` is relative to the folder, or a whole path that lies in it; one that
+// leads out of it is an error. Neither has to exist.
+Result<std::filesystem::path> FindInside(const std::filesystem::path& folder, const std::filesystem::path& path);
+
 Result<std::vector<std::byte>> ReadFile(const std::filesystem::path& path);
 Result<std::string> ReadTextFile(const std::filesystem::path& path);
 

@@ -4,6 +4,7 @@
 #include "Engine/Reflect/Type.h"
 
 #include <cstdint>
+#include <vector>
 
 namespace Engine
 {
@@ -66,5 +67,8 @@ struct InputEvent
 	// Where the mouse pointer is, in pixels from the upper left corner of the picture.
 	vec2 Pointer{0.0f};
 };
+
+// What a mouse says when its pointer goes from one place to another, both in pixels.
+void AppendPointerEvents(vec2 from, vec2 to, std::vector<InputEvent>& events);
 
 } // namespace Engine

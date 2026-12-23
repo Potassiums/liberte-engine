@@ -1,5 +1,6 @@
 #include "Engine/Core/File.h"
 
+#include <format>
 #include <fstream>
 
 namespace Engine
@@ -36,6 +37,19 @@ std::string PathToUtf8(const std::filesystem::path& path)
 {
 	const std::u8string text = path.generic_u8string();
 	return std::string(text.begin(), text.end());
+}
+
+Result<std::filesystem::path> FindInside(const std::filesystem::path& folder, const std::filesystem::path& path)
+{
+	// Links are followed first, so that none leads out of the folder either.
+	std::error_code code;
+	const std::filesystem::path whole = std::filesystem::weakly_canonical(folder, code);
+	const std::filesystem::path wanted =
+		code ? std::filesystem::path() : std::filesystem::weakly_canonical(whole / path, code);
+	const std::filesystem::path within = code ? std::filesystem::path() : wanted.lexically_relative(whole);
+	if (within.empty() || within == "." || *within.begin() == "..")
+		return Error{std::format("has to be something inside {}", PathToUtf8(folder)), PathToUtf8(path)};
+	return whole / within;
 }
 
 Result<std::vector<std::byte>> ReadFile(const std::filesystem::path& path)

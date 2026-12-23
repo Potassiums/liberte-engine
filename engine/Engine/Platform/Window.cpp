@@ -213,13 +213,8 @@ void Window::PointerMoved(vec2 pointer)
 	int width = 0, height = 0;
 	glfwGetWindowSize(m_Window, &width, &height);
 	const vec2 pixels = width > 0 && height > 0 ? vec2(PixelSize()) / vec2(width, height) : vec2(1.0f);
-	const vec2 moved = (pointer - m_Pointer) * pixels;
+	AppendPointerEvents(m_Pointer * pixels, pointer * pixels, m_Events);
 	m_Pointer = pointer;
-	m_Events.push_back({InputControl::Count, 0, pointer * pixels});
-	if (moved.x != 0)
-		m_Events.push_back({InputControl::MouseX, moved.x});
-	if (moved.y != 0)
-		m_Events.push_back({InputControl::MouseY, -moved.y}); // Up is positive, as on a stick.
 }
 
 void Window::ReadGamepad()

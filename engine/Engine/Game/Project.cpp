@@ -1,0 +1,72 @@
+#include "Engine/Game/Project.h"
+
+#include "Engine/Core/File.h"
+#include "Engine/Reflect/Value.h"
+
+#include <format>
+
+namespace Engine
+{
+
+void Describe(StructBuilder<ProjectSettings>& type)
+{
+	type.Name("ProjectSettings");
+	type.Field("Name", &ProjectSettings::Name, {.Note = "What the game is called", .IsRequired = true});
+	type.Field("StartScene", &ProjectSettings::StartScene,
+		{.Note = "The scene the game begins with, as its path in the project: Scenes/Main.scene"});
+	type.Field("StepsPerSecond", &ProjectSettings::StepsPerSecond,
+		{.Note = "How often the simulation takes a step, whatever the frame rate is", .Min = 1, .Max = 1000});
+	type.Field("Input", &ProjectSettings::Input);
+	type.Check(
+		[](const ProjectSettings& settings) -> Result<void>
+		{
+			if (settings.Name.empty())
+				return Error{"Name must not be empty"};
+			return {};
+		});
+}
+
+static Result<ProjectSettings> ReadProject(const Json& json)
+{
+	const auto member = [&](const char* name) { return json.Find(name) ? *json.Find(name) : Json(); };
+	if (!json.IsObject() || member("kind") != Json("Project"))
+		return json.ErrorHere("this is no project file: \"kind\" has to be \"Project\"");
+	const Json format = member("format"), version = member("version");
+	if (!format.IsInteger() || format.AsInteger() < 1)
+		return json.ErrorHere("\"format\" has to be a whole number of at least 1");
+	if (format.AsInteger() > s_ProjectFormat)
+		return format.ErrorHere(
+			std::format("the project has format {}; this program reads up to {}", format.AsInteger(), s_ProjectFormat));
+	if (!version.IsInteger() || version.AsInteger() < 1 || version.AsInteger() > 1'000'000)
+		return json.ErrorHere("\"version\" has to be a whole number of at least 1");
+	for (const Json::Member& known : json.AsObject())
+		if (known.Name != "kind" && known.Name != "format" && known.Name != "version" && known.Name != "settings")
+			return known.Value.ErrorHere(std::format("\"{}\" does not belong here", known.Name));
+	ProjectSettings settings;
+	const Result<void> good = FromVersionedJson(
+		TypeOf<ProjectSettings>(), &settings, static_cast<int>(version.AsInteger()), member("settings"), "settings");
+	if (!good)
+		return good.GetError();
+	return settings;
+}
+
+Result<ProjectSettings> LoadProjectFile(const std::filesystem::path& path)
+{
+	const Result<Json> json = ReadJsonFile(path);
+	if (!json)
+		return json.GetError();
+	Result<ProjectSettings> settings = ReadProject(*json);
+	if (settings)
+		return settings;
+	Error error = settings.GetError();
+	error.File = PathToUtf8(path);
+	return error;
+}
+
+Result<void> SaveProjectFile(const std::filesystem::path& path, const ProjectSettings& settings)
+{
+	return WriteJsonFile(path, Json::MakeObject({{"format", s_ProjectFormat}, {"kind", "Project"},
+								   {"version", TypeOf<ProjectSettings>().Version}, {"settings", ToJson(settings)}}));
+}
+
+} // namespace Engine

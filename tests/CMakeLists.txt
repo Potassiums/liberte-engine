@@ -63,6 +63,7 @@ AddSuite(UnitTests Math)
 AddSuite(UnitTests Reflect)
 AddSuite(UnitTests World)
 AddSuite(UnitTests Scene)
+AddSuite(UnitTests Game)
 AddSuite(UnitTests Session)
 
 set(renderEnvironment)

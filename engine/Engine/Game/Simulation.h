@@ -1,0 +1,62 @@
+#pragma once
+// A game that runs: a world of its own, its input, and what happens in each step. The editor plays with it and so does
+// an exported game.
+//
+// It moves in steps of always the same length, so that the same input gives the same game on every machine. Nothing in
+// here asks what time it is: whoever runs it says how much has passed, or asks for steps.
+#include "Engine/Game/Project.h"
+#include "Engine/World/World.h"
+
+#include <functional>
+#include <memory>
+
+namespace Engine
+{
+
+struct StepContext
+{
+	World& Content;
+	const InputReader& Input;
+	float Seconds = 0; // How long the step is.
+	uint64_t Step = 0; // From 1.
+};
+
+// Does something in every step: moves bodies, calls scripts.
+struct System
+{
+	std::string Name;
+	std::string Owner; // The plugin's id; empty for the engine's own.
+	std::function<void(StepContext&)> Run;
+};
+
+class Simulation
+{
+public:
+	// The systems run in the order given.
+	Simulation(std::unique_ptr<World> content, const ProjectSettings& settings, std::vector<System> systems);
+
+	void Push(const InputEvent& event) { m_Input.Push(event); }
+	void Step();
+	// Takes the steps that fit into the time that has passed since the last call; what is left counts for the next.
+	void Advance(double seconds);
+	// How long it is until the next step is due, for whoever has nothing else to do until then.
+	double SecondsToNextStep() const { return m_StepSeconds - m_Left; }
+
+	const World& Content() const { return *m_Content; }
+	const InputReader& Input() const { return m_Input; }
+	uint64_t StepCount() const { return m_StepCount; }
+	double Seconds() const { return static_cast<double>(m_StepCount) * m_StepSeconds; } // Of the game's own time.
+
+private:
+	// After a longer pause (a breakpoint, a computer that slept) the rest is let go, not made up for in one go.
+	static constexpr double s_MostSecondsAtOnce = 0.25;
+
+	std::unique_ptr<World> m_Content;
+	std::vector<System> m_Systems;
+	InputReader m_Input;
+	double m_StepSeconds = 0;
+	double m_Left = 0;
+	uint64_t m_StepCount = 0;
+};
+
+} // namespace Engine

@@ -1,0 +1,34 @@
+#include "Engine/Game/Simulation.h"
+
+#include <algorithm>
+
+namespace Engine
+{
+
+Simulation::Simulation(std::unique_ptr<World> content, const ProjectSettings& settings, std::vector<System> systems)
+	: m_Content(std::move(content)),
+	  m_Systems(std::move(systems)),
+	  m_StepSeconds(1.0 / settings.StepsPerSecond)
+{
+	m_Input.SetMap(settings.Input);
+}
+
+void Simulation::Step()
+{
+	m_Input.Step();
+	StepContext context{*m_Content, m_Input, static_cast<float>(m_StepSeconds), ++m_StepCount};
+	for (const System& system : m_Systems)
+		system.Run(context);
+}
+
+void Simulation::Advance(double seconds)
+{
+	m_Left += std::min(seconds, s_MostSecondsAtOnce);
+	while (m_Left >= m_StepSeconds)
+	{
+		m_Left -= m_StepSeconds;
+		Step();
+	}
+}
+
+} // namespace Engine

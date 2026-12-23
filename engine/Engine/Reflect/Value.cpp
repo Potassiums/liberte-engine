@@ -2,6 +2,7 @@
 
 #include "Engine/Core/Text.h"
 
+#include <algorithm>
 #include <charconv>
 #include <cmath>
 #include <cstring>
@@ -37,16 +38,6 @@ void StoreInteger(const Type& type, void* value, int64_t number)
 {
 	// Little-endian, as every system this runs on is: the low bytes come first.
 	std::memcpy(value, &number, type.Size);
-}
-
-// What the C++ type can hold. A uint64_t is limited to what JSON's reader takes.
-std::pair<int64_t, int64_t> IntegerRange(const Type& type)
-{
-	const int bits = static_cast<int>(type.Size) * 8;
-	if (bits == 64)
-		return {type.IsSigned ? std::numeric_limits<int64_t>::min() : 0, std::numeric_limits<int64_t>::max()};
-	return type.IsSigned ? std::pair(-(int64_t{1} << (bits - 1)), (int64_t{1} << (bits - 1)) - 1)
-						 : std::pair(int64_t{0}, (int64_t{1} << bits) - 1);
 }
 
 std::string DescribeRange(const Type& type, const Field* field)
@@ -175,7 +166,41 @@ Result<void> ReadStruct(const Type& type, void* value, const Json& json, const s
 	return {};
 }
 
+// Runs the Check of a struct and of all structs in it.
+Result<void> CheckAll(const Type& type, const void* value, const std::string& name)
+{
+	if (type.Kind == TypeKind::List)
+	{
+		for (size_t i = 0; i < type.ListCount(value); i++)
+			if (const Result<void> good =
+					CheckAll(*type.Element, type.ListAt(const_cast<void*>(value), i), std::format("{}[{}]", name, i));
+				!good)
+				return good;
+		return {};
+	}
+	if (type.Kind != TypeKind::Struct)
+		return {};
+	for (const Field& field : type.Fields)
+		if (const Result<void> good = CheckAll(
+				*field.ValueType, static_cast<const std::byte*>(value) + field.Offset, name + "." + field.Name);
+			!good)
+			return good;
+	if (type.Check)
+		if (const Result<void> good = type.Check(value); !good)
+			return Error{std::format("{}: {}", name, good.GetError().Message)};
+	return {};
+}
+
 } // namespace
+
+std::pair<int64_t, int64_t> IntegerRange(const Type& type)
+{
+	const int bits = static_cast<int>(type.Size) * 8;
+	if (bits == 64)
+		return {type.IsSigned ? std::numeric_limits<int64_t>::min() : 0, std::numeric_limits<int64_t>::max()};
+	return type.IsSigned ? std::pair(-(int64_t{1} << (bits - 1)), (int64_t{1} << (bits - 1)) - 1)
+						 : std::pair(int64_t{0}, (int64_t{1} << bits) - 1);
+}
 
 std::string DescribeValid(const Type& type, const Field* field)
 {
@@ -363,6 +388,43 @@ Result<void> FromJson(const Type& type, void* value, const Json& json, const std
 	case TypeKind::Struct:
 		return ReadStruct(type, value, json, name);
 	}
+	return {};
+}
+
+Result<void> FromVersionedJson(const Type& type, void* value, int version, const Json& json, const std::string& name)
+{
+	if (version > type.Version)
+		return json.ErrorHere(std::format(
+			"{} was written by a newer version ({}; this program knows up to {})", name, version, type.Version));
+	if (version == type.Version)
+		return FromJson(type, value, json, name);
+	if (version < 1 || !json.IsObject())
+		return json.ErrorHere(std::format("{} has version {} and is {}", name, version, json.DescribeValue()));
+	Json fields = json;
+	for (; version < type.Version; version++)
+		std::ranges::find(type.Upgrades, version, &TypeUpgrade::From)->Run(fields);
+	return FromJson(type, value, fields, name);
+}
+
+Result<void> SetFields(const Type& type, void* value, const Json& values, const std::string& name)
+{
+	if (!values.IsObject())
+		return values.ErrorHere(std::format(
+			"the new values of {} have to be an object with paths and values, not {}", name, values.DescribeValue()));
+	AnyValue changed(type, value);
+	for (const auto& [path, newValue] : values.AsObject())
+	{
+		const Result<ValueRef> field = FindValue(type, changed.Data(), path, name);
+		if (!field)
+			return newValue.ErrorHere(field.GetError().Message);
+		const std::string fieldName = std::format("{}{}{}", name, path.empty() || path[0] == '[' ? "" : ".", path);
+		if (const Result<void> good = FromJson(*field->ValueType, field->Value, newValue, fieldName, field->Limits);
+			!good)
+			return good;
+	}
+	if (const Result<void> good = CheckAll(type, changed.Data(), name); !good)
+		return values.ErrorHere(good.GetError().Message);
+	type.MoveAssign(value, changed.Data());
 	return {};
 }
 

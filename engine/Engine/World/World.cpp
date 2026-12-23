@@ -15,6 +15,26 @@ World::World(const ComponentRegistry& registry)
 
 World::~World() = default;
 
+std::unique_ptr<World> World::Copy() const
+{
+	auto copy = std::make_unique<World>(m_Registry);
+	std::unordered_map<Entity, Entity> copies = {{Entity::None, Entity::None}};
+	const std::vector<const ComponentType*> types = m_Registry.All();
+	for (const Entity entity : InOrder())
+	{
+		const Entity to = copy->Create(NameOf(entity), copies.at(ParentOf(entity)), AtEnd, IdOf(entity));
+		copies[entity] = to;
+		copy->Get(to).Kept = Get(entity).Kept;
+		for (const ComponentType* type : types)
+			if (const void* component = TryGet(entity, *type))
+			{
+				AnyValue value(type->Description, component);
+				type->Description.MoveAssign(copy->Add(to, *type), value.Data());
+			}
+	}
+	return copy;
+}
+
 Entity World::Create(std::string name, Entity parent, size_t index, EntityId id)
 {
 	if (!id)
@@ -130,30 +150,13 @@ std::optional<ComponentData> World::Read(Entity entity, std::string_view name) c
 	return kept == KeptOf(entity).end() ? std::nullopt : std::optional(kept->Data);
 }
 
-// Brings older data to the present version and reads it.
-static Result<void> ReadComponent(const Type& type, void* component, const std::string& name, const ComponentData& data)
-{
-	if (data.Version > type.Version)
-		return data.Fields.ErrorHere(std::format(
-			"{} was written by a newer version ({}; this program knows up to {})", name, data.Version, type.Version));
-	if (data.Version == type.Version)
-		return FromJson(type, component, data.Fields, name);
-	if (data.Version < 1 || !data.Fields.IsObject())
-		return data.Fields.ErrorHere(
-			std::format("{} has version {} and is {}", name, data.Version, data.Fields.DescribeValue()));
-	Json fields = data.Fields;
-	for (int version = data.Version; version < type.Version; version++)
-		std::ranges::find(type.Upgrades, version, &TypeUpgrade::From)->Run(fields);
-	return FromJson(type, component, fields, name);
-}
-
 Result<void> World::Write(Entity entity, const std::string& name, const ComponentData& data)
 {
 	Error problem;
 	if (const ComponentType* type = m_Registry.Find(name))
 	{
 		AnyValue value(type->Description);
-		const Result<void> good = ReadComponent(type->Description, value.Data(), name, data);
+		const Result<void> good = FromVersionedJson(type->Description, value.Data(), data.Version, data.Fields, name);
 		if (good)
 		{
 			std::erase_if(Get(entity).Kept, [&](const KeptComponent& kept) { return kept.Name == name; });

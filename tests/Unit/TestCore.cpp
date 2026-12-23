@@ -1,6 +1,7 @@
 #include "Engine/Core/File.h"
 #include "Engine/Core/Log.h"
 #include "Engine/Core/Result.h"
+#include "Engine/Core/Text.h"
 #include "TemporaryFolder.h"
 
 #include <doctest/doctest.h>
@@ -93,6 +94,47 @@ TEST_CASE("Files are written whole, read back, and missing ones named")
 	CHECK(missing.GetError().File.find("none.txt") != std::string::npos);
 	CHECK_FALSE(ReadFile(folder).IsOk());
 	CHECK_FALSE(WriteTextFile(folder, "a folder is there").IsOk());
+}
+
+TEST_CASE("A star in a pattern stands for any text")
+{
+	CHECK(MatchesPattern("Tree", "Tree"));
+	CHECK_FALSE(MatchesPattern("Tree 2", "Tree"));
+	CHECK_FALSE(MatchesPattern("tree", "Tree"));
+	CHECK(MatchesPattern("Tree 2", "Tree*"));
+	CHECK(MatchesPattern("Tree", "Tree*"));
+	CHECK(MatchesPattern("Big Tree 2", "*Tree*"));
+	CHECK(MatchesPattern("abcabd", "*ab*d"));
+	CHECK(MatchesPattern("aaab", "*ab"));
+	CHECK_FALSE(MatchesPattern("aaab", "*ac"));
+	CHECK(MatchesPattern("", "**"));
+	CHECK_FALSE(MatchesPattern("a", ""));
+	CHECK_FALSE(MatchesPattern("", "a"));
+}
+
+TEST_CASE("A path that leads out of its folder is refused")
+{
+	const Tests::TemporaryFolder folder;
+	const std::filesystem::path inside = std::filesystem::weakly_canonical(folder / "Project");
+	const auto find = [&](std::string_view path)
+	{
+		const Result<std::filesystem::path> found = FindInside(inside, PathFromUtf8(path));
+		return found ? PathToUtf8(found->lexically_relative(inside)) : "refused";
+	};
+	CHECK_EQ(find("Scenes/Main.scene"), "Scenes/Main.scene");
+	CHECK_EQ(find("Scenes/../Main.scene"), "Main.scene");
+	CHECK_EQ(find("..Main.scene"), "..Main.scene");
+	CHECK_EQ(find(PathToUtf8(inside) + "/Größe.scene"), "Größe.scene");
+	for (const char* path : {"", ".", "..", "../Main.scene", "Scenes/../../Main.scene", "../Project 2/A.scene"})
+		CHECK_MESSAGE(find(path) == "refused", path);
+	CHECK_EQ(find(PathToUtf8(folder / "Main.scene")), "refused");
+#ifdef _WIN32
+	CHECK_EQ(find("D:/Main.scene"), "refused");
+	CHECK_EQ(find("D:Main.scene"), "refused");
+	CHECK_EQ(find("//server/share/Main.scene"), "refused");
+#endif
+	const Result<std::filesystem::path> refused = FindInside(inside, "../A.scene");
+	CHECK_EQ(refused.GetError().Describe(), "../A.scene: has to be something inside " + PathToUtf8(inside));
 }
 
 TEST_SUITE_END();
