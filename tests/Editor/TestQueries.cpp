@@ -120,10 +120,13 @@ TEST_CASE_FIXTURE(QueryFixture, "The state says what is open and what can be und
 TEST_CASE_FIXTURE(QueryFixture, "A query changes nothing")
 {
 	const std::string entity =
-		Run("Entity.Create", R"({"Name": "Tree", "Components": {"Animator": {}}})").Find("Entity")->AsString();
+		Run("Entity.Create", R"({"Name": "Tree", "Components": {"Animator": {}, "Atmosphere": {}}})")
+			.Find("Entity")
+			->AsString();
 	const std::map<std::string, std::string> arguments{
 		{"Entity.Read", With(R"({"Entities": [$1]})", {entity})},
 		{"Animator.Read", With(R"({"Entity": $1})", {entity})},
+		{"Atmosphere.Read", With(R"({"Entity": $1})", {entity})},
 		{"Asset.Read", With(R"({"Assets": [$1]})", {BuiltInMesh("Cube").ToText()})},
 		{"Animation.Read", With(R"({"Animation": $1})", {BuiltInMesh("Cube").ToText()})},
 	};

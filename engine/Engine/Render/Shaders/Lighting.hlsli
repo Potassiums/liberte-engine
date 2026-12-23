@@ -15,6 +15,8 @@ TextureCube<float4> g_SkyDiffuse : register(t11, space2);
 Texture2D<float2> g_ReflectionTable : register(t12, space2);
 StructuredBuffer<ExposureState> g_Exposure : register(t13, space2);
 TextureCube<float4> g_SkyPicture : register(t14, space2);
+Texture3D<float4> g_AirLight : register(t15, space2); // What the haze before the camera adds,
+Texture3D<float4> g_AirLeft : register(t16, space2);  // and how much comes through it.
 SamplerComparisonState g_ShadowSampler : register(s18, space2);
 SamplerState g_Smooth : register(s19, space2);
 
@@ -198,6 +200,27 @@ float3 LightFromSky(Surface surface, Reflection reflection, float screenOcclusio
 	const float horizon = Square(saturate(1 + 1.3 * dot(mirrored, surface.FlatNormal)));
 	return (diffuse * irradiance * BounceOcclusion(visible, surface.Color) + once * reflected * hidden * horizon) *
 		   g_Frame.SkyLight;
+}
+
+// A surface as it is seen through the air before it. Both kinds of light are multiplied with the exposure already.
+float3 SeeThroughAir(float3 light, float3 position, float2 pixel, float exposure)
+{
+	if (g_Frame.AirPerMetre <= 0)
+		return light;
+	const float distance = g_Frame.IsOrthographic ? dot(position - g_Frame.CameraPosition, g_Frame.CameraForward)
+												  : length(position - g_Frame.CameraPosition);
+	// Slices lie farther and farther apart, and each has what there is up to its end.
+	const float slice = sqrt(max(distance, 0) * g_Frame.AirPerMetre) * AirVolumeSize;
+	const float3 at = float3(pixel * g_Frame.PixelSize, (slice - 0.5) / AirVolumeSize);
+	float3 left = g_AirLeft.SampleLevel(g_Smooth, at, 0).rgb;
+	float3 added = g_AirLight.SampleLevel(g_Smooth, at, 0).rgb;
+	if (slice < 1) // Before the end of the first: as much of it as fog gives on that way.
+	{
+		const float3 all = left;
+		left = pow(all, slice * slice);
+		added *= (1 - left) / max(1 - all, 1e-6);
+	}
+	return light * left + added * g_Frame.SkyLight * exposure;
 }
 
 // Everything that comes from the surface to the eye.

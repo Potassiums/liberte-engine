@@ -2,6 +2,7 @@
 
 #include "Editor/Commands/AnimationCommands.h"
 #include "Editor/Commands/AssetCommands.h"
+#include "Editor/Commands/AtmosphereCommands.h"
 #include "Editor/Commands/EditorCommands.h"
 #include "Editor/Commands/EntityCommands.h"
 #include "Editor/Commands/EntityQueries.h"
@@ -30,6 +31,7 @@ Session::Session(const ComponentRegistry& components, std::vector<System> system
 	AddProjectCommands(m_Commands, *this);
 	AddAssetCommands(m_Commands, *this);
 	AddAnimationCommands(m_Commands, *this);
+	AddAtmosphereCommands(m_Commands, *this);
 	AddPlayCommands(m_Commands, *this);
 	AddRenderCommands(m_Commands, *this);
 	AddEditorCommands(m_Commands, *this);

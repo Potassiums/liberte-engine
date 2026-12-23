@@ -4,6 +4,7 @@
 #include "Engine/Animation/AnimationPlayer.h"
 #include "Engine/Math/Bounds.h"
 #include "Engine/Render/Components.h"
+#include "Engine/Sky/Atmosphere.h"
 #include "Engine/World/Entity.h"
 
 #include <optional>
@@ -55,6 +56,7 @@ struct RenderScene
 	std::vector<RenderCharacter> Characters;
 	std::vector<RenderLight> Lights;
 	Sky Background;
+	std::optional<Atmosphere> Air; // In place of the background and of all suns.
 	PostEffects Effects;
 };
 

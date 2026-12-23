@@ -275,3 +275,30 @@ The price is memory: 48 bytes for each vertex of each character that is seen.
 The renderer, the editor and the game can then never disagree, a scene that is not played shows its characters in their
 motion's first moment, and `Render.Screenshot` can look ahead. It is cheap enough:
 4 microseconds for a character of 60 joints.
+
+## The atmosphere
+
+How it works is in `ATMOSPHERE.md`.
+
+**50. An atmosphere is one component, and replaces a sun and a sky.** Everything in it depends on the same air and the same
+clock, and two suns in a scene are a mistake nobody sees at once. Rejected: a sun, a moon, a sky and fog as components that
+refer to each other, which would have to be set up in the right way, by a person as by an agent.
+
+**51. A place is a latitude.** With the hour counted by the sun of the place, longitude and time zone change nothing one could
+see, and are two more things to get wrong. The moon stands as it does for Greenwich at that hour, at most half a day's
+way, not quite seven degrees, off.
+
+**52. The eye's adaptation is part of the light**, not of the exposure, and can be turned off. The light of a moonlit night
+and that of a day are 400,000 times apart. With one `Exposure` for both, one of them would be black or white; with
+`AutoExposure` alone, a lamp at night would look as it does by day and the night itself like grey daylight. Rejected: real
+units throughout, which is right for a camera and wrong for a game that is to be set up in a minute. `Adaptation` 0 is that.
+
+**53. The colours of air and ozone are fitted to the whole spectrum** instead of taken for three wavelengths, as everybody
+does. That was found because dusk came out violet, and it costs nothing: they are nine numbers.
+
+**54. The sky is made anew whenever the sun has moved**, however little. Waiting until it has moved far enough to be seen
+would save 0.13 ms and need a rule for what can be seen. The card's tables are small enough to do without it.
+
+**55. Haze ends at mist.** The method adds up light that was scattered many times as if it came from all sides, which is wrong
+in fog, where it sinks down from above: the horizon gets darker than the ground. `Distance` makes fog out of mist by
+bringing it closer. Rejected for now: a component for fog in hollows and rooms. The brief does not ask for one.

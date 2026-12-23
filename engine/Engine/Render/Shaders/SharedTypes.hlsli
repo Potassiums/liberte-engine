@@ -1,6 +1,6 @@
+#pragma once
 // What the program hands to the shaders. Included by both sides, so that they cannot disagree.
 #ifdef __cplusplus
-#pragma once
 #include "Engine/Math/Math.h"
 
 #include <cstdint>
@@ -63,6 +63,56 @@ struct FrameConstants
 	float SunShadowTexel; // 1 / the maps' size.
 	float LampShadowTexel;
 	uint Show;
+	float AirPerMetre; // How much of the reach of the haze's volume a metre is. 0: there is no haze.
+	float Seconds;	   // That this view has been drawn for.
+	uint Unused0;
+	uint Unused1;
+};
+
+static const uint AirVolumeSize = 32;	  // Pixels across, down and into the distance.
+static const float AirVolumeReach = 100; // Kilometres of air.
+
+struct AirMix // What is in the air at sea level, for each kilometre of a ray.
+{
+	float3 Rayleigh; // Scattered by the air itself.
+	float HazeGlow;	 // How far forward haze scatters, 0 to 1.
+	float3 Haze;	 // Scattered by haze.
+	float Unused0;
+	float3 HazeLoss; // Scattered and swallowed by haze.
+	float Unused1;
+	float3 Ozone; // Swallowed.
+	float Unused2;
+	float3 Ground; // The colour of the Earth.
+	float Unused3;
+};
+
+struct SkyMoment // The sky at a time of a day.
+{
+	AirMix Air;
+	float3 ToSun;
+	float SunTurn;	   // Where it stands around the vertical, in radians.
+	float3 SunLight;   // Above the air.
+	float SunRadius;   // Radians.
+	float3 ToMoon;
+	float MoonRadius;
+	float3 MoonLight;
+	float Starlight;   // How plainly stars can be seen, 0 to 1.
+	float3 NightGlow;  // Of the sky itself, without a moon.
+	float Shown;	   // How bright the scene is against noon.
+	float3 GroundLight; // What the ground beyond the scene sends back.
+	float Clouds;
+	float3 CloudLight; // What falls on them, 9 km up.
+	float CloudDrift;
+	float3 StarsX; // The rows of the matrix that turns the world to the stars.
+	float Stars;
+	float3 StarsY;
+	float MilkyWay;
+	float3 StarsZ;
+	float SunDisc;	   // How bright the sun itself is drawn.
+	float Brightest;   // The sky is drawn no brighter.
+	float SkyOnThings; // How much more light falls from it on things than is drawn.
+	float Unused0;
+	float Unused1;
 };
 
 struct JointMatrix // Leads from a mesh as it was bound to its joints to where the joint takes it.
@@ -160,6 +210,10 @@ struct SkyPush
 	uint SourceSize;
 	float Roughness;
 	uint IsDiffuse;
+	uint Samples;
+	uint Unused0;
+	uint Unused1;
+	uint Unused2;
 };
 
 struct BloomPush

@@ -1,10 +1,12 @@
 #include "Engine/Render/SceneRenderer.h"
 
 #include "Engine/Core/Log.h"
+#include "Engine/Render/AtmosphereMaps.h"
 #include "Engine/Render/Cascades.h"
 #include "Engine/Render/LightGrid.h"
 #include "Engine/Render/RenderAssets.h"
 #include "Engine/Render/SkyMaps.h"
+#include "Engine/Sky/Daylight.h"
 
 #include <nvrhi/utils.h>
 
@@ -16,6 +18,7 @@
 #include <tuple>
 #include <unordered_map>
 
+#include "Shaders/AtmosphereSkyAtmospherePixel.h"
 #include "Shaders/BloomDownMain.h"
 #include "Shaders/BloomUpMain.h"
 #include "Shaders/DepthPrepassCutoutPixel.h"
@@ -52,9 +55,10 @@ using nvrhi::TextureSubresourceSet;
 static_assert(Shaders::CascadeCount == s_CascadeCount);
 static_assert(Shaders::ClusterColumns == LightGrid::Columns && Shaders::ClusterRows == LightGrid::Rows &&
 			  Shaders::ClusterSlices == LightGrid::Slices);
-static_assert(sizeof(Shaders::FrameConstants) == 320 && sizeof(Shaders::Instance) == 64 &&
+static_assert(sizeof(Shaders::FrameConstants) == 336 && sizeof(Shaders::Instance) == 64 &&
 			  sizeof(Shaders::MaterialData) == 96 && sizeof(Shaders::LightData) == 64 &&
-			  sizeof(Shaders::ShadowView) == 80 && sizeof(Shaders::JointMatrix) == 48);
+			  sizeof(Shaders::ShadowView) == 80 && sizeof(Shaders::JointMatrix) == 48 &&
+			  sizeof(Shaders::SkyMoment) == 256);
 
 static constexpr uint32_t s_SunShadowSize = 2048, s_LampShadowSize = 1024;
 static constexpr uint32_t s_MostLampShadows = 24; // Four megabytes each.
@@ -79,10 +83,12 @@ public:
 	nvrhi::FramebufferHandle PrepassTarget, SurfaceTarget, TonedTarget;
 	uint32_t BloomMips = 0;
 	nvrhi::BufferHandle Exposure, Counts;
-	bool IsNew = true; // Nothing was drawn yet, so there is nothing to adapt from.
+	bool IsNew = true;  // Nothing was drawn yet, so there is nothing to adapt from.
+	double Seconds = 0; // Since the first picture.
+	AirVolume Haze;
 
-	CachedBindings Lighting, MakeDistances, ComputeOcclusion, BlurOcclusion, BeginExposure, CountLight, ChooseExposure,
-		Tone, SmoothEdges, Copy;
+	CachedBindings Lighting, Atmosphere, MakeDistances, ComputeOcclusion, BlurOcclusion, BeginExposure, CountLight,
+		ChooseExposure, Tone, SmoothEdges, Copy;
 	std::array<CachedBindings, s_OcclusionMips> ShrinkDistances;
 	std::array<CachedBindings, s_MostBloomMips> BloomDownSets, BloomUpSets;
 	PassTimer Timer;
@@ -190,6 +196,7 @@ enum class DrawPass : uint8_t
 	TransparentBack, // The far sides of two-sided things, before their near ones.
 	Transparent,
 	Background,
+	Atmosphere,
 };
 
 struct PipelineKey
@@ -232,6 +239,7 @@ nvrhi::GraphicsPipelineDesc DescribePipeline(const PipelineKey& key)
 		raster.setCullMode(nvrhi::RasterCullMode::Back);
 		break;
 	case DrawPass::Background:
+	case DrawPass::Atmosphere:
 		raster.setCullMode(nvrhi::RasterCullMode::None).setDepthClipEnable(false);
 		break;
 	}
@@ -276,9 +284,11 @@ struct SceneRenderer::Parts
 	nvrhi::IDevice* Device = nullptr;
 	RenderAssets Assets;
 	SkyMaps Sky;
+	AtmosphereMaps Air;
+	DaylightMaker Day;
 
 	nvrhi::ShaderHandle ShadowVertex, ShadowCutoutVertex, ShadowCutoutPixel, PrepassVertex, PrepassPixel,
-		PrepassCutoutPixel, SurfaceVertex, SurfacePixel, SkyVertex, SkyPixel;
+		PrepassCutoutPixel, SurfaceVertex, SurfacePixel, SkyVertex, SkyPixel, AtmospherePixel;
 	nvrhi::InputLayoutHandle PositionInput, CutoutInput, DepthInput, FullInput;
 	nvrhi::BindingLayoutHandle SceneLayout, ShadowLayout, LightingLayout;
 	std::map<PipelineKey, nvrhi::GraphicsPipelineHandle> Pipelines;
@@ -357,6 +367,7 @@ Result<void> SceneRenderer::Parts::Create()
 			 {SurfacePixel, pixel, {"SurfacePixel", s_SurfaceSurfacePixel}},
 			 {SkyVertex, vertex, {"SkyVertex", s_SurfaceSkyVertex}},
 			 {SkyPixel, pixel, {"SkyPixel", s_SurfaceSkyPixel}},
+			 {AtmospherePixel, pixel, {"AtmospherePixel", s_AtmosphereSkyAtmospherePixel}},
 		 })
 	{
 		shader.Handle = MakeShader(Device, shader.Stage, shader.Code);
@@ -366,6 +377,7 @@ Result<void> SceneRenderer::Parts::Create()
 	const ShaderCode screen{"ScreenMain", s_FinishScreenMain};
 	for (const Result<void>& created : {
 			 Sky.Create(Device),
+			 Air.Create(Device),
 			 MoveSkins.Create(Device, {"SkinMain", s_SkinSkinMain}),
 			 MakeDistances.Create(Device, {"DistanceMain", s_OcclusionDistanceMain}),
 			 ShrinkDistances.Create(Device, {"ShrinkMain", s_OcclusionShrinkMain}),
@@ -419,10 +431,11 @@ Result<void> SceneRenderer::Parts::Create()
 		Item::StructuredBuffer_SRV(2), Item::Sampler(0).setSize(Shaders::SamplerCount)});
 	ShadowLayout = layout({Item::PushConstants(0, sizeof(Shaders::ShadowPush)), Item::StructuredBuffer_SRV(0),
 		Item::StructuredBuffer_SRV(1), Item::StructuredBuffer_SRV(2), Item::Sampler(0).setSize(Shaders::SamplerCount)});
-	LightingLayout = layout({Item::StructuredBuffer_SRV(3), Item::StructuredBuffer_SRV(4),
-		Item::StructuredBuffer_SRV(5), Item::StructuredBuffer_SRV(6), Item::Texture_SRV(7), Item::Texture_SRV(8),
-		Item::Texture_SRV(9), Item::Texture_SRV(10), Item::Texture_SRV(11), Item::Texture_SRV(12),
-		Item::StructuredBuffer_SRV(13), Item::Texture_SRV(14), Item::Sampler(18), Item::Sampler(19)});
+	LightingLayout =
+		layout({Item::StructuredBuffer_SRV(3), Item::StructuredBuffer_SRV(4), Item::StructuredBuffer_SRV(5),
+			Item::StructuredBuffer_SRV(6), Item::Texture_SRV(7), Item::Texture_SRV(8), Item::Texture_SRV(9),
+			Item::Texture_SRV(10), Item::Texture_SRV(11), Item::Texture_SRV(12), Item::StructuredBuffer_SRV(13),
+			Item::Texture_SRV(14), Item::Texture_SRV(15), Item::Texture_SRV(16), Item::Sampler(18), Item::Sampler(19)});
 	if (!SceneLayout || !ShadowLayout || !LightingLayout)
 		return Error{"the renderer's resources could not be laid out"};
 
@@ -488,6 +501,10 @@ nvrhi::IGraphicsPipeline* SceneRenderer::Parts::Pipeline(const PipelineKey& key,
 		desc.setVertexShader(PrepassVertex).setInputLayout(DepthInput);
 		desc.setPixelShader(key.IsCutout ? PrepassCutoutPixel : PrepassPixel);
 		desc.addBindingLayout(SceneLayout).addBindingLayout(Assets.TextureLayout());
+		break;
+	case DrawPass::Atmosphere:
+		desc.setVertexShader(SkyVertex).setPixelShader(AtmospherePixel);
+		desc.addBindingLayout(SceneLayout).addBindingLayout(Air.SkyLayout());
 		break;
 	default:
 		if (key.Pass == DrawPass::Background)
@@ -704,6 +721,9 @@ void SceneRenderer::Render(nvrhi::ICommandList* commands, nvrhi::IFramebuffer* t
 		return;
 	}
 	buffers.Timer.BeginPicture(device);
+	// Stars twinkle by it. After an hour it begins again, or its steps would get coarse.
+	if (std::isfinite(view.Seconds))
+		buffers.Seconds = std::fmod(buffers.Seconds + static_cast<double>(view.Seconds), 3600.0);
 
 	// --- what there is ---
 
@@ -714,11 +734,18 @@ void SceneRenderer::Render(nvrhi::ICommandList* commands, nvrhi::IFramebuffer* t
 	}
 	parts.Gather(scene);
 	const std::vector<DrawItem>& items = parts.Items;
-	const SkyPicture sky = parts.Assets.GetSkyPicture(scene.Background.Texture);
+	const Daylight* day = scene.Air ? &parts.Day.Of(*scene.Air) : nullptr;
+	const SkyPicture sky = day ? SkyPicture{} : parts.Assets.GetSkyPicture(scene.Background.Texture);
 	parts.Assets.GetMaterial({}); // So that there is at least one: an empty buffer cannot be bound.
 	parts.Assets.End();
 	buffers.Timer.Begin(commands, "SkyMaps");
-	parts.Sky.Update(commands, sky, scene.Background.Color);
+	if (day)
+	{
+		parts.Air.Update(commands, day->Moment);
+		parts.Sky.Update(commands, parts.Air);
+	}
+	else
+		parts.Sky.Update(commands, sky, scene.Background.Color);
 	buffers.Timer.End(commands);
 
 	// --- the camera ---
@@ -743,9 +770,22 @@ void SceneRenderer::Render(nvrhi::ICommandList* commands, nvrhi::IFramebuffer* t
 	{
 		const Bounds reach{light.Position - light.Range, light.Position + light.Range};
 		if (light.Kind == RenderLight::LightKind::Sun)
-			suns.push_back(&light);
+		{
+			if (!day) // An atmosphere has a sun of its own.
+				suns.push_back(&light);
+		}
 		else if (seen.Touches(reach))
 			lamps.push_back(light);
+	}
+	RenderLight fromSky; // The sun or the moon of the atmosphere.
+	if (day)
+	{
+		fromSky.Direction = -day->ToLight;
+		fromSky.Color = day->Light;
+		fromSky.CastsShadows = scene.Air->CastsShadows;
+		fromSky.ShadowSoftness = scene.Air->ShadowSoftness;
+		fromSky.ShadowDistance = scene.Air->ShadowDistance;
+		suns.push_back(&fromSky);
 	}
 	const auto brightness = [](const RenderLight* light)
 	{ return glm::dot(light->Color, vec3(0.2126f, 0.7152f, 0.0722f)); };
@@ -902,15 +942,17 @@ void SceneRenderer::Render(nvrhi::ICommandList* commands, nvrhi::IFramebuffer* t
 	frame.SunCount = static_cast<uint32_t>(suns.size());
 	frame.ShadowedSun = shadowedSun;
 	frame.ShadowDistance = shadowedSun < 0 ? 1 : suns[static_cast<size_t>(shadowedSun)]->ShadowDistance;
-	const float turn = glm::radians(scene.Background.Turn);
+	const float turn = day ? 0 : glm::radians(scene.Background.Turn);
 	frame.SkyTurnX = vec3(std::cos(turn), 0, -std::sin(turn));
 	frame.SkyTurnZ = vec3(std::sin(turn), 0, std::cos(turn));
-	frame.SkyLight = scene.Background.Intensity;
+	frame.SkyLight = day ? day->Dimming : scene.Background.Intensity;
 	frame.SkyLastMip = SkyMaps::ReflectionMips - 1;
 	frame.Occlusion = hasOcclusion ? effects.Occlusion : 0;
 	frame.SunShadowTexel = 1.0f / s_SunShadowSize;
 	frame.LampShadowTexel = 1.0f / s_LampShadowSize;
 	frame.Show = static_cast<uint32_t>(view.Show);
+	frame.AirPerMetre = day && isPicture ? scene.Air->Distance * 0.001f / Shaders::AirVolumeReach : 0;
+	frame.Seconds = static_cast<float>(buffers.Seconds);
 	commands->writeBuffer(parts.Frame, &frame, sizeof(frame));
 
 	std::vector<Shaders::ShadowView> shadowViews;
@@ -1084,6 +1126,13 @@ void SceneRenderer::Render(nvrhi::ICommandList* commands, nvrhi::IFramebuffer* t
 			nvrhi::BindingSetDesc().addItem(exposurePushed).addItem(exposureOut).addItem(countsOut)),
 		exposure, 1);
 
+	if (day)
+	{
+		buffers.Timer.Begin(commands, "Haze");
+		parts.Air.FillVolume(commands, parts.Frame, buffers.Haze);
+		buffers.Timer.End(commands);
+	}
+	const AirVolume& haze = day && buffers.Haze.Left ? buffers.Haze : parts.Air.NoHaze(commands);
 	lightingSet = buffers.Lighting.Get(device, parts.LightingLayout,
 		nvrhi::BindingSetDesc()
 			.addItem(BindingSetItem::StructuredBuffer_SRV(3, parts.Lights.Get()))
@@ -1099,19 +1148,26 @@ void SceneRenderer::Render(nvrhi::ICommandList* commands, nvrhi::IFramebuffer* t
 			.addItem(BindingSetItem::Texture_SRV(12, parts.Sky.Table()))
 			.addItem(BindingSetItem::StructuredBuffer_SRV(13, buffers.Exposure))
 			.addItem(BindingSetItem::Texture_SRV(14, parts.Sky.Picture()))
+			.addItem(BindingSetItem::Texture_SRV(15, haze.Light))
+			.addItem(BindingSetItem::Texture_SRV(16, haze.Left))
 			.addItem(BindingSetItem::Sampler(18, parts.Compare))
 			.addItem(BindingSetItem::Sampler(19, parts.Smooth)));
 	buffers.Timer.Begin(commands, "Surfaces");
 	commands->clearTextureFloat(buffers.Light, nvrhi::AllSubresources, nvrhi::Color(0, 0, 0, 1));
 	draw(DrawPass::Surface, buffers.SurfaceTarget, solid);
 	buffers.Timer.End(commands);
-	if (isPicture && scene.Background.IsVisible)
+	if (isPicture && (day || scene.Background.IsVisible))
 	{
 		buffers.Timer.Begin(commands, "Sky");
 		nvrhi::GraphicsState state;
-		state.setPipeline(parts.Pipeline({DrawPass::Background, false, false, false}, buffers.SurfaceTarget));
-		state.setFramebuffer(buffers.SurfaceTarget);
-		state.addBindingSet(sceneSet).addBindingSet(parts.Assets.Textures()).addBindingSet(lightingSet);
+		state.setPipeline(parts.Pipeline(
+			{day ? DrawPass::Atmosphere : DrawPass::Background, false, false, false}, buffers.SurfaceTarget));
+		state.setFramebuffer(buffers.SurfaceTarget).addBindingSet(sceneSet);
+		if (day)
+			state.addBindingSet(
+				buffers.Atmosphere.Get(device, parts.Air.SkyLayout(), parts.Air.SkyResources(buffers.Exposure)));
+		else
+			state.addBindingSet(parts.Assets.Textures()).addBindingSet(lightingSet);
 		state.viewport.addViewportAndScissorRect(buffers.SurfaceTarget->getFramebufferInfo().getViewport());
 		commands->setGraphicsState(state);
 		commands->draw(nvrhi::DrawArguments().setVertexCount(3));

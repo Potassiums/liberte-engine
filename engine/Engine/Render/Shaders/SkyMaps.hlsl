@@ -1,6 +1,7 @@
 // Makes from the picture of a sky what surfaces need of it: a cube, blurred cubes for rough reflections and one for matt
 // surfaces, and the table of how much is reflected.
 #include "Common.hlsli"
+#include "CubeSides.hlsli"
 
 [[vk::push_constant]] ConstantBuffer<SkyPush> g_Push;
 
@@ -10,27 +11,6 @@ TextureCube<float4> g_Cube : register(t2, space0);
 SamplerState g_Smooth : register(s0, space0);
 [[vk::image_format("rgba16f")]] RWTexture2DArray<float4> g_Out : register(u0, space0);
 [[vk::image_format("rg16f")]] RWTexture2D<float2> g_TableOut : register(u1, space0);
-
-// The direction to a place on a side of a cube, in the order and orientation every graphics card uses.
-float3 DirectionOf(uint3 at, uint size)
-{
-	const float2 uv = (at.xy + 0.5) / size * 2 - 1;
-	switch (at.z)
-	{
-	case 0:
-		return normalize(float3(1, -uv.y, -uv.x));
-	case 1:
-		return normalize(float3(-1, -uv.y, uv.x));
-	case 2:
-		return normalize(float3(uv.x, 1, uv.y));
-	case 3:
-		return normalize(float3(uv.x, -1, -uv.y));
-	case 4:
-		return normalize(float3(uv.x, -uv.y, 1));
-	default:
-		return normalize(float3(-uv.x, -uv.y, -1));
-	}
-}
 
 // The middle of the picture is ahead (-Z), its right edge behind.
 float2 PlaceInPicture(float3 direction)
@@ -82,7 +62,7 @@ float2 PlaceInPicture(float3 direction)
 	}
 	float3 right, up;
 	MakeBasis(normal, right, up);
-	const uint count = g_Push.IsDiffuse ? 512 : 256;
+	const uint count = g_Push.Samples;
 	const float alpha = Square(g_Push.Roughness);
 	const float texel = 4 * Pi / (6.0 * g_Push.SourceSize * g_Push.SourceSize);
 	float3 sum = 0;

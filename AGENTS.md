@@ -25,7 +25,8 @@ To use the editor yourself: `editor --mcp` (`README.md`). For a quick look, pipe
 - `engine/`: static library. `Engine/Core` (results, log, files, JSON, ids, pictures), `Engine/Math`, `Engine/Reflect` (described
   types and their values), `Engine/World` (entities, components, scene files), `Engine/Input`, `Engine/Platform` (window),
   `Engine/Assets` (the database, glTF, materials, textures), `Engine/Animation` (skeletons, clips and what plays them: read
-  `docs/ANIMATION.md`), `Engine/Render` (device, swapchain, and the renderer with its `Shaders`: read `docs/RENDERER.md`),
+  `docs/ANIMATION.md`), `Engine/Sky` (the atmosphere: read `docs/ATMOSPHERE.md`), `Engine/Render` (device, swapchain, and
+  the renderer with its `Shaders`: read `docs/RENDERER.md`),
   `Engine/Game` (projects, and the simulation that plays them)
 - `editor/`: `editor_core`, a library with everything (`Editor/Session.h`, `Editor/Commands`, `Editor/Automation`), and
   `editor`, the program

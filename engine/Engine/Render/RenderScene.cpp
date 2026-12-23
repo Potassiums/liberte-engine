@@ -102,6 +102,8 @@ RenderScene GatherScene(const World& world, AnimationPlayer& player)
 			scene.Background = *sky;
 			hasSky = true;
 		}
+		if (const auto* atmosphere = world.TryGet<Atmosphere>(entity); atmosphere && !scene.Air)
+			scene.Air = *atmosphere;
 		if (const auto* effects = world.TryGet<PostEffects>(entity); effects && !hasEffects)
 		{
 			scene.Effects = *effects;

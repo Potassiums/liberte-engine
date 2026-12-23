@@ -48,6 +48,7 @@ static void Measure(Stage& stage, const char* name, uvec2 size)
 		const float turn = 15 * std::sin(static_cast<float>(i) * 0.02f);
 		stage.Eye.Rotation = FromEulerDegrees({0, turn, 0}) * start.Rotation;
 		const Clock::time_point begin = Clock::now();
+		MoveClocks(*stage.Scene, 1.0 / 60);
 		const RenderScene scene = GatherScene(*stage.Scene, stage.Renderer->Animations());
 		const Clock::time_point gathered = Clock::now();
 		commands->open();
@@ -108,6 +109,14 @@ TEST_CASE("How long pictures of 1920 x 1080 take" * doctest::skip())
 	stage.PutModel("Showcase/Showcase.gltf");
 	stage.SetSky({.Texture = stage.Id("Skies/kloofendal_48d_partly_cloudy_puresky.hdr"), .Intensity = 0.5f});
 	Measure(stage, "Showcase", {1920, 1080});
+
+	// Under a sky that is another one in every picture.
+	const Entity atmosphere = stage.Scene->Create("Atmosphere");
+	stage.Scene->Add<Atmosphere>(atmosphere, {.Time = 17, .Speed = 1});
+	Measure(stage, "Showcase with a running clock", {1920, 1080});
+	stage.Scene->TryGet<Atmosphere>(atmosphere)->Speed = 0;
+	Measure(stage, "Showcase with a clock that stands", {1920, 1080});
+	stage.Scene->Destroy(atmosphere);
 
 	// A hundred of them, and two hundred lamps more.
 	for (int i = 1; i < 100; i++)

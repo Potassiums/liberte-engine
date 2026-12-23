@@ -2,6 +2,7 @@
 
 #include "Engine/Animation/AnimationPlayer.h"
 #include "Engine/Render/Components.h"
+#include "Engine/Sky/Atmosphere.h"
 #include "Engine/World/Transform.h"
 
 namespace Engine
@@ -18,11 +19,13 @@ void AddEngineComponents(ComponentRegistry& components)
 {
 	Add<Transform>(components);
 	AddRenderComponents(components);
+	Add<Atmosphere>(components);
 	AddAnimationComponents(components);
 }
 
 std::vector<System> MakeEngineSystems()
 {
+	System clock{"Clock", "", [](StepContext& context) { MoveClocks(context.Content, context.Seconds); }};
 	// Each game makes its own player in its first step: what is copied from here has none yet.
 	System animation{"Animation", "", [player = std::shared_ptr<AnimationPlayer>()](StepContext& context) mutable
 		{
@@ -30,7 +33,7 @@ std::vector<System> MakeEngineSystems()
 				player = std::make_shared<AnimationPlayer>(context.Assets);
 			player->Advance(context.Content, context.Seconds, context.Step);
 		}};
-	return {animation}; // Scripts and physics come with milestone 5.
+	return {clock, animation}; // Scripts and physics come with milestone 5.
 }
 
 } // namespace Engine

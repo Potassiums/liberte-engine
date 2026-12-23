@@ -1,7 +1,8 @@
 # Status
 
-**Milestones 0, Foundations, 1, Core, 2, Automation, 3, Renderer, and 3A, skeletal animation: done on Windows.** Linux and
-macOS are postponed. Milestone 3B, the atmosphere, is next.
+**Milestones 0, Foundations, 1, Core, 2, Automation, 3, Renderer, 3A, skeletal animation, and 3B, the atmosphere: done on
+Windows.** Linux and macOS are postponed. The first plugin's parts that need no renderer are next, then milestone 4, the
+editor.
 
 ## What works
 
@@ -31,9 +32,9 @@ out for want of a graphics card.
 **Automation**
 - The editor runs without a window: `--headless` for JSON-RPC, `--mcp` as an MCP server, `--mcp --attach` for one that is running
   (`README.md` says how).
-- 52 commands: projects and their settings, scenes, entities, components, assets, animations, history, playing,
-  screenshots, log. Each
-  tells its arguments as a JSON Schema. The parity test asks for every one of them over the wire.
+- 54 commands: projects and their settings, scenes, entities, components, assets, animations, the atmosphere, history,
+  playing, screenshots, log. Each tells its arguments as a JSON Schema. The parity test asks for every one of them over the
+  wire.
 - A game is played in a copy of the scene, in real time or by an exact number of steps, with keys, sticks and pointer
   injected. Its entities and input actions can be read at any moment. Characters play their clips in it; scripts and physics
   come with milestone 5.
@@ -68,7 +69,16 @@ Measured in release: 50,000 entities are saved in 0.3 s and loaded in 0.6 s; one
 - Three new reference pictures were looked at before they were accepted. A mesh that is moved by a joint looks exactly like
   one that is moved by its entity.
 
-## What is missing from milestones 0 to 3A
+**The atmosphere** (`ATMOSPHERE.md` says how it works, what its limits are and how fast it is)
+- One component gives a scene a sky by place, date and time: sun, moon with its phase, stars, thin clouds, haze. All light
+  on the scene follows from it, by day and by night.
+- The clock runs in a game, through sunset, night and midnight. Tests go through whole days in small steps and find no jump.
+- Sun and moon stand where the almanac says, three eclipses among them.
+- A sky that is another one in every picture costs 0.16 ms on the GeForce RTX 5070.
+- An agent asks where everything stands and places the sun by its height. Tried through MCP with the real editor.
+- Seven new reference pictures, from noon to stars, were looked at before they were accepted.
+
+## What is missing from milestones 0 to 3B
 
 Of the brief's list for the automation interface, these come with what they are about: scripts and their errors (5), sounds
 and other assets (5), export (6). "With the editor window open" comes with the window (4).
@@ -82,6 +92,9 @@ and other assets (5), export (6). "With the editor window open" comes with the w
 - **Of animation**: layers for a part of the body, clips that are added on top, inverse kinematics, morph targets. The brief
   asks for none of them; `ANIMATION.md` lists them as limits. The Animation page itself is the editor's (4), and Lua's way to
   an `Animator` comes with Lua (5).
+- **Of the atmosphere**: thick clouds, shafts of light, fog in hollows. The brief asks for none of them; `ATMOSPHERE.md` lists
+  them as limits. Lua's way to it comes with Lua (5), its place in the feature test project and in exported games with those
+  (5, 6).
 - **Pictures between two steps of a game.** Things are drawn where the last step of 1/60 s left them. Moving them on smoothly
   for faster screens comes with the editor's viewport (4), where it can be seen.
 - UndefinedBehaviorSanitizer: MSVC has none. It waits for Linux.
@@ -90,9 +103,8 @@ and other assets (5), export (6). "With the editor window open" comes with the w
 
 ## Next
 
-1. Milestone 3B, the atmosphere (`DECISIONS.md`, 12 and 43).
-2. The first plugin's own repository: the parts that need no renderer.
-3. Milestone 4, the editor.
+1. The first plugin's own repository: the parts that need no renderer.
+2. Milestone 4, the editor.
 
 ## Questions for the user
 

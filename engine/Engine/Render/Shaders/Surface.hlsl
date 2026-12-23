@@ -102,6 +102,8 @@ float4 SurfacePixel(Drawn input, bool isFront : SV_IsFrontFace) : SV_Target
 		light = surface.Color + surface.Emission;
 	else
 		light = Shade(surface, input.World, input.Position.xy, occlusion) * exposure;
+	if (g_Frame.Show == 0)
+		light = SeeThroughAir(light, input.World, input.Position.xy, exposure);
 	// Whatever a scene may contain, one pixel must not spread through the whole picture as "not a number".
 	light = clamp(light, 0, 60000);
 	const float opacity = isTransparent ? saturate(surface.Opacity) : 1.0;
