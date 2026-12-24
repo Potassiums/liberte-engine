@@ -74,6 +74,7 @@ GraphShaders::Answer GraphShaders::Renew(AssetId id, Known& known, const PlaceOf
 	std::ranges::copy(ValuesOf(*known.Graph, known.Written,
 						  [&](AssetId image, TextureUse use) { return placeOf(image, use, answer.HasFailedImage); }),
 		std::back_inserter(m_ValueData));
+	m_ValuesChanged = true;
 	return answer;
 }
 

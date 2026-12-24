@@ -266,6 +266,29 @@ TEST_CASE("One shader for several materials, and one that moves")
 	CHECK_EQ(stage.Errors(), 0);
 }
 
+TEST_CASE("A shader that comes into the picture later has its numbers too")
+{
+	GraphStage stage;
+	AssetId materials[2];
+	for (int i = 0; i < 2; i++)
+	{
+		ShaderGraph graph;
+		graph.Find(1)->Values.Set("BaseColor", Json::MakeArray({i, 1, 0}));
+		Material material{.IsUnlit = true};
+		material.Shader = stage.AddShader(i == 0 ? "First" : "Second", graph);
+		materials[i] = stage.Add(i == 0 ? "Green" : "Yellow", material);
+	}
+	SetCube(stage, {});
+	stage.Scene->TryGet<MeshRenderer>(stage.Find("Cube"))->Materials = {materials[0]};
+	for (const AssetId material : materials)
+		stage.Maker.Of((*stage.Assets.Load<Material>(material))->Shader); // Both are compiled from the start.
+	CHECK(MiddleOf(stage.Drawn({64, 64})) == std::array{0, 255, 0});
+	// Nothing in the project changes from here on, as in a game that puts something new into its scene.
+	stage.Scene->TryGet<MeshRenderer>(stage.Find("Cube"))->Materials = {materials[1]};
+	CHECK(MiddleOf(stage.Drawn({64, 64})) == std::array{255, 255, 0});
+	CHECK_EQ(stage.Errors(), 0);
+}
+
 TEST_CASE("What is shown while a shader is made, and when that fails")
 {
 	GraphStage stage;
