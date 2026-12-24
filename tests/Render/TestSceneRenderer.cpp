@@ -126,6 +126,23 @@ TEST_CASE("Shadows of a sun, a spot light and a point light")
 	CHECK_EQ(stage.Errors(), 0);
 }
 
+TEST_CASE("What stands between the sun and what the camera sees throws its whole shadow")
+{
+	// Close to the floor the first shadow map is small, so that all or a part of the box lies outside, towards the sun.
+	for (const float height : {1.5f, 5.0f, 20.0f, 80.0f})
+	{
+		Stage stage;
+		SetFloor(stage);
+		stage.Put("Box", "Cube", {.Color = vec4(1)}, vec3(0, height * 0.5f, 0), vec3(0), vec3(1, height, 1));
+		stage.Scene->Add<DirectionalLight>(stage.Put("Sun", vec3(0), vec3(-45, 90, 0)), {.Intensity = 3.14f});
+		stage.Eye.Position = vec3(-1.2f, 0.6f, 0); // The light comes from +X, the shadow falls towards -X.
+		CHECK_MESSAGE(LightInMiddle(stage.Picture({64, 64})) < 0.01f, height);
+		stage.Eye.Position = vec3(-1.2f, 0.6f, 3); // Beside it.
+		CHECK_MESSAGE(LightInMiddle(stage.Picture({64, 64})) > 0.5f, height);
+		CHECK_EQ(stage.Errors(), 0);
+	}
+}
+
 TEST_CASE("Every roughness, of metal and of plastic")
 {
 	Stage stage({"Skies"});

@@ -24,8 +24,9 @@ struct AdapterInfo
 	bool Software = false;    // The processor plays the card (lavapipe).
 	uint64_t MemoryBytes = 0; // Its own.
 	bool RayTracing = false;
-	bool TellsWhenSeen = false; // When a picture has come to the screen.
-	std::string Unusable;       // Why it cannot be used; empty: it can.
+	bool TellsWhenSeen = false;     // When a picture has come to the screen.
+	bool KeepsWhatIsNearer = false; // Can draw what lies before the near side. Without it the sun's shadows have holes.
+	std::string Unusable;           // Why it cannot be used; empty: it can.
 };
 
 struct GraphicsDeviceDesc

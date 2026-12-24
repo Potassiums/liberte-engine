@@ -51,8 +51,10 @@ struct FeatureChain
 		VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_TRACING_PIPELINE_FEATURES_KHR};
 	VkPhysicalDevicePresentIdFeaturesKHR PresentId{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_ID_FEATURES_KHR};
 	VkPhysicalDevicePresentWaitFeaturesKHR PresentWait{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_WAIT_FEATURES_KHR};
+	VkPhysicalDeviceDepthClipEnableFeaturesEXT DepthClip{
+		VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DEPTH_CLIP_ENABLE_FEATURES_EXT};
 
-	FeatureChain(bool rayTracing, bool tellsWhenSeen)
+	FeatureChain(bool rayTracing, bool tellsWhenSeen, bool keepsWhatIsNearer)
 	{
 		Core.pNext = &Core11;
 		Core11.pNext = &Core12;
@@ -69,7 +71,10 @@ struct FeatureChain
 		{
 			*next = &PresentId;
 			PresentId.pNext = &PresentWait;
+			next = &PresentWait.pNext;
 		}
+		if (keepsWhatIsNearer)
+			*next = &DepthClip;
 	}
 	FeatureChain(const FeatureChain&) = delete;
 	FeatureChain& operator=(const FeatureChain&) = delete;
@@ -114,6 +119,10 @@ constexpr const char* RayTracingExtensions[] = {VK_KHR_DEFERRED_HOST_OPERATIONS_
 	VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME, VK_KHR_RAY_QUERY_EXTENSION_NAME,
 	VK_KHR_RAY_TRACING_PIPELINE_EXTENSION_NAME};
 constexpr const char* SeenExtensions[] = {VK_KHR_PRESENT_ID_EXTENSION_NAME, VK_KHR_PRESENT_WAIT_EXTENSION_NAME};
+// NVRHI ignores setDepthClipEnable(false) without the first, and says nothing. With the second, depths below 0 are kept
+// as they are; without it, Vulkan does not say what becomes of them.
+constexpr const char* NearerExtensions[] = {
+	VK_EXT_DEPTH_CLIP_ENABLE_EXTENSION_NAME, VK_EXT_DEPTH_RANGE_UNRESTRICTED_EXTENSION_NAME};
 
 struct Candidate
 {
@@ -154,12 +163,14 @@ Candidate Examine(const VulkanFunctions& vk, VkPhysicalDevice device, bool prese
 
 	const auto has = [&](auto name) { return Has(extensions, name); };
 	const bool rayExtensions = std::ranges::all_of(RayTracingExtensions, has),
-			   seenExtensions = presents && std::ranges::all_of(SeenExtensions, has);
-	FeatureChain features(rayExtensions, seenExtensions);
+			   seenExtensions = presents && std::ranges::all_of(SeenExtensions, has),
+			   nearerExtensions = std::ranges::all_of(NearerExtensions, has);
+	FeatureChain features(rayExtensions, seenExtensions, nearerExtensions);
 	vk.vkGetPhysicalDeviceFeatures2(device, &features.Core);
 	info.RayTracing = rayExtensions && features.Acceleration.accelerationStructure && features.RayQuery.rayQuery &&
 					  features.RayPipeline.rayTracingPipeline;
 	info.TellsWhenSeen = seenExtensions && features.PresentId.presentId && features.PresentWait.presentWait;
+	info.KeepsWhatIsNearer = nearerExtensions && features.DepthClip.depthClipEnable;
 	for (const auto& needed : features.AllNeeded())
 		if (!*needed.Value)
 			info.Unusable = std::string("it lacks the Vulkan feature ") + needed.Name;
@@ -253,6 +264,10 @@ Result<std::unique_ptr<GraphicsDevice>> GraphicsDevice::Create(const GraphicsDev
 	const AdapterInfo& adapter = device->Adapter();
 	Log::Info("Render", "Drawing with {} ({} MB{}{})", adapter.Name, adapter.MemoryBytes >> 20,
 		adapter.RayTracing ? ", ray tracing" : "", device->ValidationActive() ? ", validation layers on" : "");
+	if (!adapter.KeepsWhatIsNearer)
+		Log::Warning("Render",
+			"{} lacks VK_EXT_depth_clip_enable or VK_EXT_depth_range_unrestricted: parts of the sun's shadows will be missing",
+			adapter.Name);
 	return device;
 }
 
@@ -379,8 +394,10 @@ Result<void> GraphicsDevice::MakeDevice(const GraphicsDeviceDesc& desc)
 		extensions.insert(extensions.end(), std::begin(RayTracingExtensions), std::end(RayTracingExtensions));
 	if (m_Adapter.TellsWhenSeen)
 		extensions.insert(extensions.end(), std::begin(SeenExtensions), std::end(SeenExtensions));
+	if (m_Adapter.KeepsWhatIsNearer)
+		extensions.insert(extensions.end(), std::begin(NearerExtensions), std::end(NearerExtensions));
 
-	FeatureChain features(m_Adapter.RayTracing, m_Adapter.TellsWhenSeen);
+	FeatureChain features(m_Adapter.RayTracing, m_Adapter.TellsWhenSeen, m_Adapter.KeepsWhatIsNearer);
 	for (const auto& needed : features.AllNeeded())
 		*needed.Value = VK_TRUE;
 	features.Acceleration.accelerationStructure = VK_TRUE;
@@ -388,6 +405,7 @@ Result<void> GraphicsDevice::MakeDevice(const GraphicsDeviceDesc& desc)
 	features.RayPipeline.rayTracingPipeline = VK_TRUE;
 	features.PresentId.presentId = VK_TRUE;
 	features.PresentWait.presentWait = VK_TRUE;
+	features.DepthClip.depthClipEnable = VK_TRUE;
 
 	const float priority = 1;
 	VkDeviceQueueCreateInfo queue{VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO};
