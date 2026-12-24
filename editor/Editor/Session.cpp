@@ -14,6 +14,7 @@
 #include "Editor/Commands/ProjectCommands.h"
 #include "Editor/Commands/RenderCommands.h"
 #include "Editor/Commands/SessionCommands.h"
+#include "Editor/Commands/ShaderCommands.h"
 #include "Editor/Commands/SpriteCommands.h"
 #include "Editor/Commands/ViewCommands.h"
 #include "Editor/Desktop.h"
@@ -49,6 +50,7 @@ Session::Session(ComponentRegistry& components, std::vector<System> systems, Plu
 	AddAssetCommands(m_Commands, *this);
 	AddFileCommands(m_Commands, *this);
 	AddAnimationCommands(m_Commands, *this);
+	AddShaderCommands(m_Commands, *this);
 	AddAtmosphereCommands(m_Commands, *this);
 	AddSpriteCommands(m_Commands, *this);
 	AddPhysicsCommands(m_Commands, *this);

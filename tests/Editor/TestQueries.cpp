@@ -133,6 +133,7 @@ TEST_CASE_FIXTURE(QueryFixture, "A query changes nothing")
 		{"Asset.Read", With(R"({"Assets": [$1]})", {BuiltInMesh("Cube").ToText()})},
 		{"Animation.Read", With(R"({"Animation": $1})", {BuiltInMesh("Cube").ToText()})},
 		{"Sheet.Read", With(R"({"Texture": $1})", {BuiltInMesh("Cube").ToText()})},
+		{"Shader.Read", With(R"({"Shader": $1})", {BuiltInMesh("Cube").ToText()})},
 		{"TileMap.Read", With(R"({"Entity": $1})", {entity})},
 		{"View.Pick", R"({"At": [640, 360]})"},
 		{"Physics.CastRay", R"({"From": [0, 9, 0], "To": [0, 0, 0]})"},
@@ -148,8 +149,9 @@ TEST_CASE_FIXTURE(QueryFixture, "A query changes nothing")
 			const auto given = arguments.find(command->Id);
 			const Result<Json> result =
 				Editor->Run(command->Id, *ReadJson(given == arguments.end() ? "{}" : given->second));
-			// There is neither a project here nor an animation, a texture or a plugin.
-			const std::set<std::string> failing{"Project.Read", "Animation.Read", "Sheet.Read", "Plugin.Read"};
+			// There is neither a project here nor an animation, a texture, a shader or a plugin.
+			const std::set<std::string> failing{
+				"Project.Read", "Animation.Read", "Sheet.Read", "Shader.Read", "Plugin.Read"};
 			CHECK_EQ(result.IsOk(), !failing.contains(command->Id));
 			count++;
 		}
