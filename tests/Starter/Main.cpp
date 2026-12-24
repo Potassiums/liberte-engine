@@ -3,6 +3,8 @@
 //
 //     TestStarter <program> [arguments]
 //
+// Nor can any of them play a sound.
+//
 // It is built without the sanitizers and with the runtime library inside, so that it needs no DLL that could be
 // missing.
 #include <windows.h>
@@ -41,7 +43,8 @@ int wmain(int argc, wchar_t** argv)
 		return 2;
 	}
 
-	SetErrorMode(s_NoWindows); // Programs started from here inherit it.
+	SetErrorMode(s_NoWindows);                         // Programs started from here inherit it.
+	SetEnvironmentVariableW(L"ENGINE_NO_SOUND", L"1"); // And this: AudioDevice::s_SilenceVariable.
 	// The job ends the program when this one ends, however that happens: ctest stops a test that takes too long by
 	// stopping this. And it keeps the second flag set even if the program should change it.
 	const HANDLE job = CreateJobObjectW(nullptr, nullptr);

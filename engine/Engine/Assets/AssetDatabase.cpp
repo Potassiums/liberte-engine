@@ -5,6 +5,7 @@
 #include "Engine/Assets/Gltf.h"
 #include "Engine/Assets/Material.h"
 #include "Engine/Assets/Texture.h"
+#include "Engine/Audio/Sound.h"
 #include "Engine/Core/File.h"
 #include "Engine/Core/Log.h"
 #include "Engine/ShaderGraph/ShaderGraph.h"
@@ -48,6 +49,7 @@ AssetDatabase::AssetDatabase()
 	AddImporter(MakePictureImporter());
 	AddImporter(MakeAnimationImporter());
 	AddImporter(MakeShaderGraphImporter());
+	AddImporter(MakeSoundImporter());
 	ListBuiltIn();
 }
 
