@@ -148,6 +148,25 @@ TEST_CASE("A changed file is read again")
 	CHECK_NE(project.Assets.Find(id)->Version, changed);
 }
 
+TEST_CASE("A file that changes twice in no time is read again as well")
+{
+	ProjectFolder project;
+	const std::filesystem::path path = project.At("Wall.png");
+	project.Picture("Wall.png", 10);
+	const auto time = std::filesystem::last_write_time(path);
+	const auto size = std::filesystem::file_size(path);
+	project.Assets.Open(project.Folder.Path());
+	const AssetId wall = project.IdOf("Wall.png");
+	const std::shared_ptr<const Texture> before = *project.Assets.Load<Texture>(wall); // In use, so it stays.
+	CHECK_EQ(before->Picture.Pixels[0], 10);
+	// Clocks of file systems stand still for some milliseconds at a time: neither time nor size tell of the change.
+	project.Picture("Wall.png", 11);
+	std::filesystem::last_write_time(path, time);
+	REQUIRE_EQ(std::filesystem::file_size(path), size);
+	CHECK(project.Assets.Refresh().empty());
+	CHECK_EQ(project.RedOf(wall), 11);
+}
+
 TEST_CASE("A model is read again when a file changes that it needs, and otherwise not opened twice")
 {
 	int opened = 0;

@@ -74,6 +74,7 @@ private:
 		std::filesystem::path Path;
 		std::string Relative;
 		std::filesystem::file_time_type Changed;
+		bool IsYoung = false; // It may change once more without its time changing, because clocks go in steps.
 		uintmax_t Size = 0;
 		uint64_t Hash = 0;
 		std::optional<AnyValue> Settings;

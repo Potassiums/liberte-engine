@@ -9,6 +9,7 @@
 #include "Engine/Core/Log.h"
 
 #include <algorithm>
+#include <chrono>
 #include <format>
 #include <set>
 #include <system_error>
@@ -264,6 +265,7 @@ std::vector<Error> AssetDatabase::Refresh()
 			file.Path = at->path();
 			file.Relative = relative;
 			file.Changed = at->last_write_time(ignored);
+			file.IsYoung = file.Changed > std::filesystem::file_time_type::clock::now() - std::chrono::seconds(2);
 			file.Size = at->file_size(ignored);
 			files.emplace(relative, std::move(file));
 		}
@@ -297,7 +299,8 @@ std::vector<Error> AssetDatabase::Refresh()
 		file.Settings = std::move(read->Settings);
 		const auto before = m_Files.find(relative);
 		const bool isTouched =
-			before != m_Files.end() && (before->second.Changed != file.Changed || before->second.Size != file.Size);
+			before != m_Files.end() &&
+			(before->second.Changed != file.Changed || before->second.Size != file.Size || before->second.IsYoung);
 		if (isTouched || read->Size != file.Size)
 		{
 			const uint64_t hash = HashFile(file.Path);
@@ -622,6 +625,7 @@ Result<void> AssetDatabase::WriteValues(AssetId id, const AnyValue& values)
 			return good;
 		std::error_code code;
 		file.Changed = std::filesystem::last_write_time(file.Path, code);
+		file.IsYoung = true;
 		file.Size = std::filesystem::file_size(file.Path, code);
 		file.Hash = HashFile(file.Path);
 		// Only needed to find the file again should somebody move it. So failing is no reason to say that nothing was
