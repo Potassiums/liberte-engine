@@ -8,7 +8,8 @@ file(GLOB sources CONFIGURE_DEPENDS ${engineSources}/Engine/Core/*.cpp ${engineS
 	${engineSources}/Engine/Reflect/*.cpp)
 list(REMOVE_ITEM sources ${engineSources}/Engine/Core/Failures.cpp ${engineSources}/Engine/Core/Log.cpp)
 list(APPEND sources ${engineSources}/Engine/Assets/Mesh.cpp ${engineSources}/Engine/Assets/SpriteSheet.cpp
-	${engineSources}/Engine/Render/SpriteComponents.cpp ${engineSources}/Engine/Physics/PhysicsComponents.cpp)
+	${engineSources}/Engine/Render/SpriteComponents.cpp ${engineSources}/Engine/Physics/PhysicsComponents.cpp
+	${engineSources}/Engine/Audio/AudioComponents.cpp)
 add_library(engine_base STATIC ${sources})
 ApplyProjectOptions(engine_base)
 set_target_properties(engine_base PROPERTIES POSITION_INDEPENDENT_CODE ON)

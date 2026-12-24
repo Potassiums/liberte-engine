@@ -1,5 +1,6 @@
 // What is done with files in the Content Browser: selecting, opening, naming, moving, copying and deleting them.
 #include "Editor/Window/BrowserPanel.h"
+#include "Editor/Window/SoundPlayer.h"
 #include "Editor/Window/Widgets.h"
 #include "Engine/Core/File.h"
 
@@ -120,6 +121,8 @@ void BrowserPanel::OpenEntry(Workspace& workspace, Entry entry)
 	{
 		SelectKeys(workspace, {file.Key});
 		workspace.NoteUse(file.Asset);
+		if (file.Kind == "Sound")
+			SwitchListening(workspace, file.Asset);
 		workspace.Show(file.Kind == "Shader"           ? PanelId::ShaderEditor
 					   : file.Kind == "Animation"      ? PanelId::Timeline
 					   : file.Kind == "AnimationGraph" ? PanelId::AnimationGraph
@@ -449,8 +452,12 @@ void BrowserPanel::DrawEntryMenu(Workspace& workspace)
 		m_Later.push_back([this, &workspace, entry] { OpenEntry(workspace, entry); });
 	if (isOne && file && file->Asset)
 	{
+		if (const bool isPlayed = IsListeningTo(workspace, file->Asset);
+			file->Kind == "Sound" && MenuItem(isPlayed ? "Stop" : "Listen", isPlayed ? Icon::Stop : Icon::Play))
+			m_Later.push_back([&workspace, sound = file->Asset] { SwitchListening(workspace, sound); });
 		if (MenuItem("Put into the Scene", Icon::CreateNew, nullptr, false,
-				workspace.IsEditing() && (file->Kind == "Model" || file->Kind == "Mesh" || file->Kind == "Texture")))
+				workspace.IsEditing() && (file->Kind == "Model" || file->Kind == "Mesh" || file->Kind == "Texture" ||
+											 file->Kind == "Sound")))
 			workspace.AssetToPlace = file->Asset;
 		if (KnownProject* known = workspace.Known())
 		{

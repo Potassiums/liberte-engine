@@ -49,6 +49,7 @@ enum class ActionId : uint8_t
 	Pause,
 	Step,
 	Stop,
+	PlaySounds,
 	Viewport,
 	Modelling,
 	Outliner,

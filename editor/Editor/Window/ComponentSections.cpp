@@ -1,6 +1,7 @@
 #include "Editor/Window/ComponentSections.h"
 
 #include "Editor/Window/Widgets.h"
+#include "Engine/Audio/AudioComponents.h"
 
 #include <algorithm>
 #include <format>
@@ -74,6 +75,9 @@ size_t ComponentSections::Draw(Workspace& workspace, const std::vector<Entity>& 
 	DrawMenu(workspace, ids, type, source.Values.back(), standard.Data(), changed > 0);
 	ImGui::SetCursorScreenPos(below);
 	ImGui::PopID();
+	if (isOpen && !isFiltered && type.Name == TypeOf<SoundSource>().Name)
+		if (const AssetId sound = static_cast<const SoundSource*>(source.Values.back())->Sound)
+			m_SoundPlayer.Draw(workspace, sound);
 	if (isOpen)
 		m_Rows.Draw(workspace, source, filter);
 	return std::max<size_t>(listed, 1);

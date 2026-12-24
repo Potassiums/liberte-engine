@@ -5,6 +5,7 @@
 // It moves in steps of always the same length, so that the same input gives the same game on every machine. Nothing in
 // here asks what time it is: whoever runs it says how much has passed, or asks for steps.
 #include "Engine/Assets/AssetDatabase.h"
+#include "Engine/Audio/AudioWorld.h"
 #include "Engine/Game/Project.h"
 #include "Engine/Physics/PhysicsWorld.h"
 #include "Engine/World/World.h"
@@ -21,6 +22,7 @@ struct StepContext
 	AssetDatabase& Assets;
 	const InputReader& Input;
 	PhysicsWorld& Physics;
+	AudioWorld& Audio;
 	float Seconds = 0; // How long the step is.
 	uint64_t Step = 0; // From 1.
 };
@@ -51,6 +53,8 @@ public:
 	World& Content() { return *m_Content; } // What is changed between two steps, the next one sees.
 	const InputReader& Input() const { return m_Input; }
 	const PhysicsWorld& Physics() const { return m_Physics; }
+	const AudioWorld& Audio() const { return m_Audio; }
+	AudioWorld& Audio() { return m_Audio; } // For whoever plays it: to turn the music down.
 	uint64_t StepCount() const { return m_StepCount; }
 	double Seconds() const { return static_cast<double>(m_StepCount) * m_StepSeconds; } // Of the game's own time.
 
@@ -61,6 +65,7 @@ private:
 	std::unique_ptr<World> m_Content;
 	AssetDatabase& m_Assets;
 	PhysicsWorld m_Physics;
+	AudioWorld m_Audio;
 	std::vector<System> m_Systems;
 	InputReader m_Input;
 	double m_StepSeconds = 0;

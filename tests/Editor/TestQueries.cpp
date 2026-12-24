@@ -152,9 +152,10 @@ TEST_CASE_FIXTURE(QueryFixture, "A query changes nothing")
 			const auto given = arguments.find(command->Id);
 			const Result<Json> result =
 				Editor->Run(command->Id, *ReadJson(given == arguments.end() ? "{}" : given->second));
-			// There is neither a project here nor an animation, a graph, a texture, a shader or a plugin.
-			const std::set<std::string> failing{
-				"Project.Read", "Animation.Read", "AnimationGraph.Read", "Sheet.Read", "Shader.Read", "Plugin.Read"};
+			// There is neither a project here nor an animation, a graph, a texture, a shader, a plugin or a game that
+			// runs.
+			const std::set<std::string> failing{"Project.Read", "Animation.Read", "AnimationGraph.Read", "Sheet.Read",
+				"Shader.Read", "Plugin.Read", "Sound.Levels"};
 			CHECK_EQ(result.IsOk(), !failing.contains(command->Id));
 			count++;
 		}

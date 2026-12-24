@@ -4,7 +4,7 @@
 Windows.** Linux and macOS are postponed. Of milestone 4, the editor, the interface for plugins is done, and of the window
 viewport, Outliner, Details, Lighting, Content Browser, log, history, playing in it, the Modelling Mode, the Shader Editor and
 the Animation page. Of milestone 4A, 2D, everything is done that needs no brushes. Of milestone 5, gameplay, physics is done
-but for meshes and joints.
+but for meshes and joints, and sound.
 
 ## What works
 
@@ -34,8 +34,8 @@ out for want of a graphics card.
 **Automation**
 - The editor runs without a window: `--headless` for JSON-RPC, `--mcp` as an MCP server, `--mcp --attach` for one that is running
   (`README.md` says how).
-- 119 commands: projects and their settings, plugins, scenes, entities, components, assets, files, sheets, tile maps,
-  colliders, meshes, animations, shaders, the atmosphere, history, playing, physics, screenshots, log. Each tells its
+- 125 commands: projects and their settings, plugins, scenes, entities, components, assets, files, sheets, tile maps,
+  colliders, meshes, animations, shaders, the atmosphere, history, playing, physics, sounds, screenshots, log. Each tells its
   arguments as a JSON Schema. The parity test asks for every one of them over the wire.
 - A game is played in a copy of the scene, in real time or by an exact number of steps, with keys, sticks and pointer injected.
   Its entities and input actions can be read at any moment. Characters play their clips in it, and things fall and collide;
@@ -190,10 +190,26 @@ Measured in release: 50,000 entities are saved in 0.3 s and loaded in 0.6 s; one
 - 1000 bodies on a heap take 3.3 ms a step, 1.9 in a flat scene; 10,000 things that stand still 0.9 ms.
 - What a game calculates wrong, like a speed divided by zero, is put back, and the log says so.
 
+**Sound** (`AUDIO.md` says how it works, what its limits are and how fast it is)
+- WAV, FLAC and MP3 files are assets. Short ones are held, long ones streamed.
+- A source has volume, pitch, repeats and fades, and is heard from its place, near and far, or everywhere. The same in flat
+  scenes. The game is heard from its listener or its camera.
+- Volume groups (Music, Effects, Voices, and what a project adds), which a game changes while it runs, with fades.
+- Systems and plugins play a sound once, at a place or without one, move it, stop it, and ask whether it is over.
+- Pausing, stopping and taking entities away do not click. Loops have no gap. Of too many sounds the least important are left
+  out and come back; too much together is turned down before it crackles.
+- Without speakers the same game gives the same samples to the last bit. With them, what it knows of its sounds stays the same.
+- In the editor: listening from the Content Browser and Details, icons and distances in the viewport, a switch for the sound
+  of games.
+- Six commands. An agent learns what a scene would sound like without a device: levels over time, what begins and ends, what
+  is probably a mistake.
+- All of it is checked by its samples. **Nobody has listened to it yet, and it has never opened real speakers**: that is only
+  compiled, and tried with a device that is pretended.
+
 ## What is missing from milestones 0 to 3B
 
-Of the brief's list for the automation interface, these come with what they are about: scripts and their errors (5), sounds
-and other assets (5), export (6).
+Of the brief's list for the automation interface, these come with what they are about: scripts and their errors (5),
+export (6).
 
 - **Of the window**: wireframe, a game in a window of its own, small pictures of assets, brushes for tile maps, and what
   plugins can add to it. None of these has a button until it works. A game cannot say itself yet whether it wants the
@@ -218,6 +234,9 @@ and other assets (5), export (6).
   Normal maps on sprites and shadows from them are limits, not plans.
 - **Pictures between two steps of a game.** Things are drawn where the last step of 1/60 s left them. Moving them on smoothly
   for faster screens comes with the editor's viewport (4), where it can be seen.
+- **Of sound**: OGG files, for which the user would have to agree to one more library; echo, muffling, groups inside groups
+  (`AUDIO.md`). Lua's way to it comes with Lua (5), and so do footsteps from the events of clips. `runtime` has to open the speakers
+  once it plays games (6).
 - UndefinedBehaviorSanitizer: MSVC has none. It waits for Linux.
 - **A real gamepad** has not been tried. The conversion of what GLFW reports is tested, reading it from GLFW is only
   compiled.
@@ -226,7 +245,7 @@ and other assets (5), export (6).
 
 1. The rest of milestone 4: what plugins can add to the window, and what is listed above.
 2. The rest of 4A: painting tiles and cutting sheets in that window.
-3. The rest of milestone 5, gameplay: Lua, sound, prefabs, the interface inside a game, and of physics colliders from meshes and
+3. The rest of milestone 5, gameplay: Lua, prefabs, the interface inside a game, and of physics colliders from meshes and
    joints.
 
 ## Questions for the user

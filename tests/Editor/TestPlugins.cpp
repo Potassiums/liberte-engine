@@ -7,6 +7,7 @@
 #include "Engine/PluginApi/Key.h"
 #include "Engine/Render/SpriteComponents.h"
 #include "TemporaryFolder.h"
+#include "Unit/SoundMaker.h"
 
 #include <algorithm>
 #include <chrono>
@@ -322,6 +323,35 @@ TEST_CASE_FIXTURE(PluginFixture, "A plugin adds one of everything")
 	CHECK_EQ(Text(), text);
 	CHECK(WaitForLog(later, "good day"));
 	CHECK(FindAsset("Mesh", "With 6 sides"));
+}
+
+TEST_CASE_FIXTURE(PluginFixture, "A plugin plays sounds, and asks whether they are over")
+{
+	Use(s_Buoys);
+	REQUIRE(WriteFile(Project / "Splash.wav", Tests::MakeWav(Tests::Tone(300, 24000)))); // Half a second.
+	Run("Asset.Refresh");
+	const std::string buoy = Run("example.buoys/PlaceRow", R"({"Count": 1})").Find("Entities")->AsArray()[0].AsString();
+	Run("Component.Set", With(R"({"Entities": [$1], "Component": "example.buoys/Buoy", "Values": {"Splash": $2}})",
+							 {buoy, FindAsset("Sound", "Splash").ToText()}));
+	Run("Play.Start", R"({"Paused": true})");
+	const auto secondsAfter = [&](int frames)
+	{
+		Run("Play.Step", WriteJson(Json::MakeObject({{"Frames", frames}})));
+		const Json read = Run("Sound.Read");
+		const Json::Array& playing = read.Find("Playing")->AsArray();
+		REQUIRE_EQ(playing.size(), 1); // One at a time.
+		CHECK_EQ(playing[0].Find("Name")->AsString(), "Splash");
+		CHECK_EQ(playing[0].Find("Position")->AsArray()[1].AsReal(),
+			doctest::Approx(
+				Editor->Shown().TryGet<Transform>(Editor->Shown().Find(*EntityId::Parse(buoy)))->Position.y));
+		return playing[0].Find("Seconds")->AsReal();
+	};
+	CHECK_EQ(secondsAfter(15), doctest::Approx(0.25));
+	CHECK_LT(secondsAfter(20), 0.2); // Begun again.
+	Run("Play.Stop");
+	const Json check = Run("Sound.Check", R"({"Seconds": 1.4})");
+	CHECK_EQ(check.Find("Count")->AsInteger(), 3);
+	CHECK(check.Find("Sounds")->AsArray()[0].Find("Entity")->IsNull());
 }
 
 TEST_CASE_FIXTURE(PluginFixture, "What a plugin's command does is one step, whichever way it does it")

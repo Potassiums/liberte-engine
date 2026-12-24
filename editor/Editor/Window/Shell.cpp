@@ -473,6 +473,11 @@ void Shell::AddActions()
 		.Note = "The scene is again as it was before",
 		.Run = [&] { shared.Run("Play.Stop"); },
 		.Can = [&] { return shared.IsPlaying(); }};
+	all[ActionId::PlaySounds] = {.Name = "Play with Sound",
+		.Look = Icon::Sound,
+		.Note = "Off: a game that is played in the editor is silent",
+		.Run = [&] { shared.Settings().MutesGames = !shared.Settings().MutesGames; },
+		.IsOn = [&] { return !shared.Settings().MutesGames; }};
 }
 
 void Shell::AddPanelActions()
@@ -964,6 +969,8 @@ void Shell::DrawMenus()
 	if (BeginMenu("Game"))
 	{
 		items({ActionId::Play, ActionId::Simulate, ActionId::Pause, ActionId::Step, ActionId::Stop});
+		ImGui::Separator();
+		items({ActionId::PlaySounds});
 		EndMenu();
 	}
 	if (BeginMenu("Help"))
@@ -1100,6 +1107,10 @@ float Shell::DrawPlayControls(float left, float middle, float y)
 		mode(PlayMode::Viewport, "Play in Viewport", Icon::Perspective,
 			"In the editor's own picture; the game has the keys and the mouse. Esc gives them back");
 		mode(PlayMode::Simulate, "Simulate", Icon::Eye, actions[ActionId::Simulate].Note);
+		ImGui::Separator();
+		if (ChoiceRow("With Sound", Icon::Sound, actions.IsOn(ActionId::PlaySounds), actions[ActionId::PlaySounds].Note,
+				Pixels(230)))
+			actions.Run(ActionId::PlaySounds);
 		EndPopupMenu();
 	}
 	return end;

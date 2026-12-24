@@ -1,6 +1,7 @@
 #pragma once
 // The open project and scene with their history and the game that is being played, and the one door through which all
 // of it is changed: Run. The windows, the menus and the automation interface all come through here.
+#include "Editor/Audio/SoundDesk.h"
 #include "Editor/Commands/CommandRegistry.h"
 #include "Editor/Commands/History.h"
 #include "Editor/LoadProgress.h"
@@ -70,7 +71,14 @@ public:
 
 	// --- the game that is played. It has a world of its own, so the scene stays exactly as it was ---
 	const Simulation* Game() const { return m_Game.get(); } // Null: nothing is played.
+	Simulation* Game() { return m_Game.get(); }
 	bool IsPaused() const { return m_IsPaused; }
+	// Plays the scene for so many steps in a game of its own, which nobody sees or hears. `begin` is called before the
+	// first step and `after` after each.
+	Result<void> PlayAside(int steps, const std::function<void(Simulation& game)>& begin,
+		const std::function<void(const Simulation& game)>& after);
+	SoundDesk& Sounds() { return m_Sounds; }
+	const SoundDesk& Sounds() const { return m_Sounds; }
 	// The world on the screen: the game's while it is played, else the scene.
 	const World& Shown() const { return m_Game ? m_Game->Content() : *m_World; }
 	// To be called again and again with the time that has passed; the game runs on unless it is paused.
@@ -176,6 +184,7 @@ private:
 	Result<void> CheckNoGroupIsOpen(std::string_view before) const;
 	Result<void> CheckNotPlaying(std::string_view before) const;
 	Result<void> CheckPlaying() const;
+	void FollowSounds() { m_Sounds.Follow(m_Game.get(), m_IsPaused, m_Preferences.MutesGames); }
 
 	ComponentRegistry& m_Components;
 	std::vector<System> m_Systems;
@@ -205,6 +214,7 @@ private:
 	ShaderMaker m_Shaders{m_Assets}; // Before the renderer, which asks it.
 	AnimationPlayer m_Animations{m_Assets};
 
+	SoundDesk m_Sounds{m_Assets};
 	std::unique_ptr<Simulation> m_Game;
 	bool m_IsPaused = false;
 	bool m_WantsToQuit = false;

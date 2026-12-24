@@ -115,6 +115,7 @@ struct Preferences
 	float FlightSpeed = 6;
 	ViewportOverlays Overlays;
 	PlayMode Play = PlayMode::Viewport;
+	bool MutesGames = false;
 	float TileSize = 96;
 	bool HasTiles = true; // In the Content Browser; else a list.
 	float FoldersWidth = 220;

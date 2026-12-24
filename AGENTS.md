@@ -30,14 +30,16 @@ To use the editor yourself: `editor --mcp` (`README.md`). For a quick look, pipe
   the renderer with its `Shaders`: read `docs/RENDERER.md`; sprites and tile maps: read `docs/2D.md`), `Engine/Modelling` (meshes
   and lines that are made in the editor: read `docs/MODELLING.md`),
   `Engine/Physics` (what is solid and what moves: read `docs/PHYSICS.md`; Jolt is used nowhere else),
+  `Engine/Audio` (sounds, where they are, and what comes out: read `docs/AUDIO.md`; miniaudio is used nowhere else),
   `Engine/Game` (projects, and the simulation that plays them), `Engine/PluginApi` (what plugins see of all this) and
   `Engine/Plugin` (what loads them: read `docs/PLUGIN.md`). `Core` without log, `Math` and `Reflect` are `engine_base`, a
   library that plugins link too, so it must keep no state
 - `editor/`: `editor_core`, a library with everything (`Editor/Session.h`, `Editor/Commands`, `Editor/View` (the camera,
   picking and the gizmo's logic), `Editor/Modelling` (the geometry behind modelling), `Editor/Animation` (what is done to clips
-  and graphs while they are edited), `Editor/ShaderGraph` (compiles shaders and keeps them), `Editor/Window` (all that the
-  user sees: read `docs/WINDOW.md`), `Editor/Automation`, `Editor/PluginApi`, `Editor/Plugin`), `editor`, the program, and
-  `Resources`: the pictures and starters that lie beside it
+  and graphs while they are edited), `Editor/ShaderGraph` (compiles shaders and keeps them), `Editor/Audio` (what is heard of
+  the editor, and what a scene would sound like), `Editor/Window` (all that the user sees: read `docs/WINDOW.md`),
+  `Editor/Automation`, `Editor/PluginApi`, `Editor/Plugin`), `editor`, the program, and `Resources`: the pictures and starters
+  that lie beside it
 - `runtime/`: plays an exported project, links `engine`, contains no editor code
 - `tests/`: `Unit` and `Editor` (no graphics card), `Programs` (starts the real editor; Windows only), `Render` (needs a card),
   `Plugins` (built for the tests), `Assets` (what they draw), `References` (accepted pictures), `Output` (not in git)
@@ -70,6 +72,7 @@ To use the editor yourself: `editor --mcp` (`README.md`). For a quick look, pipe
 - No test opens a window or plays a sound: somebody is working on this computer. On Windows start test programs through `ctest` or
   `TestStarter`, never directly, because a missing DLL opens a window before `main` can prevent it. Windows of tests are made
   with `Visible = false`, and `editor` is started with `--headless`, `--mcp` or `--hidden`: without an option it opens its window.
+  `--sound` is for people only. What something sounds like is read off its samples (`docs/AUDIO.md`).
 - `engine` knows nothing of `editor`. Neither includes anything a plugin brings. Nothing here names a particular game.
 - Every edit goes through the command layer, from the GUI, the automation interface and plugins alike.
 - A component is registered once; serialization, inspector, Lua and automation follow from that.

@@ -10,6 +10,7 @@ Simulation::Simulation(
 	: m_Content(std::move(content)),
 	  m_Assets(assets),
 	  m_Physics(*m_Content, assets, settings.CollisionLayers),
+	  m_Audio(*m_Content, assets, settings.Audio, settings.StepsPerSecond),
 	  m_Systems(std::move(systems)),
 	  m_StepSeconds(1.0 / settings.StepsPerSecond)
 {
@@ -19,7 +20,8 @@ Simulation::Simulation(
 void Simulation::Step()
 {
 	m_Input.Step();
-	StepContext context{*m_Content, m_Assets, m_Input, m_Physics, static_cast<float>(m_StepSeconds), ++m_StepCount};
+	StepContext context{
+		*m_Content, m_Assets, m_Input, m_Physics, m_Audio, static_cast<float>(m_StepSeconds), ++m_StepCount};
 	for (const System& system : m_Systems)
 		system.Run(context);
 }

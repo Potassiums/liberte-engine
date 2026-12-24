@@ -1,6 +1,7 @@
 #include "Editor/Window/DetailsPanel.h"
 
 #include "Editor/Window/Widgets.h"
+#include "Engine/Audio/Sound.h"
 
 #include <imgui_internal.h>
 
@@ -166,6 +167,12 @@ void DetailsPanel::DrawAsset(Workspace& workspace, const AssetEntry& entry)
 								 : std::format("{} ({})", entry.Path, entry.Provider),
 		s_Colors.Dim);
 	at.y += FieldHeight() + Pixels(4);
+	if (entry.Kind == Sound::s_AssetKind && entry.Problem.empty())
+	{
+		ImGui::SetCursorScreenPos({window->InnerRect.Min.x, at.y - Pixels(4)});
+		m_SoundPlayer.Draw(workspace, entry.Id);
+		at.y = ImGui::GetCursorScreenPos().y + Pixels(4);
+	}
 	ImGui::SetCursorScreenPos(at);
 
 	const Type* type = assets.EditableTypeOf(entry.Id);

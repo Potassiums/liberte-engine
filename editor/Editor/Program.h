@@ -26,6 +26,7 @@ struct ProgramOptions
 	std::vector<std::string> Plugins; // Folders in which there may be some, besides the usual ones.
 	uint16_t Port = 0;                // 0: any that is free.
 	bool IsHidden = false;            // The window exists, but is never shown (tests).
+	bool PlaysSound = false;          // Aloud, although there is no window that is seen.
 };
 
 Result<ProgramOptions> ReadOptions(const std::vector<std::string>& arguments);

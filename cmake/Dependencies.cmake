@@ -57,12 +57,17 @@ block()
 	FetchContent_MakeAvailable(jolt)
 endblock()
 
+# --- sound ---
+DeclareDependency(miniaudio # 0.11.26
+	https://github.com/mackron/miniaudio/archive/877ea4a7c2601c7b0f2a44e83dfac42e6470fea6.tar.gz
+	b142cefa199ec27cfe77c5da7514d4a82fdc208444dd0abef947efeada14b60d NO_BUILD_SCRIPT)
+
 # --- tests ---
 DeclareDependency(doctest # 2.5.3
 	https://github.com/doctest/doctest/archive/2d0a9359a60c51affe2a9bebb1be1dca47868151.tar.gz
 	e64542c4ea68e9f381ccf6eae924cfdd652567c87c142d76fe92644fb4608149 NO_BUILD_SCRIPT)
 
-FetchContent_MakeAvailable(vulkan_headers nvrhi glfw imgui entt doctest)
+FetchContent_MakeAvailable(vulkan_headers nvrhi glfw imgui entt miniaudio doctest)
 
 # Only the editor links it, so no game contains it.
 add_library(imgui STATIC EXCLUDE_FROM_ALL
@@ -82,6 +87,13 @@ set_target_properties(imgui PROPERTIES FOLDER Dependencies)
 
 add_library(entt_headers INTERFACE)
 target_include_directories(entt_headers SYSTEM INTERFACE ${entt_SOURCE_DIR}/src)
+
+# Decodes files and speaks to the computer's speakers. Its mixer, its effects and the systems' older interfaces stay out.
+add_library(miniaudio STATIC EXCLUDE_FROM_ALL ${miniaudio_SOURCE_DIR}/miniaudio.c)
+target_include_directories(miniaudio SYSTEM PUBLIC ${miniaudio_SOURCE_DIR})
+target_compile_definitions(miniaudio PUBLIC MA_NO_ENCODING MA_NO_GENERATION MA_NO_ENGINE MA_NO_NODE_GRAPH MA_NO_RESOURCE_MANAGER
+	MA_ENABLE_ONLY_SPECIFIC_BACKENDS MA_ENABLE_WASAPI MA_ENABLE_COREAUDIO MA_ENABLE_PULSEAUDIO MA_ENABLE_ALSA MA_ENABLE_NULL)
+set_target_properties(miniaudio PROPERTIES FOLDER Dependencies)
 
 add_library(doctest_headers INTERFACE)
 target_include_directories(doctest_headers SYSTEM INTERFACE ${doctest_SOURCE_DIR})

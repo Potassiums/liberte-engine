@@ -176,7 +176,7 @@ TEST_CASE_FIXTURE(AssetFixture, "How a picture is imported can be set, and what 
 	CHECK(FailureOf("Asset.Move", With(R"({"Asset": $1, "Path": "Other/Showcase.gltf"})", {model}))
 			  .find("cannot go to another folder alone") != std::string::npos);
 	Run("Asset.Move", With(R"({"Asset": $1, "Path": "Showcase/Hall.gltf"})", {model}));
-	CHECK(FailureOf("Asset.List", R"({"Kind": "Sound"})").find("There are") != std::string::npos);
+	CHECK(FailureOf("Asset.List", R"({"Kind": "Smell"})").find("There are") != std::string::npos);
 }
 
 TEST_CASE_FIXTURE(AssetFixture, "Components name only assets that are there, unless one went missing")

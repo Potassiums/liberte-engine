@@ -18,7 +18,7 @@ namespace
 
 constexpr int s_SettingsFormat = 1;
 
-constexpr std::string_view s_EngineKinds[] = {"Mesh", "Material", "Texture", "Model", "Skeleton", "Animation"};
+constexpr std::string_view s_EngineKinds[] = {"Mesh", "Material", "Texture", "Model", "Skeleton", "Animation", "Sound"};
 
 // "system Wind": for the guard's messages.
 std::string PartName(std::string_view what, std::string_view name)
@@ -57,7 +57,8 @@ struct GuardedSystem
 		if (HasFailed)
 			return;
 		WorldPort world(context.Content);
-		PluginStep step{world, context.Assets, context.Input, context.Physics, context.Seconds, context.Step};
+		PluginStep step{
+			world, context.Assets, context.Input, context.Physics, context.Audio, context.Seconds, context.Step};
 		HasFailed = !From.Guard->Run(From.Part,
 			[&]() -> Result<void>
 			{

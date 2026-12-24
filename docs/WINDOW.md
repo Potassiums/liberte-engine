@@ -16,6 +16,7 @@ All of it is in `editor/Editor/Window`, namespace `Engine::Editor::Ui`.
 | `Actions` | Everything with a name, an icon and a key. Menus, buttons and the list of keys are made from it |
 | `ViewportPanel` | The scene: picture, camera, picking, gizmo (`GizmoLook`), pills (`ViewportBars`), navigation gizmo, compass |
 | `OutlinerPanel`, `DetailsPanel`, `LightingPanel` | The tree, the values of what is selected, sun and sky |
+| `SoundPlayer` | The row in Details with which a sound is listened to (`AUDIO.md`) |
 | `Modelling` | The Modelling Mode: its panel and its tools (`MODELLING.md`) |
 | `PropertyRows` | A row for each field of any described type. Details, Lighting and materials are made of them |
 | `SettingRows` | The same look for values that belong to no component: the settings of a tool |

@@ -2,6 +2,7 @@
 
 #include "Engine/Animation/AnimationPlayer.h"
 #include "Engine/Animation/SpriteAnimator.h"
+#include "Engine/Audio/AudioComponents.h"
 #include "Engine/Modelling/ModellingComponents.h"
 #include "Engine/Physics/PhysicsComponents.h"
 #include "Engine/Render/Components.h"
@@ -32,6 +33,8 @@ void AddEngineComponents(ComponentRegistry& components)
 	Add<Body>(components);
 	Add<Character>(components);
 	Add<PhysicsRules>(components);
+	Add<SoundSource>(components);
+	Add<SoundListener>(components);
 }
 
 std::vector<System> MakeEngineSystems()
@@ -50,9 +53,11 @@ std::vector<System> MakeEngineSystems()
 				player = std::make_shared<SpritePlayer>(context.Assets);
 			player->Advance(context.Content, context.Seconds);
 		}};
-	// The last: what the others have set in this step has its effect at once.
+	// After all that moves something: what the others have set in this step has its effect at once.
 	System physics{"Physics", "", [](StepContext& context) { context.Physics.Step(context.Seconds); }};
-	return {clock, animation, sprites, physics}; // Scripts come with milestone 5.
+	// The last: everything is where it is heard from now.
+	System sound{"Sound", "", [](StepContext& context) { context.Audio.Step(); }};
+	return {clock, animation, sprites, physics, sound}; // Scripts come with milestone 5.
 }
 
 } // namespace Engine

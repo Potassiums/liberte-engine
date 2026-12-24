@@ -4,6 +4,7 @@
 #include "Editor/Window/Widgets.h"
 #include "Engine/Assets/BuiltIn.h"
 #include "Engine/Assets/Mesh.h"
+#include "Engine/Audio/Sound.h"
 #include "Engine/World/Transform.h"
 
 #include <algorithm>
@@ -38,6 +39,12 @@ Json Only(const char* component)
 	return Json::MakeObject({{component, Json::MakeObject()}});
 }
 
+Json MusicOf(AssetId sound)
+{
+	return Json::MakeObject(
+		{{"Sound", ToJson(sound)}, {"Loops", true}, {"Group", "Music"}, {"IsInSpace", false}, {"Priority", 100}});
+}
+
 const Creation s_Creations[] = {
 	{"Directional Light", Icon::DirectionalLight, "Lights",
 		"Light from far away that falls the same way everywhere, like the sun's", "sun parallel", 3, true,
@@ -66,6 +73,12 @@ const Creation s_Creations[] = {
 	{"Sprite", Icon::Picture, "2D", "A flat picture", "image", 0, true, [] { return Only("SpriteRenderer"); }},
 	{"Tile Map", Icon::Tiles, "2D", "A plane of cells that are filled with tiles", "grid level", 0, true,
 		[] { return Only("TileMap"); }},
+	{"Sound", Icon::Sound, "Sounds", "Comes from its place, and gets weaker with its distance", "audio noise source", 1,
+		true, [] { return Only("SoundSource"); }},
+	{"Music", Icon::Sound, "Sounds", "The same everywhere, and again and again", "audio track background", 0, false,
+		[] { return Json::MakeObject({{"SoundSource", MusicOf({})}}); }},
+	{"Listener", Icon::Sound, "Sounds", "The game is heard from here, and not from its camera", "audio ears", 1.6f,
+		true, [] { return Only("SoundListener"); }},
 	{"Empty", Icon::Axes, "Other", "Only a place: to hold others, or for a script to find", "group folder parent", 0,
 		true, [] { return Json::MakeObject(); }},
 };
@@ -76,7 +89,7 @@ struct Group
 	Icon Look;
 };
 constexpr Group s_Groups[] = {{"Lights", Icon::PointLight}, {"Cameras", Icon::Camera}, {"Shapes", Icon::Cube},
-	{"2D", Icon::Picture}, {"Other", Icon::Axes}};
+	{"2D", Icon::Picture}, {"Sounds", Icon::Sound}, {"Other", Icon::Axes}};
 
 std::function<ScenePlace(std::optional<ImVec2>)> s_PlaceOf;
 
@@ -280,7 +293,7 @@ bool CanPlaceAsset(const Workspace& workspace, AssetId asset)
 	const AssetEntry* entry = workspace.Edited.Assets().Find(asset);
 	if (!entry || !workspace.IsEditing())
 		return false;
-	for (const std::string_view kind : {"Model", "Mesh", "Texture", "Material"})
+	for (const std::string_view kind : {"Model", "Mesh", "Texture", "Material", "Sound"})
 		if (entry->Kind == kind)
 			return true;
 	return false;
@@ -311,6 +324,16 @@ void PlaceAsset(Workspace& workspace, AssetId asset, const ScenePlace& place, En
 		MakeEntity(workspace, entry.Name,
 			Json::MakeObject({{"SpriteRenderer", Json::MakeObject({{"Texture", asset.ToText()}})}}),
 			Transform{.Position = place.Position});
+	else if (entry.Kind == "Sound")
+	{
+		// What is streamed is long, and mostly music. Anything else is heard from where it was put.
+		const Result<std::shared_ptr<const Sound>> sound = workspace.Edited.Assets().Load<Sound>(asset);
+		const bool isMusic = sound && (*sound)->IsStreamed();
+		MakeEntity(workspace, entry.Name,
+			Json::MakeObject(
+				{{"SoundSource", isMusic ? MusicOf(asset) : Json::MakeObject({{"Sound", asset.ToText()}})}}),
+			isMusic ? std::nullopt : std::optional(Transform{.Position = place.Position}));
+	}
 	else if (entry.Kind == "Material")
 	{
 		if (thing == Entity::None || !world.Has<MeshRenderer>(thing))

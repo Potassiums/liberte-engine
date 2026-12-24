@@ -65,7 +65,8 @@ Then ask, for example: "Make a project in C:/Games/Hall, import this glTF model,
 it."
 
 `"--project", "<folder>"` opens a project at once, `"--plugins", "<folder>"` finds plugins there. `"--attach"` uses an editor
-that is running already, so that you see in its window what the agent does.
+that is running already, so that you see in its window what the agent does. An editor without a window makes no sound, unless
+`"--sound"` allows it.
 
 Without MCP, `editor --headless` prints one line with its address and the token of this run, and answers JSON-RPC 2.0:
 
@@ -95,6 +96,7 @@ answered. `Editor.Quit` ends it.
 - [docs/ATMOSPHERE.md](docs/ATMOSPHERE.md): sun, moon and sky
 - [docs/ANIMATION.md](docs/ANIMATION.md): how characters move
 - [docs/PHYSICS.md](docs/PHYSICS.md): what is solid and what falls
+- [docs/AUDIO.md](docs/AUDIO.md): sounds and music
 - [docs/2D.md](docs/2D.md): flat games
 - [docs/WINDOW.md](docs/WINDOW.md): the editor's window
 - [docs/MODELLING.md](docs/MODELLING.md): making shapes in the editor

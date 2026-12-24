@@ -19,6 +19,7 @@ private:
 
 	ComponentSections m_Sections;
 	ComponentMenu m_Adding;
+	SoundPlayer m_SoundPlayer;
 	PropertyRows::Filter m_Filter;
 	std::vector<EntityId> m_Selected; // The last time.
 
