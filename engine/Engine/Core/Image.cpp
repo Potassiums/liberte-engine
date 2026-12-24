@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdlib>
 #include <cstring>
 
@@ -251,6 +252,109 @@ Result<Image> LoadPng(const std::filesystem::path& path)
 Result<Image> LoadPicture(const std::filesystem::path& path)
 {
 	return Load(path, DecodeImage);
+}
+
+namespace
+{
+
+// What each pixel of a row, or of a column, is mixed from.
+struct Mixture
+{
+	size_t Count = 0; // For each of them.
+	std::vector<uint32_t> From;
+	std::vector<float> Weights;
+};
+
+// `begin`: where the first one begins among the old ones, `step`: how many of those it covers.
+Mixture MixtureOf(uint32_t before, uint32_t after, double begin, double step)
+{
+	// Catmull-Rom's curve, which keeps edges sharp. When a picture gets smaller it is as much wider as each pixel
+	// covers.
+	const auto curve = [](double x)
+	{
+		x = std::abs(x);
+		return x < 1 ? (1.5 * x - 2.5) * x * x + 1 : x < 2 ? ((-0.5 * x + 2.5) * x - 4) * x + 2 : 0;
+	};
+	const double width = std::max(1.0, step);
+	Mixture mixture{.Count = static_cast<size_t>(std::ceil(4 * width)) + 1, .From = {}, .Weights = {}};
+	mixture.From.reserve(after * mixture.Count);
+	mixture.Weights.reserve(after * mixture.Count);
+	for (uint32_t i = 0; i < after; i++)
+	{
+		const double middle = begin + (i + 0.5) * step - 0.5;
+		const auto first = static_cast<int64_t>(std::floor(middle - 2 * width)) + 1;
+		const size_t start = mixture.Weights.size();
+		double sum = 0;
+		for (size_t k = 0; k < mixture.Count; k++)
+		{
+			const int64_t at = first + static_cast<int64_t>(k);
+			const double weight = curve((static_cast<double>(at) - middle) / width);
+			mixture.From.push_back(static_cast<uint32_t>(std::clamp<int64_t>(at, 0, int64_t(before) - 1)));
+			mixture.Weights.push_back(static_cast<float>(weight));
+			sum += weight;
+		}
+		for (size_t k = start; k < mixture.Weights.size(); k++)
+			mixture.Weights[k] /= static_cast<float>(sum);
+	}
+	return mixture;
+}
+
+} // namespace
+
+Image Scaled(const Image& image, uint32_t width, uint32_t height, float left, float top)
+{
+	Image scaled(width, height);
+	if (image.Pixels.empty() || scaled.Pixels.empty() || (image.Width == width && image.Height == height))
+		return image.Width == width && image.Height == height ? image : scaled;
+	const double step = std::min(double(image.Width) / width, double(image.Height) / height);
+	const Mixture across = MixtureOf(image.Width, width, (image.Width - width * step) * left, step),
+				  down = MixtureOf(image.Height, height, (image.Height - height * step) * top, step);
+
+	// Colours are mixed by how much of them is seen: what is clear has none.
+	std::vector<float> rows(size_t(width) * image.Height * 4);
+	std::vector<float> row(size_t(image.Width) * 4);
+	for (uint32_t y = 0; y < image.Height; y++)
+	{
+		const uint8_t* from = image.At(0, y);
+		for (size_t x = 0; x < row.size(); x += 4)
+		{
+			const float alpha = float(from[x + 3]) / 255;
+			row[x] = float(from[x]) * alpha;
+			row[x + 1] = float(from[x + 1]) * alpha;
+			row[x + 2] = float(from[x + 2]) * alpha;
+			row[x + 3] = float(from[x + 3]);
+		}
+		float* to = &rows[size_t(y) * width * 4];
+		for (size_t x = 0, k = 0; x < width; x++, to += 4)
+			for (size_t end = k + across.Count; k < end; k++)
+			{
+				const float* pixel = &row[size_t(across.From[k]) * 4];
+				const float weight = across.Weights[k];
+				for (size_t c = 0; c < 4; c++)
+					to[c] += pixel[c] * weight;
+			}
+	}
+	row.resize(size_t(width) * 4);
+	for (uint32_t y = 0; y < height; y++)
+	{
+		std::fill(row.begin(), row.end(), 0.0f);
+		for (size_t k = y * down.Count; k < (y + 1) * down.Count; k++)
+		{
+			const float* from = &rows[size_t(down.From[k]) * width * 4];
+			const float weight = down.Weights[k];
+			for (size_t x = 0; x < row.size(); x++)
+				row[x] += from[x] * weight;
+		}
+		uint8_t* to = scaled.At(0, y);
+		for (size_t x = 0; x < row.size(); x += 4)
+		{
+			const float alpha = std::clamp(row[x + 3], 0.0f, 255.0f), back = alpha > 0.5f ? 255 / alpha : 0;
+			for (size_t c = 0; c < 3; c++)
+				to[x + c] = static_cast<uint8_t>(std::clamp(row[x + c] * back + 0.5f, 0.0f, 255.0f));
+			to[x + 3] = static_cast<uint8_t>(alpha + 0.5f);
+		}
+	}
+	return scaled;
 }
 
 ImageDifference Compare(const Image& a, const Image& b, int tolerance)

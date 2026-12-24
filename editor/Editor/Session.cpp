@@ -244,7 +244,12 @@ void Session::Poll()
 
 // --- projects ---
 
-Result<void> Session::CreateProject(const std::filesystem::path& folder, const std::string& name, SceneStart start)
+std::filesystem::path Session::ProjectPictures() const
+{
+	return m_PreferencesFile.empty() ? std::filesystem::path() : m_PreferencesFile.parent_path() / "Projects";
+}
+
+Result<void> Session::CreateProject(const std::filesystem::path& folder, const std::string& name, ProjectStart start)
 {
 	if (const Result<void> good = CheckNotPlaying("creating a project"); !good)
 		return good;
@@ -256,23 +261,23 @@ Result<void> Session::CreateProject(const std::filesystem::path& folder, const s
 	if (std::filesystem::exists(file, code))
 		return Error{"there is a project already. Project.Open opens it", PathToUtf8(file)};
 	ProjectSettings settings{.Name = name.empty() ? PathToUtf8(whole.filename()) : name};
-	if (start != SceneStart::Empty)
-	{
-		// The folder may have been there before, with a scene in it.
-		constexpr const char* Path = "Scenes/Main.scene";
-		const std::filesystem::path scene = whole / Path;
-		if (std::filesystem::exists(scene, code))
-			return Error{"is there already, so the project cannot begin with a new one", PathToUtf8(scene)};
-		World world(m_Components);
-		Begin(world, start);
-		if (const Result<void> good = SaveSceneFile(scene, world); !good)
-			return good;
-		settings.StartScene = Path;
-	}
+	Result<std::string> scene = MakeProjectStart(whole, start, m_Components);
+	if (!scene)
+		return scene.GetError();
+	settings.StartScene = scene.Take();
 	if (const Result<void> good = SaveProjectFile(file, settings); !good)
 		return good;
 	const Result<std::vector<Error>> opened = OpenProject(whole);
 	return opened ? Result<void>() : opened.GetError();
+}
+
+void Session::FollowLoading(std::function<void(const LoadProgress& progress)> follower)
+{
+	m_LoadFollower = follower ? std::move(follower) : [](const LoadProgress&) {};
+	const auto count = [this](LoadStep step)
+	{ return [this, step](size_t done, size_t all) { m_LoadFollower({.Step = step, .Done = done, .All = all}); }; };
+	m_Plugins->FollowLoading(count(LoadStep::Plugins));
+	m_Assets.FollowOpening(count(LoadStep::Assets));
 }
 
 Result<std::vector<Error>> Session::OpenProject(const std::filesystem::path& path)
@@ -292,6 +297,8 @@ Result<std::vector<Error>> Session::OpenProject(const std::filesystem::path& pat
 	if (!settings)
 		return settings.GetError();
 
+	if (m_Project && m_BeforeClosing)
+		m_BeforeClosing();
 	m_Project = settings.Take();
 	m_ProjectFolder = folder;
 	m_SavedProject = ToJson(*m_Project);
@@ -301,15 +308,19 @@ Result<std::vector<Error>> Session::OpenProject(const std::filesystem::path& pat
 	m_Assets.Close();
 	m_Plugins->UnloadAll();
 	m_SyncedPlugins.clear();
+	m_LoadFollower({.Step = LoadStep::Plugins});
 	std::vector<Error> all = SyncPlugins();
+	m_LoadFollower({.Step = LoadStep::Assets});
 	const std::vector<Error> files = m_Assets.Open(folder);
 	for (const Error& problem : files)
 		Log::Warning("Assets", "{}", problem.Describe());
 	all.insert(all.end(), files.begin(), files.end());
 	Log::Info("Project", "Opened {} ({})", m_Project->Name, PathToUtf8(folder));
+	m_Preferences.Remember(folder, m_Project->Name);
 	if (m_Project->StartScene.empty())
 		return all;
 
+	m_LoadFollower({.Step = LoadStep::Scene, .Detail = PathToUtf8(PathFromUtf8(m_Project->StartScene).stem())});
 	// A start scene that cannot be opened is no reason to keep somebody out of the project.
 	const Result<std::filesystem::path> scene = FindFile(m_Project->StartScene);
 	Result<std::vector<Error>> problems = scene ? OpenScene(*scene) : Result<std::vector<Error>>(scene.GetError());

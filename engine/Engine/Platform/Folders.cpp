@@ -51,16 +51,12 @@ std::filesystem::path ProgramFolder()
 {
 #if defined(_WIN32)
 	std::wstring path(MAX_PATH, L'\0');
-	for (;;)
-	{
-		const DWORD length = GetModuleFileNameW(nullptr, path.data(), static_cast<DWORD>(path.size()));
-		if (length < path.size())
-		{
-			path.resize(length);
-			return std::filesystem::path(path).parent_path();
-		}
+	DWORD length = 0;
+	// What does not fit is cut off.
+	while ((length = GetModuleFileNameW(nullptr, path.data(), static_cast<DWORD>(path.size()))) == path.size())
 		path.resize(path.size() * 2);
-	}
+	path.resize(length);
+	return std::filesystem::path(path).parent_path();
 #elif defined(__APPLE__)
 	uint32_t length = 0;
 	_NSGetExecutablePath(nullptr, &length);

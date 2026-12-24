@@ -8,6 +8,7 @@
 #include "Engine/Plugin/PluginTasks.h"
 #include "Engine/PluginApi/Plugin.h"
 
+#include <functional>
 #include <map>
 #include <memory>
 #include <optional>
@@ -89,6 +90,8 @@ public:
 	// that, and tells the others what the project has set for them. Returns what went wrong; the others work. Nothing
 	// of the plugins may be running: no game, no command.
 	std::vector<Error> Sync(const std::filesystem::path& project, const std::vector<PluginUse>& uses);
+	// Told by Sync how many of those that are used it is done with, and how many there are.
+	void FollowLoading(std::function<void(size_t done, size_t all)> follower) { m_Follower = std::move(follower); }
 	void UnloadAll();
 	// Takes it out, with what needs it, and lets Sync try it once more even if the program ended while it was loaded.
 	void Forget(const std::string& id);
@@ -140,6 +143,7 @@ private:
 	PluginTargets m_Targets;
 	PluginFolders m_Folders;
 	std::map<std::string, Known> m_Known;
+	std::function<void(size_t done, size_t all)> m_Follower;
 	std::vector<PluginUse> m_Uses;
 	std::vector<std::unique_ptr<LoadedPlugin>> m_Loaded; // In the order in which they were.
 };

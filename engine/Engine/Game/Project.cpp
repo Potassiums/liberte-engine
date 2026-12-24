@@ -1,6 +1,7 @@
 #include "Engine/Game/Project.h"
 
 #include "Engine/Core/File.h"
+#include "Engine/Core/Product.h"
 #include "Engine/Reflect/Value.h"
 
 #include <algorithm>
@@ -44,7 +45,7 @@ void Describe(StructBuilder<ProjectSettings>& type)
 		});
 }
 
-static Result<ProjectSettings> ReadProject(const Json& json)
+static Result<ProjectFile> ReadProject(const Json& json)
 {
 	const auto member = [&](const char* name) { return json.Find(name) ? *json.Find(name) : Json(); };
 	if (!json.IsObject() || member("kind") != Json("Project"))
@@ -57,34 +58,49 @@ static Result<ProjectSettings> ReadProject(const Json& json)
 			std::format("the project has format {}; this program reads up to {}", format.AsInteger(), s_ProjectFormat));
 	if (!version.IsInteger() || version.AsInteger() < 1 || version.AsInteger() > 1'000'000)
 		return json.ErrorHere("\"version\" has to be a whole number of at least 1");
+	const Json engine = member("engine");
+	if (json.Find("engine") && !engine.IsString())
+		return engine.ErrorHere("\"engine\" has to be a text: the version that wrote the file");
 	for (const Json::Member& known : json.AsObject())
-		if (known.Name != "kind" && known.Name != "format" && known.Name != "version" && known.Name != "settings")
+		if (known.Name != "kind" && known.Name != "format" && known.Name != "engine" && known.Name != "version" &&
+			known.Name != "settings")
 			return known.Value.ErrorHere(std::format("\"{}\" does not belong here", known.Name));
-	ProjectSettings settings;
-	const Result<void> good = FromVersionedJson(
-		TypeOf<ProjectSettings>(), &settings, static_cast<int>(version.AsInteger()), member("settings"), "settings");
+	ProjectFile file;
+	if (engine.IsString())
+		file.EngineVersion = engine.AsString();
+	const Result<void> good = FromVersionedJson(TypeOf<ProjectSettings>(), &file.Settings,
+		static_cast<int>(version.AsInteger()), member("settings"), "settings");
 	if (!good)
 		return good.GetError();
-	return settings;
+	return file;
 }
 
-Result<ProjectSettings> LoadProjectFile(const std::filesystem::path& path)
+Result<ProjectFile> ReadProjectFile(const std::filesystem::path& path)
 {
 	const Result<Json> json = ReadJsonFile(path);
 	if (!json)
 		return json.GetError();
-	Result<ProjectSettings> settings = ReadProject(*json);
-	if (settings)
-		return settings;
-	Error error = settings.GetError();
+	Result<ProjectFile> file = ReadProject(*json);
+	if (file)
+		return file;
+	Error error = file.GetError();
 	error.File = PathToUtf8(path);
 	return error;
 }
 
+Result<ProjectSettings> LoadProjectFile(const std::filesystem::path& path)
+{
+	Result<ProjectFile> file = ReadProjectFile(path);
+	if (!file)
+		return file.GetError();
+	return std::move(file->Settings);
+}
+
 Result<void> SaveProjectFile(const std::filesystem::path& path, const ProjectSettings& settings)
 {
-	return WriteJsonFile(path, Json::MakeObject({{"format", s_ProjectFormat}, {"kind", "Project"},
-								   {"version", TypeOf<ProjectSettings>().Version}, {"settings", ToJson(settings)}}));
+	return WriteJsonFile(
+		path, Json::MakeObject({{"format", s_ProjectFormat}, {"kind", "Project"}, {"engine", ProductVersion},
+				  {"version", TypeOf<ProjectSettings>().Version}, {"settings", ToJson(settings)}}));
 }
 
 } // namespace Engine

@@ -1,0 +1,13 @@
+{
+	"format": 1,
+	"kind": "Asset",
+	"id": "f2e383f9a5c559bc",
+	"size": 2004,
+	"hash": "e38d006ee1a20819",
+	"version": 1,
+	"settings": {
+		"Filter": "Smooth",
+		"WrapU": "Repeat",
+		"WrapV": "Repeat"
+	}
+}

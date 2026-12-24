@@ -8,10 +8,12 @@
 #include "Editor/Window/Modelling/ModellingPanel.h"
 #include "Editor/Window/OutlinerPanel.h"
 #include "Editor/Window/ShaderEditor/ShaderPanel.h"
+#include "Editor/Window/Start/Fulfil.h"
 #include "Editor/Window/ViewportPanel.h"
 #include "Editor/Window/Widgets.h"
 #include "Engine/Core/File.h"
 #include "Engine/Core/Product.h"
+#include "Engine/Platform/Folders.h"
 
 #include <imgui_internal.h>
 
@@ -94,8 +96,13 @@ bool TurnsWithMouse(const ProjectSettings* project)
 } // namespace
 
 Shell::Shell(Session& session)
-	: m_Workspace(session)
+	: m_Workspace(session),
+	  m_Projects({.Settings = session.UserPreferences(),
+		  .Dialogs = m_Workspace.Dialogs,
+		  .ProgramPictures = ProgramFolder() / "Resources/Start",
+		  .ProjectPictures = session.ProjectPictures()})
 {
+	session.BeforeClosing([&session] { KeepPicture(session); });
 	const auto put = [&](PanelId id, std::unique_ptr<Panel> panel)
 	{ m_Panels[static_cast<size_t>(id)] = std::move(panel); };
 	auto viewport = std::make_unique<ViewportPanel>();
@@ -115,12 +122,21 @@ Shell::Shell(Session& session)
 	AddPanelActions();
 }
 
-Shell::~Shell() = default;
+Shell::~Shell()
+{
+	m_Workspace.Edited.BeforeClosing({});
+}
 
 void Shell::DrawPictures(nvrhi::ICommandList* commands)
 {
 	m_Viewport->DrawPicture(m_Workspace, commands);
 	m_Shaders->DrawPictures(commands);
+	if (!m_Pictures)
+	{
+		m_Pictures = std::make_unique<CardShelf>(commands->getDevice());
+		m_Projects.UsePictures(m_Pictures.get());
+	}
+	m_Pictures->Upload(commands);
 }
 
 void Shell::SendToGame(const std::vector<InputEvent>& events, vec2 pixelsPerPoint)
@@ -165,7 +181,7 @@ void Shell::AddActions()
 		},
 		.Can = isEditing};
 	all[ActionId::NewProject] = {
-		.Name = "New Project...", .Look = Icon::Plus, .Run = [&] { AskForNewProject(); }, .Can = isEditing};
+		.Name = "New Project...", .Look = Icon::Plus, .Run = [&] { ShowProjects(true); }, .Can = isEditing};
 	all[ActionId::OpenProject] = {.Name = "Open Project...",
 		.Look = Icon::FolderOpen,
 		.Run =
@@ -176,7 +192,7 @@ void Shell::AddActions()
 		},
 		.Can = [&] { return shared.IsEditing() && shared.Dialogs.AskForFolder; }};
 	all[ActionId::ProjectList] = {
-		.Name = "Projects...", .Look = Icon::Folder, .Run = [&] { m_IsProjectListOpen = true; }, .Can = isEditing};
+		.Name = "Projects...", .Look = Icon::Folder, .Run = [&] { ShowProjects(); }, .Can = isEditing};
 	all[ActionId::Save] = {.Name = "Save",
 		.Look = Icon::Save,
 		.Keys = ImGuiMod_Ctrl | ImGuiKey_S,

@@ -7,6 +7,7 @@
 #include "Engine/Assets/Asset.h"
 #include "Engine/Reflect/Value.h"
 
+#include <functional>
 #include <list>
 #include <map>
 #include <optional>
@@ -35,6 +36,8 @@ public:
 	// Looks through the folder and labels what has no id yet. Returns what is wrong with single files, which are assets
 	// nevertheless.
 	std::vector<Error> Open(const std::filesystem::path& folder);
+	// Told while Open looks at files, of which a large project has many: how many it has seen, and how many there are.
+	void FollowOpening(std::function<void(size_t done, size_t all)> follower) { m_Follower = std::move(follower); }
 	std::vector<Error> Refresh(); // The same again: finds what was added, changed, moved and deleted.
 	void Close();
 	const std::filesystem::path& Folder() const { return m_Folder; }
@@ -121,6 +124,8 @@ private:
 	};
 	Result<void> ListProvided(Provided& provided);
 	std::vector<Provided> m_Providers;
+	std::function<void(size_t done, size_t all)> m_Follower;
+	bool m_IsOpening = false;
 };
 
 } // namespace Engine

@@ -380,8 +380,11 @@ std::vector<Error> PluginLoader::Sync(const std::filesystem::path& project, cons
 
 	std::vector<Error> problems;
 	const size_t before = m_Loaded.size();
+	size_t done = 0;
 	for (const PluginUse& use : uses)
 	{
+		if (m_Follower)
+			m_Follower(done++, uses.size());
 		if (LoadedPlugin* loaded = FindLoaded(use.Id))
 		{
 			const bool isSame =

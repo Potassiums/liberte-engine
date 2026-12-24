@@ -24,10 +24,35 @@ All of it is in `editor/Editor/Window`, namespace `Engine::Editor::Ui`.
 | `ShaderEditor/` | The Shader Editor (`SHADERS.md`). `CanvasLook` draws its paper, wires and minimap, for other canvases too |
 | `Widgets`, `Icons`, `Theme` | Buttons, fields, pills and speech bubbles; icons as outlines; colours and fonts |
 | `Interface`, `InterfaceRenderer` | Dear ImGui with these settings, and its picture through NVRHI |
+| `WindowPainter` | Puts an interface into a window of the desktop, for `EditorWindow` and `ProjectsWindow` |
 | `ItemBook` | Where everything is, by its name, for tests |
 
 What the user has set for themself, among it where the panels and the window are, is in `Preferences`, in the file `Editor.json` of
 the user's folder (`README.md`). It belongs to no project. An agent reads and changes it with `Preferences.Read` and `.Set`.
+
+## The start
+
+Everything that comes before the editor's window is in `Editor/Window/Start`. `RunWindow` in `Editor/Program.cpp` goes through it:
+
+1. **`SplashScreen`** comes up. It has a thread of its own and no graphics card. `SplashPicture` puts its picture together,
+   `SplashMotion` says what is seen when.
+2. The card is opened, and `WarmUp` has it draw a few small pictures that nobody sees, so that the shaders are ready.
+3. Other programs can use the editor from here on.
+4. Without a project, or with one that cannot be opened, **`ProjectsWindow`** shows the `ProjectsMenu`. What is chosen there is a
+   `ProjectWish`, and `Fulfil` does it.
+5. The project is opened. `Session::FollowLoading` says how far that is, and the splash screen, which is back, shows it.
+6. `EditorWindow` comes up behind the splash screen, which goes once there is a picture in it.
+
+With `--hidden` it is the same, and nothing is shown.
+
+`ProjectsMenu` draws itself into any window of Dear ImGui and does nothing itself. In the editor it is a popup of the `Shell`
+(Projects, New Project). Its measures are points of a window of 1280 x 736 and are scaled with it. What it says about a
+project comes from its files without opening it (`ProjectFacts`), and its picture is drawn when the project is closed
+(`KeepPicture`), into `Projects` in the user's folder. The program's own pictures and the starters are in `editor/Resources`,
+which the build copies beside the program.
+
+A new starter: a folder in `editor/Resources/Starters` with a `Scenes/Main.scene`, a value of `ProjectStart`, and a line in
+`s_Starters` of `ProjectsMenu.cpp`.
 
 ## Pages
 
@@ -77,6 +102,8 @@ above it, like menus and hints, is `Unzoomed`.
   one belongs to whoever works on the computer. `UnitTests`, suites `Window` and `ShaderEditor`.
 - `RenderTests`, suite `Interface`, draws it into a texture and compares; suite `EditorWindow` makes the real window, which is
   never shown, and starts the whole program with `--hidden`.
+- The start: `UnitTests`, suite `Start`, for the splash screen and for the menu with a made-up mouse; `RenderTests`, suite
+  `StartScreens`, for how both look and for the menu's real window.
 - The editor without an option opens its window. No test may start it like that.
 
 ## Limits

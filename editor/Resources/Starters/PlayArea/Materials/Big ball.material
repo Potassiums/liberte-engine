@@ -1,0 +1,27 @@
+{
+	"format": 1,
+	"kind": "Material",
+	"version": 1,
+	"material": {
+		"Mode": "Opaque",
+		"CutoutLevel": 0.5,
+		"IsTwoSided": false,
+		"IsUnlit": false,
+		"Color": [1, 0.25, 0.11, 1],
+		"ColorTexture": null,
+		"Metalness": 0,
+		"Roughness": 0.35,
+		"MetalRoughTexture": null,
+		"NormalTexture": null,
+		"NormalStrength": 1,
+		"OcclusionTexture": null,
+		"OcclusionStrength": 1,
+		"OcclusionOnSecondUv": false,
+		"Emission": [0, 0, 0],
+		"EmissionStrength": 1,
+		"EmissionTexture": null,
+		"Tiling": [1, 1],
+		"Offset": [0, 0],
+		"Turn": 0
+	}
+}

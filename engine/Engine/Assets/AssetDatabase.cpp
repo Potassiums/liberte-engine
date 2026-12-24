@@ -205,7 +205,10 @@ std::vector<Error> AssetDatabase::Open(const std::filesystem::path& folder)
 	m_Folder = std::filesystem::weakly_canonical(folder, code);
 	if (code)
 		m_Folder = folder;
-	return Refresh();
+	m_IsOpening = true;
+	std::vector<Error> problems = Refresh();
+	m_IsOpening = false;
+	return problems;
 }
 
 void AssetDatabase::Close()
@@ -385,8 +388,11 @@ std::vector<Error> AssetDatabase::Refresh()
 	partsBefore.swap(m_Parts);
 	m_Missing.clear();
 	ListBuiltIn();
+	size_t seen = 0;
 	for (auto& [relative, file] : files)
 	{
+		if (m_IsOpening && m_Follower)
+			m_Follower(++seen, files.size());
 		if (broken.contains(relative))
 			continue;
 		const auto old = before.find(file.Id);

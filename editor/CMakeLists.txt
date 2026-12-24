@@ -9,6 +9,7 @@ target_link_libraries(editor_core PUBLIC engine editor_plugin_api PRIVATE imgui 
 AddShader(editor_core Editor/Window/Shaders/Interface.hlsl vs VertexMain)
 AddShader(editor_core Editor/Window/Shaders/Interface.hlsl ps PixelMain)
 EmbedFile(editor_core Fonts/Inter-Regular.ttf InterRegular)
+EmbedFile(editor_core Fonts/Inter-Medium.ttf InterMedium)
 EmbedFile(editor_core Fonts/Inter-SemiBold.ttf InterSemiBold)
 # Shaders that are made in the editor are compiled there, with the sources, the options and the compiler of the engine's.
 set(shaders ${PROJECT_SOURCE_DIR}/engine/Engine/Render/Shaders)
@@ -33,3 +34,11 @@ if(DXC_LIBRARY)
 	add_custom_command(TARGET editor POST_BUILD
 		COMMAND ${CMAKE_COMMAND} -E copy_if_different ${DXC_LIBRARY} $<TARGET_FILE_DIR:editor> VERBATIM)
 endif()
+
+# Pictures and starters that lie beside the program, in Resources, because they are too large to be built into it. A target of
+# its own, so that a changed picture is copied also when the program itself is not linked again.
+add_custom_target(editor_resources
+	COMMAND ${CMAKE_COMMAND} -E copy_directory_if_different ${CMAKE_CURRENT_SOURCE_DIR}/Resources
+		$<TARGET_FILE_DIR:editor>/Resources
+	COMMENT "Copying the editor's resources" VERBATIM)
+add_dependencies(editor editor_resources)

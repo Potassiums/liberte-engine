@@ -99,6 +99,27 @@ TEST_CASE("An asset keeps its id when its file is renamed or moved, with its lab
 	CHECK_EQ(another.FindFile("Pictures/Stone wall.png")->Id, wall);
 }
 
+TEST_CASE("While a folder is opened it is told how far that is, and later no more")
+{
+	ProjectFolder project;
+	for (const char* name : {"A.png", "B.png", "C.png"})
+		project.Picture(name, 10);
+	std::vector<std::pair<size_t, size_t>> told;
+	project.Assets.FollowOpening([&](size_t done, size_t all) { told.emplace_back(done, all); });
+	CHECK(project.Assets.Open(project.Folder.Path()).empty());
+	REQUIRE_FALSE(told.empty());
+	CHECK_GE(told.size(), 3);
+	for (size_t i = 0; i < told.size(); i++)
+	{
+		CHECK_EQ(told[i].first, i + 1);
+		CHECK_EQ(told[i].second, told.size());
+	}
+	told.clear();
+	project.Picture("D.png", 10);
+	CHECK(project.Assets.Refresh().empty());
+	CHECK(told.empty());
+}
+
 TEST_CASE("A copied file gets an id of its own, and the first one keeps its")
 {
 	ProjectFolder project;

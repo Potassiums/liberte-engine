@@ -1,7 +1,7 @@
 // What the window asks about scenes and projects, and its two windows of help.
 #include "Editor/Desktop.h"
-#include "Editor/Window/ItemBook.h"
 #include "Editor/Window/Shell.h"
+#include "Editor/Window/Start/Fulfil.h"
 #include "Editor/Window/ViewportPanel.h"
 #include "Editor/Window/Widgets.h"
 #include "Engine/Core/File.h"
@@ -9,6 +9,8 @@
 
 #include <imgui_stdlib.h>
 
+#include <algorithm>
+#include <cmath>
 #include <format>
 
 namespace Engine::Editor::Ui
@@ -67,6 +69,11 @@ void Shell::Save(std::function<void()> then)
 		return;
 	if (shared.Edited.IsProjectModified() && !shared.Run("Project.Save"))
 		return;
+	// Later ones are made when it is closed. This one is for a project that never gets that far.
+	const std::filesystem::path picture =
+		PictureOfProject(shared.Edited.ProjectPictures(), PathToUtf8(shared.Edited.ProjectFolder()));
+	if (std::error_code code; !picture.empty() && !std::filesystem::exists(picture, code))
+		KeepPicture(shared.Edited);
 	const Modeller& tools = shared.ModelTools();
 	shared.Say(tools.IsReady() ? std::format("Saved, but without the {}: it is not accepted yet", tools.Text().Name)
 							   : "Saved");
@@ -167,32 +174,37 @@ void Shell::OpenScene(const std::string& path)
 		});
 }
 
-void Shell::OpenProject(const std::filesystem::path& folder)
+void Shell::BeginWith(size_t problems)
+{
+	m_WantsToFrame = true;
+	if (problems > 0)
+		m_Workspace.Say(ProblemsText(problems), LogLevel::Warning);
+}
+
+void Shell::Follow(const ProjectWish& wish)
 {
 	WhenSaved(
-		[this, folder]
+		[this, wish]
 		{
-			Workspace& shared = m_Workspace;
-			const std::optional<Json> opened = shared.Run(
-				"Project.Open", Json::MakeObject({{"Folder", PathToUtf8(folder)}, {"DiscardChanges", true}}));
-			if (!opened)
+			const Result<size_t> done = Fulfil(m_Workspace.Edited, wish);
+			if (done)
+			{
+				BeginWith(*done);
 				return;
-			m_WantsToCloseList = true;
-			m_WantsToFrame = true;
-			if (const size_t count = opened->Find("Problems")->AsArray().size())
-				shared.Say(std::format("{} could not be read. The Output Log says more",
-							   count == 1 ? "Something" : std::format("{} things", count)),
-					LogLevel::Warning);
-			// Where one was the last time, rather than where the game begins.
-			const std::string last = shared.Known()->LastScene;
-			std::error_code code;
-			const Result<std::filesystem::path> scene = last.empty() ? Error{""} : shared.Edited.FindFile(last);
-			if (scene && *scene != shared.Edited.ScenePath() && std::filesystem::exists(*scene, code))
-				shared.Run("Scene.Open", Json::MakeObject({{"Path", last}, {"DiscardChanges", true}}));
+			}
+			// Said where it was asked, with everything as it was.
+			m_AsksForProject = true;
+			m_Projects.Say(done.GetError().Describe());
 		});
 }
 
 // Whoever opened it, the window or an agent.
+void Shell::OpenProject(const std::filesystem::path& folder)
+{
+	m_Projects.Reset();
+	Follow({.What = ProjectWish::Kind::Open, .Folder = folder});
+}
+
 void Shell::FollowProject()
 {
 	KnownProject* known = m_Workspace.Known();
@@ -207,156 +219,49 @@ void Shell::FollowProject()
 		m_Viewport->Frame(m_Workspace, {});
 }
 
-void Shell::AskForNewProject()
+void Shell::ShowProjects(bool isForNew)
 {
-	m_ProjectName = "My Game";
-	if (m_ProjectFolder.empty())
-	{
-		// Beside the last one, if there is one.
-		const std::vector<KnownProject>& known = m_Workspace.Settings().Projects;
-		m_ProjectFolder = PathToUtf8(known.empty() ? DocumentsFolder() / (std::string(ProductFileName) + " projects")
-												   : PathFromUtf8(known.front().Folder).parent_path());
-	}
+	m_Projects.Reset(isForNew);
 	m_AsksForProject = true;
-	m_Problem.clear();
 }
 
-void Shell::DrawNewProject()
+void Shell::DrawProjectsMenu()
 {
-	if (std::exchange(m_AsksForProject, false))
-		ImGui::OpenPopup("new project");
-	if (!BeginQuestion("new project", "New project", 520))
-		return;
-	Workspace& shared = m_Workspace;
-	if (ImGui::IsWindowAppearing())
-		ImGui::SetKeyboardFocusHere();
-	Field("Name", m_ProjectName);
-	const bool canAsk = static_cast<bool>(shared.Dialogs.AskForFolder);
-	Field("In the folder", m_ProjectFolder, "", canAsk ? Pixels(90) : 0);
-	if (canAsk)
+	if (m_AsksForProject && !IsSettling())
 	{
-		ImGui::SameLine(0, Pixels(8));
-		if (Button("Browse...", Icon::None, {.IsFlat = false, .Width = Pixels(82)}))
-			if (const auto folder = shared.Dialogs.AskForFolder("Where the project is to be made"))
-				m_ProjectFolder = PathToUtf8(*folder);
+		m_AsksForProject = false;
+		ImGui::OpenPopup("projects menu");
 	}
-	ImGui::Dummy({1, Pixels(2)});
-	ImGui::TextDisabled("It begins with");
-	const float half = (ImGui::GetContentRegionAvail().x - Pixels(8)) / 2;
-	const auto start = [&](SceneStart which, const char* name, Icon icon, const char* hint)
-	{
-		if (Button(name, icon, {.IsOn = m_ProjectStart == which, .IsFlat = false, .Width = half}, hint))
-			m_ProjectStart = which;
-	};
-	start(SceneStart::Empty, "An Empty 3D Scene", Icon::Cube, "Nothing in it yet");
-	ImGui::SameLine(0, Pixels(8));
-	start(SceneStart::Flat, "An Empty 2D Scene", Icon::Picture, "With a camera that looks straight at it");
-	const std::filesystem::path folder = PathFromUtf8(m_ProjectFolder) / PathFromUtf8(m_ProjectName);
-	ImGui::Dummy({1, Pixels(2)});
-	ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x);
-	ImGui::TextDisabled("%s", std::format("It is made in {}", PathToUtf8(folder)).c_str());
-	ImGui::PopTextWrapPos();
-	ProblemLine(m_Problem);
-	constexpr const char* answers[] = {"Create", "Cancel"};
-	const bool isPossible = !m_ProjectName.empty() && !m_ProjectFolder.empty() &&
-							m_ProjectName.find_first_of("/\\:*?\"<>|") == std::string::npos;
-	const int answer = Answers(answers, isPossible);
-	if (answer >= 0)
+	const ImGuiViewport* screen = ImGui::GetMainViewport();
+	// As large as on the desktop, unless the window is too small for that.
+	const float scale = std::min({Pixels(1000) / 1000, (screen->Size.x - Pixels(24)) / s_ProjectsMenuSize.x,
+		(screen->Size.y - Pixels(24)) / s_ProjectsMenuSize.y});
+	const ImVec2 size(std::floor(s_ProjectsMenuSize.x * scale), std::floor(s_ProjectsMenuSize.y * scale));
+	ImGui::SetNextWindowPos({std::floor(screen->Pos.x + (screen->Size.x - size.x) / 2),
+		std::floor(screen->Pos.y + (screen->Size.y - size.y) / 2)});
+	ImGui::SetNextWindowSize(size);
+	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
+	ImGui::PushStyleVar(ImGuiStyleVar_WindowMinSize, ImVec2(1, 1));
+	ImGui::PushStyleVar(ImGuiStyleVar_PopupRounding, 0);
+	ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0);
+	const bool isOpen = ImGui::BeginPopupModal("projects menu", nullptr,
+		ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
+	ImGui::PopStyleVar(4);
+	if (!isOpen)
+		return;
+	const ProjectWish wish = m_Projects.Draw();
+	if (m_Projects.IsWaiting())
+		m_Workspace.StayAwake();
+	if (wish.What != ProjectWish::Kind::None)
 		ImGui::CloseCurrentPopup();
-	EndQuestion();
-	if (answer != 0)
-		return;
-	const char* const begins = m_ProjectStart == SceneStart::Flat ? "Flat" : "Empty";
-	WhenSaved(
-		[this, folder, begins]
-		{
-			const Result<Json> made = m_Workspace.Edited.Run(
-				"Project.Create", Json::MakeObject({{"Folder", PathToUtf8(folder)}, {"Name", m_ProjectName},
-									  {"Scene", begins}, {"DiscardChanges", true}}));
-			if (made)
-			{
-				m_WantsToCloseList = true;
-				m_WantsToFrame = true;
-				m_Workspace.Say(std::format("Made {}", m_ProjectName));
-				return;
-			}
-			m_Problem = made.GetError().Describe();
-			m_AsksForProject = true;
-		});
-}
-
-void Shell::DrawProjectList()
-{
-	if (m_IsProjectListOpen && !IsSettling())
-	{
-		m_IsProjectListOpen = false;
-		m_WantsToCloseList = false;
-		ImGui::OpenPopup("projects");
-	}
-	if (!BeginQuestion("projects", "Projects", 620))
-		return;
-	Workspace& shared = m_Workspace;
-	std::vector<KnownProject>& projects = shared.Settings().Projects;
-	if (projects.empty())
-		ImGui::TextDisabled("None was opened here yet. Make one, or open one that you have.");
-	const float height = Pixels(46);
-	std::string toOpen, toForget;
-	ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0, Pixels(2)));
-	ImGui::BeginChild("known projects", {0, std::min(float(projects.size()), 8.0f) * (height + Pixels(2)) + 1});
-	for (const KnownProject& project : projects)
-	{
-		const ImVec2 at = ImGui::GetCursorScreenPos(), end(at.x + ImGui::GetContentRegionAvail().x, at.y + height);
-		ImDrawList* list = ImGui::GetWindowDrawList();
-		ImGui::PushID(project.Folder.c_str());
-		ImGui::SetNextItemAllowOverlap();
-		if (ImGui::InvisibleButton("project", {end.x - at.x, height}))
-			toOpen = project.Folder;
-		NameItem(ImGui::GetItemID(), project.Name.c_str());
-		const bool isHovered = ImGui::IsItemHovered();
-		std::error_code code;
-		const bool isThere = std::filesystem::exists(PathFromUtf8(project.Folder), code);
-		list->AddRectFilled(at, end, isHovered ? s_Colors.HeaderHot : s_Colors.Tile, Pixels(4));
-		DrawIcon(list, isThere ? Icon::Folder : Icon::Warning, {at.x + Pixels(12), at.y + (height - Pixels(20)) / 2},
-			Pixels(20), isThere ? s_Colors.Dim : s_Colors.Warning);
-		PushFace(Face::Strong);
-		TextIn(list, {at.x + Pixels(44), at.y + Pixels(4)}, {end.x - Pixels(40), at.y + Pixels(24)}, project.Name,
-			s_Colors.Bright);
-		PopFace();
-		TextIn(list, {at.x + Pixels(44), at.y + Pixels(23)}, {end.x - Pixels(40), end.y - Pixels(4)},
-			isThere ? project.Folder : "Not there any more: " + project.Folder, s_Colors.Dim);
-		ImGui::SetCursorScreenPos({end.x - Pixels(34), at.y + (height - FieldHeight()) / 2});
-		if (Button("##forget", Icon::Close, {.Width = Pixels(26), .IconSize = 12, .IconColor = s_Colors.Faint},
-				"Take it off this list. Nothing is deleted"))
-			toForget = project.Folder;
-		ImGui::SetCursorScreenPos({at.x, end.y + Pixels(2)});
-		ImGui::PopID();
-	}
-	ImGui::Dummy({0, 0});
-	ImGui::EndChild();
-	ImGui::PopStyleVar();
-	const bool canAsk = static_cast<bool>(shared.Dialogs.AskForFolder);
-	const char* const withBrowsing[] = {"New Project...", "Open Another...", "Close"};
-	const char* const withoutBrowsing[] = {"New Project...", "Close"};
-	const std::span<const char* const> answers = canAsk ? std::span<const char* const>(withBrowsing) : withoutBrowsing;
-	const int answer = Answers(answers);
-	const bool isClosed = answer == static_cast<int>(answers.size()) - 1 || std::exchange(m_WantsToCloseList, false);
-	if (isClosed || answer >= 0 || !toOpen.empty())
-		ImGui::CloseCurrentPopup();
-	EndQuestion();
-	if (!toForget.empty())
-		std::erase_if(projects, [&](const KnownProject& project) { return project.Folder == toForget; });
-	if (!toOpen.empty())
-		OpenProject(PathFromUtf8(toOpen));
-	else if (answer == 0)
-		AskForNewProject();
-	else if (answer == 1 && canAsk)
-		shared.Actions.Run(ActionId::OpenProject);
+	ImGui::EndPopup();
+	if (wish.What == ProjectWish::Kind::Open || wish.What == ProjectWish::Kind::Create)
+		Follow(wish);
 }
 
 void Shell::DrawQuestions()
 {
-	DrawProjectList();
-	DrawNewProject();
+	DrawProjectsMenu();
 	DrawSaveAs();
 	DrawUnsavedQuestion();
 }

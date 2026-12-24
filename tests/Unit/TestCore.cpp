@@ -3,6 +3,7 @@
 #include "Engine/Core/Log.h"
 #include "Engine/Core/Result.h"
 #include "Engine/Core/Text.h"
+#include "Engine/Platform/Folders.h"
 #include "TemporaryFolder.h"
 
 #include <doctest/doctest.h>
@@ -153,6 +154,11 @@ TEST_CASE("Bytes survive as base64")
 		CHECK(DecodeBase64(EncodeBase64(bytes)) == bytes);
 	}
 	CHECK_FALSE(DecodeBase64("Zm9v!").has_value());
+}
+
+TEST_CASE("The program knows the folder it lies in")
+{
+	CHECK(std::filesystem::equivalent(ProgramFolder(), PathFromUtf8(EDITOR_PROGRAM).parent_path()));
 }
 
 TEST_SUITE_END();

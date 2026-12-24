@@ -58,7 +58,10 @@ void Interface::SkipDrawing()
 	MakeCurrent();
 	for (ImTextureData* texture : ImGui::GetPlatformIO().Textures)
 		if (texture->Status == ImTextureStatus_WantDestroy)
+		{
+			texture->SetTexID(ImTextureID_Invalid);
 			texture->SetStatus(ImTextureStatus_Destroyed);
+		}
 		else if (texture->Status != ImTextureStatus_Destroyed)
 		{
 			texture->SetTexID(static_cast<ImTextureID>(texture->UniqueID) + 1);
