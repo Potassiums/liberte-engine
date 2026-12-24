@@ -53,6 +53,11 @@ string(APPEND pluginPlatform $<$<CONFIG:Debug>:-debug> $<$<BOOL:${ENGINE_ASAN}>:
 # Makes the targets <name>Runtime and <name>Editor, whichever have sources, and puts the whole plugin into FOLDER.
 function(AddEnginePlugin name)
 	cmake_parse_arguments(PARSE_ARGV 1 arg "" "FOLDER;MANIFEST" "RUNTIME;EDITOR")
+	# By itself, because the two modules are built at the same time and would copy it over each other.
+	get_filename_component(manifest ${arg_MANIFEST} ABSOLUTE)
+	add_custom_target(${name}Manifest
+		COMMAND ${CMAKE_COMMAND} -E make_directory ${arg_FOLDER}
+		COMMAND ${CMAKE_COMMAND} -E copy_if_different ${manifest} ${arg_FOLDER}/Plugin.json VERBATIM)
 	foreach(part Runtime Editor)
 		string(TOUPPER ${part} upper)
 		string(TOLOWER ${part} lower)
@@ -66,8 +71,6 @@ function(AddEnginePlugin name)
 		target_link_libraries(${target} PRIVATE ${api}_plugin_api)
 		set_target_properties(${target} PROPERTIES OUTPUT_NAME ${name}.${part} PREFIX "" CXX_VISIBILITY_PRESET hidden
 			LIBRARY_OUTPUT_DIRECTORY ${arg_FOLDER}/bin/${pluginPlatform})
-		get_filename_component(manifest ${arg_MANIFEST} ABSOLUTE)
-		add_custom_command(TARGET ${target} POST_BUILD
-			COMMAND ${CMAKE_COMMAND} -E copy_if_different ${manifest} ${arg_FOLDER}/Plugin.json VERBATIM)
+		add_dependencies(${target} ${name}Manifest)
 	endforeach()
 endfunction()
