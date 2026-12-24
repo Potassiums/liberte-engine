@@ -93,6 +93,7 @@ private:
 	bool m_HasNewNodes = false; // Compiled, but not drawn yet.
 	RenderScene m_Scene;
 	MeshRenderer m_Shown;
+	std::shared_ptr<const Mesh> m_Model; // Held for Body::Model: the database reads again what nobody holds.
 	SpriteRenderer m_WallGround;
 	TileMap m_WallSquares;
 

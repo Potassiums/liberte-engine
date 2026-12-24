@@ -1,4 +1,5 @@
 // What the editor's window is made of, drawn into a texture.
+#include "Editor/CountedAssets.h"
 #include "Editor/Window/InterfaceRenderer.h"
 #include "Editor/Window/Widgets.h"
 #include "Editor/WindowFixture.h"
@@ -406,6 +407,30 @@ TEST_CASE("A shader on every body, and seen through")
 	stage.Click("##node side"); // The preview was the only one that did.
 	stage.Rest();
 	CHECK_FALSE(stage.Shared().IsAwake);
+	CHECK(stage.Card->ErrorCount() == 0);
+}
+
+TEST_CASE("A mesh is not read again for every picture of its preview")
+{
+	WindowStage stage;
+	stage.MakeProject();
+	const auto counted = Tests::CountedAssets::AddTo(stage.Editor->Assets());
+	const std::string cube =
+		stage
+			.Run("Entity.Create", R"({"Name": "Counted", "Components": {"MeshRenderer": {"Mesh": ")" +
+									  Tests::CountedAssets::Mesh().ToText() + "\"}}}")
+			.Find("Entity")
+			->AsString();
+	stage.Run("Selection.Set", R"({"Entities": [")" + cube + "\"]}");
+	stage.Shared().Show(Ui::PanelId::ShaderEditor);
+	stage.Rest();
+	stage.Click("Use Nodes");
+	stage.Click("##on model");
+	stage.FinishShaders();
+	const int before = counted->Reads;
+	stage.Drag(stage.PlaceOf("shader preview"), stage.PlaceOf("shader preview") + ImVec2(60, 40));
+	stage.Rest();
+	CHECK(counted->Reads == before);
 	CHECK(stage.Card->ErrorCount() == 0);
 }
 

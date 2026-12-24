@@ -1,5 +1,6 @@
 // The pages of the window and the Shader Editor, as somebody uses them with a mouse and a keyboard. Nothing is drawn:
 // that is in tests/Render.
+#include "Editor/CountedAssets.h"
 #include "Editor/ShaderGraph/NodeShape.h"
 #include "Editor/WindowFixture.h"
 #include "Engine/Assets/BuiltIn.h"
@@ -611,6 +612,22 @@ TEST_CASE_FIXTURE(NodesFixture, "A double click on a shader in the Content Brows
 	Rest();
 	CHECK(IsShown(Ui::PanelId::ShaderEditor));
 	CHECK(Has("node Noise Texture"));
+}
+
+TEST_CASE_FIXTURE(NodesFixture, "What is shown is not read again for every picture")
+{
+	const auto counted = Tests::CountedAssets::AddTo(Editor->Assets());
+	const std::string cube = Run("Entity.Create", R"({"Name": "Counted", "Components": {"MeshRenderer": {"Mesh": ")" +
+													  Tests::CountedAssets::Mesh().ToText() + "\"}}}")
+								 .Find("Entity")
+								 ->AsString();
+	Select(cube);
+	CHECK(Has("Use Nodes"));
+	const int before = counted->Reads;
+	CHECK(before > 0);
+	for (int i = 0; i < 20; i++)
+		Step();
+	CHECK(counted->Reads == before);
 }
 
 TEST_SUITE_END();

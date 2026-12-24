@@ -94,7 +94,7 @@ const AssetId s_DefaultMaterial = PartId(s_BuiltInFile, Material::s_AssetKind, "
 
 // --- what is shown ---
 
-ShaderDesk::Subject ShaderDesk::Clicked() const
+ShaderDesk::Subject ShaderDesk::Clicked()
 {
 	AssetDatabase& assets = m_Workspace.Edited.Assets();
 	if (m_Workspace.IsAssetInDetails && !m_Workspace.SelectedAssets.empty())
@@ -113,13 +113,14 @@ ShaderDesk::Subject ShaderDesk::Clicked() const
 	const Entity entity = world.Find(selected.back()); // A game that is played may have deleted it.
 	const MeshRenderer* renderer = entity != Entity::None ? world.TryGet<MeshRenderer>(entity) : nullptr;
 	const auto mesh = renderer ? assets.Load<Mesh>(renderer->Mesh) : Result<std::shared_ptr<const Mesh>>(nullptr);
-	if (!renderer || !mesh || !*mesh)
+	m_ClickedMesh = mesh ? *mesh : nullptr;
+	if (!m_ClickedMesh)
 		return {};
 	Subject subject{.Object = selected.back()};
-	for (size_t i = 0; i < (*mesh)->Parts.size(); i++)
+	for (size_t i = 0; i < m_ClickedMesh->Parts.size(); i++)
 	{
 		const AssetId own = i < renderer->Materials.size() ? renderer->Materials[i] : AssetId();
-		const AssetId material = own ? own : (*mesh)->Parts[i].Material;
+		const AssetId material = own ? own : m_ClickedMesh->Parts[i].Material;
 		subject.Materials.push_back(material ? material : s_DefaultMaterial);
 	}
 	return subject;
@@ -181,7 +182,8 @@ void ShaderDesk::Load()
 	if (m_Material)
 	{
 		const auto material = assets.Load<Engine::Material>(m_Material);
-		m_Shader = material ? (*material)->Shader : AssetId();
+		m_ShownMaterial = material ? *material : nullptr;
+		m_Shader = m_ShownMaterial ? m_ShownMaterial->Shader : AssetId();
 	}
 	const auto graph =
 		m_Shader ? assets.Load<ShaderGraph>(m_Shader) : Result<std::shared_ptr<const ShaderGraph>>(nullptr);

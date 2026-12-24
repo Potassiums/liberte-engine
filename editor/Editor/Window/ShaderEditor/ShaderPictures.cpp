@@ -224,17 +224,23 @@ void ShaderPictures::DrawPreview(Workspace& workspace, nvrhi::ICommandList* comm
 	case Body::Model:
 		m_Shown.Mesh = m_Wish.Mesh;
 		m_Shown.Materials = m_Wish.Materials;
-		if (const Result<std::shared_ptr<const Mesh>> mesh = session.Assets().Load<Mesh>(m_Wish.Mesh);
-			mesh && !(*mesh)->Box.IsEmpty())
 		{
-			middle = (*mesh)->Box.Center();
-			size = std::max(glm::length((*mesh)->Box.HalfSize()), 0.001f);
-			room = 1.02f;
+			const Result<std::shared_ptr<const Mesh>> mesh = session.Assets().Load<Mesh>(m_Wish.Mesh);
+			m_Model = mesh ? *mesh : nullptr;
+			if (m_Model && !m_Model->Box.IsEmpty())
+			{
+				middle = m_Model->Box.Center();
+				size = std::max(glm::length(m_Model->Box.HalfSize()), 0.001f);
+				room = 1.02f;
+			}
+			break;
 		}
-		break;
 	}
 	if (look.On != Body::Model)
+	{
 		m_Shown.Materials = {m_Wish.Material ? m_Wish.Material : m_Wish.Shader};
+		m_Model = nullptr;
+	}
 
 	// The eye goes round the body, and the lights and the room with it: so it looks as if the body was turned, but what
 	// depends on where something is in the world stays where it is on the body.

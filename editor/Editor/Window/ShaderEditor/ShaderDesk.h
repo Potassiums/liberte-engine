@@ -96,7 +96,7 @@ private:
 		AssetId Shader;
 		EntityId Object;
 	};
-	Subject Clicked() const;
+	Subject Clicked();
 	void Load();
 	void Take(std::shared_ptr<const ShaderGraph> graph);
 	const ShaderNode* LeadOf(bool ShaderNode::* flag) const;
@@ -110,6 +110,9 @@ private:
 	AssetId m_LastAsset; // What was clicked when it was looked the last time.
 	EntityId m_LastObject;
 	std::shared_ptr<const ShaderGraph> m_Loaded; // The asset as Graph began, or as it was committed.
+	// Only held, because all of it is asked for in every picture, and the database reads again what nobody holds.
+	std::shared_ptr<const Mesh> m_ClickedMesh;
+	std::shared_ptr<const Engine::Material> m_ShownMaterial;
 	std::unordered_map<AssetId, View> m_Views;
 	uint64_t m_Revision = 1;
 	bool m_IsDragging = false; // Something was committed that is not done.
