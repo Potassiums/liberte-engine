@@ -14,12 +14,16 @@ namespace
 struct StartArguments
 {
 	bool Paused = false;
+	uint64_t Seed = 1;
 };
 void Describe(StructBuilder<StartArguments>& type)
 {
 	type.Name("StartArguments");
 	type.Field("Paused", &StartArguments::Paused,
 		{.Note = "True: nothing happens until Play.Step or Play.Resume, so that every run is the same"});
+	type.Field("Seed", &StartArguments::Seed,
+		{.Note = "Of all that is random in scripts: with the same one and the same keys the same game comes out. 0: "
+				 "another one each time"});
 }
 
 struct StepArguments
@@ -100,6 +104,10 @@ Result<Json> ReadGame(const Session& session)
 	out.Set("Seconds", game->Seconds());
 	out.Set("Pointer", ToJson(game->Input().Pointer()));
 	out.Set("Actions", std::move(actions));
+	out.Set("Scene", TextOrNull(game->Scripts().Scene()));
+	const ScriptCounts scripts = game->Scripts().Counts();
+	out.Set("Scripts", Json::MakeObject({{"Running", scripts.Running}, {"Stopped", scripts.Stopped}}));
+	out.Set("HasEnded", game->WantsToQuit());
 	return out;
 }
 
@@ -111,7 +119,7 @@ void AddPlayCommands(CommandRegistry& commands, Session& session)
 		{"Play.Start", "Play",
 			"Plays the open scene, as it is now, in a copy: Play.Stop leaves the scene exactly as it was. The scene "
 			"cannot be edited meanwhile."},
-		[&](const StartArguments& arguments) { return EmptyOr(session.StartGame(arguments.Paused)); });
+		[&](const StartArguments& arguments) { return EmptyOr(session.StartGame(arguments.Paused, arguments.Seed)); });
 	commands.AddAction<NoArguments>({"Play.Stop", "Stop", "Ends the game. The scene is as it was before Play.Start."},
 		[&](const NoArguments&) { return EmptyOr(session.StopGame()); });
 	commands.AddAction<NoArguments>({"Play.Pause", "Pause", "Holds the game."},
@@ -121,12 +129,15 @@ void AddPlayCommands(CommandRegistry& commands, Session& session)
 	commands.AddAction<StepArguments>(
 		{"Play.Step", "Step",
 			"Pauses the game and advances it by exactly so many frames, each one step of the simulation (the project's "
-			"StepsPerSecond, 60 unless changed). Returns how many steps it has taken since it began."},
+			"StepsPerSecond, 60 unless changed). Returns how many steps it has taken since it began, how many scripts "
+			"were stopped by a mistake (Script.Problems tells which), and whether the game has ended itself."},
 		[&](const StepArguments& arguments) -> Result<Json>
 		{
 			if (const Result<void> good = session.StepGame(arguments.Frames); !good)
 				return good.GetError();
-			return Json::MakeObject({{"Step", session.Game()->StepCount()}});
+			const Simulation& game = *session.Game();
+			return Json::MakeObject({{"Step", game.StepCount()}, {"StoppedScripts", game.Scripts().Counts().Stopped},
+				{"HasEnded", game.WantsToQuit()}});
 		});
 	commands.AddAction<PressArguments>(
 		{"Play.Press", "Press keys",
@@ -158,7 +169,8 @@ void AddPlayCommands(CommandRegistry& commands, Session& session)
 	commands.AddQuery<NoArguments>(
 		{"Play.Read", "State of the game",
 			"Whether a game is played or paused, how many steps it has taken, and what the project's input actions "
-			"were in the last step. Entity.Read reads its entities."},
+			"were in the last step. Scene is the one it is in: scripts can go to another. Entity.Read reads its "
+			"entities."},
 		[&](const NoArguments&) { return ReadGame(session); });
 }
 

@@ -437,7 +437,7 @@ void Shell::AddActions()
 		}
 		shared.Played = mode;
 		tools.Begin(ToolId::None); // What is ready is there in the game.
-		if (shared.Run("Play.Start"))
+		if (shared.Run("Play.Start", Json::MakeObject({{"Seed", 0}})))
 		{
 			shared.Show(PanelId::Viewport);
 			shared.HasGameInput = mode == PlayMode::Viewport;

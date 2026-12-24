@@ -72,7 +72,9 @@ AssetImporter MakeScriptImporter()
 			return {};
 		},
 		.WriteContent = [](const std::filesystem::path& path, const void* content)
-		{ return WriteTextFile(path, static_cast<const Script*>(content)->Text); }};
+		{ return WriteTextFile(path, static_cast<const Script*>(content)->Text); },
+		.StartContent = [](std::string_view name, void* content)
+		{ static_cast<Script*>(content)->Text = MakeScriptStart(name); }};
 }
 
 std::string MakeScriptStart(std::string_view name)

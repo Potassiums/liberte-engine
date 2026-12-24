@@ -14,6 +14,7 @@
 #include "Editor/View/ViewCamera.h"
 #include "Engine/Game/Simulation.h"
 #include "Engine/Render/SceneRenderer.h"
+#include "Engine/Script/ScriptBook.h"
 
 #include <filesystem>
 #include <functional>
@@ -100,6 +101,7 @@ public:
 	// What the user sees of the world that is shown.
 	void GatherShown(RenderScene& scene);
 	SceneShapes& Shapes() { return m_Shapes; }
+	ScriptBook& Scripts() { return m_Scripts; }
 	ShaderMaker& Shaders() { return m_Shaders; }
 	// For looking at how characters stand. The renderer and the game have others.
 	AnimationPlayer& Animations() { return m_Animations; }
@@ -160,10 +162,11 @@ public:
 	Result<void> EndGroup();
 	Result<void> CancelGroup(); // Takes back what was done in all open groups.
 
-	Result<void> StartGame(bool isPaused);
+	// The same seed gives the same game. 0: one that nobody knows before.
+	Result<void> StartGame(bool isPaused, uint64_t seed = 1);
 	Result<void> StopGame();
 	Result<void> PauseGame(bool isPaused);
-	Result<void> StepGame(int frames); // Pauses it as well.
+	Result<void> StepGame(int frames); // Pauses it as well. Fewer, if the game ends itself.
 	Result<void> SendInput(const std::vector<InputEvent>& events);
 	Result<void> MovePointer(vec2 to);
 	// Of the animation graph that a character in the game plays, as its scripts would.
@@ -184,6 +187,7 @@ private:
 	Result<void> CheckNoGroupIsOpen(std::string_view before) const;
 	Result<void> CheckNotPlaying(std::string_view before) const;
 	Result<void> CheckPlaying() const;
+	ScriptOptions OptionsOfScripts(uint64_t seed);
 	void FollowSounds() { m_Sounds.Follow(m_Game.get(), m_IsPaused, m_Preferences.MutesGames); }
 
 	ComponentRegistry& m_Components;
@@ -211,6 +215,7 @@ private:
 	mutable std::pair<uint64_t, uint64_t> m_UnsavedFor{~0ull, ~0ull}; // The states between which they were changed.
 	ViewCamera m_View;
 	SceneShapes m_Shapes{m_Assets};
+	ScriptBook m_Scripts{m_Assets};
 	ShaderMaker m_Shaders{m_Assets}; // Before the renderer, which asks it.
 	AnimationPlayer m_Animations{m_Assets};
 

@@ -499,10 +499,9 @@ public:
 	void Object(const std::string& name, const std::string& note) { Begin(name, ApiOwner::Kind::Object, note); }
 	void Component(const std::string& name) { Begin(name, ApiOwner::Kind::Component, {}); }
 	void Script(const std::string& name, const std::string& note) { Begin(name, ApiOwner::Kind::Script, note); }
-	void Globals(const std::string& note) // Names of their own.
-	{
-		Begin({}, ApiOwner::Kind::Table, note);
-	}
+	void Open(const std::string& name, const std::string& note) { Begin(name, ApiOwner::Kind::Open, note); }
+	// Names of their own. Can be said again, without a note, for some more.
+	void Globals(const std::string& note = {}) { Begin({}, ApiOwner::Kind::Table, note); }
 
 	// Of an object, a component or a script it is a method, and its first parameter is what it is called on.
 	template <class F>

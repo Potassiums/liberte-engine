@@ -505,6 +505,8 @@ Result<Json> Create(Session& session, const CreateArguments& arguments)
 		else
 			content = AnyValue(type, from->get());
 	}
+	else if (importer->StartContent)
+		importer->StartContent(PathToUtf8(PathFromUtf8(arguments.Path).stem()), content.Data());
 	if (const Result<void> good = SetFields(type, content.Data(), arguments.Values, importer->Kind); !good)
 		return good.GetError();
 	const Result<void> good = CheckAssets(

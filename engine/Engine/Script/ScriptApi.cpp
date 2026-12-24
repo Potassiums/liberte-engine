@@ -53,7 +53,8 @@ const ScriptApi& GetScriptApi()
 		// What a state has of Lua, see ScriptState::OpenLibraries.
 		s_Made.FromLua = {"assert", "error", "getmetatable", "ipairs", "next", "pairs", "pcall", "print", "rawequal",
 			"rawget", "rawlen", "rawset", "require", "select", "setmetatable", "tonumber", "tostring", "type", "xpcall",
-			"_VERSION", "coroutine", "math", "string", "table", "utf8", "Shared"};
+			"_VERSION", "coroutine", "math", "string", "table", "utf8"};
+		std::erase_if(s_Made.Owners, [](const ApiOwner& owner) { return owner.Name.empty() && owner.Note.empty(); });
 		return &s_Made;
 	}();
 	return *s_Api;
@@ -124,7 +125,7 @@ void OpenScriptApi(lua_State* L)
 	}
 	for (const ApiOwner& owner : api.Owners)
 	{
-		if (owner.Is == ApiOwner::Kind::Table)
+		if (owner.Is == ApiOwner::Kind::Table || owner.Is == ApiOwner::Kind::Open)
 			continue;
 		PushMembers(L, owner.Name);
 		if (owner.Is == ApiOwner::Kind::Script)

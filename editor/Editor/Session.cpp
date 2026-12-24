@@ -15,6 +15,7 @@
 #include "Editor/Commands/PluginCommands.h"
 #include "Editor/Commands/ProjectCommands.h"
 #include "Editor/Commands/RenderCommands.h"
+#include "Editor/Commands/ScriptCommands.h"
 #include "Editor/Commands/SessionCommands.h"
 #include "Editor/Commands/ShaderCommands.h"
 #include "Editor/Commands/SoundCommands.h"
@@ -33,6 +34,7 @@
 #include <algorithm>
 #include <cmath>
 #include <format>
+#include <random>
 #include <unordered_set>
 
 namespace Engine::Editor
@@ -63,6 +65,7 @@ Session::Session(ComponentRegistry& components, std::vector<System> systems, Plu
 	AddMeshCommands(m_Commands, *this);
 	AddPhysicsCommands(m_Commands, *this);
 	AddPlayCommands(m_Commands, *this);
+	AddScriptCommands(m_Commands, *this);
 	AddSoundCommands(m_Commands, *this);
 	AddRenderCommands(m_Commands, *this);
 	AddPluginCommands(m_Commands, *this);
@@ -146,8 +149,9 @@ Result<Json> Session::RunForPlugin(std::string_view command, const Json& argumen
 
 Result<Json> Session::RunEdit(const Command& command, const AnyValue& arguments, const RunOptions& options)
 {
-	if (const Result<void> good = CheckNotPlaying(command.Id); !good)
-		return good.GetError();
+	if (!command.WorksWhilePlaying)
+		if (const Result<void> good = CheckNotPlaying(command.Id); !good)
+			return good.GetError();
 	if (m_IsEditing)
 		return Error{std::format("{} was asked for in the middle of another edit. One that is running makes all its "
 								 "changes through what it was given",
@@ -246,6 +250,8 @@ void Session::Poll()
 	m_Plugins->Poll();
 	m_Shaders.Poll();
 	FollowSounds();
+	// Scripts are written in other programs, and a game that runs shall take them over by itself.
+	m_Assets.FollowChanges(Script::s_AssetKind, 8);
 	if (m_RunDepth == 0)
 		static_cast<void>(SyncPlugins()); // What went wrong is in the log.
 }
@@ -672,17 +678,41 @@ void Session::GatherShown(RenderScene& scene)
 
 // --- playing ---
 
-Result<void> Session::StartGame(bool isPaused)
+ScriptOptions Session::OptionsOfScripts(uint64_t seed)
+{
+	const std::string scene = m_ScenePath.empty() ? "" : NameFile(m_ScenePath);
+	return {.Seed = seed ? seed : uint64_t(std::random_device()()) + 1,
+		.Scene = scene,
+		.OpenScene = [this, scene](const std::string& path) -> Result<std::unique_ptr<World>>
+		{
+			// What is played is the scene as it is in the editor, not as it was saved last.
+			if (path == scene)
+				return m_World->Copy();
+			const Result<std::filesystem::path> file = FindFile(path);
+			if (!file)
+				return file.GetError();
+			Result<LoadedScene> loaded = LoadSceneFile(*file, m_Components);
+			if (!loaded)
+				return loaded.GetError();
+			for (const Error& problem : loaded->Problems)
+				Log::Warning("Scene", "{}", problem.Describe());
+			return std::move(loaded->Content);
+		}};
+}
+
+Result<void> Session::StartGame(bool isPaused, uint64_t seed)
 {
 	if (m_Game)
 		return Error{"the game is already being played. Play.Stop ends it"};
 	if (const Result<void> good = CheckNoGroupIsOpen("playing"); !good)
 		return good;
 	const ProjectSettings settings = m_Project.value_or(ProjectSettings());
-	m_Game = std::make_unique<Simulation>(m_World->Copy(), m_Assets, settings, m_Systems);
+	const ScriptOptions options = OptionsOfScripts(seed);
+	m_Game = std::make_unique<Simulation>(m_World->Copy(), m_Assets, settings, m_Systems, options);
 	m_IsPaused = isPaused;
 	FollowSounds();
-	Log::Info("Play", "Started{}", isPaused ? ", paused" : "");
+	// Who finds something odd can then see it again.
+	Log::Info("Play", "Started{}, with the seed {}", isPaused ? ", paused" : "", options.Seed);
 	return {};
 }
 
@@ -709,8 +739,10 @@ Result<void> Session::StepGame(int frames)
 {
 	if (const Result<void> good = PauseGame(true); !good)
 		return good;
+	if (m_Game->WantsToQuit())
+		return Error{"the game has ended itself: one of its scripts called Game.Quit. Play.Stop closes it"};
 	m_IsStepping = true;
-	for (int i = 0; i < frames; i++)
+	for (int i = 0; i < frames && !m_Game->WantsToQuit(); i++)
 		m_Game->Step();
 	m_IsStepping = false;
 	return {};
@@ -721,10 +753,10 @@ Result<void> Session::PlayAside(int steps, const std::function<void(Simulation& 
 {
 	if (m_IsStepping)
 		return Error{"a step of a game is being taken just now"};
-	Simulation game(m_World->Copy(), m_Assets, m_Project.value_or(ProjectSettings()), m_Systems);
+	Simulation game(m_World->Copy(), m_Assets, m_Project.value_or(ProjectSettings()), m_Systems, OptionsOfScripts(1));
 	begin(game);
 	m_IsStepping = true;
-	for (int step = 0; step < steps; ++step)
+	for (int step = 0; step < steps && !game.WantsToQuit(); ++step)
 	{
 		game.Step();
 		after(game);
@@ -783,6 +815,10 @@ void Session::Advance(double seconds)
 	m_IsStepping = true;
 	m_Game->Advance(seconds);
 	m_IsStepping = false;
+	if (!m_Game->WantsToQuit())
+		return;
+	Log::Info("Play", "The game has ended itself");
+	static_cast<void>(StopGame());
 }
 
 Result<GraphicsDevice*> Session::Card()

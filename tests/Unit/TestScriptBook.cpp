@@ -71,16 +71,16 @@ TEST_CASE("Values are set and checked by what the script says")
 	ScriptUse use{.Script = stage.Write("Player", s_Everything)};
 	ScriptBook book(stage.Assets);
 	const EntityId somebody = stage.Scene.IdOf(stage.Put("Somebody", {}));
-	const AssetId cube = PartId({}, "Mesh", "Cube"); // Only another id than none.
 	CHECK(book.SetValue(use, "Speed", 7));
 	CHECK(book.SetValue(use, "Target", somebody.ToText()));
-	CHECK(book.SetValue(use, "Shot", cube.ToText()));
+	CHECK(book.SetValue(use, "Shape", "Sphere"));
 	CHECK(book.SetValue(use, "Level", "Hard"));
 	CHECK(book.SetValue(use, "Colour", Json::MakeArray({0, 1, 0})));
 	CHECK_EQ(use.Values.size(), 5);
 	CHECK_EQ(use.Find("Target")->Entity, somebody);
 	CHECK(use.Find("Target")->Value.IsNull());
-	CHECK_EQ(use.Find("Shot")->Asset, cube);
+	CHECK_EQ(stage.Assets.Find(use.Find("Shape")->Asset)->Name, "Sphere");
+	CHECK(book.SetValue(use, "Shape", use.Find("Shape")->Asset.ToText()));
 	CHECK_EQ(use.Find("Speed")->Value, Json(7));
 
 	const auto refuse = [&](const char* name, const Json& value)
@@ -93,6 +93,8 @@ TEST_CASE("Values are set and checked by what the script says")
 	CHECK_CONTAINS(refuse("Speed", "fast"), "Speed");
 	CHECK_CONTAINS(refuse("Lives", 1.5), "whole number");
 	CHECK_CONTAINS(refuse("Level", "Hart"), "Did you mean 'Hard'?");
+	CHECK_CONTAINS(refuse("Shape", "Spere"), "Did you mean 'Sphere'?");
+	CHECK_CONTAINS(refuse("Shape", "Scripts/Player.lua"), "is of the kind Script");
 	CHECK_CONTAINS(refuse("Sped", 5), "Did you mean 'Speed'?");
 	CHECK_EQ(use.Find("Speed")->Value, Json(7));
 	CHECK(book.SetValue(use, "Speed", Json()));

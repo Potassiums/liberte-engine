@@ -192,9 +192,10 @@ void AddSoundApi(ApiBuilder& api)
 		[](ScriptCall& call, LuaSound self) { return call.Game().Audio().IsPlaying({self.Number}); });
 	api.Function("Seconds", {}, "How far into it. 0 when it is over.",
 		[](ScriptCall& call, LuaSound self) { return call.Game().Audio().SecondsOf({self.Number}); });
-	api.Function("Stop", {"fadeSeconds"}, "", [](ScriptCall& call, LuaSound self, std::optional<float> fadeSeconds)
+	api.Function("Stop", {"fadeSeconds"}, "Ends it, at once or slowly.",
+		[](ScriptCall& call, LuaSound self, std::optional<float> fadeSeconds)
 		{ call.Game().Audio().Stop({self.Number}, fadeSeconds.value_or(0)); });
-	api.Function("SetVolume", {"volume", "fadeSeconds"}, "",
+	api.Function("SetVolume", {"volume", "fadeSeconds"}, "1 is as it was recorded.",
 		[](ScriptCall& call, LuaSound self, float volume, std::optional<float> fadeSeconds)
 		{ call.Game().Audio().SetVolume({self.Number}, volume, fadeSeconds.value_or(0)); });
 	api.Function("SetPitch", {"pitch"}, "2 is twice as fast and an octave higher.",

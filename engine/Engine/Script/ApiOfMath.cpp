@@ -56,15 +56,15 @@ vec3 DirectionOf(const vec3& vector)
 
 void AddMathApi(ApiBuilder& api)
 {
-	api.Globals("Values that are made with their name. They are like numbers: never changed, only replaced");
+	api.Globals("They belong to no table. Vectors and colours are like numbers: never changed, only replaced");
 	api.Function("Vec2", {"x", "y"}, "Two numbers. Vec2(1) is Vec2(1, 1), Vec2() is Vec2(0, 0).",
-		[](std::optional<float> x, std::optional<float> y) { return MakeVector<2>({x, y}); });
+		[](std::optional<float> x, std::optional<float> y) { return vec2(MakeVector<2>({x, y}).Value); });
 	api.Function("Vec3", {"x", "y", "z"}, "Three numbers: a place or a direction. +y is up, -z is ahead.",
 		[](std::optional<float> x, std::optional<float> y, std::optional<float> z)
-		{ return MakeVector<3>({x, y, z}); });
+		{ return vec3(MakeVector<3>({x, y, z}).Value); });
 	api.Function("Vec4", {"x", "y", "z", "w"}, "Four numbers.",
 		[](std::optional<float> x, std::optional<float> y, std::optional<float> z, std::optional<float> w)
-		{ return MakeVector<4>({x, y, z, w}); });
+		{ return MakeVector<4>({x, y, z, w}).Value; });
 	api.Function("Color", {"r", "g", "b", "a"},
 		"Linear red, green and blue from 0 to 1, and opacity if a fourth number is given: a Vec3 or a Vec4 that "
 		"Details shows as a colour.",
@@ -100,7 +100,7 @@ void AddMathApi(ApiBuilder& api)
 			}
 			return out;
 		});
-	api.Function("Length", {}, "", [](LuaVector* self) { return LengthOf(*self); });
+	api.Function("Length", {}, "How long it is.", [](LuaVector* self) { return LengthOf(*self); });
 	api.Function("Normalized", {}, "The same direction with a length of 1. Of no length it stays as it is.",
 		[](LuaVector* self)
 		{

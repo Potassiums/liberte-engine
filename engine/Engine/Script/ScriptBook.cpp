@@ -3,6 +3,7 @@
 #include "Engine/Assets/AssetDatabase.h"
 #include "Engine/Core/Text.h"
 #include "Engine/Script/ScriptClass.h"
+#include "Engine/Script/ScriptConvert.h"
 
 #include <algorithm>
 #include <format>
@@ -50,6 +51,18 @@ ScriptPage ScriptBook::ReadPage(const std::string* text, const std::string& path
 	return page;
 }
 
+Result<AssetId> ScriptBook::Find(const std::string& path) const
+{
+	try
+	{
+		return FindAsset(m_Assets, path, Script::s_AssetKind);
+	}
+	catch (const ScriptFailure& failure)
+	{
+		return Error{failure.Message};
+	}
+}
+
 const ScriptPage& ScriptBook::Read(AssetId script)
 {
 	Kept& kept = m_Pages[script];
@@ -84,6 +97,21 @@ ScriptPage ScriptBook::Check(const std::string& text, const std::string& path)
 	return ReadPage(&text, path, {}, nullptr);
 }
 
+Result<ScriptValue> ScriptBook::Make(const ScriptValueInfo& info, const Json& value) const
+{
+	if (info.Kind != ScriptValueKind::Asset || !value.IsString())
+		return MakeScriptValue(info, value);
+	try
+	{
+		return ScriptValue{.Name = info.Name,
+			.Asset = FindAsset(m_Assets, value.AsString(), info.AssetKind == AnyAssetKind ? "" : info.AssetKind)};
+	}
+	catch (const ScriptFailure& failure)
+	{
+		return Error{std::format("{}: {}", info.Name, failure.Message)};
+	}
+}
+
 std::vector<std::string> ScriptBook::Check(const Scripts& scripts)
 {
 	std::vector<std::string> wrong;
@@ -106,7 +134,7 @@ std::vector<std::string> ScriptBook::Check(const Scripts& scripts)
 			if (const ScriptValueInfo* info = page.Find(value.Name); !info)
 				wrong.push_back(std::format(
 					"{} has no value '{}' any more, so what is set for it does nothing", entry->Path, value.Name));
-			else if (const Result<ScriptValue> good = MakeScriptValue(*info, ReadScriptValue(*info, &value)); !good)
+			else if (const Result<ScriptValue> good = Make(*info, ReadScriptValue(*info, &value)); !good)
 				wrong.push_back(std::format("{} of {}: {}, so what the script says itself is taken", value.Name,
 					entry->Path, good.GetError().Message));
 	}
@@ -139,7 +167,7 @@ Result<void> ScriptBook::SetValue(ScriptUse& use, const std::string& name, const
 			known.empty() ? " It has none at all: they are what its table Values lists"
 						  : " There are " + JoinWords(known))};
 	}
-	Result<ScriptValue> made = MakeScriptValue(*info, value);
+	Result<ScriptValue> made = Make(*info, value);
 	if (!made)
 		return made.GetError();
 	if (at != use.Values.end())

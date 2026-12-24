@@ -18,6 +18,7 @@ struct Command
 	std::string Note;
 	std::string Owner; // The plugin's id; empty for the editor's own.
 	CommandKind Kind = CommandKind::Edit;
+	bool WorksWhilePlaying = false;
 	const Type* Arguments = nullptr;
 	// The edit context is there for edits only. What it returns goes to whoever ran it.
 	std::function<Result<Json>(EditContext* edit, const void* arguments)> Run;

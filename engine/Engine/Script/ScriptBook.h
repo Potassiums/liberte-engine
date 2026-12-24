@@ -32,6 +32,8 @@ public:
 		: m_Assets(assets)
 	{
 	}
+	// By its path from the project's folder, or by its id.
+	Result<AssetId> Find(const std::string& path) const;
 	// Read once and again when its file or one that it requires has changed. Good until the next call.
 	const ScriptPage& Read(AssetId script);
 	// A text that lies in no file yet, or not any more. `path`: what it is called in messages.
@@ -39,7 +41,7 @@ public:
 
 	// What is wrong with the scripts of an entity, in words. Nothing: they can be played.
 	std::vector<std::string> Check(const Scripts& scripts);
-	// Sets one of a script's values, or with null what the script says itself.
+	// Sets one of a script's values, or with null what the script says itself. An asset may be named by its path.
 	Result<void> SetValue(ScriptUse& use, const std::string& name, const Json& value);
 
 private:
@@ -49,6 +51,7 @@ private:
 		std::vector<std::pair<AssetId, uint32_t>> ReadFrom; // The files, and which versions of them.
 		uint64_t SeenAt = 0;                                // The revision of the assets.
 	};
+	Result<ScriptValue> Make(const ScriptValueInfo& info, const Json& value) const; // Also asks for the asset.
 	ScriptPage ReadPage(const std::string* text, const std::string& path, AssetId script, Kept* kept);
 
 	AssetDatabase& m_Assets;

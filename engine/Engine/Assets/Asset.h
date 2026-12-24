@@ -159,6 +159,8 @@ struct AssetImporter
 	std::function<Result<void>(const std::filesystem::path& path, const void* content)> WriteContent = {};
 	// Where that is not also what they are when loaded, as with animations: makes the content out of a loaded one.
 	std::function<void(const void* loaded, void* content)> MakeContent = {};
+	// What a new one has in it, by the name of its file. Without it: default values.
+	std::function<void(std::string_view name, void* content)> StartContent = {};
 	std::string Owner = {}; // The plugin's id; empty for the engine's own.
 };
 

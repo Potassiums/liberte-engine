@@ -59,6 +59,7 @@ struct ApiOwner
 		Object,    // What a value of this type can do.
 		Component, // What a component has beside its fields.
 		Script,    // What every script has.
+		Open,      // A table that scripts fill themselves.
 	};
 	std::string Name;
 	Kind Is = Kind::Table;

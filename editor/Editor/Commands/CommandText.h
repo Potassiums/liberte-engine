@@ -19,6 +19,8 @@ struct CommandText
 	std::string_view Id;    // "Entity.Create"
 	std::string_view Label; // "Create entity": menus and history.
 	std::string_view Note;  // One or two sentences: tooltips and the automation interface.
+	// Of an edit: it may also be done while a game is played, because it changes only files that the game takes over.
+	bool WorksWhilePlaying = false;
 };
 
 struct NoArguments

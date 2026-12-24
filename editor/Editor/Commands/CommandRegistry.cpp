@@ -33,8 +33,8 @@ void CommandRegistry::Add(const CommandText& text, CommandKind kind, const Type&
 		assert(false);
 	}
 	assert(!text.Label.empty() && !text.Note.empty());
-	m_Commands.push_back(std::make_unique<Command>(Command{
-		std::string(text.Id), std::string(text.Label), std::string(text.Note), "", kind, &arguments, std::move(run)}));
+	m_Commands.push_back(std::make_unique<Command>(Command{std::string(text.Id), std::string(text.Label),
+		std::string(text.Note), "", kind, text.WorksWhilePlaying, &arguments, std::move(run)}));
 }
 
 Result<void> CommandRegistry::AddOf(std::string_view owner, const CommandText& text, CommandKind kind,
@@ -53,8 +53,8 @@ Result<void> CommandRegistry::AddOf(std::string_view owner, const CommandText& t
 			return Error{std::format("there already is a command '{}'", other->Id)};
 	if (const Result<void> good = CheckType(arguments); !good)
 		return Error{std::format("{}: {}", id, good.GetError().Message)};
-	m_Commands.push_back(std::make_unique<Command>(Command{
-		id, std::string(text.Label), std::string(text.Note), std::string(owner), kind, &arguments, std::move(run)}));
+	m_Commands.push_back(std::make_unique<Command>(Command{id, std::string(text.Label), std::string(text.Note),
+		std::string(owner), kind, text.WorksWhilePlaying, &arguments, std::move(run)}));
 	m_Revision++;
 	return {};
 }

@@ -74,12 +74,16 @@ void AddGameApi(ApiBuilder& api)
 	api.Function("Quit", {}, "Ends the game after this step.", [](ScriptCall& call) { call.Game().Quit(); });
 
 	api.Table("Log", "Lines for the Output Log. print(...) writes there too");
-	api.Function(
-		"Info", {"what"}, "", [](ScriptCall& call, LuaAnything what) { WriteLog(call, LogLevel::Info, what); });
-	api.Function(
-		"Warning", {"what"}, "", [](ScriptCall& call, LuaAnything what) { WriteLog(call, LogLevel::Warning, what); });
+	api.Function("Info", {"what"}, "Any value; a table is not looked into.",
+		[](ScriptCall& call, LuaAnything what) { WriteLog(call, LogLevel::Info, what); });
+	api.Function("Warning", {"what"}, "The same as a warning.",
+		[](ScriptCall& call, LuaAnything what) { WriteLog(call, LogLevel::Warning, what); });
 	api.Function("Error", {"what"}, "Only a line. error(\"...\") is what stops the script.",
 		[](ScriptCall& call, LuaAnything what) { WriteLog(call, LogLevel::Error, what); });
+
+	api.Open("Shared",
+		"A table for what all scripts know together: Shared.Score = 3. It stays when another scene begins, "
+		"and goes when the game ends");
 
 	api.Object("Asset", "A mesh, a sound, a texture or another asset. Wherever one is wanted its path does as well");
 	api.Field("Path", "Of its file, from the project's folder.",
@@ -88,7 +92,7 @@ void AddGameApi(ApiBuilder& api)
 			const AssetEntry* entry = call.State().Assets().Find(self);
 			return entry ? entry->Path : std::string();
 		});
-	api.Field("Name", "",
+	api.Field("Name", "Of its file without the ending, or of the part in it.",
 		[](ScriptCall& call, AssetId self)
 		{
 			const AssetEntry* entry = call.State().Assets().Find(self);
@@ -100,7 +104,7 @@ void AddGameApi(ApiBuilder& api)
 			const AssetEntry* entry = call.State().Assets().Find(self);
 			return entry ? entry->Kind : std::string();
 		});
-	api.Field("Id", "", [](AssetId self) { return self.ToText(); });
+	api.Field("Id", "Stays the same when its file is moved, as 16 digits.", [](AssetId self) { return self.ToText(); });
 
 	api.Table("Assets", "What the project has");
 	api.Function("Get", {"path", "kind"},
@@ -166,7 +170,7 @@ void AddScriptApi(ApiBuilder& api)
 	api.Function("IsWaiting", {}, "Whether it will be called.",
 		[](ScriptCall& call, LuaTimer self) { return call.Game().IsWaiting(self); });
 
-	api.Globals("");
+	api.Globals();
 	api.Function("Wait", {"seconds"}, "In a function begun with self:Run: goes on after this time.",
 		[](ScriptCall& call, std::optional<double> seconds) -> Results
 		{
