@@ -124,11 +124,15 @@ Result<void> EditorWindow::Prepare()
 		shared.Dialogs.AskForFiles = [window](const std::string& title)
 		{ return Editor::AskForFiles(SystemWindow(window), title); };
 	}
-	shared.Dialogs.Reveal = [&shared](const std::filesystem::path& path)
+	const auto check = [&shared](const Result<void>& done)
 	{
-		if (const Result<void> shown = RevealFile(path); !shown)
-			shared.Say(shown.GetError().Describe(), LogLevel::Warning);
+		if (!done)
+			shared.Say(done.GetError().Describe(), LogLevel::Warning);
 	};
+	shared.Dialogs.Reveal = [check](const std::filesystem::path& path) { check(RevealFile(path)); };
+	shared.Dialogs.OpenText = [check, &shared](const std::filesystem::path& file, int line)
+	{ check(OpenInTextEditor(file, line, shared.Edited.ProjectFolder())); };
+	shared.Dialogs.OpenWith = [check](const std::filesystem::path& file) { check(AskToOpen(file)); };
 	return {};
 }
 

@@ -2,6 +2,7 @@
 
 #include "Editor/Window/Widgets.h"
 #include "Engine/Audio/Sound.h"
+#include "Engine/Script/Script.h"
 
 #include <imgui_internal.h>
 
@@ -174,6 +175,11 @@ void DetailsPanel::DrawAsset(Workspace& workspace, const AssetEntry& entry)
 		at.y = ImGui::GetCursorScreenPos().y + Pixels(4);
 	}
 	ImGui::SetCursorScreenPos(at);
+	if (entry.Kind == Script::s_AssetKind && entry.Problem.empty())
+	{
+		m_Script.Draw(workspace, entry, m_Sections.Rows());
+		return;
+	}
 
 	const Type* type = assets.EditableTypeOf(entry.Id);
 	if (type && (m_Asset != entry.Id || (m_AssetRevision != assets.Revision() && m_AssetChanges.AsObject().empty())))

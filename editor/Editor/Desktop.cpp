@@ -2,6 +2,8 @@
 
 #include "Engine/Core/File.h"
 
+#include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <cstdlib>
 #include <format>
@@ -10,12 +12,38 @@
 
 #include <shellapi.h>
 #include <shlobj.h>
+#include <shlwapi.h>
 #include <shobjidl.h>
 #include <wrl/client.h>
 #endif
 
 namespace Engine::Editor
 {
+
+namespace
+{
+
+std::string ToLower(std::string text)
+{
+	std::ranges::transform(text, text.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+	return text;
+}
+
+} // namespace
+
+std::string TextEditorArguments(const std::filesystem::path& program, const std::filesystem::path& file, int line,
+	const std::filesystem::path& folder)
+{
+	const std::string name = ToLower(PathToUtf8(program.stem())), path = PathToUtf8(file);
+	const int at = std::max(1, line);
+	if (name.starts_with("code") || name == "vscodium" || name == "cursor")
+		return std::format("\"{}\" --goto \"{}:{}\"", PathToUtf8(folder), path, at);
+	if (name == "notepad++")
+		return std::format("-n{} \"{}\"", at, path);
+	if (name == "sublime_text" || name == "zed")
+		return std::format("\"{}:{}\"", path, at);
+	return std::format("\"{}\"", path);
+}
 
 #ifdef _WIN32
 
@@ -222,6 +250,67 @@ Result<void> RevealFile(const std::filesystem::path& path)
 	return SUCCEEDED(result) ? Result<void>() : Error{"cannot be shown: " + DescribeResult(result), PathToUtf8(path)};
 }
 
+namespace
+{
+
+// `what`: an ending, or the name of a program's file.
+std::filesystem::path ProgramOf(const wchar_t* what, bool isProgram)
+{
+	wchar_t path[1024];
+	DWORD size = static_cast<DWORD>(std::size(path));
+	const ASSOCF how = isProgram ? ASSOCF_INIT_BYEXENAME : ASSOCF_INIT_IGNOREUNKNOWN;
+	if (FAILED(AssocQueryStringW(how, ASSOCSTR_EXECUTABLE, what, L"open", path, &size)))
+		return {};
+	std::error_code code;
+	return std::filesystem::exists(path, code) ? std::filesystem::path(path) : std::filesystem::path();
+}
+
+Result<void> Open(const std::filesystem::path& file, const wchar_t* verb, const std::wstring& arguments)
+{
+	const ComScope com;
+	SHELLEXECUTEINFOW info{.cbSize = sizeof(info),
+		.fMask = SEE_MASK_NOASYNC,
+		.lpVerb = verb,
+		.lpFile = file.c_str(),
+		.lpParameters = arguments.c_str(),
+		.nShow = SW_SHOWNORMAL};
+	if (ShellExecuteExW(&info) || GetLastError() == ERROR_CANCELLED)
+		return {};
+	return Error{"cannot be opened: " + DescribeResult(HRESULT_FROM_WIN32(GetLastError())), PathToUtf8(file)};
+}
+
+} // namespace
+
+std::filesystem::path FindTextEditor()
+{
+	std::filesystem::path program = ProgramOf(L".lua", false);
+	const std::string name = ToLower(PathToUtf8(program.stem()));
+	if (!program.empty() && !name.starts_with("lua") && !name.starts_with("wlua") && name != "openwith")
+		return program;
+	for (const wchar_t* known : {L"Code.exe", L"VSCodium.exe", L"notepad++.exe", L"sublime_text.exe"})
+		if (program = ProgramOf(known, true); !program.empty())
+			return program;
+	if (program = ProgramOf(L".txt", false); !program.empty())
+		return program;
+	wchar_t folder[MAX_PATH];
+	return GetWindowsDirectoryW(folder, MAX_PATH) ? std::filesystem::path(folder) / L"notepad.exe"
+												  : std::filesystem::path();
+}
+
+Result<void> OpenInTextEditor(const std::filesystem::path& file, int line, const std::filesystem::path& folder)
+{
+	const std::filesystem::path program = FindTextEditor();
+	std::filesystem::path native = file;
+	return Open(
+		program, nullptr, PathFromUtf8(TextEditorArguments(program, native.make_preferred(), line, folder)).native());
+}
+
+Result<void> AskToOpen(const std::filesystem::path& file)
+{
+	std::filesystem::path native = file;
+	return Open(native.make_preferred(), L"openas", {});
+}
+
 void TellInFront(const std::string& title, const std::string& text)
 {
 	MessageBoxW(nullptr, PathFromUtf8(text).c_str(), PathFromUtf8(title).c_str(), MB_OK | MB_ICONERROR);
@@ -303,6 +392,21 @@ std::vector<std::filesystem::path> AskForFiles(void*, const std::string&)
 Result<void> RevealFile(const std::filesystem::path& path)
 {
 	return Error{"cannot be shown: this is only done on Windows yet", PathToUtf8(path)};
+}
+
+std::filesystem::path FindTextEditor()
+{
+	return {};
+}
+
+Result<void> OpenInTextEditor(const std::filesystem::path& file, int, const std::filesystem::path&)
+{
+	return Error{"cannot be opened from here: this is only done on Windows yet", PathToUtf8(file)};
+}
+
+Result<void> AskToOpen(const std::filesystem::path& file)
+{
+	return Error{"cannot be opened from here: this is only done on Windows yet", PathToUtf8(file)};
 }
 
 void TellInFront(const std::string&, const std::string&) {} // It stands on the program's error output as well.

@@ -57,6 +57,9 @@ struct FileDialogs
 	std::function<std::optional<std::filesystem::path>(const std::string& title)> AskForFolder;
 	std::function<std::vector<std::filesystem::path>(const std::string& title)> AskForFiles;
 	std::function<void(const std::filesystem::path& path)> Reveal; // Shows it in the system's own browser of files.
+	// In the program that the user writes text in, at this line if it is not 0.
+	std::function<void(const std::filesystem::path& file, int line)> OpenText;
+	std::function<void(const std::filesystem::path& file)> OpenWith; // The system asks in which program.
 };
 
 class Modeller;
@@ -96,6 +99,9 @@ public:
 	void Show(PanelId panel);
 	void ShowAsset(AssetId asset); // In the Content Browser.
 	void NoteUse(AssetId asset);   // Among those that were used last.
+	// In the user's text editor, for which hints are written so that it can complete names.
+	void OpenScript(AssetId script, int line = 0);
+	bool CanOpenScript(AssetId script) const;
 	// There is something that moves, so another picture has to follow this one.
 	void StayAwake() { IsAwake = true; }
 

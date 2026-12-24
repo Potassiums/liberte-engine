@@ -41,7 +41,8 @@ public:
 
 	// What is wrong with the scripts of an entity, in words. Nothing: they can be played.
 	std::vector<std::string> Check(const Scripts& scripts);
-	// Sets one of a script's values, or with null what the script says itself. An asset may be named by its path.
+	// Sets one of a script's values, "Speed", or one number of it, "Start.x". With null it is what the script says
+	// itself, and so it is with that same value. An asset may be named by its path.
 	Result<void> SetValue(ScriptUse& use, const std::string& name, const Json& value);
 
 private:

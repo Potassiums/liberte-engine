@@ -5,6 +5,7 @@
 #include "Engine/Assets/BuiltIn.h"
 #include "Engine/Assets/Mesh.h"
 #include "Engine/Audio/Sound.h"
+#include "Engine/Script/Script.h"
 #include "Engine/World/Transform.h"
 
 #include <algorithm>
@@ -293,10 +294,29 @@ bool CanPlaceAsset(const Workspace& workspace, AssetId asset)
 	const AssetEntry* entry = workspace.Edited.Assets().Find(asset);
 	if (!entry || !workspace.IsEditing())
 		return false;
-	for (const std::string_view kind : {"Model", "Mesh", "Texture", "Material", "Sound"})
+	for (const std::string_view kind : {"Model", "Mesh", "Texture", "Material", "Sound", "Script"})
 		if (entry->Kind == kind)
 			return true;
 	return false;
+}
+
+void GiveScript(Workspace& workspace, const std::vector<EntityId>& entities, AssetId script)
+{
+	const World& world = workspace.Edited.Scene();
+	std::vector<EntityId> to;
+	for (const EntityId id : entities)
+	{
+		const Scripts* own = world.TryGet<Scripts>(world.Find(id));
+		if (!own || std::ranges::find(own->List, script, &ScriptUse::Script) == own->List.end())
+			to.push_back(id);
+	}
+	if (to.empty())
+	{
+		workspace.Say("That script is there already");
+		return;
+	}
+	workspace.NoteUse(script);
+	workspace.Run("Script.Attach", Json::MakeObject({{"Entities", ToJson(to)}, {"Script", script.ToText()}}));
 }
 
 void PlaceAsset(Workspace& workspace, AssetId asset, const ScenePlace& place, Entity thing)
@@ -333,6 +353,17 @@ void PlaceAsset(Workspace& workspace, AssetId asset, const ScenePlace& place, En
 			Json::MakeObject(
 				{{"SoundSource", isMusic ? MusicOf(asset) : Json::MakeObject({{"Sound", asset.ToText()}})}}),
 			isMusic ? std::nullopt : std::optional(Transform{.Position = place.Position}));
+	}
+	else if (entry.Kind == "Script")
+	{
+		if (thing == Entity::None)
+		{
+			workspace.Say(std::format("\"{}\" goes onto something that it is to move", entry.Name), LogLevel::Warning);
+			return;
+		}
+		const EntityId id = world.IdOf(thing);
+		GiveScript(workspace, {id}, asset);
+		workspace.Select({id});
 	}
 	else if (entry.Kind == "Material")
 	{

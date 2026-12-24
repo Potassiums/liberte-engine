@@ -1,5 +1,7 @@
 // What scripts want to be given, and the component that gives it to them.
+#include "Engine/Reflect/Value.h"
 #include "Engine/Script/ScriptBook.h"
+#include "Engine/Script/ScriptForm.h"
 #include "Engine/World/Scene.h"
 #include "Unit/ScriptFixture.h"
 
@@ -99,6 +101,76 @@ TEST_CASE("Values are set and checked by what the script says")
 	CHECK_EQ(use.Find("Speed")->Value, Json(7));
 	CHECK(book.SetValue(use, "Speed", Json()));
 	CHECK_FALSE(use.Find("Speed"));
+}
+
+TEST_CASE("Only what is something else than the script says is kept, in the script's order")
+{
+	Scripted stage;
+	ScriptUse use{.Script = stage.Write("Player", s_Everything)};
+	ScriptBook book(stage.Assets);
+	REQUIRE(book.SetValue(use, "Level", "Hard"));
+	REQUIRE(book.SetValue(use, "Start.y", 7));
+	REQUIRE(book.SetValue(use, "Speed", 5));
+	REQUIRE(book.SetValue(use, "Greeting", "Good evening"));
+	REQUIRE_EQ(use.Values.size(), 4);
+	CHECK_EQ(use.Values[0].Name, "Speed");
+	CHECK_EQ(use.Values[1].Name, "Greeting");
+	CHECK_EQ(use.Values[2].Name, "Start");
+	CHECK_EQ(use.Values[2].Value, Json::MakeArray({1, 7, 3}));
+	CHECK_EQ(use.Values[3].Name, "Level");
+	REQUIRE(book.SetValue(use, "Start.x", 0));
+	CHECK_EQ(use.Values[2].Value, Json::MakeArray({0, 7, 3}));
+	const Result<void> wrong = book.SetValue(use, "Start.w", 0);
+	REQUIRE_FALSE(wrong);
+	CHECK_CONTAINS(wrong.GetError().Message, "Start");
+
+	REQUIRE(book.SetValue(use, "Start", Json::MakeArray({1, 2, 3})));
+	REQUIRE(book.SetValue(use, "Speed", 4));
+	REQUIRE(book.SetValue(use, "Level", "Easy"));
+	REQUIRE(book.SetValue(use, "Greeting", "Hello"));
+	REQUIRE(book.SetValue(use, "Shape", "Cube"));
+	CHECK(use.Values.empty());
+}
+
+TEST_CASE("The values of a script are a struct, as those of a component are")
+{
+	Scripted stage;
+	ScriptUse use{.Script = stage.Write("Player", s_Everything)};
+	ScriptBook book(stage.Assets);
+	const EntityId somebody = stage.Scene.IdOf(stage.Put("Somebody", {}));
+	REQUIRE(book.SetValue(use, "Level", "Hard"));
+	REQUIRE(book.SetValue(use, "Target", somebody.ToText()));
+	REQUIRE(book.SetValue(use, "Start.y", 7));
+	const ScriptForm form(book.Read(use.Script).Values);
+	const Type& type = form.Description();
+	REQUIRE_EQ(type.Fields.size(), 13);
+	for (const Field& field : type.Fields)
+		CHECK_EQ(field.Offset % field.ValueType->Alignment, 0);
+
+	const ScriptForm::Filled filled = form.Fill(&use), standard = form.Fill(nullptr);
+	const auto read = [&](const ScriptForm::Filled& from, const char* path)
+	{
+		const Result<ValueRef> found = FindValue(type, from.get(), path, "Values");
+		REQUIRE(found);
+		return ToJson(*found->ValueType, found->Value);
+	};
+	CHECK_EQ(read(filled, "Speed"), Json(4));
+	CHECK_EQ(read(filled, "Greeting"), Json("Hello"));
+	CHECK_EQ(read(filled, "Level"), Json("Hard"));
+	CHECK_EQ(read(standard, "Level"), Json("Easy"));
+	CHECK_EQ(read(filled, "Start.y"), Json(7));
+	CHECK_EQ(read(standard, "Start.y"), Json(2));
+	CHECK_EQ(read(filled, "Target"), Json(somebody.ToText()));
+	CHECK(read(standard, "Target").IsNull());
+	CHECK_FALSE(read(filled, "Shape").IsNull());
+
+	// What a script does not know any more or what does not fit has no place in it.
+	stage.Write("Player", "return { Values = { {'Level', 3}, {'Speed', 2} } }");
+	const ScriptForm later(book.Read(use.Script).Values);
+	const ScriptForm::Filled rest = later.Fill(&use);
+	CHECK_EQ(ToJson(later.Description(), rest.get()), Json::MakeObject({{"Level", 3}, {"Speed", 2}}));
+	CHECK_EQ(ScriptForm({}).Description().Fields.size(), 0);
+	CHECK(ScriptForm({}).Fill(nullptr));
 }
 
 TEST_CASE("What is set for a script comes to it, of every kind")

@@ -4,6 +4,7 @@
 // ShaderPanel.cpp has the frame and the menus, ShaderCanvas.cpp the canvas with the mouse and the keys,
 // ShaderNodeLook.cpp a single node, ShaderSide.cpp what stands beside the canvas.
 #include "Editor/ShaderGraph/ShaderMaker.h"
+#include "Editor/Window/CodeView.h"
 #include "Editor/Window/NodeCanvas.h"
 #include "Editor/Window/Panel.h"
 #include "Editor/Window/ShaderEditor/ShaderDesk.h"
@@ -133,7 +134,7 @@ private:
 	WrittenShader m_Written; // For the code beside the nodes.
 	AssetId m_WrittenFor;
 	uint32_t m_WrittenVersion = 0;
-	std::vector<std::string_view> m_Lines;
+	CodeView m_Code;
 };
 
 } // namespace Engine::Editor::Ui

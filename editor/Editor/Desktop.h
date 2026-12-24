@@ -23,6 +23,15 @@ std::optional<std::filesystem::path> AskForFolder(void* window, const std::strin
 std::vector<std::filesystem::path> AskForFiles(void* window, const std::string& title);
 // Shows it in the system's own browser of files.
 Result<void> RevealFile(const std::filesystem::path& path);
+// The program that the user writes scripts in: the one that .lua files belong to, unless it would run them, else a
+// known one, else that for .txt files. Empty: there is none.
+std::filesystem::path FindTextEditor();
+// What a program is told so that it shows this line, from 1. Not every program can: then it is only the file.
+// `folder`: the project's, which some programs open as well, for the hints in it.
+std::string TextEditorArguments(const std::filesystem::path& program, const std::filesystem::path& file, int line,
+	const std::filesystem::path& folder);
+Result<void> OpenInTextEditor(const std::filesystem::path& file, int line, const std::filesystem::path& folder);
+Result<void> AskToOpen(const std::filesystem::path& file); // The system asks in which program.
 
 // For a program that has a window and nothing else to say it with: why it cannot start.
 void TellInFront(const std::string& title, const std::string& text);

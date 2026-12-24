@@ -2,6 +2,7 @@
 
 #include "Editor/Desktop.h"
 #include "Editor/Window/ItemBook.h"
+#include "Editor/Window/ScriptRows.h"
 #include "Editor/Window/Widgets.h"
 #include "Engine/Core/File.h"
 #include "Engine/Core/Product.h"
@@ -213,6 +214,9 @@ void LogPanel::Draw(Workspace& workspace)
 					m_Picked = line.Message;
 					wantsMenu = true;
 				}
+				if (ImGui::IsMouseDoubleClicked(0))
+					if (const auto places = FindScriptPlaces(workspace.Edited.Assets(), line.Message); !places.empty())
+						workspace.OpenScript(places.front().Script, places.front().Line);
 			}
 			list->AddRectFilled({left, bottom - 1}, {right, bottom}, Mixed(s_Colors.Well, s_Colors.Edge, 0.32f));
 			DrawIcon(list, icons[level], {at.x + Pixels(8), at.y + std::floor((height - glyph) / 2)}, glyph,
@@ -243,6 +247,13 @@ void LogPanel::Draw(Workspace& workspace)
 	{
 		if (MenuItem("Copy Line", Icon::Copy))
 			ImGui::SetClipboardText(m_Picked.c_str());
+		// Where it happened, and who had called that.
+		const std::vector<ScriptPlaceInText> places = FindScriptPlaces(workspace.Edited.Assets(), m_Picked);
+		for (size_t i = 0; i < places.size(); i++)
+			if (workspace.CanOpenScript(places[i].Script) &&
+				MenuItem(std::format("Open {}, line {}###place {}", places[i].Path, places[i].Line, i).c_str(),
+					Icon::Script))
+				workspace.OpenScript(places[i].Script, places[i].Line);
 		EndPopupMenu();
 	}
 	if (m_Lines.empty())

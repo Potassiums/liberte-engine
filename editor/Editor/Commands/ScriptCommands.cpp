@@ -88,42 +88,72 @@ void Describe(StructBuilder<CheckArguments>& type)
 
 struct AttachArguments
 {
-	EntityId Entity;
+	std::vector<EntityId> Entities;
 	std::string Script;
 	Json Values = Json::MakeObject();
 };
 void Describe(StructBuilder<AttachArguments>& type)
 {
 	type.Name("AttachArguments");
-	type.Field("Entity", &AttachArguments::Entity, {.IsRequired = true});
+	type.Field("Entities", &AttachArguments::Entities, {.IsRequired = true});
 	type.Field("Script", &AttachArguments::Script, {.Note = s_ScriptNote, .IsRequired = true});
 	type.Field("Values", &AttachArguments::Values, {.Note = s_ValuesNote});
 }
 
 struct SetValuesArguments
 {
-	EntityId Entity;
+	std::vector<EntityId> Entities;
 	std::string Script;
 	Json Values;
 };
 void Describe(StructBuilder<SetValuesArguments>& type)
 {
 	type.Name("SetValuesArguments");
-	type.Field("Entity", &SetValuesArguments::Entity, {.IsRequired = true});
+	type.Field("Entities", &SetValuesArguments::Entities, {.IsRequired = true});
 	type.Field("Script", &SetValuesArguments::Script, {.Note = s_ScriptNote, .IsRequired = true});
 	type.Field("Values", &SetValuesArguments::Values, {.Note = s_ValuesNote, .IsRequired = true});
 }
 
 struct DetachArguments
 {
-	EntityId Entity;
+	std::vector<EntityId> Entities;
 	std::string Script;
 };
 void Describe(StructBuilder<DetachArguments>& type)
 {
 	type.Name("DetachArguments");
-	type.Field("Entity", &DetachArguments::Entity, {.IsRequired = true});
+	type.Field("Entities", &DetachArguments::Entities, {.IsRequired = true});
 	type.Field("Script", &DetachArguments::Script, {.Note = s_ScriptNote, .IsRequired = true});
+}
+
+struct SwitchArguments
+{
+	std::vector<EntityId> Entities;
+	std::string Script;
+	bool IsOn = true;
+};
+void Describe(StructBuilder<SwitchArguments>& type)
+{
+	type.Name("SwitchArguments");
+	type.Field("Entities", &SwitchArguments::Entities, {.IsRequired = true});
+	type.Field("Script", &SwitchArguments::Script, {.Note = s_ScriptNote, .IsRequired = true});
+	type.Field("IsOn", &SwitchArguments::IsOn, {.IsRequired = true});
+}
+
+struct ReorderArguments
+{
+	std::vector<EntityId> Entities;
+	std::string Script;
+	int By = 0;
+};
+void Describe(StructBuilder<ReorderArguments>& type)
+{
+	type.Name("ReorderArguments");
+	type.Field("Entities", &ReorderArguments::Entities, {.IsRequired = true});
+	type.Field("Script", &ReorderArguments::Script, {.Note = s_ScriptNote, .IsRequired = true});
+	type.Field("By", &ReorderArguments::By,
+		{.Note = "How many places later it is called; -1: one earlier. Not further than to the first or the last",
+			.IsRequired = true});
 }
 
 struct RunArguments
@@ -291,7 +321,7 @@ Json DescribeUse(ScriptBook& book, const ScriptUse& use)
 		const ScriptValue* set = use.Find(info.Name);
 		values.Set(info.Name, set ? ReadScriptValue(info, set) : info.Start);
 	}
-	return Json::MakeObject({{"Script", use.Script.ToText()}, {"Values", std::move(values)}});
+	return Json::MakeObject({{"Values", std::move(values)}});
 }
 
 Result<void> SetValues(ScriptBook& book, ScriptUse& use, const Json& values)
@@ -304,38 +334,46 @@ Result<void> SetValues(ScriptBook& book, ScriptUse& use, const Json& values)
 	return {};
 }
 
-// `change` gets all scripts of the entity and the place at which the one is that was named, or the end.
-Result<Json> ChangeUses(Session& session, EditContext& edit, EntityId owner, const std::string& name,
-	const std::function<Result<Json>(std::vector<ScriptUse>&, std::vector<ScriptUse>::iterator, AssetId)>& change)
+// `change` gets all scripts of an entity and the place at which the one is that was named, or the end. Returns what it
+// returned for each of them.
+Result<Json> ChangeUses(Session& session, EditContext& edit, const std::vector<EntityId>& entities,
+	const std::string& name,
+	const std::function<Result<Json>(Entity, std::vector<ScriptUse>&, std::vector<ScriptUse>::iterator, AssetId)>&
+		change)
 {
-	const Result<Entity> entity = edit.Find(owner);
-	if (!entity)
-		return entity.GetError();
-	const Scripts* before = edit.Scene().TryGet<Scripts>(*entity);
-	Scripts after = before ? *before : Scripts();
-	// One whose file is gone can still be taken away, by its id.
-	const AssetId id = AssetId::Parse(name).value_or(AssetId());
-	const bool isThere = id && std::ranges::find(after.List, id, &ScriptUse::Script) != after.List.end();
-	const Result<AssetId> script = isThere ? Result(id) : session.Scripts().Find(name);
-	if (!script)
-		return script.GetError();
-	Result<Json> answer = change(after.List, std::ranges::find(after.List, *script, &ScriptUse::Script), *script);
-	if (!answer)
-		return answer;
-	if (after.List.empty() && before)
+	Json answers = Json::MakeArray();
+	for (const EntityId owner : entities)
 	{
-		if (const Result<void> good = edit.RemoveComponent(*entity, "Scripts"); !good)
-			return good.GetError();
+		const Result<Entity> entity = edit.Find(owner);
+		if (!entity)
+			return entity.GetError();
+		const Scripts* before = edit.Scene().TryGet<Scripts>(*entity);
+		Scripts after = before ? *before : Scripts();
+		// One whose file is gone can still be taken away, by its id.
+		const AssetId id = AssetId::Parse(name).value_or(AssetId());
+		const bool isThere = id && std::ranges::find(after.List, id, &ScriptUse::Script) != after.List.end();
+		const Result<AssetId> script = isThere ? Result(id) : session.Scripts().Find(name);
+		if (!script)
+			return script.GetError();
+		Result<Json> answer =
+			change(*entity, after.List, std::ranges::find(after.List, *script, &ScriptUse::Script), *script);
+		if (!answer)
+			return answer;
+		if (!after.List.empty())
+			edit.SetComponent(*entity, after);
+		else if (before)
+			if (const Result<void> good = edit.RemoveComponent(*entity, "Scripts"); !good)
+				return good.GetError();
+		answer->Set("Entity", owner.ToText());
+		answers.Append(answer.Take());
 	}
-	else
-		edit.SetComponent(*entity, after);
-	return answer;
+	return Json::MakeObject({{"Entities", std::move(answers)}});
 }
 
-Error NotAttached(const Session& session, EntityId entity, AssetId script)
+Error NotAttached(const Session& session, Entity entity, AssetId script)
 {
 	return Error{std::format("{} does not have the script {}. Script.Attach gives it one",
-		session.Scene().NameOf(session.Scene().Find(entity)), session.Assets().Find(script)->Path)};
+		session.Scene().NameOf(entity), session.Assets().Find(script)->Path)};
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -428,17 +466,17 @@ void AddScriptCommands(CommandRegistry& commands, Session& session)
 			"function does wrong shows only when it is called: Play.Step, then Script.Problems."},
 		[&](const CheckArguments& arguments) { return Check(session, arguments); });
 	commands.AddEdit<AttachArguments>(
-		{"Script.Attach", "Give an entity a script",
-			"Adds a script to an entity's Scripts, which are called in this order, and sets its Values."},
+		{"Script.Attach", "Give entities a script",
+			"Adds a script to the Scripts of each entity, which are called in this order, and sets its Values."},
 		[&](EditContext& edit, const AttachArguments& arguments)
 		{
-			return ChangeUses(session, edit, arguments.Entity, arguments.Script,
-				[&](std::vector<ScriptUse>& uses, std::vector<ScriptUse>::iterator at, AssetId script) -> Result<Json>
+			return ChangeUses(session, edit, arguments.Entities, arguments.Script,
+				[&](Entity entity, std::vector<ScriptUse>& uses, std::vector<ScriptUse>::iterator at,
+					AssetId script) -> Result<Json>
 				{
 					if (at != uses.end())
 						return Error{std::format("{} has the script {} already. Script.SetValues sets its Values",
-							edit.Scene().NameOf(edit.Scene().Find(arguments.Entity)),
-							session.Assets().Find(script)->Path)};
+							edit.Scene().NameOf(entity), session.Assets().Find(script)->Path)};
 					ScriptUse use{.Script = script};
 					if (const Result<void> good = SetValues(session.Scripts(), use, arguments.Values); !good)
 						return good.GetError();
@@ -448,31 +486,67 @@ void AddScriptCommands(CommandRegistry& commands, Session& session)
 		});
 	commands.AddEdit<SetValuesArguments>(
 		{"Script.SetValues", "Set values of a script",
-			"Sets what a script of an entity is given when the game begins, and returns all of it. Those that are not "
-			"named stay as they are."},
+			"Sets what a script is given at each of these entities when the game begins, and returns all of it. Those "
+			"that are not named stay as they are."},
 		[&](EditContext& edit, const SetValuesArguments& arguments)
 		{
-			return ChangeUses(session, edit, arguments.Entity, arguments.Script,
-				[&](std::vector<ScriptUse>& uses, std::vector<ScriptUse>::iterator at, AssetId script) -> Result<Json>
+			return ChangeUses(session, edit, arguments.Entities, arguments.Script,
+				[&](Entity entity, std::vector<ScriptUse>& uses, std::vector<ScriptUse>::iterator at,
+					AssetId script) -> Result<Json>
 				{
 					if (at == uses.end())
-						return NotAttached(session, arguments.Entity, script);
+						return NotAttached(session, entity, script);
 					if (const Result<void> good = SetValues(session.Scripts(), *at, arguments.Values); !good)
 						return good.GetError();
 					return DescribeUse(session.Scripts(), *at);
 				});
 		});
 	commands.AddEdit<DetachArguments>(
-		{"Script.Detach", "Take a script from an entity", "Removes a script and its Values from an entity."},
+		{"Script.Detach", "Take a script away", "Removes a script and its Values from each of these entities."},
 		[&](EditContext& edit, const DetachArguments& arguments)
 		{
-			return ChangeUses(session, edit, arguments.Entity, arguments.Script,
-				[&](std::vector<ScriptUse>& uses, std::vector<ScriptUse>::iterator at, AssetId script) -> Result<Json>
+			return ChangeUses(session, edit, arguments.Entities, arguments.Script,
+				[&](Entity entity, std::vector<ScriptUse>& uses, std::vector<ScriptUse>::iterator at,
+					AssetId script) -> Result<Json>
 				{
 					if (at == uses.end())
-						return NotAttached(session, arguments.Entity, script);
+						return NotAttached(session, entity, script);
 					uses.erase(at);
 					return Json::MakeObject();
+				});
+		});
+	commands.AddEdit<SwitchArguments>(
+		{"Script.Switch", "Switch a script on or off",
+			"One that is off is not called at all when the game begins at these entities. What is set for it stays."},
+		[&](EditContext& edit, const SwitchArguments& arguments)
+		{
+			return ChangeUses(session, edit, arguments.Entities, arguments.Script,
+				[&](Entity entity, std::vector<ScriptUse>& uses, std::vector<ScriptUse>::iterator at,
+					AssetId script) -> Result<Json>
+				{
+					if (at == uses.end())
+						return NotAttached(session, entity, script);
+					at->IsOn = arguments.IsOn;
+					return Json::MakeObject();
+				});
+		});
+	commands.AddEdit<ReorderArguments>(
+		{"Script.Reorder", "Change the order of scripts",
+			"The scripts of an entity are called one after the other. This moves one of them, and says its new Index."},
+		[&](EditContext& edit, const ReorderArguments& arguments)
+		{
+			return ChangeUses(session, edit, arguments.Entities, arguments.Script,
+				[&](Entity entity, std::vector<ScriptUse>& uses, std::vector<ScriptUse>::iterator at,
+					AssetId script) -> Result<Json>
+				{
+					if (at == uses.end())
+						return NotAttached(session, entity, script);
+					const ptrdiff_t from = at - uses.begin(),
+									to = std::clamp<ptrdiff_t>(from + arguments.By, 0, std::ssize(uses) - 1);
+					const ScriptUse moved = *at;
+					uses.erase(at);
+					uses.insert(uses.begin() + to, moved);
+					return Json::MakeObject({{"Index", static_cast<int64_t>(to)}});
 				});
 		});
 	commands.AddQuery<NoArguments>({"Script.Problems", "Mistakes of scripts",

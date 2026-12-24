@@ -351,7 +351,8 @@ void OutlinerPanel::AcceptDrop(Workspace& workspace, const Line& line, ImVec2 lo
 	{
 		const AssetId asset = *static_cast<const AssetId*>(held->Data);
 		const AssetEntry* entry = workspace.Edited.Assets().Find(asset);
-		if (entry && entry->Kind == "Material" && ImGui::AcceptDragDropPayload(s_AssetPayload))
+		if (entry && (entry->Kind == "Material" || entry->Kind == "Script") &&
+			ImGui::AcceptDragDropPayload(s_AssetPayload))
 			m_Later.push_back([&workspace, asset, thing = line.At] { PlaceAsset(workspace, asset, {}, thing); });
 	}
 	ImGui::EndDragDropTarget();

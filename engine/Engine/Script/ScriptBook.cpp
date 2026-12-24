@@ -4,6 +4,7 @@
 #include "Engine/Core/Text.h"
 #include "Engine/Script/ScriptClass.h"
 #include "Engine/Script/ScriptConvert.h"
+#include "Engine/Script/ScriptForm.h"
 
 #include <algorithm>
 #include <format>
@@ -154,6 +155,18 @@ Result<void> ScriptBook::SetValue(ScriptUse& use, const std::string& name, const
 		return {};
 	}
 	const ScriptPage& page = Read(use.Script);
+	if (const size_t dot = name.find('.'); dot != std::string::npos)
+		if (const ScriptValueInfo* whole = page.Find(name.substr(0, dot)))
+		{
+			const ScriptForm form({*whole});
+			const ScriptForm::Filled filled = form.Fill(&use);
+			const Result<ValueRef> part = FindValue(form.Description(), filled.get(), name, "Values");
+			if (!part)
+				return part.GetError();
+			if (const Result<void> good = FromJson(*part->ValueType, part->Value, value, name, part->Limits); !good)
+				return good;
+			return SetValue(use, whole->Name, ToJson(*form.Description().Fields[0].ValueType, filled.get()));
+		}
 	const ScriptValueInfo* info = page.Find(name);
 	if (!info && !page.Problem.empty())
 		return Error{std::format("what {} wants to be given is not known, because it cannot be used: {}", entry->Path,
@@ -171,9 +184,17 @@ Result<void> ScriptBook::SetValue(ScriptUse& use, const std::string& name, const
 	if (!made)
 		return made.GetError();
 	if (at != use.Values.end())
-		*at = made.Take();
-	else
-		use.Values.push_back(made.Take());
+		use.Values.erase(at);
+	if (ReadScriptValue(*info, &*made) == info->Start)
+		return {};
+	// In the order of the script, so that it does not matter in which they were set.
+	const auto place = [&](const ScriptValue& set)
+	{
+		const ScriptValueInfo* known = page.Find(set.Name);
+		return known ? known - page.Values.data() : static_cast<ptrdiff_t>(page.Values.size());
+	};
+	const auto before = std::ranges::upper_bound(use.Values, place(*made), {}, place);
+	use.Values.insert(before, made.Take());
 	return {};
 }
 

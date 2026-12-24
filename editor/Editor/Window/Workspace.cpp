@@ -2,6 +2,7 @@
 
 #include "Editor/Window/Modelling/Modeller.h"
 #include "Engine/Core/File.h"
+#include "Engine/Script/Script.h"
 #include "Engine/World/Transform.h"
 
 #include <algorithm>
@@ -78,6 +79,23 @@ void Workspace::NoteUse(AssetId asset)
 	project->RecentAssets.insert(project->RecentAssets.begin(), asset);
 	if (project->RecentAssets.size() > Preferences::MostRecentAssets)
 		project->RecentAssets.pop_back();
+}
+
+bool Workspace::CanOpenScript(AssetId script) const
+{
+	const AssetEntry* entry = Edited.Assets().Find(script);
+	return Dialogs.OpenText && entry && entry->Kind == Script::s_AssetKind && !entry->Path.empty() &&
+		   entry->Provider.empty();
+}
+
+void Workspace::OpenScript(AssetId script, int line)
+{
+	if (!CanOpenScript(script))
+		return;
+	const std::filesystem::path file = Edited.ProjectFolder() / PathFromUtf8(Edited.Assets().Find(script)->Path);
+	NoteUse(script);
+	Run("Script.WriteHints");
+	Dialogs.OpenText(file, line);
 }
 
 std::string FreeName(const World& world, const std::string& name)
@@ -190,6 +208,7 @@ constexpr Telling s_Tellings[] = {
 	{"Collider", Icon::Region, "Collider"},
 	{"Joint", Icon::Pin, "Joint"},
 	{"PhysicsRules", Icon::Gear, "Physics Rules"},
+	{"Scripts", Icon::Script, "Script"},
 	{"Transform", Icon::Axes, "Place"},
 };
 

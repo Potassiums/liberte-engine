@@ -55,7 +55,9 @@ size_t ComponentSections::Draw(Workspace& workspace, const std::vector<Entity>& 
 			workspace.EndDrag();
 	};
 	const bool isFiltered = !filter.Words.empty() || filter.HasOnlyChanged;
-	const size_t listed = m_Rows.Draw(workspace, source, filter, false);
+	const bool isScripts = type.Name == TypeOf<Scripts>().Name;
+	const size_t listed = isScripts ? m_Scripts.Draw(workspace, entities, m_Rows, filter, false)
+									: m_Rows.Draw(workspace, source, filter, false);
 	if (isFiltered && listed == 0)
 		return 0;
 	const size_t changed = PropertyRows::CountChanged(source);
@@ -63,7 +65,7 @@ size_t ComponentSections::Draw(Workspace& workspace, const std::vector<Entity>& 
 	const ImVec2 at = ImGui::GetCursorScreenPos();
 	const float right = at.x + ImGui::GetContentRegionAvail().x;
 	const bool isOpen = BeginSection(type.Name, heading.empty() ? NameOfComponent(type.Name) : heading,
-		IconOfComponent(type.Name), changed ? std::format("{} changed", changed) : "", true);
+		IconOfComponent(type.Name), changed && !isScripts ? std::format("{} changed", changed) : "", true);
 	const bool wantsMenu = ImGui::IsItemHovered() && ImGui::IsMouseReleased(1);
 	Hint(type.Description.Note);
 	const ImVec2 below = ImGui::GetCursorScreenPos();
@@ -78,7 +80,13 @@ size_t ComponentSections::Draw(Workspace& workspace, const std::vector<Entity>& 
 	if (isOpen && !isFiltered && type.Name == TypeOf<SoundSource>().Name)
 		if (const AssetId sound = static_cast<const SoundSource*>(source.Values.back())->Sound)
 			m_SoundPlayer.Draw(workspace, sound);
-	if (isOpen)
+	if (isOpen && isScripts)
+	{
+		m_Scripts.Draw(workspace, entities, m_Rows, filter);
+		if (!isFiltered)
+			m_Scripts.DrawAdding(workspace, entities, m_Rows);
+	}
+	else if (isOpen)
 		m_Rows.Draw(workspace, source, filter);
 	return std::max<size_t>(listed, 1);
 }

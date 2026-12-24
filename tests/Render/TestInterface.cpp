@@ -266,6 +266,52 @@ TEST_CASE("A sound in the scene, with its distances and the row to listen to it"
 	CHECK(stage.Card->ErrorCount() == 0);
 }
 
+TEST_CASE("Scripts of a thing, with their values and a mistake")
+{
+	WindowStage stage;
+	stage.MakeProject();
+	FillScene(stage);
+	const auto make = [&](const char* path, const char* text)
+	{ stage.Run("Script.Create", WriteJson(Json::MakeObject({{"Path", path}, {"Text", text}}))); };
+	make("Scripts/Player.lua", R"(-- Walks about and collects lamps.
+local Player = {}
+Player.Values = {
+	{"Speed", 4, Min = 0, Max = 20, Unit = "m/s", Note = "On the ground"},
+	{"Lives", 3, Whole = true},
+	{"CanFly", false},
+	{"Start", Vec3(1, 0, 3)},
+	{"Colour", Color(0.9, 0.35, 0.1)},
+	{"Level", "Easy", Choices = {"Easy", "Hard"}},
+	{"Follows", Kind = "Entity"},
+}
+
+function Player:Update(seconds)
+	self.Entity.Transform.Position = self.Entity.Transform.Position + Vec3(0, 0, -self.Speed * seconds)
+end
+
+return Player
+)");
+	make("Scripts/Lamp.lua", "local Lamp = {}\n\nfunction Lamp:Update(\nend\n\nreturn Lamp\n");
+	stage.Shared().Dialogs.OpenText = [](const std::filesystem::path&, int) {};
+	const std::string player =
+		stage.Run("Entity.Create", R"({"Name": "Player", "Components": {"Transform": {}}})").Find("Entity")->AsString();
+	for (const char* script : {"Scripts/Player.lua", "Scripts/Lamp.lua"})
+		stage.Run("Script.Attach", std::format(R"({{"Entities": ["{}"], "Script": "{}"}})", player, script));
+	stage.Run("Script.SetValues",
+		std::format(
+			R"({{"Entities": ["{}"], "Script": "Scripts/Player.lua", "Values": {{"Speed": 7, "Level": "Hard"}}}})",
+			player));
+	stage.Run("Selection.Set", R"({"Entities": [")" + player + "\"]}");
+	CHECK(Tests::CheckAgainstReference("WindowScripts", stage.Picture()) == "");
+	for (const AssetEntry* entry : stage.Editor->Assets().All())
+		if (entry->Name == "Player" && entry->Kind == "Script")
+			stage.Shared().ShowAsset(entry->Id);
+	stage.Rest();
+	stage.Click("Content Browser/Player");
+	CHECK(Tests::CheckAgainstReference("WindowScriptText", stage.Picture()) == "");
+	CHECK(stage.Card->ErrorCount() == 0);
+}
+
 TEST_CASE("The Shader Editor")
 {
 	WindowStage stage;

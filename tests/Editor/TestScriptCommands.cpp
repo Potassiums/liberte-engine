@@ -112,13 +112,13 @@ TEST_CASE_FIXTURE(ScriptFixture, "What cannot be done with a script is told")
 	CHECK(Has(replace("nothing like it"), "is not in Scripts/Counter.lua"));
 	CHECK(Has(replace(""), "is not in Scripts/Counter.lua"));
 	CHECK(Has(replace("self.Count"), "more than once"));
-	CHECK(Has(FailureOf("Script.Detach", With(R"({"Entity": $1, "Script": "Scripts/Counter.lua"})", {tree})),
+	CHECK(Has(FailureOf("Script.Detach", With(R"({"Entities": [$1], "Script": "Scripts/Counter.lua"})", {tree})),
 		"Tree does not have the script Scripts/Counter.lua"));
 	CHECK(Has(FailureOf("Script.Run", R"({"Text": "1"})"), "no game is being played"));
 	CHECK(Has(FailureOf("Script.Problems"), "no game is being played"));
 	CHECK(Has(FailureOf("Script.Api", R"({"Find": "Teleport"})"), "Teleport"));
-	Run("Script.Attach", With(R"({"Entity": $1, "Script": "Scripts/Counter.lua"})", {tree}));
-	CHECK(Has(FailureOf("Script.Attach", With(R"({"Entity": $1, "Script": "Scripts/Counter.lua"})", {tree})),
+	Run("Script.Attach", With(R"({"Entities": [$1], "Script": "Scripts/Counter.lua"})", {tree}));
+	CHECK(Has(FailureOf("Script.Attach", With(R"({"Entities": [$1], "Script": "Scripts/Counter.lua"})", {tree})),
 		"already. Script.SetValues"));
 }
 
@@ -132,7 +132,8 @@ TEST_CASE_FIXTURE(ScriptFixture, "A new script begins with an example that runs"
 	CHECK(Has(FileText("Scripts/Other.lua"), "local Other = {}"));
 
 	const std::string box = Create("Box");
-	Run("Script.Attach", With(R"({"Entity": $1, "Script": "Scripts/Spinner.lua", "Values": {"Speed": 90}})", {box}));
+	Run("Script.Attach",
+		With(R"({"Entities": [$1], "Script": "Scripts/Spinner.lua", "Values": {"Speed": 90}})", {box}));
 	Run("Play.Start", R"({"Paused": true})");
 	Run("Play.Step", R"({"Frames": 60})");
 	CHECK(RunLine("entity.Transform.Rotation:Angle(Rotation.Degrees(0, 90, 0)) < 0.01", box).AsBool());
@@ -145,31 +146,52 @@ TEST_CASE_FIXTURE(ScriptFixture, "Entities get scripts and their values, one ste
 	const std::string tree = Create("Tree"), bush = Create("Bush");
 	const std::string before = Text();
 	const Json attached = Run("Script.Attach",
-		With(R"({"Entity": $1, "Script": "Scripts/Counter.lua", "Values": {"Start": 5, "Goal": $2, "Shape": "Cube"}})",
+		With(
+			R"({"Entities": [$1], "Script": "Scripts/Counter.lua", "Values": {"Start": 5, "Goal": $2, "Shape": "Cube"}})",
 			{tree, bush}));
-	CHECK_EQ(attached.Find("Values")->Find("Start")->AsReal(), 5);
-	CHECK_EQ(attached.Find("Values")->Find("Goal")->AsString(), bush);
+	CHECK_EQ(attached.Find("Entities")->AsArray().at(0).Find("Values")->Find("Start")->AsReal(), 5);
+	CHECK_EQ(attached.Find("Entities")->AsArray().at(0).Find("Values")->Find("Goal")->AsString(), bush);
 	CHECK_EQ(Get<Scripts>(tree).List.at(0).Values.size(), 3);
 	CHECK_EQ(Get<Scripts>(tree).List.at(0).Find("Goal")->Entity.ToText(), bush);
 
 	Run("Script.SetValues",
-		With(R"({"Entity": $1, "Script": "Scripts/Counter.lua", "Values": {"Start": null}})", {tree}));
+		With(R"({"Entities": [$1], "Script": "Scripts/Counter.lua", "Values": {"Start": null}})", {tree}));
 	CHECK_FALSE(Get<Scripts>(tree).List.at(0).Find("Start"));
 	Run("Edit.Undo");
 	CHECK_EQ(Get<Scripts>(tree).List.at(0).Find("Start")->Value, Json(5));
 	CHECK(Has(FailureOf("Script.SetValues",
-				  With(R"({"Entity": $1, "Script": "Scripts/Counter.lua", "Values": {"Start": 500}})", {tree})),
+				  With(R"({"Entities": [$1], "Script": "Scripts/Counter.lua", "Values": {"Start": 500}})", {tree})),
 		"from 0 to 100"));
 
-	Run("Script.Detach", With(R"({"Entity": $1, "Script": "Scripts/Counter.lua"})", {tree}));
+	Run("Script.Detach", With(R"({"Entities": [$1], "Script": "Scripts/Counter.lua"})", {tree}));
 	CHECK_EQ(Text(), before); // The component goes with the last of them.
 	Run("Edit.Undo");
 	CHECK_EQ(Get<Scripts>(tree).List.size(), 1);
 	// Also when the file is gone.
+	// Several, which are called in their order.
+	Make("Scripts/Second.lua", "return {}");
+	Run("Script.Attach", With(R"({"Entities": [$1, $2], "Script": "Scripts/Second.lua"})", {tree, bush}));
+	CHECK_EQ(Get<Scripts>(tree).List.size(), 2);
+	CHECK_EQ(Get<Scripts>(bush).List.size(), 1);
+	const Json moved =
+		Run("Script.Reorder", With(R"({"Entities": [$1], "Script": "Scripts/Second.lua", "By": -5})", {tree}));
+	CHECK_EQ(moved.Find("Entities")->AsArray().at(0).Find("Index")->AsInteger(), 0);
+	CHECK(Get<Scripts>(tree).List.at(0).Values.empty());
+	Run("Script.Switch",
+		With(R"({"Entities": [$1, $2], "Script": "Scripts/Second.lua", "IsOn": false})", {tree, bush}));
+	CHECK_FALSE(Get<Scripts>(tree).List.at(0).IsOn);
+	CHECK(Get<Scripts>(tree).List.at(1).IsOn);
+	CHECK_FALSE(Get<Scripts>(bush).List.at(0).IsOn);
+	CHECK(Has(FailureOf("Script.Switch",
+				  With(R"({"Entities": [$1], "Script": "Scripts/Counter.lua", "IsOn": false})", {bush})),
+		"Bush does not have the script"));
+	for (int i = 0; i < 3; i++)
+		Run("Edit.Undo");
+
 	const std::string id = Get<Scripts>(tree).List.at(0).Script.ToText();
 	std::filesystem::remove(Temporary / "Game/Scripts/Counter.lua");
 	Run("Asset.Refresh");
-	Run("Script.Detach", With(R"({"Entity": $1, "Script": $2})", {tree, id}));
+	Run("Script.Detach", With(R"({"Entities": [$1], "Script": $2})", {tree, id}));
 	CHECK_EQ(Text(), before);
 }
 
@@ -179,7 +201,8 @@ TEST_CASE_FIXTURE(ScriptFixture, "Mistakes are found without playing")
 	Make("Scripts/Broken.lua", "local Broken = {\nreturn Broken");
 	Make("Scripts/Typo.lua", "return { Updaet = function() end }");
 	const std::string tree = Create("Tree");
-	Run("Script.Attach", With(R"({"Entity": $1, "Script": "Scripts/Counter.lua", "Values": {"Start": 5}})", {tree}));
+	Run("Script.Attach",
+		With(R"({"Entities": [$1], "Script": "Scripts/Counter.lua", "Values": {"Start": 5}})", {tree}));
 	Json all = Run("Script.Check");
 	CHECK_EQ(all.Find("Count")->AsInteger(), 3);
 	REQUIRE_EQ(all.Find("Scripts")->AsArray().size(), 2);
@@ -201,7 +224,8 @@ TEST_CASE_FIXTURE(ScriptFixture, "A script is mended while the game is played")
 {
 	Make("Scripts/Counter.lua", s_Counter);
 	const std::string tree = Create("Tree");
-	Run("Script.Attach", With(R"({"Entity": $1, "Script": "Scripts/Counter.lua", "Values": {"Start": 10}})", {tree}));
+	Run("Script.Attach",
+		With(R"({"Entities": [$1], "Script": "Scripts/Counter.lua", "Values": {"Start": 10}})", {tree}));
 	Run("Play.Start", R"({"Paused": true})");
 	Json step = Run("Play.Step", R"({"Frames": 5})");
 	CHECK_EQ(step.Find("StoppedScripts")->AsInteger(), 0);
@@ -227,7 +251,7 @@ TEST_CASE_FIXTURE(ScriptFixture, "A script is mended while the game is played")
 	CHECK_EQ(RunLine("self.Count", tree).AsReal(), 115);
 	CHECK(Run("Script.Problems").Find("Problems")->AsArray().empty());
 	CHECK(Has(FailureOf("Script.SetValues",
-				  With(R"({"Entity": $1, "Script": "Scripts/Counter.lua", "Values": {"Start": 3}})", {tree})),
+				  With(R"({"Entities": [$1], "Script": "Scripts/Counter.lua", "Values": {"Start": 3}})", {tree})),
 		"Play.Stop"));
 	CHECK(Has(FailureOf("Script.Run", R"({"Text": "self.Count"})"), "run.lua:1"));
 	Run("Play.Stop");
@@ -240,7 +264,7 @@ TEST_CASE_FIXTURE(ScriptFixture, "A file that another program saves reaches the 
 {
 	Make("Scripts/Counter.lua", s_Counter);
 	const std::string tree = Create("Tree");
-	Run("Script.Attach", With(R"({"Entity": $1, "Script": "Scripts/Counter.lua"})", {tree}));
+	Run("Script.Attach", With(R"({"Entities": [$1], "Script": "Scripts/Counter.lua"})", {tree}));
 	Run("Play.Start", R"({"Paused": true})");
 	Run("Play.Step");
 	std::string text = s_Counter;
@@ -262,7 +286,7 @@ function Dice:Update()
 end
 return Dice)");
 	const std::string tree = Create("Tree");
-	Run("Script.Attach", With(R"({"Entity": $1, "Script": "Scripts/Dice.lua"})", {tree}));
+	Run("Script.Attach", With(R"({"Entities": [$1], "Script": "Scripts/Dice.lua"})", {tree}));
 	const auto play = [&](const char* arguments)
 	{
 		Run("Play.Start", arguments);
@@ -302,12 +326,12 @@ end
 return Door)");
 	const std::string house = Create("House");
 	Run("Script.Attach",
-		With(R"({"Entity": $1, "Script": "Scripts/Door.lua", "Values": {"To": "Garden.scene"}})", {house}));
+		With(R"({"Entities": [$1], "Script": "Scripts/Door.lua", "Values": {"To": "Garden.scene"}})", {house}));
 	Run("Scene.Save", R"({"Path": "House.scene"})");
 	Run("Scene.New");
 	const std::string garden = Create("Garden");
 	Run("Script.Attach",
-		With(R"({"Entity": $1, "Script": "Scripts/Door.lua", "Values": {"To": "House.scene"}})", {garden}));
+		With(R"({"Entities": [$1], "Script": "Scripts/Door.lua", "Values": {"To": "House.scene"}})", {garden}));
 	Run("Scene.Save", R"({"Path": "Garden.scene"})");
 	Create("Not saved yet");
 

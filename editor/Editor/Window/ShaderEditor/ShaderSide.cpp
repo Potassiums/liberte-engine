@@ -244,14 +244,6 @@ void ShaderPanel::DrawParameter(ShaderNode& node, float width)
 
 void ShaderPanel::DrawShaderCode(ImVec2 size)
 {
-	ImGui::PushStyleColor(ImGuiCol_ChildBg, s_Colors.Well);
-	const bool isSeen = ImGui::BeginChild("code", size, 0, ImGuiWindowFlags_HorizontalScrollbar);
-	ImGui::PopStyleColor();
-	if (!isSeen)
-	{
-		ImGui::EndChild();
-		return;
-	}
 	const AssetEntry* entry = m_Workspace.Edited.Assets().Find(m_Desk.Shader());
 	if (const uint32_t version = entry ? entry->Version : 0;
 		m_WrittenFor != m_Desk.Shader() || m_WrittenVersion != version)
@@ -259,50 +251,19 @@ void ShaderPanel::DrawShaderCode(ImVec2 size)
 		m_WrittenFor = m_Desk.Shader();
 		m_WrittenVersion = version;
 		m_Written = WriteShader(m_Desk.Graph);
-		m_Lines.clear();
-		for (std::string_view rest = m_Written.Code; !rest.empty();)
-		{
-			const size_t end = rest.find('\n');
-			m_Lines.push_back(rest.substr(0, end));
-			rest = end == std::string_view::npos ? std::string_view() : rest.substr(end + 1);
-		}
+		m_Code.Set(m_Written.Code);
 	}
-	ImDrawList* list = ImGui::GetWindowDrawList();
-	const ImVec2 at = ImGui::GetWindowPos();
 	const uint32_t active = m_Desk.Now().Active;
-	PushFace(Face::Plain, s_SmallTextSize);
-	const float height = std::ceil(ImGui::GetTextLineHeight() + Pixels(3)), numbers = TextWidth("0000") + Pixels(12);
-	float widest = 0;
-	ImGui::SetCursorPosY(Pixels(6));
-	ImGuiListClipper clipper;
-	clipper.Begin(static_cast<int>(m_Lines.size()), height);
-	while (clipper.Step())
-		for (int i = clipper.DisplayStart; i < clipper.DisplayEnd; i++)
-		{
-			const size_t index = static_cast<size_t>(i);
-			const ImVec2 from = ImGui::GetCursorScreenPos();
-			const std::string_view line = m_Lines[index];
-			const uint32_t node = index < m_Written.NodeOfLine.size() ? m_Written.NodeOfLine[index] : 0;
-			const bool isWrong = node && std::ranges::any_of(m_Report.Problems,
-											 [&](const ShaderProblem& problem) { return problem.Node == node; });
-			if (isWrong || (node && node == active))
-				list->AddRectFilled({at.x, from.y}, {at.x + size.x, from.y + height},
-					Fade(isWrong ? s_Colors.Bad : s_Colors.Accent, 0.22f));
-			TextIn(
-				list, from, {from.x + numbers - Pixels(8), from.y + height}, std::to_string(i + 1), s_Colors.Faint, 1);
-			const size_t begin = line.find_first_not_of("\t ");
-			const bool isRemark = begin != std::string_view::npos && line.substr(begin).starts_with("//");
-			list->AddText({from.x + numbers + Pixels(4), from.y + Pixels(1)}, isRemark ? s_Colors.Dim : s_Colors.Text,
-				line.data(), line.data() + line.size());
-			widest = std::max(widest, TextWidth(line));
-			ImGui::Dummy({numbers + widest + Pixels(16), height});
-		}
-	PopFace();
-	ImGui::SetCursorScreenPos({at.x + size.x - Pixels(46), at.y + Pixels(6)});
-	if (Button("##copy code", Icon::Copy, {.IsFlat = false, .Width = Pixels(26)}, "Copy the code"))
-		ImGui::SetClipboardText(m_Written.Code.c_str());
-	list->AddRectFilled(at, {at.x + 1, at.y + size.y}, s_Colors.Line);
-	ImGui::EndChild();
+	m_Code.Draw("code", size,
+		{.ColorOf = [&](size_t line) -> ImU32
+			{
+				const uint32_t node = line < m_Written.NodeOfLine.size() ? m_Written.NodeOfLine[line] : 0;
+				if (!node)
+					return 0;
+				const bool isWrong = std::ranges::any_of(
+					m_Report.Problems, [&](const ShaderProblem& problem) { return problem.Node == node; });
+				return isWrong ? Fade(s_Colors.Bad, 0.22f) : node == active ? Fade(s_Colors.Accent, 0.22f) : 0;
+			}});
 }
 
 } // namespace Engine::Editor::Ui
