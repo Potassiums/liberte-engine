@@ -111,6 +111,7 @@ valid, and what was registered is remembered as the plugin's, so that it can all
 | **Systems** | both | Called in every step of a game, after or before named ones. `PluginStep::Physics` tells what touches what, which joints broke and what a ray hits (`PHYSICS.md`); bodies are moved through their components. `PluginStep::Audio` plays sounds (`AUDIO.md`); one that uses it and names no other says `.Before = "Sound"`, or it is heard a step late |
 | **Importers** | both | Files of the project to assets, of the engine's kinds or its own. With `Content` they are made and changed in the editor like materials |
 | **Asset providers** | both | Assets that lie outside the project, read-only, listed at once and loaded on demand: another program's files, an archive. Each has a stable id made from the plugin, the provider and its key there, so references survive. A provider says whether its assets may be copied into an export; if not, the export names them and leaves them out |
+| **Functions for scripts** | both | `AddFunction<Gust, Damage>("Blow", note, run)`: a described struct for what it takes, one for what it gives back, `void` for neither. Scripts write `Plugins["<plugin>"].Blow{ Strength = 3 }`; checks, `Script.Api` and the text editors' hints follow. It gets what a system gets, and may change the world (`LUA.md`) |
 | **Settings** | both | A described struct for each user, one for each project. What a project has set is undone like everything in it |
 | **Commands** | editor | See below |
 | **Queries** | editor | Commands that only tell something. They have no menu entry and no undo step |
@@ -121,7 +122,6 @@ To come, each with what it is about:
 |---|---|
 | Panels, pages of the bottom bar, asset views and thumbnails, inspector parts, viewport parts (icons, lines, handles, overlays), shader nodes, project types | the editor window (milestone 4) |
 | Prefab sources: a whole level of a foreign format as one prefab. What is changed on it is saved as the instance's overrides | prefabs (5) |
-| Lua functions, as a table under the plugin's name | Lua (5) |
 | Material kinds: parameters, and an HLSL function that fills the engine's surface structure. The structure is there (`Surface.hlsli`), and so is what compiles such a function, keeps it for games and gives it its numbers (`SHADERS.md`); what a plugin registers is not | plugins in the window (4) |
 
 Not offered: Vulkan, NVRHI, EnTT, ImGui or files of the editor. What proves missing is added to the interface, not worked
@@ -165,7 +165,7 @@ played or while a plugin's own code is running; it happens right after.
   and written back when saving, byte for byte the same. Opening a project without a plugin never loses work. The same holds for
   settings that cannot be read.
 - **It throws**: every call into a plugin goes through one guard (`PluginGuard.h`) that catches exceptions and logs plugin, part
-  and message. An edit is rolled back as a whole; a system stops for that game, because nobody knows what it would do without
+  and message. An edit is rolled back as a whole; a function that a script called stops that script; a system stops for that game, because nobody knows what it would do without
   the step that failed; a file is an asset with a problem; a check or an upgrade that throws is data that cannot be read.
   `Plugin.List` shows the last message of each part.
 - **It uses an entity that is gone**: an exception too, not a crash.

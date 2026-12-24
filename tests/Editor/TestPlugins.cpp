@@ -337,6 +337,55 @@ TEST_CASE_FIXTURE(PluginFixture, "A plugin adds one of everything")
 	CHECK(FindAsset("Mesh", "With 6 sides"));
 }
 
+TEST_CASE_FIXTURE(PluginFixture, "Scripts call what a plugin has for them")
+{
+	// Whoever writes one before the plugin is there is told so, and not any more once it is.
+	REQUIRE(WriteTextFile(Project / "Lifter.lua", R"(
+local Buoys = Plugins["example.buoys"]
+local Lifter = {}
+Lifter.Values = { {"Height", 2} }
+function Lifter:Create()
+	local before = self.Entity.Transform.Position.y
+	local lifted = Buoys.Raise{ Which = self.Entity, Height = self.Height }
+	Shared.IsThere = lifted.Position.y == self.Entity.Transform.Position.y
+	Shared.IsHigher = math.abs(lifted.Position.y - before - 2) < 1e-4
+	Shared.Swing = lifted.Swing
+end
+function Lifter:FixedUpdate() self.Entity["example.buoys/Buoy"].Height = 0 end
+return Lifter)"));
+	Run("Asset.Refresh");
+	CHECK(Contains(WriteJson(Run("Script.Check", R"({"Script": "Lifter.lua"})")), "Plugins has no 'example.buoys'"));
+	Use(s_Buoys);
+	CHECK_FALSE(Contains(WriteJson(Run("Script.Check", R"({"Script": "Lifter.lua"})")), "Plugins has no"));
+	CHECK_EQ(WriteJson(*Run("Plugin.Read", R"({"Plugin": "example.buoys"})").Find("ForScripts"), JsonStyle::Compact),
+		R"(["Raise"])");
+
+	const Json row = Run("example.buoys/PlaceRow", R"({"Count": 1})");
+	const std::string buoy = row.Find("Entities")->AsArray()[0].AsString();
+	Run("Script.Attach", With(R"({"Entities": [$1], "Script": "Lifter.lua"})", {buoy}));
+	Run("Play.Start", R"({"Paused": true})");
+	Run("Play.Step", R"({"Frames": 1})");
+	const auto ask = [&](const std::string& line)
+	{ return WriteJson(Run("Script.Run", WriteJson(Json::MakeObject({{"Text", line}}))), JsonStyle::Compact); };
+	CHECK_EQ(ask("return { Shared.IsThere, Shared.IsHigher, Shared.Swing }"), R"({"Value":[true,true,0.5]})");
+	CHECK(Contains(FailureOf("Script.Run", R"json({"Text": "Plugins['example.buoys'].Raise()"})json"),
+		"Raise: Which has to be an entity with a Buoy"));
+	Run("Play.Stop");
+
+	// People and agents are told of it.
+	const std::string found = WriteJson(Run("Script.Api", R"({"Find": "raise"})"));
+	CHECK(Contains(found, R"(Plugins[\"example.buoys\"].Raise{ Which: Entity, Height: number }: Lifted)"));
+	CHECK(Contains(found, "An entity with a Buoy"));
+	Run("Script.WriteHints");
+	const std::string hints = *ReadTextFile(Project / ".lua-api/engine.lua");
+	CHECK(Contains(hints, "---@param arguments? Lift\n---@return Lifted\n"
+						  "Plugins[\"example.buoys\"].Raise = function(arguments) end"));
+
+	Use(s_Buoys, false);
+	CHECK(Contains(WriteJson(Run("Script.Check", R"({"Script": "Lifter.lua"})")), "Plugins has no 'example.buoys'"));
+	CHECK_FALSE(Contains(WriteJson(Run("Script.Api")), "Raise"));
+}
+
 TEST_CASE_FIXTURE(PluginFixture, "A plugin plays sounds, and asks whether they are over")
 {
 	Use(s_Buoys);
@@ -650,6 +699,21 @@ TEST_CASE_FIXTURE(PluginFixture, "Whatever throws in a plugin, the editor goes o
 			CHECK(Contains(FailureOf("Plugin.Reload", R"({"Plugin": "example.faulty"})"), "Play.Stop"));
 			Run("Play.Stop");
 		}
+	}
+	SUBCASE("in what scripts call")
+	{
+		Use(s_Faulty);
+		Run("Play.Start", R"({"Paused": true})");
+		Run("Play.Step", R"({"Frames": 1})");
+		const char* call = R"json({"Text": "Plugins['example.faulty'].Fail()"})json";
+		Run("Script.Run", call);
+		SetFault("Function");
+		for (int i = 0; i < 2; i++)
+			CHECK(Contains(FailureOf("Script.Run", call), "thrown in Function"));
+		CHECK_EQ(StatusOf(s_Faulty).Failures.size(), 1);
+		SetFault("");
+		Run("Script.Run", call);
+		Run("Play.Stop");
 	}
 	SetFault("");
 	CHECK(IsActive(s_Buoys));

@@ -166,8 +166,10 @@ bit; a test compares two runs.
 | Thinnest Convex | 1 mm. What is flat has no hull; it is a Mesh or a Box |
 | Threads | one |
 
-**Still missing**: Lua comes with the rest of milestone 5; it finds everything in the components, and `Breaks()` beside
-`Touches()`. Cutting a mesh into several hulls needs a library that the brief does not name. Between two steps nothing is moved on
+**Scripts** find everything in the components, are told of touches and breaks by `OnTouch`, `OnTouchEnd` and `OnJointBreak`, and
+ask with `Physics.CastRay` and what stands beside it (`LUA_API.md`).
+
+**Still missing**: cutting a mesh into several hulls needs a library that the brief does not name. Between two steps nothing is moved on
 smoothly yet; that comes with the editor's viewport.
 
 ## Tests

@@ -226,7 +226,9 @@ Result<Json> Create(Session& session, const CreateArguments& arguments)
 		return made.GetError();
 	Json out = DescribeWritten(session, *made, session.Scripts().Read(*made));
 	// Whoever writes scripts wants names to be completed. Without that they can be written as well.
-	if (const Result<bool> good = WriteHintFiles(session.ProjectFolder(), session.Scene().Registry()); !good)
+	if (const Result<bool> good =
+			WriteHintFiles(session.ProjectFolder(), session.Scene().Registry(), session.ScriptFunctions());
+		!good)
 		out.Set("Warning", good.GetError().Describe());
 	return out;
 }
@@ -566,9 +568,9 @@ void AddScriptCommands(CommandRegistry& commands, Session& session)
 		{"Script.Api", "What scripts can do",
 			"What scripts can call, and what it takes and gives. A component's fields are there under the names that "
 			"Component.Types lists: self.Entity.Transform.Position."},
-		[](const ApiArguments& arguments) -> Result<Json>
+		[&](const ApiArguments& arguments) -> Result<Json>
 		{
-			Json out = DescribeApi(arguments.Find);
+			Json out = DescribeApi(arguments.Find, session.ScriptFunctions());
 			if (const Json* found = out.Find("Found"); found && found->AsArray().empty())
 				return Error{
 					std::format("nothing that scripts can call has to do with '{}'. Without Find all names are "
@@ -584,7 +586,8 @@ void AddScriptCommands(CommandRegistry& commands, Session& session)
 		{
 			if (!session.Project())
 				return Error{std::string(NoProjectIsOpen)};
-			const Result<bool> written = WriteHintFiles(session.ProjectFolder(), session.Scene().Registry());
+			const Result<bool> written =
+				WriteHintFiles(session.ProjectFolder(), session.Scene().Registry(), session.ScriptFunctions());
 			return written ? Result(Json::MakeObject({{"HasChanged", *written}})) : written.GetError();
 		});
 }

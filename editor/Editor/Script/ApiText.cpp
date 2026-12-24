@@ -146,7 +146,23 @@ std::string SignatureOf(const ApiEntry& entry)
 	return entry.Returns.empty() ? out : out + ": " + entry.Returns;
 }
 
-Json DescribeApi(std::string_view find)
+std::string SignatureOf(const ScriptFunction& function)
+{
+	std::string out = function.Describe();
+	if (!function.Arguments)
+		out += "()";
+	else
+	{
+		std::string fields;
+		for (const Field& field : function.Arguments->Fields)
+			fields +=
+				std::format("{}{}: {}", fields.empty() ? "" : ", ", field.Name, NameInLua(*field.ValueType, &field));
+		out += "{ " + fields + " }";
+	}
+	return function.Answer ? out + ": " + function.Answer->Name : out;
+}
+
+Json DescribeApi(std::string_view find, const std::vector<ScriptFunction>& functions)
 {
 	const ScriptApi& api = GetScriptApi();
 	Json out = Json::MakeObject();
@@ -163,6 +179,13 @@ Json DescribeApi(std::string_view find)
 					: isObject         ? "Every " + owner.Name
 									   : owner.Name,
 				Json::MakeObject({{"Note", owner.Note}, {"Has", std::move(names)}}));
+		}
+		if (Json* plugins = out.Find("Plugins"))
+		{
+			Json names = Json::MakeArray();
+			for (const ScriptFunction& function : functions)
+				names.Append(function.Describe());
+			plugins->Set("Has", std::move(names));
 		}
 		Json lua = Json::MakeArray();
 		for (const std::string& name : api.FromLua)
@@ -191,6 +214,15 @@ Json DescribeApi(std::string_view find)
 		for (const ApiParameter& parameter : entry.Parameters)
 			addTable(parameter.Fields);
 		addTable(entry.ReturnedFields);
+	}
+	for (const ScriptFunction& function : functions)
+	{
+		const std::string call = SignatureOf(function);
+		if (!Has(call, find) && !Has(function.Note, find))
+			continue;
+		entries.Append(Json::MakeObject({{"Call", call}, {"Note", function.Note}}));
+		addTable(function.Arguments);
+		addTable(function.Answer);
 	}
 	out.Set("Found", std::move(entries));
 	if (!tables.AsObject().empty())
@@ -422,7 +454,7 @@ void WriteFunctions(std::string& out, const ApiOwner& owner)
 
 } // namespace
 
-std::string WriteApiHints(const ComponentRegistry& components)
+std::string WriteApiHints(const ComponentRegistry& components, const std::vector<ScriptFunction>& functions)
 {
 	const ScriptApi& api = GetScriptApi();
 	std::string out = "---@meta\n"
@@ -497,10 +529,29 @@ std::string WriteApiHints(const ComponentRegistry& components)
 		out += '\n';
 	}
 	out += classes;
+	std::string last;
+	for (const ScriptFunction& function : functions)
+	{
+		for (const Type* type : {function.Arguments, function.Answer})
+			if (type && known.insert(type).second)
+			{
+				WriteClass(out, *type, {});
+				out += '\n';
+			}
+		if (std::exchange(last, function.Owner) != function.Owner)
+			out += std::format("Plugins[\"{}\"] = {{}}\n\n", function.Owner);
+		WriteHintNote(out, function.Note);
+		if (function.Arguments)
+			out += std::format("---@param arguments? {}\n", function.Arguments->Name);
+		if (function.Answer)
+			out += std::format("---@return {}\n", function.Answer->Name);
+		out += std::format("{} = function({}) end\n\n", function.Describe(), function.Arguments ? "arguments" : "");
+	}
 	return out;
 }
 
-Result<bool> WriteHintFiles(const std::filesystem::path& project, const ComponentRegistry& components)
+Result<bool> WriteHintFiles(const std::filesystem::path& project, const ComponentRegistry& components,
+	const std::vector<ScriptFunction>& functions)
 {
 	// Scripts name others by their paths from the project's folder, with slashes, and see none of what can reach files
 	// or programs.
@@ -526,7 +577,7 @@ Result<bool> WriteHintFiles(const std::filesystem::path& project, const Componen
 	if (!std::filesystem::exists(project / ".luarc.json", code))
 		if (const Result<void> good = write(".luarc.json", s_Settings); !good)
 			return good.GetError();
-	if (const Result<void> good = write(".lua-api/engine.lua", WriteApiHints(components)); !good)
+	if (const Result<void> good = write(".lua-api/engine.lua", WriteApiHints(components, functions)); !good)
 		return good.GetError();
 	return isNew;
 }

@@ -77,6 +77,14 @@ public:
 			return good;
 		if (const Result<void> good = registrar.AddProvider(std::make_unique<Things>()); !good)
 			return good;
+		if (const Result<void> good = registrar.AddFunction<void, void>("Fail", "Throws.",
+				[](PluginStep&) -> Result<void>
+				{
+					ThrowIn("Function");
+					return {};
+				});
+			!good)
+			return good;
 		// After all the others, which then have to be taken out again.
 		ThrowIn("Register");
 		return registrar.AddImporter({

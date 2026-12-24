@@ -1,0 +1,121 @@
+{
+	"format": 1,
+	"kind": "Scene",
+	"versions": {
+		"Camera": 1,
+		"DirectionalLight": 1,
+		"MeshRenderer": 1,
+		"Scripts": 1,
+		"Sky": 1,
+		"Transform": 1
+	},
+	"entities": [
+		{
+			"id": "192ff84547c3ee7c",
+			"name": "Course",
+			"components": {
+				"Scripts": {
+					"List": [
+						{
+							"Script": "85434d4b9c92f96d",
+							"IsOn": true,
+							"Values": []
+						}
+					]
+				},
+				"Transform": {
+					"Position": [0, 0, 0],
+					"Rotation": [0, 0, 0, 1],
+					"Scale": [1, 1, 1]
+				}
+			}
+		},
+		{
+			"id": "7d5964c073577c31",
+			"name": "Camera",
+			"components": {
+				"Camera": {
+					"Projection": "Perspective",
+					"FieldOfView": 60,
+					"Height": 10,
+					"PixelsPerMetre": 0,
+					"Near": 0.1,
+					"Priority": 0
+				},
+				"Transform": {
+					"Position": [0, 2, 5],
+					"Rotation": [-0.17007442, 0, 0, 0.9854312],
+					"Scale": [1, 1, 1]
+				}
+			}
+		},
+		{
+			"id": "b421f3dafc7c2a17",
+			"name": "Sun",
+			"components": {
+				"DirectionalLight": {
+					"Color": [1, 1, 1],
+					"Intensity": 3,
+					"CastsShadows": true,
+					"ShadowSoftness": 0.03,
+					"ShadowDistance": 100
+				},
+				"Transform": {
+					"Position": [0, 3, 0],
+					"Rotation": [-0.4035466, 0.30265996, 0.10088665, 0.85753655],
+					"Scale": [1, 1, 1]
+				}
+			}
+		},
+		{
+			"id": "921a75acc5c1a401",
+			"name": "Sky",
+			"components": {
+				"Sky": {
+					"Texture": null,
+					"Color": [0.3, 0.4, 0.6],
+					"Intensity": 1,
+					"Turn": 0,
+					"IsVisible": true
+				},
+				"Transform": {
+					"Position": [0, 0, 0],
+					"Rotation": [0, 0, 0, 1],
+					"Scale": [1, 1, 1]
+				}
+			}
+		},
+		{
+			"id": "1f9e6d6e9acb774e",
+			"name": "Floor",
+			"components": {
+				"MeshRenderer": {
+					"Mesh": "a773c32dcbb30adf",
+					"Materials": ["3832eee2d771da79"],
+					"CastsShadows": true
+				},
+				"Transform": {
+					"Position": [0, -0.25, 0],
+					"Rotation": [0, 0, 0, 1],
+					"Scale": [6, 0.5, 6]
+				}
+			}
+		},
+		{
+			"id": "afd07b8299dbd9ac",
+			"name": "Ball",
+			"components": {
+				"MeshRenderer": {
+					"Mesh": "19b3a504c12c727f",
+					"Materials": ["6bde06d81e5155a9"],
+					"CastsShadows": true
+				},
+				"Transform": {
+					"Position": [0, 0.5, 0],
+					"Rotation": [0, 0, 0, 1],
+					"Scale": [1, 1, 1]
+				}
+			}
+		}
+	]
+}

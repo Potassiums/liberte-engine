@@ -378,10 +378,10 @@ TEST_CASE("Everything that scripts can call says what it does, and each name is 
 		CHECK_FALSE(entry.Note.empty());
 		CHECK_FALSE(entry.Note.ends_with(' '));
 	}
-	const Json overview = DescribeApi("");
+	const Json overview = DescribeApi("", {});
 	CHECK(overview.Find("Input"));
 	CHECK(overview.Find("Every Entity"));
-	const Json rays = DescribeApi("castray");
+	const Json rays = DescribeApi("castray", {});
 	REQUIRE_EQ(rays.Find("Found")->AsArray().size(), 1);
 	CHECK(rays.Find("Tables")->AsObject().size() >= 2); // What it takes and what it gives.
 }

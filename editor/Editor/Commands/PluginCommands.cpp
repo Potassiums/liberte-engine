@@ -171,6 +171,11 @@ Result<Json> ReadPlugin(const Session& session, const PluginArguments& arguments
 			commands.Append(command->Id);
 	out.Set("Components", std::move(components));
 	out.Set("Commands", std::move(commands));
+	Json functions = Json::MakeArray();
+	for (const ScriptFunction& function : session.ScriptFunctions())
+		if (function.Owner == (*plugin)->Id)
+			functions.Append(function.Name);
+	out.Set("ForScripts", std::move(functions));
 	return out;
 }
 

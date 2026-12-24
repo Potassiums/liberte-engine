@@ -102,6 +102,8 @@ public:
 	void GatherShown(RenderScene& scene);
 	SceneShapes& Shapes() { return m_Shapes; }
 	ScriptBook& Scripts() { return m_Scripts; }
+	// What plugins have for scripts.
+	const std::vector<ScriptFunction>& ScriptFunctions() const { return m_ScriptFunctions; }
 	ShaderMaker& Shaders() { return m_Shaders; }
 	// For looking at how characters stand. The renderer and the game have others.
 	AnimationPlayer& Animations() { return m_Animations; }
@@ -192,6 +194,7 @@ private:
 
 	ComponentRegistry& m_Components;
 	std::vector<System> m_Systems;
+	std::vector<ScriptFunction> m_ScriptFunctions;
 	CommandRegistry m_Commands;
 
 	std::optional<ProjectSettings> m_Project;
@@ -215,7 +218,7 @@ private:
 	mutable std::pair<uint64_t, uint64_t> m_UnsavedFor{~0ull, ~0ull}; // The states between which they were changed.
 	ViewCamera m_View;
 	SceneShapes m_Shapes{m_Assets};
-	ScriptBook m_Scripts{m_Assets};
+	ScriptBook m_Scripts{m_Assets, &m_ScriptFunctions};
 	ShaderMaker m_Shaders{m_Assets}; // Before the renderer, which asks it.
 	AnimationPlayer m_Animations{m_Assets};
 

@@ -81,6 +81,11 @@ void AddGameApi(ApiBuilder& api)
 	api.Function("Error", {"what"}, "Only a line. error(\"...\") is what stops the script.",
 		[](ScriptCall& call, LuaAnything what) { WriteLog(call, LogLevel::Error, what); });
 
+	api.Table("Plugins",
+		"What the plugins of the project have for scripts, by their ids: "
+		"Plugins[\"example.wind\"].Blow{ Strength = 3 }. Each function takes one table with names, of which any may be "
+		"left out, and gives back one or nothing. Which there are is told by the plugins, by Script.Api and by the "
+		"text editor.");
 	api.Open("Shared",
 		"A table for what all scripts know together: Shared.Score = 3. It stays when another scene begins, "
 		"and goes when the game ends");
@@ -146,23 +151,25 @@ void AddScriptApi(ApiBuilder& api)
 		"on.",
 		[](ScriptCall& call, LuaTable self, LuaFunction run) { call.Game().RunThread(call.L, self.Index, run.Index); });
 
-	api.Callback("Create", {}, "Once, when the game begins or the script comes to its entity.");
+	api.Callback(ScriptCallback::Create, {}, "Once, when the game begins or the script comes to its entity.");
 	const ApiParameter seconds{"seconds", "number"};
-	api.Callback("FixedUpdate", {seconds},
+	api.Callback(ScriptCallback::FixedUpdate, {seconds},
 		"In every step, before anything is moved: where bodies and characters are steered. seconds: how long a step "
 		"is.");
-	api.Callback("Update", {seconds}, "In every step, after everything has moved and all callbacks were called.");
+	api.Callback(
+		ScriptCallback::Update, {seconds}, "In every step, after everything has moved and all callbacks were called.");
 	const ApiParameter touch{"touch", "Touch", false, &TypeOf<ScriptTouch>()};
-	api.Callback("OnTouch", {touch}, "Its entity, or the body it belongs to, begins to touch something.");
-	api.Callback("OnTouchEnd", {touch}, "It does not touch that any more.");
-	api.Callback("OnJointBreak", {{"how", "JointBreak", false, &TypeOf<ScriptBreak>()}},
+	api.Callback(ScriptCallback::OnTouch, {touch}, "Its entity, or the body it belongs to, begins to touch something.");
+	api.Callback(ScriptCallback::OnTouchEnd, {touch}, "It does not touch that any more.");
+	api.Callback(ScriptCallback::OnJointBreak, {{"how", "JointBreak", false, &TypeOf<ScriptBreak>()}},
 		"The Joint of its entity had to hold too much.");
-	api.Callback("OnEvent", {{"event", "AnimationEvent", false, &TypeOf<ScriptEvent>()}},
+	api.Callback(ScriptCallback::OnEvent, {{"event", "AnimationEvent", false, &TypeOf<ScriptEvent>()}},
 		"A clip told something: that a foot touches the ground. It comes from its entity's Animator, or from one below "
 		"it.");
-	api.Callback("OnReload", {}, "The script's file was changed while the game is played. self is as it was.");
 	api.Callback(
-		"Destroy", {}, "The entity or the script goes away. Everything is still there. Not when the game ends.");
+		ScriptCallback::OnReload, {}, "The script's file was changed while the game is played. self is as it was.");
+	api.Callback(ScriptCallback::Destroy, {},
+		"The entity or the script goes away. Everything is still there. Not when the game ends.");
 
 	api.Object("Timer", "What After and Every give back");
 	api.Function(

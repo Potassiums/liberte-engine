@@ -11,7 +11,7 @@ namespace Engine
 namespace
 {
 
-constexpr float LeastPitch = 0.05f, MostPitch = 16;
+constexpr double LeastPitch = 0.05, MostPitch = 16;
 
 } // namespace
 

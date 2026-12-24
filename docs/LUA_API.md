@@ -136,6 +136,10 @@ Lines for the Output Log. print(...) writes there too.
 | `Log.Warning(what: any)` | The same as a warning. |
 | `Log.Error(what: any)` | Only a line. error("...") is what stops the script. |
 
+## Plugins
+
+What the plugins of the project have for scripts, by their ids: Plugins["example.wind"].Blow{ Strength = 3 }. Each function takes one table with names, of which any may be left out, and gives back one or nothing. Which there are is told by the plugins, by Script.Api and by the text editor.
+
 ## Shared
 
 A table for what all scripts know together: Shared.Score = 3. It stays when another scene begins, and goes when the game ends.
@@ -354,7 +358,7 @@ While a game is played:
 | `animator:Play(motion: string)` | One of its Motions from its beginning, also if it is being played already. |
 | `animator:Set(parameter: string, value: any)` | Sets a parameter of its Animation Graph: a number, or true and false. |
 | `animator:Fire(trigger: string)` | Sets off a trigger of its Animation Graph. |
-| `animator:Progress(motion: string): number?` | How far through a motion it is, from 0 to 1, or nil if that is not played now. |
+| `animator:Progress(motion: string): number?` | How far through a motion, or a state of its Animation Graph, it is: from 0 to 1, or nil if that is not played now. |
 | `animator:State(machine?: string): string?` | The name of the state that a State Machine of its Animation Graph is in. Without the machine's name the first one. |
 
 ### Atmosphere
@@ -619,7 +623,7 @@ Plays a sound while the game is played, from where the entity is or everywhere.
 | `IsPlaying` | boolean | In a scene: it is played from the beginning of the game. In a game: setting it plays the sound, clearing it ends it, and when the sound is over it is cleared |
 | `Loops` | boolean | Begins again without a gap whenever it is over |
 | `Volume` | number, at least 0 | 1: as loud as the file. 0.5 is 6 dB less |
-| `Pitch` | number, 0.0500000007450581 to 16 | 2: twice as fast and an octave higher. 0.5: half as fast and an octave lower |
+| `Pitch` | number, 0.05 to 16 | 2: twice as fast and an octave higher. 0.5: half as fast and an octave lower |
 | `Group` | string | One of the project's Audio.Groups, with which its volume is changed. Empty: only that of everything counts |
 | `IsInSpace` | boolean | It comes from where the entity is and gets weaker with its distance. False: it is the same everywhere, for music, menus and games without places |
 | `Near` | number, at least 0.01 m | Up to here it is at its full volume. Only if it IsInSpace |

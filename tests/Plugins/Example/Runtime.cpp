@@ -113,6 +113,10 @@ public:
 				registrar.AddProvider(std::make_unique<Cones>([this] { return Choices().MostSides; }));
 			!good)
 			return good;
+		if (const Result<void> good = registrar.AddFunction<Lift, Lifted>(
+				"Raise", "Lifts a buoy at once, and tells where it is then.", Raise);
+			!good)
+			return good;
 		return registrar.AddSystem(
 			{.Name = "Float", .Run = [this](PluginStep& step) { Float(step); }, .After = "Clock"});
 	}
@@ -129,6 +133,17 @@ public:
 	}
 
 private:
+	static Result<Lifted> Raise(PluginStep& step, const Lift& lift)
+	{
+		const Entity which = step.World.Find(lift.Which);
+		const bool isThere = which != Entity::None;
+		const Buoy* buoy = isThere ? step.World.TryGet<Buoy>(which) : nullptr;
+		Transform* transform = isThere ? step.World.TryGet<Transform>(which) : nullptr;
+		if (!buoy || !transform)
+			return Error{"Which has to be an entity with a Buoy and a Transform"};
+		transform->Position.y += lift.Height;
+		return Lifted{transform->Position, buoy->Height};
+	}
 	ProjectChoices Choices() const
 	{
 		return m_Host ? m_Host->Settings<ProjectChoices>(SettingsScope::Project) : ProjectChoices();

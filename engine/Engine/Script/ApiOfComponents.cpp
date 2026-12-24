@@ -1,5 +1,6 @@
 // What components have beside the fields that their descriptions name: what they are told, and how they stand while the
 // game is played.
+#include "Engine/Animation/Animation.h"
 #include "Engine/Animation/AnimationGraph.h"
 #include "Engine/Animation/Animator.h"
 #include "Engine/Animation/SpriteAnimator.h"
@@ -12,6 +13,7 @@
 
 #include <algorithm>
 #include <format>
+#include <span>
 
 namespace Engine
 {
@@ -38,6 +40,35 @@ ivec2 CellOf(int x, int y)
 		FailScript(
 			std::format("{}, {} is too far away: a map reaches {} cells to each side", x, y, Tile::FarthestCell));
 	return {x, y};
+}
+
+std::shared_ptr<const AnimationGraph> GraphOf(ScriptCall& call, const Animator& animator)
+{
+	Result<std::shared_ptr<const AnimationGraph>> graph = call.Game().Assets().Load<AnimationGraph>(animator.Graph);
+	if (!graph)
+		FailScript("it has no Animation Graph that can be read");
+	return graph.Take();
+}
+
+// Of the newest stay in a state of this name: how far its heaviest clip has come. One without a clip stays at 0.
+std::optional<float> ProgressInGraph(ScriptCall& call, const Animator& animator, const std::string& stateName)
+{
+	const std::shared_ptr<const AnimationGraph> graph = GraphOf(call, animator);
+	for (const GraphMachinePlay& machine : animator.InGraph.Machines)
+		for (auto stay = machine.Stays.rbegin(); stay != machine.Stays.rend(); ++stay)
+		{
+			const GraphState* state = graph->FindState(stay->State);
+			if (!state || state->Name != stateName)
+				continue;
+			GraphClipPlay heaviest;
+			for (const GraphClipPlay& clip :
+				std::span(animator.InGraph.Clips).subspan(stay->FirstClip, stay->ClipCount))
+				if (clip.Weight > heaviest.Weight)
+					heaviest = clip;
+			const auto clip = call.Game().Assets().Load<Animation>(heaviest.Clip);
+			return clip && (*clip)->Seconds > 0 ? std::min(heaviest.Seconds / (*clip)->Seconds, 1.0f) : 0;
+		}
+	return std::nullopt;
 }
 
 } // namespace
@@ -204,9 +235,12 @@ void AddComponentApi(ApiBuilder& api)
 	api.Function("Fire", {"trigger"}, "Sets off a trigger of its Animation Graph.",
 		[](PartOf<Animator> self, const std::string& trigger) { self->Fire(trigger); });
 	api.Function("Progress", {"motion"},
-		"How far through a motion it is, from 0 to 1, or nil if that is not played now.",
-		[](PartOf<Animator> self, const std::string& motion) -> std::optional<float>
+		"How far through a motion, or a state of its Animation Graph, it is: from 0 to 1, or nil if that is not "
+		"played now.",
+		[](ScriptCall& call, PartOf<Animator> self, const std::string& motion) -> std::optional<float>
 		{
+			if (self->Graph)
+				return ProgressInGraph(call, *self.Is, motion);
 			for (auto track = self->Tracks.rbegin(); track != self->Tracks.rend(); ++track)
 				if (track->Name == motion)
 					return track->Phase;
@@ -218,16 +252,13 @@ void AddComponentApi(ApiBuilder& api)
 		[](ScriptCall& call, PartOf<Animator> self,
 			const std::optional<std::string>& machine) -> std::optional<std::string>
 		{
-			const Result<std::shared_ptr<const AnimationGraph>> graph =
-				call.Game().Assets().Load<AnimationGraph>(self->Graph);
-			if (!graph)
-				FailScript("it has no Animation Graph that can be read");
+			const std::shared_ptr<const AnimationGraph> graph = GraphOf(call, *self.Is);
 			for (const GraphMachinePlay& play : self->InGraph.Machines)
 			{
-				const GraphNode* node = (*graph)->Find(play.Node);
+				const GraphNode* node = graph->Find(play.Node);
 				if (!node || play.Stays.empty() || (machine && !IsSameName(node->Label, *machine)))
 					continue;
-				const GraphState* state = (*graph)->FindState(play.Stays.back().State);
+				const GraphState* state = graph->FindState(play.Stays.back().State);
 				return state ? std::optional(state->Name) : std::nullopt;
 			}
 			return std::nullopt;

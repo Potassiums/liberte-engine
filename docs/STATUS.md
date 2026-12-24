@@ -3,8 +3,8 @@
 **Milestones 0, Foundations, 1, Core, 2, Automation, 3, Renderer, 3A, skeletal animation, and 3B, the atmosphere: done on
 Windows.** Linux and macOS are postponed. Of milestone 4, the editor, the interface for plugins is done, and of the window
 viewport, Outliner, Details, Lighting, Content Browser, log, history, playing in it, the Modelling Mode, the Shader Editor and
-the Animation page. Of milestone 4A, 2D, everything is done that needs no brushes. Of milestone 5, gameplay, physics and sound
-are done.
+the Animation page. Of milestone 4A, 2D, everything is done that needs no brushes. Of milestone 5, gameplay, physics, sound and
+scripts in Lua are done.
 
 ## What works
 
@@ -34,12 +34,12 @@ out for want of a graphics card.
 **Automation**
 - The editor runs without a window: `--headless` for JSON-RPC, `--mcp` as an MCP server, `--mcp --attach` for one that is running
   (`README.md` says how).
-- 125 commands: projects and their settings, plugins, scenes, entities, components, assets, files, sheets, tile maps,
-  colliders, meshes, animations, shaders, the atmosphere, history, playing, physics, sounds, screenshots, log. Each tells its
+- 139 commands: projects and their settings, plugins, scenes, entities, components, assets, files, sheets, tile maps,
+  colliders, meshes, animations, shaders, scripts, the atmosphere, history, playing, physics, sounds, screenshots, log. Each tells its
   arguments as a JSON Schema. The parity test asks for every one of them over the wire.
 - A game is played in a copy of the scene, in real time or by an exact number of steps, with keys, sticks and pointer injected.
-  Its entities and input actions can be read at any moment. Characters play their clips in it, and things fall and collide;
-  scripts come with milestone 5.
+  Its entities and input actions can be read at any moment. Characters play their clips in it, things fall and collide, and
+  scripts say what happens.
 - A test starts the real editor as an agent does and builds, saves, plays and inspects a scene through MCP; a second editor, with
   the other version of the protocol, opens and reads it. The messages were checked against both official schemas once, by
   hand. **No session of Claude itself has been connected yet.**
@@ -211,10 +211,27 @@ Measured in release: 50,000 entities are saved in 0.3 s and loaded in 0.6 s; one
 - All of it is checked by its samples. **Nobody has listened to it yet, and it has never opened real speakers**: that is only
   compiled, and tried with a device that is pretended.
 
+**Scripts** (`LUA.md` says how they work, what their limits are and how fast they are; `LUA_API.md` lists what they can call)
+- Lua 5.4. A file says what a kind of thing does, and what can be set for each of them. Those values are rows in Details, with
+  limits, notes and choices, and part of the history like any other.
+- They reach every component, also those of plugins, input, physics, sound, assets, timers and other scenes. A plugin can have
+  functions for them.
+- A saved file is taken over while the game runs, without beginning again. A mistake stops one script of one entity and is told
+  with file, line and how it came there, mostly with what was probably meant. What does not end is stopped.
+- The same scene, seed and keys give the same game to the last bit, random numbers and all.
+- A script is opened in the user's own text editor, at the line of the mistake if there is one, and the project gets a file with
+  which editors complete and explain names. **Only the arguments were tried: no text editor has been opened by it yet.**
+- Fourteen commands. An agent made a small game, was told of its mistake, mended it while it ran and played it to the end; that
+  is a test.
+- `tests/Projects/Lanterns`, a small game of scripts alone, is played, lost and begun again. `tests/Projects/Features` uses every
+  component and every function; its test names whatever is not reached.
+- 1000 things that a script moves take 0.5 ms a step. A game without scripts pays nothing.
+- 75 tests; four new reference pictures were looked at before they were accepted. **Nobody has written one by hand in the window
+  yet.**
+
 ## What is missing from milestones 0 to 3B
 
-Of the brief's list for the automation interface, these come with what they are about: scripts and their errors (5),
-export (6).
+Of the brief's list for the automation interface, export comes with what it is about (6).
 
 - **Of the window**: wireframe, a game in a window of its own, small pictures of assets, brushes for tile maps, and what
   plugins can add to it. None of these has a button until it works. A game cannot say itself yet whether it wants the
@@ -231,17 +248,15 @@ export (6).
 - **The tests that start the editor as a program** run on Windows only: `Tests::ChildProcess` is not written for other
   systems.
 - **Of animation**: layers for a part of the body, clips that are added on top, inverse kinematics, morph targets. The brief
-  asks for none of them; `ANIMATION.md` lists them as limits. Lua's way to an `Animator` comes with Lua (5).
+  asks for none of them; `ANIMATION.md` lists them as limits.
 - **Of the atmosphere**: thick clouds, shafts of light, fog in hollows. The brief asks for none of them; `ATMOSPHERE.md` lists
-  them as limits. Lua's way to it comes with Lua (5), its place in the feature test project and in exported games with those
-  (5, 6).
+  them as limits. Its place in exported games comes with those (6).
 - **Of 2D**: brushes and the cutting of sheets by hand in the window (4), the two proof games (7).
   Normal maps on sprites and shadows from them are limits, not plans.
 - **Pictures between two steps of a game.** Things are drawn where the last step of 1/60 s left them. Moving them on smoothly
   for faster screens comes with the editor's viewport (4), where it can be seen.
 - **Of sound**: OGG files, for which the user would have to agree to one more library; echo, muffling, groups inside groups
-  (`AUDIO.md`). Lua's way to it comes with Lua (5), and so do footsteps from the events of clips. `runtime` has to open the speakers
-  once it plays games (6).
+  (`AUDIO.md`). `runtime` has to open the speakers once it plays games (6), and to close when a script says `Game.Quit`.
 - UndefinedBehaviorSanitizer: MSVC has none. It waits for Linux.
 - **A real gamepad** has not been tried. The conversion of what GLFW reports is tested, reading it from GLFW is only
   compiled.
@@ -250,7 +265,7 @@ export (6).
 
 1. The rest of milestone 4: what plugins can add to the window, and what is listed above.
 2. The rest of 4A: painting tiles and cutting sheets in that window.
-3. The rest of milestone 5, gameplay: Lua, prefabs and the interface inside a game.
+3. The rest of milestone 5, gameplay: prefabs and the interface inside a game, both also for scripts.
 
 ## Questions for the user
 

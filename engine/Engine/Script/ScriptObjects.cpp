@@ -67,7 +67,9 @@ std::string Translate(std::string_view name)
 	std::string hint = Translate(name);
 	if (hint.empty())
 		hint = Suggest(name, known);
-	if (hint.empty() && known.size() <= 40)
+	if (known.empty())
+		hint = " There is nothing in it";
+	else if (hint.empty() && known.size() <= 40)
 		hint = " It has " + JoinWords(known);
 	FailScript(std::format("{} has no '{}'.{}", owner, name, hint));
 }

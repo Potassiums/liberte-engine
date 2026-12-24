@@ -5,7 +5,7 @@
 namespace Engine
 {
 
-ScriptWorld::ScriptWorld(const Parts& parts, double secondsPerStep, ScriptOptions options)
+ScriptWorld::ScriptWorld(const ScriptParts& parts, double secondsPerStep, ScriptOptions options)
 	: m_Parts(parts),
 	  m_SecondsPerStep(secondsPerStep),
 	  m_Options(std::move(options))

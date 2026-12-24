@@ -1,0 +1,109 @@
+{
+	"format": 1,
+	"kind": "Project",
+	"engine": "0.1.0",
+	"version": 1,
+	"settings": {
+		"Name": "Lanterns",
+		"StartScene": "Scenes/Main.scene",
+		"StepsPerSecond": 60,
+		"Input": {
+			"Actions": [
+				{
+					"Name": "Move",
+					"Kind": "Vector",
+					"DeadZone": 0.15,
+					"Bindings": [
+						{
+							"Control": "A",
+							"Scale": -1,
+							"Part": "X"
+						},
+						{
+							"Control": "D",
+							"Scale": 1,
+							"Part": "X"
+						},
+						{
+							"Control": "W",
+							"Scale": 1,
+							"Part": "Y"
+						},
+						{
+							"Control": "S",
+							"Scale": -1,
+							"Part": "Y"
+						},
+						{
+							"Control": "Left",
+							"Scale": -1,
+							"Part": "X"
+						},
+						{
+							"Control": "Right",
+							"Scale": 1,
+							"Part": "X"
+						},
+						{
+							"Control": "Up",
+							"Scale": 1,
+							"Part": "Y"
+						},
+						{
+							"Control": "Down",
+							"Scale": -1,
+							"Part": "Y"
+						},
+						{
+							"Control": "GamepadLeftX",
+							"Scale": 1,
+							"Part": "X"
+						},
+						{
+							"Control": "GamepadLeftY",
+							"Scale": 1,
+							"Part": "Y"
+						}
+					]
+				},
+				{
+					"Name": "Jump",
+					"Kind": "Button",
+					"DeadZone": 0.15,
+					"Bindings": [
+						{
+							"Control": "Space",
+							"Scale": 1,
+							"Part": "X"
+						},
+						{
+							"Control": "GamepadSouth",
+							"Scale": 1,
+							"Part": "X"
+						}
+					]
+				}
+			]
+		},
+		"CollisionLayers": [],
+		"Audio": {
+			"Volume": 1,
+			"Groups": [
+				{
+					"Name": "Music",
+					"Volume": 1
+				},
+				{
+					"Name": "Effects",
+					"Volume": 1
+				},
+				{
+					"Name": "Voices",
+					"Volume": 1
+				}
+			],
+			"MostSounds": 64
+		},
+		"Plugins": []
+	}
+}

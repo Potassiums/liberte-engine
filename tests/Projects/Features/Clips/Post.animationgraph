@@ -1,0 +1,159 @@
+{
+	"format": 1,
+	"kind": "AnimationGraph",
+	"version": 1,
+	"animationgraph": {
+		"Nodes": [
+			{
+				"Id": 1,
+				"Kind": "Output",
+				"State": 0,
+				"Label": "",
+				"Position": [0, 0],
+				"Values": {},
+				"Clip": null,
+				"Points": [],
+				"Parameter": "",
+				"Code": "",
+				"First": 0,
+				"EntryPosition": [-260, 0],
+				"AnyPosition": [-260, 120],
+				"IsFolded": false
+			},
+			{
+				"Id": 10,
+				"Kind": "StateMachine",
+				"State": 0,
+				"Label": "Moves",
+				"Position": [-264, 30],
+				"Values": {},
+				"Clip": null,
+				"Points": [],
+				"Parameter": "",
+				"Code": "",
+				"First": 20,
+				"EntryPosition": [-206, 6],
+				"AnyPosition": [-206, 110],
+				"IsFolded": false
+			},
+			{
+				"Id": 32,
+				"Kind": "Output",
+				"State": 20,
+				"Label": "",
+				"Position": [320, 0],
+				"Values": {},
+				"Clip": null,
+				"Points": [],
+				"Parameter": "",
+				"Code": "",
+				"First": 0,
+				"EntryPosition": [-260, 0],
+				"AnyPosition": [-260, 120],
+				"IsFolded": false
+			},
+			{
+				"Id": 33,
+				"Kind": "Output",
+				"State": 21,
+				"Label": "",
+				"Position": [320, 0],
+				"Values": {},
+				"Clip": null,
+				"Points": [],
+				"Parameter": "",
+				"Code": "",
+				"First": 0,
+				"EntryPosition": [-260, 0],
+				"AnyPosition": [-260, 120],
+				"IsFolded": false
+			},
+			{
+				"Id": 34,
+				"Kind": "Clip",
+				"State": 21,
+				"Label": "",
+				"Position": [46, 30],
+				"Values": {
+					"Speed": 1,
+					"Offset": 0,
+					"Play": "Loop"
+				},
+				"Clip": "7875d645c4785a1b",
+				"Points": [],
+				"Parameter": "",
+				"Code": "",
+				"First": 0,
+				"EntryPosition": [-260, 0],
+				"AnyPosition": [-260, 120],
+				"IsFolded": false
+			}
+		],
+		"Wires": [
+			[34, 33, "Pose"],
+			[10, 1, "Pose"]
+		],
+		"States": [
+			{
+				"Id": 20,
+				"Machine": 10,
+				"Name": "Rest",
+				"Position": [0, 0],
+				"StartsAgain": true
+			},
+			{
+				"Id": 21,
+				"Machine": 10,
+				"Name": "Swing",
+				"Position": [300, 0],
+				"StartsAgain": true
+			}
+		],
+		"Transitions": [
+			{
+				"Id": 30,
+				"Machine": 10,
+				"From": 20,
+				"To": 21,
+				"Wait": "Condition",
+				"Condition": "Speed > 0.5",
+				"When": "BeforeTheEnd",
+				"Seconds": 0.2,
+				"Curve": "Smooth",
+				"Priority": 1,
+				"IsOff": false
+			},
+			{
+				"Id": 31,
+				"Machine": 10,
+				"From": 21,
+				"To": 20,
+				"Wait": "Condition",
+				"Condition": "Stop",
+				"When": "BeforeTheEnd",
+				"Seconds": 0.2,
+				"Curve": "Smooth",
+				"Priority": 1,
+				"IsOff": false
+			}
+		],
+		"Parameters": [
+			{
+				"Name": "Speed",
+				"Kind": "Number",
+				"Start": 0,
+				"Min": 0,
+				"Max": 2,
+				"Unit": ""
+			},
+			{
+				"Name": "Stop",
+				"Kind": "Trigger",
+				"Start": 0,
+				"Min": 0,
+				"Max": 0,
+				"Unit": ""
+			}
+		]
+	}
+}

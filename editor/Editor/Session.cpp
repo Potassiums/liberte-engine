@@ -47,8 +47,8 @@ Session::Session(ComponentRegistry& components, std::vector<System> systems, Plu
 {
 	if (plugins.User.empty())
 		plugins.User = UserFolder();
-	const PluginTargets targets{
-		m_Components, m_Systems, m_Assets, [this](const std::function<void(World&)>& run) { run(*m_World); }};
+	const PluginTargets targets{m_Components, m_Systems, m_ScriptFunctions, m_Assets,
+		[this](const std::function<void(World&)>& run) { run(*m_World); }};
 	m_Plugins = std::make_unique<EditorPlugins>(*this, targets, std::move(plugins));
 	AddEntityCommands(m_Commands, m_Animations);
 	AddEntityQueries(m_Commands, *this);
@@ -219,7 +219,9 @@ std::vector<Error> Session::SyncPlugins()
 	if (m_Game || m_PluginDepth > 0 || wanted == m_SyncedPlugins)
 		return {};
 	m_SyncedPlugins = wanted;
-	return m_Plugins->Sync(m_ProjectFolder, m_SyncedPlugins);
+	std::vector<Error> problems = m_Plugins->Sync(m_ProjectFolder, m_SyncedPlugins);
+	m_Scripts.Forget(); // One may name a plugin that has come or gone.
+	return problems;
 }
 
 Result<std::vector<Error>> Session::ReloadPlugin(const std::string& id)
@@ -234,7 +236,9 @@ Result<std::vector<Error>> Session::ReloadPlugin(const std::string& id)
 		return Error{std::format("the project does not use a plugin '{}'. Plugin.Use adds one", id)};
 	m_Plugins->Forget(id);
 	m_SyncedPlugins = m_Project->Plugins;
-	return m_Plugins->Sync(m_ProjectFolder, m_SyncedPlugins);
+	std::vector<Error> problems = m_Plugins->Sync(m_ProjectFolder, m_SyncedPlugins);
+	m_Scripts.Forget();
+	return problems;
 }
 
 Result<void> Session::CheckNoPluginIsRunning(std::string_view before) const
@@ -697,7 +701,8 @@ ScriptOptions Session::OptionsOfScripts(uint64_t seed)
 			for (const Error& problem : loaded->Problems)
 				Log::Warning("Scene", "{}", problem.Describe());
 			return std::move(loaded->Content);
-		}};
+		},
+		.Functions = m_ScriptFunctions};
 }
 
 Result<void> Session::StartGame(bool isPaused, uint64_t seed)

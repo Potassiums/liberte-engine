@@ -20,7 +20,7 @@ namespace Engine
 class ScriptGame
 {
 public:
-	ScriptGame(const ScriptWorld::Parts& parts, double secondsPerStep, uint64_t step, ScriptOptions options);
+	ScriptGame(const ScriptParts& parts, double secondsPerStep, uint64_t step, ScriptOptions options);
 	~ScriptGame();
 	ScriptGame(const ScriptGame&) = delete;
 	ScriptGame& operator=(const ScriptGame&) = delete;
@@ -32,6 +32,7 @@ public:
 	ScriptCounts Counts() const;
 
 	// --- for the functions that scripts call ---
+	const ScriptParts& Parts() const { return m_Parts; }
 	World& Content() const { return m_Parts.Content; }
 	AssetDatabase& Assets() const { return m_Parts.Assets; }
 	const InputReader& Input() const { return m_Parts.Input; }
@@ -142,7 +143,7 @@ private:
 	void ChangeScene();
 	uint64_t DueAt(double seconds) const;
 
-	ScriptWorld::Parts m_Parts;
+	ScriptParts m_Parts;
 	double m_SecondsPerStep;
 	ScriptOptions m_Options;
 	uint64_t m_Step = 0;

@@ -12,6 +12,9 @@ class ScriptMemory
 {
 public:
 	static constexpr size_t Most = size_t(512) << 20;
+	// On top of that for what the engine itself puts into Lua between two calls: there nobody could be told that there
+	// is no more, and Lua would end the program.
+	static constexpr size_t Reserve = size_t(64) << 20;
 
 	ScriptMemory();
 	~ScriptMemory();
@@ -21,6 +24,7 @@ public:
 	// As realloc: null for a new block, 0 to let go of one. Null when there is no more.
 	void* Change(void* block, size_t oldSize, size_t newSize);
 	size_t Used() const { return m_Used; }
+	void LetUseReserve(bool mayUse) { m_Most = mayUse ? Most + Reserve : Most; }
 
 private:
 	static constexpr size_t s_ClassCount = 64 + 20 * 4 + 1;
@@ -37,6 +41,7 @@ private:
 	size_t m_Committed = 0;
 	size_t m_Next = 0; // What lies behind it was never given out.
 	size_t m_Used = 0;
+	size_t m_Most = Most + Reserve;
 	std::array<void*, s_ClassCount> m_Free{}; // Blocks that came back, each with the address of the next in it.
 };
 

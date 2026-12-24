@@ -41,7 +41,8 @@ void* ScriptState::Allocate(void* memory, void* block, size_t oldSize, size_t ne
 	return static_cast<ScriptMemory*>(memory)->Change(block, block ? oldSize : 0, newSize);
 }
 
-ScriptState::ScriptState(AssetDatabase& assets, ScriptGame* game, uint64_t seed)
+ScriptState::ScriptState(
+	AssetDatabase& assets, ScriptGame* game, uint64_t seed, const std::vector<ScriptFunction>& functions)
 	: m_Assets(assets),
 	  m_Game(game),
 	  m_Lua(lua_newstate(Allocate, &m_Memory)),
@@ -51,7 +52,7 @@ ScriptState::ScriptState(AssetDatabase& assets, ScriptGame* game, uint64_t seed)
 		throw std::bad_alloc(); // The system has no room for addresses: nothing goes on from here.
 	*static_cast<ScriptState**>(lua_getextraspace(m_Lua)) = this;
 	lua_sethook(m_Lua, CountSteps, LUA_MASKCOUNT, s_CountEvery);
-	OpenLibraries(seed);
+	OpenLibraries(seed, functions);
 }
 
 ScriptState::~ScriptState()
@@ -120,6 +121,23 @@ static int CallRequire(lua_State* L)
 	return problem.empty() ? 1 : luaL_error(L, "%s", problem.c_str());
 }
 
+// As Lua's own, which is the upvalue, but for one thing: nothing stops what runs while memory is being cleaned up, not
+// even the limit of steps.
+static int SetMetatable(lua_State* L)
+{
+	if (lua_type(L, 2) == LUA_TTABLE)
+	{
+		lua_pushliteral(L, "__gc");
+		if (lua_rawget(L, 2) != LUA_TNIL)
+			return luaL_error(L, "'__gc' is not there for scripts. Destroy is called when an entity goes");
+		lua_pop(L, 1);
+	}
+	lua_pushvalue(L, lua_upvalueindex(1));
+	lua_insert(L, 1);
+	lua_call(L, lua_gettop(L) - 1, 1);
+	return 1;
+}
+
 static int Print(lua_State* L)
 {
 	std::string text;
@@ -134,7 +152,7 @@ static int Print(lua_State* L)
 	return 0;
 }
 
-void ScriptState::OpenLibraries(uint64_t seed)
+void ScriptState::OpenLibraries(uint64_t seed, const std::vector<ScriptFunction>& functions)
 {
 	lua_State* L = m_Lua;
 	const luaL_Reg libraries[] = {{LUA_GNAME, luaopen_base}, {LUA_COLIBNAME, luaopen_coroutine},
@@ -169,13 +187,17 @@ void ScriptState::OpenLibraries(uint64_t seed)
 	lua_call(L, 1, 0);
 	lua_pop(L, 1);
 
+	lua_getfield(L, -1, "setmetatable");
+	lua_pushcclosure(L, SetMetatable, 1);
+	lua_setfield(L, -2, "setmetatable");
 	lua_pushcfunction(L, CallRequire);
 	lua_setfield(L, -2, "require");
 	lua_pushcfunction(L, Print);
 	lua_setfield(L, -2, "print");
 	lua_newtable(L);
 	lua_setfield(L, -2, "Shared");
-	OpenScriptApi(L); // Into the table on top.
+	OpenPluginFunctions(L, functions); // Into the table on top, both.
+	OpenScriptApi(L);
 
 	lua_newtable(L);
 	lua_pushcfunction(L, RefuseUnknown);
@@ -295,19 +317,25 @@ bool ScriptState::Load(std::string_view text, const std::string& file)
 	return true;
 }
 
-// The outermost call begins to count anew, and puts things right again after a script was stopped.
+// The outermost call begins to count anew, and puts things right again after a script was stopped. What is asked for
+// while it lasts comes from scripts, so the engine's reserve is not for that.
 class StepLimit
 {
 public:
 	explicit StepLimit(ScriptState& state)
 		: m_State(state)
 	{
-		if (m_State.m_Depth++ == 0)
-			m_State.m_Steps = 0;
+		if (m_State.m_Depth++ > 0)
+			return;
+		m_State.m_Steps = 0;
+		m_State.m_Memory.LetUseReserve(false);
 	}
 	~StepLimit()
 	{
-		if (--m_State.m_Depth > 0 || !m_State.m_IsOver)
+		if (--m_State.m_Depth > 0)
+			return;
+		m_State.m_Memory.LetUseReserve(true);
+		if (!m_State.m_IsOver)
 			return;
 		m_State.m_IsOver = false;
 		lua_sethook(m_State.m_Lua, ScriptState::CountSteps, LUA_MASKCOUNT, s_CountEvery);
@@ -337,6 +365,34 @@ bool ScriptState::Call(int arguments, int results)
 	return status == LUA_OK;
 }
 
+static int RunRead(lua_State* L)
+{
+	const auto& run = *static_cast<const std::function<void(lua_State*)>*>(lua_touserdata(L, 1));
+	lua_remove(L, 1);
+	std::string problem;
+	try
+	{
+		const ScriptState::Calling calling(L);
+		run(L);
+		return 0;
+	}
+	catch (const ScriptFailure& failure)
+	{
+		problem = failure.Message;
+	}
+	return luaL_error(L, "%s", problem.c_str());
+}
+
+bool ScriptState::Read(const std::function<void(lua_State* L)>& run)
+{
+	lua_State* L = m_Current;
+	lua_checkstack(L, 5);
+	lua_pushcfunction(L, RunRead);
+	lua_pushlightuserdata(L, const_cast<std::function<void(lua_State*)>*>(&run));
+	lua_rotate(L, -3, 2);
+	return Call(2, 0);
+}
+
 bool ScriptState::Resume(lua_State* thread, int arguments, int& results)
 {
 	const StepLimit limit(*this);
@@ -348,8 +404,17 @@ bool ScriptState::Resume(lua_State* thread, int arguments, int& results)
 			{std::format("needs more than the {} MB that all scripts have together", ScriptMemory::Most >> 20)}, {}};
 	else
 	{
-		const char* message = luaL_tolstring(thread, -1, nullptr);
-		FillError(thread, message, 0);
+		// Its text may be made by a function of the script, which fails in its turn.
+		std::string message = "it failed, and so did what makes the text of its error";
+		lua_xmove(thread, m_Current, 1);
+		(void)Read(
+			[&](lua_State* L)
+			{
+				size_t length = 0;
+				const char* text = luaL_tolstring(L, 1, &length);
+				message.assign(text, length);
+			});
+		FillError(thread, message.c_str(), 0);
 	}
 	return false;
 }

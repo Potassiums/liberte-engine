@@ -21,7 +21,8 @@ const ScriptValueInfo* ScriptPage::Find(std::string_view name) const
 // Each time in a state of its own: what one script does wrong shall not be seen in the next.
 ScriptPage ScriptBook::ReadPage(const std::string* text, const std::string& path, AssetId script, Kept* kept)
 {
-	ScriptState state(m_Assets, nullptr, 1);
+	static const std::vector<ScriptFunction> s_None;
+	ScriptState state(m_Assets, nullptr, 1, m_Functions ? *m_Functions : s_None);
 	ScriptPage page;
 	const AssetEntry* entry = m_Assets.Find(script);
 	const bool isGood = text ? state.RunText(*text, path) : state.PushModule(*entry);

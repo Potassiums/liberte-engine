@@ -1,0 +1,1006 @@
+{
+	"format": 1,
+	"kind": "Scene",
+	"versions": {
+		"Animator": 1,
+		"Atmosphere": 1,
+		"Body": 1,
+		"Camera": 1,
+		"Character": 1,
+		"Collider": 1,
+		"EditableMesh": 1,
+		"Joint": 1,
+		"JointAttachment": 1,
+		"MeshRenderer": 1,
+		"PhysicsRules": 1,
+		"PointLight": 1,
+		"PostEffects": 1,
+		"Scripts": 1,
+		"SoundListener": 1,
+		"SoundSource": 1,
+		"Splines": 1,
+		"SpotLight": 1,
+		"SpriteAnimator": 1,
+		"SpriteRenderer": 1,
+		"TileMap": 1,
+		"Transform": 1
+	},
+	"entities": [
+		{
+			"id": "fc5201f5914e0399",
+			"name": "Course",
+			"components": {
+				"Scripts": {
+					"List": [
+						{
+							"Script": "85434d4b9c92f96d",
+							"IsOn": true,
+							"Values": [
+								{
+									"Name": "Next",
+									"Value": "Scenes/Other.scene",
+									"Entity": null,
+									"Asset": null
+								}
+							]
+						}
+					]
+				},
+				"Transform": {
+					"Position": [0, 0, 0],
+					"Rotation": [0, 0, 0, 1],
+					"Scale": [1, 1, 1]
+				}
+			}
+		},
+		{
+			"id": "ecc39a247a71c5ea",
+			"name": "Rules",
+			"components": {
+				"PhysicsRules": {
+					"Gravity": [0, -9.81, 0],
+					"IsFlat": false
+				},
+				"Transform": {
+					"Position": [0, 0, 0],
+					"Rotation": [0, 0, 0, 1],
+					"Scale": [1, 1, 1]
+				}
+			}
+		},
+		{
+			"id": "1711c988226fb090",
+			"name": "Sky",
+			"components": {
+				"Atmosphere": {
+					"Time": 9.5,
+					"Speed": 0,
+					"Year": 2026,
+					"Month": 6,
+					"Day": 21,
+					"Latitude": 45,
+					"North": 0,
+					"Air": 1,
+					"Haze": 1.5,
+					"HazeColor": [1, 1, 1],
+					"HazeGlow": 0.8,
+					"Ozone": 1,
+					"Distance": 1,
+					"GroundColor": [0.2, 0.19, 0.18],
+					"SunIntensity": 4,
+					"SunSize": 1,
+					"MoonIntensity": 1,
+					"MoonSize": 1,
+					"MoonFollowsDate": true,
+					"MoonPhase": 0.5,
+					"Stars": 1,
+					"MilkyWay": 1,
+					"Clouds": 0.3,
+					"Color": [1, 1, 1],
+					"Adaptation": 1,
+					"CastsShadows": true,
+					"ShadowSoftness": 0.03,
+					"ShadowDistance": 100
+				},
+				"Transform": {
+					"Position": [0, 0, 0],
+					"Rotation": [0, 0, 0, 1],
+					"Scale": [1, 1, 1]
+				}
+			}
+		},
+		{
+			"id": "e7b3b7b6f0de40fb",
+			"name": "Picture",
+			"components": {
+				"PostEffects": {
+					"Exposure": 0,
+					"AutoExposure": false,
+					"DarkestExposure": -4,
+					"BrightestExposure": 4,
+					"AdaptationSpeed": 2,
+					"Tonemapper": "Filmic",
+					"Bloom": 0.1,
+					"Occlusion": 1,
+					"OcclusionRadius": 0.6,
+					"AntiAliasing": true
+				},
+				"Transform": {
+					"Position": [0, 0, 0],
+					"Rotation": [0, 0, 0, 1],
+					"Scale": [1, 1, 1]
+				}
+			}
+		},
+		{
+			"id": "0c3801e259cb3482",
+			"name": "Camera",
+			"components": {
+				"Camera": {
+					"Projection": "Perspective",
+					"FieldOfView": 50,
+					"Height": 10,
+					"PixelsPerMetre": 0,
+					"Near": 0.1,
+					"Priority": 0
+				},
+				"SoundListener": {},
+				"Transform": {
+					"Position": [0, 4.2, 9.5],
+					"Rotation": [-0.17007442, 0, 0, 0.9854312],
+					"Scale": [1, 1, 1]
+				}
+			}
+		},
+		{
+			"id": "7d097a76b0e789f8",
+			"name": "Room",
+			"components": {
+				"Transform": {
+					"Position": [0, 0, 0],
+					"Rotation": [0, 0, 0, 1],
+					"Scale": [1, 1, 1]
+				}
+			}
+		},
+		{
+			"id": "58ac39ba07deb154",
+			"name": "Floor",
+			"parent": "7d097a76b0e789f8",
+			"components": {
+				"Collider": {
+					"Shape": "Box",
+					"Center": [0, 0, 0],
+					"Size": [1, 1, 1],
+					"Radius": 0.5,
+					"Height": 2,
+					"Points": [],
+					"Mesh": null,
+					"Friction": 0.5,
+					"Bounce": 0,
+					"IsTrigger": false,
+					"IsOneWay": false,
+					"Layer": ""
+				},
+				"MeshRenderer": {
+					"Mesh": "a773c32dcbb30adf",
+					"Materials": ["3832eee2d771da79"],
+					"CastsShadows": true
+				},
+				"Transform": {
+					"Position": [0, -0.25, 0],
+					"Rotation": [0, 0, 0, 1],
+					"Scale": [16, 0.5, 9]
+				}
+			}
+		},
+		{
+			"id": "ac0138d5b9927a81",
+			"name": "Back wall",
+			"parent": "7d097a76b0e789f8",
+			"components": {
+				"Collider": {
+					"Shape": "Box",
+					"Center": [0, 0, 0],
+					"Size": [1, 1, 1],
+					"Radius": 0.5,
+					"Height": 2,
+					"Points": [],
+					"Mesh": null,
+					"Friction": 0.5,
+					"Bounce": 0,
+					"IsTrigger": false,
+					"IsOneWay": false,
+					"Layer": ""
+				},
+				"MeshRenderer": {
+					"Mesh": "a773c32dcbb30adf",
+					"Materials": ["3832eee2d771da79"],
+					"CastsShadows": true
+				},
+				"Transform": {
+					"Position": [0, 1.5, -4.6],
+					"Rotation": [0, 0, 0, 1],
+					"Scale": [16, 4, 0.2]
+				}
+			}
+		},
+		{
+			"id": "c76044f468464b08",
+			"name": "Side wall",
+			"parent": "7d097a76b0e789f8",
+			"components": {
+				"Collider": {
+					"Shape": "Box",
+					"Center": [0, 0, 0],
+					"Size": [1, 1, 1],
+					"Radius": 0.5,
+					"Height": 2,
+					"Points": [],
+					"Mesh": null,
+					"Friction": 0.5,
+					"Bounce": 0,
+					"IsTrigger": false,
+					"IsOneWay": false,
+					"Layer": ""
+				},
+				"MeshRenderer": {
+					"Mesh": "a773c32dcbb30adf",
+					"Materials": ["3832eee2d771da79"],
+					"CastsShadows": true
+				},
+				"Transform": {
+					"Position": [-8.1, 1.5, 0],
+					"Rotation": [0, 0, 0, 1],
+					"Scale": [0.2, 4, 9]
+				}
+			}
+		},
+		{
+			"id": "4b6554cbefaff21d",
+			"name": "Ball",
+			"components": {
+				"Body": {
+					"Kind": "Dynamic",
+					"Mass": 2,
+					"GravityScale": 1,
+					"Damping": 0.05,
+					"AngularDamping": 0.05,
+					"CanTurn": true,
+					"IsFast": false,
+					"Velocity": [0, 0, 0],
+					"AngularVelocity": [0, 0, 0]
+				},
+				"Collider": {
+					"Shape": "Sphere",
+					"Center": [0, 0, 0],
+					"Size": [1, 1, 1],
+					"Radius": 0.3,
+					"Height": 2,
+					"Points": [],
+					"Mesh": null,
+					"Friction": 0.5,
+					"Bounce": 0,
+					"IsTrigger": false,
+					"IsOneWay": false,
+					"Layer": ""
+				},
+				"Scripts": {
+					"List": [
+						{
+							"Script": "ab68b38e600b7e6f",
+							"IsOn": true,
+							"Values": []
+						}
+					]
+				},
+				"Transform": {
+					"Position": [0, 1.2, 2],
+					"Rotation": [0, 0, 0, 1],
+					"Scale": [1, 1, 1]
+				}
+			}
+		},
+		{
+			"id": "a8aa688e82a3dbaa",
+			"name": "Ball view",
+			"parent": "4b6554cbefaff21d",
+			"components": {
+				"MeshRenderer": {
+					"Mesh": "19b3a504c12c727f",
+					"Materials": ["6bde06d81e5155a9"],
+					"CastsShadows": true
+				},
+				"Transform": {
+					"Position": [0, 0, 0],
+					"Rotation": [0, 0, 0, 1],
+					"Scale": [0.6, 0.6, 0.6]
+				}
+			}
+		},
+		{
+			"id": "0439615242dd600a",
+			"name": "Door",
+			"components": {
+				"Body": {
+					"Kind": "Dynamic",
+					"Mass": 10,
+					"GravityScale": 1,
+					"Damping": 0.05,
+					"AngularDamping": 0.05,
+					"CanTurn": true,
+					"IsFast": false,
+					"Velocity": [0, 0, 0],
+					"AngularVelocity": [0, 0, 0]
+				},
+				"Collider": {
+					"Shape": "Box",
+					"Center": [0, 0, 0],
+					"Size": [1, 2, 0.1],
+					"Radius": 0.5,
+					"Height": 2,
+					"Points": [],
+					"Mesh": null,
+					"Friction": 0.5,
+					"Bounce": 0,
+					"IsTrigger": false,
+					"IsOneWay": false,
+					"Layer": ""
+				},
+				"Joint": {
+					"Kind": "Hinge",
+					"Other": null,
+					"Position": [-0.5, 0, 0],
+					"Axis": [0, 1, 0],
+					"OtherPosition": [0, 0, 0],
+					"HasLimits": false,
+					"Least": 0,
+					"Most": 0,
+					"Frequency": 0,
+					"Damping": 0.5,
+					"Motor": "Target",
+					"Speed": 180,
+					"Target": 0,
+					"Strength": 200,
+					"BreakForce": 0,
+					"BreakTorque": 0,
+					"Collides": false
+				},
+				"Scripts": {
+					"List": [
+						{
+							"Script": "85786afbeabba1f3",
+							"IsOn": true,
+							"Values": []
+						}
+					]
+				},
+				"Transform": {
+					"Position": [-1.5, 1, -1],
+					"Rotation": [0, 0, 0, 1],
+					"Scale": [1, 1, 1]
+				}
+			}
+		},
+		{
+			"id": "80d58923a8e91f90",
+			"name": "Door view",
+			"parent": "0439615242dd600a",
+			"components": {
+				"MeshRenderer": {
+					"Mesh": "a773c32dcbb30adf",
+					"Materials": ["4cf68abfc2a34ea4"],
+					"CastsShadows": true
+				},
+				"Transform": {
+					"Position": [0, 0, 0],
+					"Rotation": [0, 0, 0, 1],
+					"Scale": [1, 2, 0.1]
+				}
+			}
+		},
+		{
+			"id": "3364812b6e271cdc",
+			"name": "Platform",
+			"components": {
+				"Collider": {
+					"Shape": "Box",
+					"Center": [0, 0, 0],
+					"Size": [1, 1, 1],
+					"Radius": 0.5,
+					"Height": 2,
+					"Points": [],
+					"Mesh": null,
+					"Friction": 0.5,
+					"Bounce": 0,
+					"IsTrigger": false,
+					"IsOneWay": true,
+					"Layer": ""
+				},
+				"MeshRenderer": {
+					"Mesh": "a773c32dcbb30adf",
+					"Materials": ["4cf68abfc2a34ea4"],
+					"CastsShadows": true
+				},
+				"Transform": {
+					"Position": [-5, 1.5, 1],
+					"Rotation": [0, 0, 0, 1],
+					"Scale": [1.6, 0.1, 1.6]
+				}
+			}
+		},
+		{
+			"id": "74838644d9ecce33",
+			"name": "Walker",
+			"components": {
+				"Character": {
+					"Velocity": [0, 0, 0],
+					"GravityScale": 1,
+					"MaxSlope": 50,
+					"StepHeight": 0.3,
+					"Mass": 70,
+					"Strength": 100
+				},
+				"Collider": {
+					"Shape": "Capsule",
+					"Center": [0, 0.7, 0],
+					"Size": [1, 1, 1],
+					"Radius": 0.3,
+					"Height": 1.4,
+					"Points": [],
+					"Mesh": null,
+					"Friction": 0.5,
+					"Bounce": 0,
+					"IsTrigger": false,
+					"IsOneWay": false,
+					"Layer": ""
+				},
+				"Scripts": {
+					"List": [
+						{
+							"Script": "7a6e2e8a881440df",
+							"IsOn": true,
+							"Values": []
+						}
+					]
+				},
+				"Transform": {
+					"Position": [-5, 1.8, 1],
+					"Rotation": [0, 0, 0, 1],
+					"Scale": [1, 1, 1]
+				}
+			}
+		},
+		{
+			"id": "dcf65a8c572561be",
+			"name": "Walker view",
+			"parent": "74838644d9ecce33",
+			"components": {
+				"MeshRenderer": {
+					"Mesh": "700bb8836e2a646c",
+					"Materials": ["6bde06d81e5155a9"],
+					"CastsShadows": true
+				},
+				"Transform": {
+					"Position": [0, 0.7, 0],
+					"Rotation": [0, 0, 0, 1],
+					"Scale": [0.6, 1.4, 0.6]
+				}
+			}
+		},
+		{
+			"id": "15e730af882d0df2",
+			"name": "Post",
+			"components": {
+				"Animator": {
+					"Skeleton": "9a53a14d0959d7b7",
+					"Motions": [
+						{
+							"Name": "Swing",
+							"Clips": [
+								{
+									"Clip": "7875d645c4785a1b",
+									"At": 0
+								}
+							],
+							"Blend": 0,
+							"Speed": 1,
+							"Loops": true,
+							"Next": ""
+						}
+					],
+					"Playing": "",
+					"FadeSeconds": 0.2,
+					"Speed": 1,
+					"Start": 0,
+					"Graph": "6a39be7d3a549900",
+					"Parameters": []
+				},
+				"Scripts": {
+					"List": [
+						{
+							"Script": "a346c1cd3ce59bb3",
+							"IsOn": true,
+							"Values": [
+								{
+									"Name": "Lamp",
+									"Value": null,
+									"Entity": "245e96775302c5d5",
+									"Asset": null
+								}
+							]
+						}
+					]
+				},
+				"Transform": {
+					"Position": [2.2, 0, -1],
+					"Rotation": [0, 0, 0, 1],
+					"Scale": [1, 1, 1]
+				}
+			}
+		},
+		{
+			"id": "3f932090d940125f",
+			"name": "Post",
+			"parent": "15e730af882d0df2",
+			"components": {
+				"MeshRenderer": {
+					"Mesh": "8e983981be536b28",
+					"Materials": [],
+					"CastsShadows": true
+				},
+				"Transform": {
+					"Position": [0, 0, 0],
+					"Rotation": [0, 0, 0, 1],
+					"Scale": [1, 1, 1]
+				}
+			}
+		},
+		{
+			"id": "c5d15ea59af77f20",
+			"name": "Upper",
+			"parent": "15e730af882d0df2",
+			"components": {
+				"JointAttachment": {
+					"Joint": "Upper"
+				},
+				"Transform": {
+					"Position": [0, 0, 0],
+					"Rotation": [0, 0, 0, 1],
+					"Scale": [1, 1, 1]
+				}
+			}
+		},
+		{
+			"id": "245e96775302c5d5",
+			"name": "Lamp",
+			"parent": "c5d15ea59af77f20",
+			"components": {
+				"MeshRenderer": {
+					"Mesh": "19b3a504c12c727f",
+					"Materials": ["6bde06d81e5155a9"],
+					"CastsShadows": true
+				},
+				"PointLight": {
+					"Color": [1, 0.7, 0.4],
+					"Intensity": 12,
+					"Range": 4,
+					"CastsShadows": false,
+					"ShadowSoftness": 0.03
+				},
+				"Transform": {
+					"Position": [0, 0.7, 0],
+					"Rotation": [0, 0, 0, 1],
+					"Scale": [0.2, 0.2, 0.2]
+				}
+			}
+		},
+		{
+			"id": "9e81bbd90d8493e6",
+			"name": "Flame",
+			"components": {
+				"Scripts": {
+					"List": [
+						{
+							"Script": "9cf5c8c85958304f",
+							"IsOn": true,
+							"Values": []
+						}
+					]
+				},
+				"SpriteAnimator": {
+					"Playing": "Burn",
+					"Speed": 1,
+					"Start": 0
+				},
+				"SpriteRenderer": {
+					"Texture": "70d4f3db9e978901",
+					"Frame": 0,
+					"Color": [1, 1, 1, 1],
+					"IsFlippedX": false,
+					"IsFlippedY": false,
+					"Size": [0, 0],
+					"Fill": "Stretched",
+					"Layer": 0,
+					"SortsByHeight": false,
+					"IsLit": false,
+					"AddsLight": false
+				},
+				"Transform": {
+					"Position": [4, 0, -1],
+					"Rotation": [0, 0, 0, 1],
+					"Scale": [1, 1, 1]
+				}
+			}
+		},
+		{
+			"id": "e1373a4c2efcdd58",
+			"name": "Tiles",
+			"components": {
+				"Scripts": {
+					"List": [
+						{
+							"Script": "1a53f8ca6facac08",
+							"IsOn": true,
+							"Values": []
+						}
+					]
+				},
+				"TileMap": {
+					"Texture": "66c864a64f1c84a6",
+					"CellSize": [0, 0],
+					"Color": [1, 1, 1, 1],
+					"Layer": 0,
+					"IsLit": false,
+					"Chunks": [
+						{
+							"X": 0,
+							"Y": 0,
+							"Tiles": [
+								1, 1, 1, 1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, 1, 1, 1, 1, -1, -1, -1, -1,
+								-1, -1, -1, -1, -1, -1, -1, -1, 0, 0, 0, 0, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
+								-1, -1, 2, 2, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
+								-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
+								-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
+								-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
+								-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
+								-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
+								-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
+								-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
+								-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
+								-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1
+							]
+						}
+					]
+				},
+				"Transform": {
+					"Position": [5.2, 0, -1],
+					"Rotation": [0, 0, 0, 1],
+					"Scale": [0.5, 0.5, 0.5]
+				}
+			}
+		},
+		{
+			"id": "2c00684afc36b1a2",
+			"name": "Stairs",
+			"components": {
+				"EditableMesh": {
+					"Content": {
+						"Points": [
+							[-0.6, 0, 0.75],
+							[0.6, 0, 0.75],
+							[-0.6, 0.2, 0.75],
+							[0.6, 0.2, 0.75],
+							[-0.6, 0.2, 0.45],
+							[0.6, 0.2, 0.45],
+							[-0.6, 0.4, 0.45],
+							[0.6, 0.4, 0.45],
+							[-0.6, 0.4, 0.15000000000000002],
+							[0.6, 0.4, 0.15000000000000002],
+							[-0.6, 0.6000000000000001, 0.15000000000000002],
+							[0.6, 0.6000000000000001, 0.15000000000000002],
+							[-0.6, 0.6000000000000001, -0.1499999999999999],
+							[0.6, 0.6000000000000001, -0.1499999999999999],
+							[-0.6, 0.8, -0.1499999999999999],
+							[0.6, 0.8, -0.1499999999999999],
+							[-0.6, 0.8, -0.44999999999999996],
+							[0.6, 0.8, -0.44999999999999996],
+							[-0.6, 1, -0.44999999999999996],
+							[0.6, 1, -0.44999999999999996],
+							[-0.6, 1, -0.75],
+							[0.6, 1, -0.75],
+							[0.6, 0, -0.75],
+							[-0.6, 0, -0.75]
+						],
+						"Triangles": [
+							[0, 1, 2, [0, -0], [1.2, -0], [0, -0.2], 4],
+							[2, 1, 3, [0, -0.2], [1.2, -0], [1.2, -0.2], 4],
+							[2, 3, 4, [0, -0], [1.2, -0], [0, -0.3], 5],
+							[4, 3, 5, [0, -0.3], [1.2, -0], [1.2, -0.3], 5],
+							[4, 5, 6, [0, -0.2], [1.2, -0.2], [0, -0.4], 6],
+							[6, 5, 7, [0, -0.4], [1.2, -0.2], [1.2, -0.4], 6],
+							[6, 7, 8, [0, -0.3], [1.2, -0.3], [0, -0.6], 7],
+							[8, 7, 9, [0, -0.6], [1.2, -0.3], [1.2, -0.6], 7],
+							[8, 9, 10, [0, -0.4], [1.2, -0.4], [0, -0.6], 8],
+							[10, 9, 11, [0, -0.6], [1.2, -0.4], [1.2, -0.6], 8],
+							[10, 11, 12, [0, -0.6], [1.2, -0.6], [0, -0.9], 9],
+							[12, 11, 13, [0, -0.9], [1.2, -0.6], [1.2, -0.9], 9],
+							[12, 13, 14, [0, -0.6], [1.2, -0.6], [0, -0.8], 10],
+							[14, 13, 15, [0, -0.8], [1.2, -0.6], [1.2, -0.8], 10],
+							[14, 15, 16, [0, -0.9], [1.2, -0.9], [0, -1.2], 11],
+							[16, 15, 17, [0, -1.2], [1.2, -0.9], [1.2, -1.2], 11],
+							[16, 17, 18, [0, -0.8], [1.2, -0.8], [0, -1], 12],
+							[18, 17, 19, [0, -1], [1.2, -0.8], [1.2, -1], 12],
+							[18, 19, 20, [0, -1.2], [1.2, -1.2], [0, -1.5], 13],
+							[20, 19, 21, [0, -1.5], [1.2, -1.2], [1.2, -1.5], 13],
+							[22, 23, 21, [0, -0], [1.2, -0], [0, -1]],
+							[21, 23, 20, [0, -1], [1.2, -0], [1.2, -1]],
+							[1, 0, 22, [0, -0], [1.2, -0], [0, -1.5], 1],
+							[22, 0, 23, [0, -1.5], [1.2, -0], [1.2, -1.5], 1],
+							[18, 20, 16, [0.3, -1], [0, -1], [0.3, -0.8], 2],
+							[16, 12, 14, [0.3, -0.8], [0.6, -0.6], [0.6, -0.8], 2],
+							[12, 8, 10, [0.6, -0.6], [0.9, -0.4], [0.9, -0.6], 2],
+							[8, 4, 6, [0.9, -0.4], [1.2, -0.2], [1.2, -0.4], 2],
+							[4, 0, 2, [1.2, -0.2], [1.5, -0], [1.5, -0.2], 2],
+							[4, 23, 0, [1.2, -0.2], [0, -0], [1.5, -0], 2],
+							[8, 23, 4, [0.9, -0.4], [0, -0], [1.2, -0.2], 2],
+							[12, 23, 8, [0.6, -0.6], [0, -0], [0.9, -0.4], 2],
+							[16, 23, 12, [0.3, -0.8], [0, -0], [0.6, -0.6], 2],
+							[16, 20, 23, [0.3, -0.8], [0, -1], [0, -0], 2],
+							[19, 17, 21, [1.2, -1], [1.2, -0.8], [1.5, -1], 3],
+							[17, 15, 13, [1.2, -0.8], [0.9, -0.8], [0.9, -0.6], 3],
+							[13, 11, 9, [0.9, -0.6], [0.6, -0.6], [0.6, -0.4], 3],
+							[9, 7, 5, [0.6, -0.4], [0.3, -0.4], [0.3, -0.2], 3],
+							[5, 3, 1, [0.3, -0.2], [0, -0.2], [0, -0], 3],
+							[5, 1, 22, [0.3, -0.2], [0, -0], [1.5, -0], 3],
+							[9, 5, 22, [0.6, -0.4], [0.3, -0.2], [1.5, -0], 3],
+							[13, 9, 22, [0.9, -0.6], [0.6, -0.4], [1.5, -0], 3],
+							[17, 13, 22, [1.2, -0.8], [0.9, -0.6], [1.5, -0], 3],
+							[17, 22, 21, [1.2, -0.8], [1.5, -0], [1.5, -1], 3]
+						]
+					}
+				},
+				"MeshRenderer": {
+					"Mesh": null,
+					"Materials": ["4cf68abfc2a34ea4"],
+					"CastsShadows": true
+				},
+				"Transform": {
+					"Position": [-6.6, 0, -3],
+					"Rotation": [0, 0, 0, 1],
+					"Scale": [1, 1, 1]
+				}
+			}
+		},
+		{
+			"id": "9b03b0a6e8a4bcc7",
+			"name": "Track",
+			"components": {
+				"Splines": {
+					"Lines": [
+						{
+							"Knots": [
+								{
+									"At": [0, 0, 0],
+									"In": [0, 0, 0],
+									"Out": [-1.226318490822983e-16, 0, 0.5522847498307935],
+									"Corner": false
+								},
+								{
+									"At": [1, 0, 1],
+									"In": [-0.5522847498307935, -0, -0],
+									"Out": [0.5522847498307935, 0, 0],
+									"Corner": false
+								},
+								{
+									"At": [2, 0, 0],
+									"In": [1.226318490822983e-16, -0, 0.5522847498307935],
+									"Out": [0, 0, 0],
+									"Corner": false
+								}
+							],
+							"IsClosed": false
+						}
+					]
+				},
+				"Transform": {
+					"Position": [4, 0.1, 2],
+					"Rotation": [0, 0, 0, 1],
+					"Scale": [1, 1, 1]
+				}
+			}
+		},
+		{
+			"id": "837e63af4c50d5c3",
+			"name": "Things",
+			"components": {
+				"Scripts": {
+					"List": [
+						{
+							"Script": "cb8d2130f1b498ef",
+							"IsOn": true,
+							"Values": [
+								{
+									"Name": "Track",
+									"Value": null,
+									"Entity": "9b03b0a6e8a4bcc7",
+									"Asset": null
+								},
+								{
+									"Name": "Stairs",
+									"Value": null,
+									"Entity": "2c00684afc36b1a2",
+									"Asset": null
+								}
+							]
+						}
+					]
+				},
+				"Transform": {
+					"Position": [0, 0, 0],
+					"Rotation": [0, 0, 0, 1],
+					"Scale": [1, 1, 1]
+				}
+			}
+		},
+		{
+			"id": "1706e59af08e6ee0",
+			"name": "Numbers",
+			"components": {
+				"Scripts": {
+					"List": [
+						{
+							"Script": "609d97b01b844122",
+							"IsOn": true,
+							"Values": []
+						}
+					]
+				},
+				"Transform": {
+					"Position": [0, 0, 0],
+					"Rotation": [0, 0, 0, 1],
+					"Scale": [1, 1, 1]
+				}
+			}
+		},
+		{
+			"id": "6c7b1d9e8a691b77",
+			"name": "Times",
+			"components": {
+				"Scripts": {
+					"List": [
+						{
+							"Script": "922a44079a5d8f86",
+							"IsOn": true,
+							"Values": []
+						}
+					]
+				},
+				"Transform": {
+					"Position": [0, 0, 0],
+					"Rotation": [0, 0, 0, 1],
+					"Scale": [1, 1, 1]
+				}
+			}
+		},
+		{
+			"id": "1e3f41fd6b48f5da",
+			"name": "Keys",
+			"components": {
+				"Scripts": {
+					"List": [
+						{
+							"Script": "0daee55102c6d014",
+							"IsOn": true,
+							"Values": []
+						}
+					]
+				},
+				"Transform": {
+					"Position": [0, 0, 0],
+					"Rotation": [0, 0, 0, 1],
+					"Scale": [1, 1, 1]
+				}
+			}
+		},
+		{
+			"id": "b005a54b984cb73c",
+			"name": "Changed",
+			"components": {
+				"Scripts": {
+					"List": [
+						{
+							"Script": "f46a8f5b2c875de4",
+							"IsOn": true,
+							"Values": []
+						}
+					]
+				},
+				"Transform": {
+					"Position": [0, 0, 0],
+					"Rotation": [0, 0, 0, 1],
+					"Scale": [1, 1, 1]
+				}
+			}
+		},
+		{
+			"id": "a8e3ff3e7351737d",
+			"name": "Speaker",
+			"components": {
+				"Scripts": {
+					"List": [
+						{
+							"Script": "4d0c29c355504b9e",
+							"IsOn": true,
+							"Values": [
+								{
+									"Name": "Bell",
+									"Value": null,
+									"Entity": null,
+									"Asset": "0be80f0485717fc4"
+								}
+							]
+						}
+					]
+				},
+				"SoundSource": {
+					"Sound": "0be80f0485717fc4",
+					"IsPlaying": false,
+					"Loops": false,
+					"Volume": 1,
+					"Pitch": 1,
+					"Group": "Effects",
+					"IsInSpace": true,
+					"Near": 1,
+					"Far": 30,
+					"Falloff": "Natural",
+					"FadeSeconds": 0,
+					"Start": 0,
+					"Priority": 0
+				},
+				"Transform": {
+					"Position": [1, 0.4, -3.5],
+					"Rotation": [0, 0, 0, 1],
+					"Scale": [1, 1, 1]
+				}
+			}
+		},
+		{
+			"id": "5b6244039075b332",
+			"name": "Speaker view",
+			"parent": "a8e3ff3e7351737d",
+			"components": {
+				"MeshRenderer": {
+					"Mesh": "a773c32dcbb30adf",
+					"Materials": ["4cf68abfc2a34ea4"],
+					"CastsShadows": true
+				},
+				"Transform": {
+					"Position": [0, 0, 0],
+					"Rotation": [0, 0, 0, 1],
+					"Scale": [0.5, 0.8, 0.4]
+				}
+			}
+		},
+		{
+			"id": "3d4060f748de4a1d",
+			"name": "Spot",
+			"components": {
+				"SpotLight": {
+					"Color": [1, 1, 1],
+					"Intensity": 60,
+					"Range": 8,
+					"InnerAngle": 15,
+					"OuterAngle": 30,
+					"CastsShadows": true,
+					"ShadowSoftness": 0.03
+				},
+				"Transform": {
+					"Position": [0, 3.6, 1],
+					"Rotation": [-0.70710677, 0, 0, 0.70710677],
+					"Scale": [1, 1, 1]
+				}
+			}
+		}
+	]
+}

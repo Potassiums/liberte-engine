@@ -3,6 +3,7 @@
 // system. Only the files of this folder include this one, and none of its headers for others does.
 #include "Engine/Core/Id.h"
 #include "Engine/Script/ScriptError.h"
+#include "Engine/Script/ScriptFunction.h"
 #include "Engine/Script/ScriptMemory.h"
 #include "Engine/World/Entity.h"
 
@@ -66,8 +67,8 @@ public:
 	static constexpr int64_t MostSteps = 100'000'000;
 	static constexpr size_t MostPlaces = 20; // That an error tells about.
 
-	// `game` may be null: then scripts are only looked at.
-	ScriptState(AssetDatabase& assets, ScriptGame* game, uint64_t seed);
+	// `game` may be null: then scripts are only looked at. The functions have to stay where they are.
+	ScriptState(AssetDatabase& assets, ScriptGame* game, uint64_t seed, const std::vector<ScriptFunction>& functions);
 	~ScriptState();
 	ScriptState(const ScriptState&) = delete;
 	ScriptState& operator=(const ScriptState&) = delete;
@@ -104,6 +105,10 @@ public:
 	// Calls the function that lies below its arguments. If it fails there is nothing on the stack, and
 	// TakeError tells about it.
 	bool Call(int arguments, int results);
+	// Runs something of the engine's that looks into the table on top of the stack, which it takes away and which `run`
+	// finds as the only thing on its stack. A script's table may have functions that answer for it (__index): what they
+	// do wrong is an error as with Call. Without this around it Lua would end the program.
+	bool Read(const std::function<void(lua_State* L)>& run);
 	// Goes on with another thread, until it is over or waits. False: it failed.
 	bool Resume(lua_State* thread, int arguments, int& results);
 	ScriptError TakeError() { return std::exchange(m_Error, {}); }
@@ -138,7 +143,7 @@ private:
 	static int HandleError(lua_State* L);
 	static void CountSteps(lua_State* L, lua_Debug* debug);
 	void FillError(lua_State* L, const char* message, int firstLevel);
-	void OpenLibraries(uint64_t seed);
+	void OpenLibraries(uint64_t seed, const std::vector<ScriptFunction>& functions);
 
 	ScriptMemory m_Memory;
 	AssetDatabase& m_Assets;

@@ -660,3 +660,72 @@ long after ten seconds, with 60 and 30 rounds a hundred still tore. Every correc
 still tore, from 0.15 on none did, also not 200 links, 50 kg at the end, or balls 2 cm wide. A rod held at its ends has a third, a ball
 held at its surface two fifths, so what is built the usual way stays as it is. Jolt's ragdolls do something like it. Rejected: for all
 that a joint holds, because a pendulum has only one and has to swing right; and refusing such joints, because they are easily made.
+
+## Scripts
+
+**131. A script is a file that returns a table, and an entity can have several.** The table is what all entities with the script share,
+`self` is what one of them remembers. That is what Lua's own books teach and what a reader of Godot's or Unreal's scripts expects,
+without a word of the engine's own. Several, because "can be damaged" and "opens like a door" are two things that a barrel and a gate
+want in different mixtures; with one script each, a third would have to be written for every mixture. They run in the order of the
+list. Rejected: functions with fixed names at the top of a file, as if there were one entity only: two things with the same script
+would share what they remember, the first mistake everybody makes.
+
+**132. sol2 reads what a script wants to be given, and nothing else.** The brief names it, so it is there. Everything else is bound by a
+small binder of our own (`ScriptBind.h`) on Lua's own interface. What a function takes is read off its C++ type, and the same line
+gives the reference, the text editors' hints, the check of each argument and a message that names the function and the argument.
+With sol2 all of that would have to be said a second time beside each binding, and its messages would not name what was wrong. It also
+keeps the time to compile small: sol2 is in one file. Rejected: leaving it out, as the brief decides; and using it everywhere.
+
+**133. Components are bound once for all, by their description.** `entity.Body` is a way to the thing: the entity, the component's type and
+the steps to a field. Every use goes there anew. So a component that a plugin brings while the program runs is there without a line
+of code, a script can never hold on to memory that has gone, and changing a field is checked as in Details. It costs a search by name
+for each access, which the measurements in `LUA.md` contain. Rejected: generated bindings, faster, but blind for plugins; copies,
+with which `entity.Body.Mass = 5` would do nothing, silently.
+
+**134. Vectors, colours and rotations are values that never change.** `transform.Position.y = 3` would change a copy in most engines, a
+well-known trap. Here it is an error that says how it is done. Angles are in degrees everywhere, as in Details; no quaternion's
+numbers are to be seen.
+
+**135. `FixedUpdate` and `Update` are both called once in each step**, one before things are moved, one after (the table in `LUA.md`). If
+`Update` ran with the pictures, a game that adds up time in it would depend on the screen, and no test could play it twice. What is
+drawn between two steps is the renderer's matter. Rejected: only one of them, because steering and following belong to different
+sides of the physics, and everybody knows these names.
+
+**136. What is written into a scene is only what differs from the script.** Whoever changes the start value of `Speed` in the script means
+everybody who did not say otherwise. Values are kept by name and with their id if they are entities or assets, so moving a file
+breaks nothing. What a script does not know any more is left in the file, told, and taken out by the next change.
+
+**137. Names that do not exist are errors, not `nil`.** Lua's usual way finds a misspelt name three lines later as "attempt to compare nil
+with number". Globals cannot be made by accident either. `self`, `Shared` and a script's own tables stay as free as Lua has them.
+
+**138. A script's mistake stops this script on this entity**, not the script everywhere and not the game. What a game does without one
+coin can still be looked at. The same mistake of a thousand is told once with a count. A stopped script goes on after any file was
+changed, because the mistake shows in one file and lies in another often enough. What cannot begin again, a function that waited or a
+file that cannot be read, stays in the list of problems until its own file changes: a list that forgets is worse than none.
+
+**139. Lua gets nothing from the machine.** The seed of its hashes, the order in which it visits tables, random numbers and new ids all
+come from the seed of the game, and its memory from a place of its own, so that no address shows in an order. No clock, no date, no
+files, no programs, no native modules, no compiled chunks, whose loader trusts them blindly. So scripts from others can be tried. 100
+million steps in one call and 512 MB are the limits; a counter every 100,000 steps costs nothing that could be measured.
+Lua ends the program when something fails outside of a protected call. So whatever the engine reads of a script's own tables, whose
+metatables may answer with a mistake or without an end, runs inside of one, and what it puts into Lua between calls may use 64 MB that
+scripts cannot. `__gc` is refused: Lua runs it with the counter switched off.
+
+**140. Changed files are found by looking**, a few in each turn of the editor's loop, and count only once they are a tenth of a second old,
+because text editors write a file in several goes. Rejected: the system's notices. They differ on every platform, come twice or not at
+all on network drives, and for some hundred scripts looking costs a few microseconds.
+
+**141. There is no text editor in the window.** Everybody who writes has one, with their keys. The engine writes what it needs to complete
+and explain names, made from the bindings like the reference, and opens files at the line of a mistake.
+
+**142. Another scene begins with nothing but what is in `Shared`.** Rejected: entities that survive a change of scene. They leave the scene
+that is saved and appear twice when it is begun again, as everybody finds out who uses them elsewhere.
+
+**143. The feature test project is played, and the calls are counted.** Each binding counts how often it was called; the test plays the
+project and names every function whose count has not gone up, every callback that never came, and every component in none of its
+scenes. Searching the scripts' texts for names would be content with a function that is never reached.
+
+**144. What a plugin has for scripts takes one table with names and gives back one**, both described structs like the arguments of
+commands. Checks, messages, `Script.Api` and the text editors' hints follow from that, and Lua itself is not in what plugins see, so
+another version of it breaks none of them. `Plugins["example.wind"]` and not a name of its own, because ids have points and dashes
+and two plugins must not collide. Rejected: handing out Lua's state. One wrong place on its stack would take the editor along.

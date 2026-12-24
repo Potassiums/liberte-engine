@@ -17,10 +17,11 @@ namespace Engine
 // Only addresses are taken, no memory. Of an address Lua uses the lower 32 bits, so with a base at a multiple of 4 GB
 // they are the same in every run, wherever the system puts it.
 static constexpr size_t s_Alignment = size_t(4) << 30;
-static constexpr size_t s_Region = ScriptMemory::Most * 2; // Room for blocks that came back and wait to be used again.
+static constexpr size_t s_Region =
+	(ScriptMemory::Most + ScriptMemory::Reserve) * 2; // Room for blocks that came back and wait to be used again.
 static constexpr size_t s_CommitStep = size_t(1) << 20;
 
-static std::byte* Reserve(size_t size)
+static std::byte* TakeAddresses(size_t size)
 {
 #ifdef _WIN32
 	return static_cast<std::byte*>(VirtualAlloc(nullptr, size, MEM_RESERVE, PAGE_NOACCESS));
@@ -40,7 +41,7 @@ static bool Commit(std::byte* at, size_t size)
 }
 
 ScriptMemory::ScriptMemory()
-	: m_Reserved(Reserve(s_Alignment + s_Region))
+	: m_Reserved(TakeAddresses(s_Alignment + s_Region))
 {
 	if (m_Reserved)
 		m_Base = m_Reserved + (s_Alignment - reinterpret_cast<uintptr_t>(m_Reserved) % s_Alignment) % s_Alignment;
@@ -72,7 +73,7 @@ ScriptMemory::SizeClass ScriptMemory::ClassOf(size_t size)
 
 void* ScriptMemory::Take(const SizeClass& size)
 {
-	if (!m_Base || m_Used + size.Bytes > Most)
+	if (!m_Base || m_Used + size.Bytes > m_Most)
 		return nullptr;
 	if (void*& free = m_Free[size.Index])
 	{

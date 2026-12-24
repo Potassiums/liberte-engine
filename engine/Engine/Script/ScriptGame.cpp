@@ -14,13 +14,13 @@
 namespace Engine
 {
 
-ScriptGame::ScriptGame(const ScriptWorld::Parts& parts, double secondsPerStep, uint64_t step, ScriptOptions options)
+ScriptGame::ScriptGame(const ScriptParts& parts, double secondsPerStep, uint64_t step, ScriptOptions options)
 	: m_Parts(parts),
 	  m_SecondsPerStep(secondsPerStep),
 	  m_Options(std::move(options)),
 	  m_Step(step),
 	  m_Random(m_Options.Seed),
-	  m_State(std::make_unique<ScriptState>(parts.Assets, this, m_Options.Seed))
+	  m_State(std::make_unique<ScriptState>(parts.Assets, this, m_Options.Seed, m_Options.Functions))
 {
 	if (!m_Options.OpenScene)
 		m_Options.OpenScene = [this](const std::string& path) -> Result<std::unique_ptr<World>>
@@ -115,6 +115,7 @@ void ScriptGame::CallBack(Instance& instance, ScriptCallback callback, Push&& pu
 	function.Push(L);
 	instance.Self.Push(L);
 	const int count = push();
+	CallsOf(callback)++;
 	m_Running++;
 	const bool isGood = m_State->Call(count + 1, 0);
 	m_Running--;
@@ -284,14 +285,26 @@ bool ScriptGame::Fill(Class& script)
 		lua_settop(L, before);
 		return fail({outline.GetError(), {}});
 	}
+	std::array<LuaReference, s_CallbackCount> functions;
+	lua_pushvalue(L, -1);
+	const bool isRead = m_State->Read(
+		[&](lua_State* inside)
+		{
+			for (size_t i = 0; i < s_CallbackCount; i++)
+			{
+				if (lua_getfield(inside, 1, NameOf(static_cast<ScriptCallback>(i))) == LUA_TFUNCTION)
+					functions[i] = LuaReference(inside, -1);
+				lua_pop(inside, 1);
+			}
+		});
+	if (!isRead)
+	{
+		lua_settop(L, before);
+		return fail(m_State->TakeError());
+	}
 	script.Table = LuaReference(L, -1);
 	script.Values = std::move(outline->Values);
-	for (size_t i = 0; i < s_CallbackCount; i++)
-	{
-		lua_getfield(L, -1, NameOf(static_cast<ScriptCallback>(i)));
-		script.Functions[i] = lua_isfunction(L, -1) ? LuaReference(L, -1) : LuaReference();
-		lua_pop(L, 1);
-	}
+	script.Functions = std::move(functions);
 	AttachScriptBase(L); // To the table on top.
 	lua_createtable(L, 0, 2);
 	lua_pushvalue(L, -2);
@@ -556,6 +569,9 @@ void ScriptGame::ReloadChanged()
 		return;
 	m_SeenAssets = Assets().Revision();
 	lua_State* L = m_State->Lua();
+	std::vector<uint64_t> times; // Of each problem that is known by now.
+	for (const ScriptProblem& problem : m_Problems)
+		times.push_back(problem.Times);
 	std::unordered_set<AssetId> changed;
 	for (size_t i = 0; i < m_State->Modules().size(); i++) // Reading one may add others.
 	{
@@ -584,7 +600,7 @@ void ScriptGame::ReloadChanged()
 		changed.insert(file);
 		Log::Info("Script", "Took over {}", entry->Path);
 	}
-	bool isBetter = !changed.empty();
+	std::unordered_set<AssetId> mended = changed;
 	for (size_t i = 0; i < m_Classes.size(); i++)
 	{
 		Class& script = *m_Classes[i];
@@ -592,11 +608,30 @@ void ScriptGame::ReloadChanged()
 		if (script.IsGood && !changed.empty())
 			(void)Fill(script);
 		else if (!script.IsGood && entry && (entry->Version != script.Version || !changed.empty()))
-			isBetter = Fill(script) || isBetter;
+			if (Fill(script))
+				mended.insert(script.File);
 	}
-	if (!isBetter)
+	if (mended.empty())
 		return;
-	m_Problems.clear();
+	// The mistake may have been in another file than the one it showed in, so all that was stopped goes on. What is
+	// still wrong will be told again, except for what does not begin anew: files, and functions that waited.
+	const auto isOver = [&](const ScriptProblem& problem)
+	{
+		if (mended.contains(problem.Script))
+			return true;
+		const size_t index = static_cast<size_t>(&problem - m_Problems.data());
+		const bool isNew = index >= times.size() || problem.Times > times[index];
+		return !isNew && problem.Entity && problem.Function != "Run" && problem.Function != "After";
+	};
+	std::vector<ScriptProblem> left;
+	for (const ScriptProblem& problem : m_Problems)
+		if (!isOver(problem))
+		{
+			left.push_back(problem);
+			if (!problem.Entity)
+				left.back().Times = 1; // It was only told again.
+		}
+	m_Problems = std::move(left);
 	m_IsOld = true;
 	std::vector<Instance*> again;
 	const size_t count = m_Instances.size();
@@ -694,7 +729,7 @@ void ScriptGame::RunTimers()
 				m_Running--;
 				if (!isGood)
 				{
-					Stop(owner, m_State->TakeError(), "WaitUntil");
+					Stop(owner, m_State->TakeError(), "Run");
 					continue;
 				}
 				const bool isTrue = lua_toboolean(L, -1) != 0;

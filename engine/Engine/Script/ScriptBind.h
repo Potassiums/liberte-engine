@@ -545,6 +545,7 @@ public:
 		ApiEntry& entry = Field(name, note, get);
 		entry.CanSet = true;
 		entry.Set = Detail::Trampoline<Set>;
+		entry.SetCalls = &Detail::Bound<Set>::s_Calls;
 		entry.Parameters.push_back({"value", entry.Returns});
 		Detail::Bound<Set>::s_Entry = &entry;
 		return entry;
@@ -553,9 +554,11 @@ public:
 	{
 		Add(ApiKind::Field, name, note).Returns = type;
 	}
-	void Callback(const std::string& name, const std::vector<ApiParameter>& parameters, const std::string& note)
+	void Callback(ScriptCallback callback, const std::vector<ApiParameter>& parameters, const std::string& note)
 	{
-		Add(ApiKind::Callback, name, note).Parameters = parameters;
+		ApiEntry& entry = Add(ApiKind::Callback, NameOf(callback), note);
+		entry.Parameters = parameters;
+		entry.Calls = &CallsOf(callback);
 	}
 
 private:

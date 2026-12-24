@@ -1,0 +1,41 @@
+{
+	"format": 1,
+	"kind": "Asset",
+	"id": "70d4f3db9e978901",
+	"size": 237,
+	"hash": "022cceeb32061412",
+	"version": 1,
+	"settings": {
+		"Filter": "Pixelated",
+		"WrapU": "Clamp",
+		"WrapV": "Clamp",
+		"Sheet": {
+			"PixelsPerMetre": 16,
+			"CellSize": [16, 16],
+			"Margin": [0, 0],
+			"Spacing": [0, 0],
+			"Pivot": [0.5, 0],
+			"Border": [0, 0, 0, 0],
+			"Frames": [],
+			"Clips": [
+				{
+					"Name": "Burn",
+					"Frames": [0, 1, 2, 3],
+					"Rate": 8,
+					"Loops": true,
+					"Next": "",
+					"MovesTiles": false
+				},
+				{
+					"Name": "Once",
+					"Frames": [0, 1, 2, 3],
+					"Rate": 10,
+					"Loops": false,
+					"Next": "",
+					"MovesTiles": false
+				}
+			],
+			"TileShapes": []
+		}
+	}
+}

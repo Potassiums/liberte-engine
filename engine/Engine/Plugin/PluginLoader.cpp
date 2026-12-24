@@ -18,7 +18,8 @@ namespace
 
 constexpr int s_SettingsFormat = 1;
 
-constexpr std::string_view s_EngineKinds[] = {"Mesh", "Material", "Texture", "Model", "Skeleton", "Animation", "Sound"};
+constexpr std::string_view s_EngineKinds[] = {
+	"Mesh", "Material", "Texture", "Model", "Skeleton", "Animation", "Sound", "Script"};
 
 // "system Wind": for the guard's messages.
 std::string PartName(std::string_view what, std::string_view name)
@@ -219,6 +220,39 @@ Result<void> PluginIntake::AddSystem(PluginSystem system)
 	all.insert(all.begin() + place,
 		System{system.Name, m_Plugin.Id,
 			GuardedSystem{{m_Module, m_Plugin.Guard, PartName("system", system.Name)}, std::move(system.Run)}});
+	return {};
+}
+
+Result<void> PluginIntake::AddFunction(PluginFunction function)
+{
+	if (!IsGoodName(function.Name) || !function.Run)
+		return Error{std::format("'{}' is no function for scripts: it needs something to run and a name of letters and "
+								 "digits, a letter first",
+			function.Name)};
+	for (const Type* type : {function.Arguments, function.Answer})
+		if (type && type->Kind != TypeKind::Struct)
+			return Error{std::format("the function {} takes or gives {}, but only a described struct has names for "
+									 "what scripts write",
+				function.Name, type->Name)};
+	if (std::ranges::any_of(m_Targets.Functions,
+			[&](const ScriptFunction& other) { return other.Owner == m_Plugin.Id && other.Name == function.Name; }))
+		return Error{std::format("the plugin {} has a function {} already", m_Plugin.Id, function.Name)};
+	m_Targets.Functions.push_back({
+		.Name = function.Name,
+		.Owner = m_Plugin.Id,
+		.Note = std::move(function.Note),
+		.Arguments = function.Arguments,
+		.Answer = function.Answer,
+		.Run =
+			[from = FromPlugin{m_Module, m_Plugin.Guard, PartName("function", function.Name)},
+				run = std::move(function.Run)](
+				const ScriptParts& parts, float seconds, uint64_t number, const void* arguments, void* answer)
+		{
+			WorldPort world(parts.Content);
+			PluginStep step{world, parts.Assets, parts.Input, parts.Physics, parts.Audio, seconds, number};
+			return from.Guard->Run(from.Part, [&] { return run(step, arguments, answer); });
+		},
+	});
 	return {};
 }
 
@@ -553,6 +587,7 @@ void PluginLoader::UnloadLast()
 
 	RemoveMore(*plugin);
 	std::erase_if(m_Targets.Systems, [&](const System& system) { return system.Owner == plugin->Id; });
+	std::erase_if(m_Targets.Functions, [&](const ScriptFunction& function) { return function.Owner == plugin->Id; });
 	for (const ComponentType* type : m_Targets.Components.All())
 		if (type->Owner == plugin->Id)
 		{

@@ -16,6 +16,7 @@
 #include <stop_token>
 #include <string>
 #include <string_view>
+#include <type_traits>
 
 namespace Engine
 {
@@ -44,6 +45,16 @@ struct PluginSystem
 	std::string Before = {};
 };
 
+// Something that scripts can call: PluginRegistrar::AddFunction makes one.
+struct PluginFunction
+{
+	std::string Name;                // Letters and digits: "Blow".
+	std::string Note;                // Is shown to whoever writes a script.
+	const Type* Arguments = nullptr; // Null: it takes nothing.
+	const Type* Answer = nullptr;    // Null: it gives nothing back.
+	std::function<Result<void>(PluginStep& step, const void* arguments, void* answer)> Run;
+};
+
 enum class SettingsScope : uint8_t
 {
 	Project, // Saved with the project, the same for everybody who works on it.
@@ -65,6 +76,37 @@ public:
 		return AddComponent(TypeOf<T>());
 	}
 	virtual Result<void> AddSystem(PluginSystem system) = 0;
+	// Something for scripts. What it takes and what it gives back are described structs, or void:
+	//     registrar.AddFunction<Gust, Damage>("Blow", "Blows once", [](PluginStep& step, const Gust& gust) { ... });
+	// A script writes Plugins["<plugin>"].Blow{ Strength = 3 }, may leave out any field, and gets a table with those of
+	// the answer. An error from here (`run` gives back a Result<Damage>) stops that script and tells its author.
+	template <class Arguments, class Answer, class Run>
+	Result<void> AddFunction(std::string name, std::string note, Run run)
+	{
+		PluginFunction function{.Name = std::move(name), .Note = std::move(note)};
+		if constexpr (!std::is_void_v<Arguments>)
+			function.Arguments = &TypeOf<Arguments>();
+		if constexpr (!std::is_void_v<Answer>)
+			function.Answer = &TypeOf<Answer>();
+		function.Run = [run = std::move(run)](PluginStep& step, [[maybe_unused]] const void* arguments,
+						   [[maybe_unused]] void* answer) -> Result<void>
+		{
+			const auto call = [&]() -> Result<Answer>
+			{
+				if constexpr (std::is_void_v<Arguments>)
+					return run(step);
+				else
+					return run(step, *static_cast<const Arguments*>(arguments));
+			};
+			Result<Answer> result = call();
+			if (!result)
+				return result.GetError();
+			if constexpr (!std::is_void_v<Answer>)
+				*static_cast<Answer*>(answer) = std::move(*result);
+			return {};
+		};
+		return AddFunction(std::move(function));
+	}
 	// Reads files of the project. Its kind is one of the engine's or begins with the plugin's id and a slash.
 	virtual Result<void> AddImporter(AssetImporter importer) = 0;
 	virtual Result<void> AddProvider(std::unique_ptr<AssetProvider> provider) = 0;
@@ -77,6 +119,7 @@ public:
 
 protected:
 	virtual Result<void> AddComponent(const Type& type) = 0;
+	virtual Result<void> AddFunction(PluginFunction function) = 0;
 	virtual Result<void> AddSettings(const Type& type, SettingsScope scope) = 0;
 };
 

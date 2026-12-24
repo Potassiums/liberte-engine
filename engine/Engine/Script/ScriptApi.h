@@ -45,7 +45,9 @@ struct ApiEntry
 	// --- for the engine ---
 	int (*Call)(lua_State*) = nullptr; // Of a field: reads it.
 	int (*Set)(lua_State*) = nullptr;
-	const uint64_t* Calls = nullptr; // How often it was called in this program: tests want to know.
+	// How often it was called in this program: tests want to know. Null for what is only a value.
+	const uint64_t* Calls = nullptr;
+	const uint64_t* SetCalls = nullptr;
 
 	// "Input.IsDown(action)", "entity:Destroy()"
 	std::string Describe() const;

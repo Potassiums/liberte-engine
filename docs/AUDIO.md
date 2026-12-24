@@ -51,8 +51,8 @@ source.IsPlaying = false;  // Ends it, within its FadeSeconds. The game sees it 
   is heard one step later. A system of a plugin that says neither `After` nor `Before` comes at the end: give it `.Before =
   "Sound"`.
 - `Prepare` reads a sound before it is needed. What the scene's sources name is read with the first step.
-- Footsteps: `Animator` tells the events of its clips (`ANIMATION.md`), and a system can play a sound for each. There is no
-  component for that yet. Lua will call the same functions (milestone 5).
+- Footsteps: `Animator` tells the events of its clips (`ANIMATION.md`), and a script plays a sound for each in its
+  `OnEvent`, a system by reading them there. Scripts call the same functions under `Sound` (`LUA_API.md`).
 
 ## How loud
 

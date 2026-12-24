@@ -379,6 +379,105 @@ TEST_CASE("The log, the game and the assets")
 	CHECK_TRUE("Sound.GroupVolume('Music') == 0.5");
 }
 
+namespace
+{
+
+struct GustOfTest
+{
+	float Strength = 2;
+	EntityId From;
+	std::vector<vec3> Way;
+};
+void Describe(StructBuilder<GustOfTest>& type)
+{
+	type.Name("Gust").Field("Strength", &GustOfTest::Strength, {.Unit = "m/s", .Min = 0, .Max = 50});
+	type.Field("From", &GustOfTest::From).Field("Way", &GustOfTest::Way);
+}
+struct DamageOfTest
+{
+	float Sum = 0;
+	EntityId Last;
+};
+void Describe(StructBuilder<DamageOfTest>& type)
+{
+	type.Name("Damage").Field("Sum", &DamageOfTest::Sum).Field("Last", &DamageOfTest::Last);
+}
+
+} // namespace
+
+TEST_CASE("Plugins have functions for scripts")
+{
+	const auto blow = [](const ScriptParts& parts, float seconds, uint64_t step, const void* arguments,
+						  void* answer) -> Result<void>
+	{
+		const GustOfTest& gust = *static_cast<const GustOfTest*>(arguments);
+		if (gust.Strength > 40)
+			return Error{"nothing would be left standing"};
+		CHECK_EQ(seconds, doctest::Approx(1.0 / 60));
+		CHECK_GE(step, 1);
+		DamageOfTest& damage = *static_cast<DamageOfTest*>(answer);
+		damage.Sum = gust.Strength * static_cast<float>(gust.Way.size());
+		damage.Last = gust.From;
+		static_cast<void>(parts);
+		return {};
+	};
+	const auto clear = [](const ScriptParts& parts, float, uint64_t, const void*, void*) -> Result<void>
+	{
+		std::vector<Entity> all;
+		parts.Content.Each<Scripts>([&](Entity entity, const Scripts&) { all.push_back(entity); });
+		for (const Entity entity : all)
+			parts.Content.Destroy(entity);
+		return {};
+	};
+	const std::vector<ScriptFunction> functions = {
+		{"Blow", "example.wind", "Blows once.", &TypeOf<GustOfTest>(), &TypeOf<DamageOfTest>(), blow},
+		{"Clear", "example.wind", "", nullptr, nullptr, clear},
+		{"Clear", "example.other", "", nullptr, nullptr, clear},
+	};
+
+	Scripted stage;
+	const Entity thing = stage.PutText(R"(
+local Wind = Plugins["example.wind"]
+local Thing = {}
+function Thing:Update()
+	local damage = Wind.Blow{ Strength = 3, From = self.Entity, Way = { Vec3(1, 0, 0), Vec3(2, 0, 0) } }
+	Shared.Sum, Shared.IsMe = damage.Sum, damage.Last == self.Entity
+	if Shared.IsOver then
+		Wind.Clear()
+		Shared.WasThere = self.Entity:IsAlive()
+	end
+end
+return Thing)");
+	stage.Play({.Functions = functions});
+	stage.Step();
+	stage.ExpectNoProblems();
+	CHECK_EQ(WriteJson(stage.Run("return { Shared.Sum, Shared.IsMe }"), JsonStyle::Compact), "[6,true]");
+	CHECK_EQ(stage.Run("return Plugins['example.wind'].Blow().Sum").AsReal(), 0);
+	const auto refuse = [&](const std::string& call) { return stage.Refuse("Plugins['example.wind']." + call, thing); };
+	CHECK_CONTAINS(refuse("Blow{ Strenth = 3 }"), "Did you mean 'Strength'?");
+	CHECK_CONTAINS(refuse("Blow{ Strength = 60 }"),
+		"Plugins[\"example.wind\"].Blow: Blow.Strength has to be a number from 0 to 50 (m/s)");
+	CHECK_CONTAINS(refuse("Blow{ Strength = 45 }"), "Plugins[\"example.wind\"].Blow: nothing would be left standing");
+	CHECK_CONTAINS(refuse("Blow(3)"), "takes one table with names, Blow{ Strength = … }, not the number 3");
+	CHECK_CONTAINS(refuse("Blow({}, 1)"), "not 2 values");
+	CHECK_CONTAINS(refuse("Clear{}"), "takes nothing");
+	CHECK_CONTAINS(refuse("Blov()"), "example.wind has no 'Blov'. Did you mean 'Blow'?");
+	CHECK_CONTAINS(refuse("Blow = 3"), "cannot be changed");
+	CHECK_CONTAINS(stage.Refuse("Plugins['example.wnd'].Blow()"), "Did you mean 'example.wind'?");
+
+	// It may even take away the entity whose script called it.
+	stage.Run("Shared.IsOver = true");
+	stage.Step(2);
+	stage.ExpectNoProblems();
+	CHECK_EQ(stage.Run("return Shared.WasThere").AsBool(), false);
+	CHECK_EQ(stage.Game->Content().Count(), 0);
+
+	stage.Play();
+	stage.Step();
+	CHECK_CONTAINS(stage.Game->Scripts().Problems().at(0).What.Describe(),
+		"Plugins has no 'example.wind'. There is nothing in it");
+}
+
 TEST_CASE("Everything that scripts can do is described")
 {
 	const ScriptApi& api = GetScriptApi();

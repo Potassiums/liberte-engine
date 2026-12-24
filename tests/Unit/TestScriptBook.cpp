@@ -290,4 +290,23 @@ TEST_CASE("What another program saves is noticed without looking for new files")
 	CHECK_FALSE(stage.Assets.FollowChanges("Script", 10));
 }
 
+TEST_CASE("Scripts that use plugins are read without a game")
+{
+	Scripted stage;
+	const AssetId script = stage.Write("Kite", R"(
+local Wind = Plugins["example.wind"]
+return { Values = { {"Length", 5} }, Update = function() Wind.Blow() end })");
+	std::vector<ScriptFunction> functions;
+	ScriptBook book(stage.Assets, &functions);
+	CHECK_CONTAINS(book.Read(script).Problem.at(0).What.Describe(), "Plugins has no 'example.wind'");
+	functions.push_back({.Name = "Blow",
+		.Owner = "example.wind",
+		.Run = [](const ScriptParts&, float, uint64_t, const void*, void*) { return Result<void>(); }});
+	book.Forget();
+	CHECK(book.Read(script).Problem.empty());
+	CHECK_EQ(book.Read(script).Values.size(), 1);
+	CHECK_CONTAINS(book.Check("Plugins['example.wind'].Blow()", "Now.lua").Problem.at(0).What.Describe(),
+		"while a game is played");
+}
+
 } // namespace Engine

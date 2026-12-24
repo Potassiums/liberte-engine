@@ -21,6 +21,12 @@ const char* NameOf(ScriptCallback callback)
 	return s_Names[static_cast<size_t>(callback)];
 }
 
+uint64_t& CallsOf(ScriptCallback callback)
+{
+	static std::array<uint64_t, s_CallbackCount> s_Calls{};
+	return s_Calls[static_cast<size_t>(callback)];
+}
+
 bool ScriptOutline::IsAnything() const
 {
 	return !Values.empty() || std::ranges::find(Has, true) != Has.end();
@@ -196,7 +202,10 @@ void ReadValues(ScriptState& state, const sol::table& script, ScriptOutline& out
 		ScriptValueInfo info = reader.Read(row.as<sol::table>());
 		if (std::ranges::find(out.Values, info.Name, &ScriptValueInfo::Name) != out.Values.end())
 			reader.Fail(std::format("there is a '{}' already", info.Name));
-		if (std::ranges::find(s_Taken, info.Name) != s_Taken.end() || script[info.Name] != sol::lua_nil)
+		if (std::ranges::find(s_Taken, info.Name) != s_Taken.end())
+			reader.Fail(
+				std::format("every script has something called '{}' already, so it needs another name", info.Name));
+		if (script[info.Name] != sol::lua_nil)
 			reader.Fail(std::format("the script has something else called '{}'", info.Name));
 		out.Values.push_back(std::move(info));
 	}
@@ -204,45 +213,54 @@ void ReadValues(ScriptState& state, const sol::table& script, ScriptOutline& out
 
 } // namespace
 
+static ScriptOutline ReadScript(ScriptState& state, lua_State* L) // It lies at 1.
+{
+	const int index = 1;
+	ScriptOutline out;
+	if (lua_type(L, index) != LUA_TTABLE)
+		FailScript(lua_isnoneornil(L, index)
+					   ? "has to end by returning its table: 'return Player', if it is called that"
+					   : std::format("has to return a table, not {}", DescribeAt(L, index)));
+	const sol::table script(L, index);
+	std::vector<std::string> known;
+	for (size_t i = 0; i < s_CallbackCount; i++)
+	{
+		known.emplace_back(NameOf(static_cast<ScriptCallback>(i)));
+		const sol::object function = script[known.back()];
+		if (function != sol::lua_nil && function.get_type() != sol::type::function)
+			FailScript(std::format("'{}' has to be a function: the engine calls it", known.back()));
+		out.Has[i] = function != sol::lua_nil;
+	}
+	ReadValues(state, script, out);
+	std::vector<std::string> names;
+	for (const auto& [key, value] : script)
+		if (key.get_type() == sol::type::string && value.get_type() == sol::type::function)
+			names.push_back(key.as<std::string>());
+	std::ranges::sort(names);
+	for (const std::string& name : names)
+		if (std::ranges::find(known, name) == known.end() && std::ranges::find(s_Taken, name) == s_Taken.end())
+			if (const std::string hint = Suggest(name, known); !hint.empty())
+				out.Hints.push_back(std::format("the engine never calls '{}'.{}", name, hint));
+	return out;
+}
+
 Result<ScriptOutline> ReadOutline(ScriptState& state, int index, const std::string& path)
 {
-	lua_State* L = state.Current();
-	const int before = lua_gettop(L);
-	ScriptOutline out;
-	try
-	{
-		if (lua_type(L, index) != LUA_TTABLE)
-			FailScript(lua_isnoneornil(L, index)
-						   ? "has to end by returning its table: 'return Player', if it is called that"
-						   : std::format("has to return a table, not {}", DescribeAt(L, index)));
-		const sol::table script(L, index);
-		std::vector<std::string> known;
-		for (size_t i = 0; i < s_CallbackCount; i++)
+	Result<ScriptOutline> out = ScriptOutline();
+	lua_pushvalue(state.Current(), index);
+	const bool isRead = state.Read(
+		[&](lua_State* L)
 		{
-			known.emplace_back(NameOf(static_cast<ScriptCallback>(i)));
-			const sol::object function = script[known.back()];
-			if (function != sol::lua_nil && function.get_type() != sol::type::function)
-				FailScript(std::format("'{}' has to be a function: the engine calls it", known.back()));
-			out.Has[i] = function != sol::lua_nil;
-		}
-		ReadValues(state, script, out);
-		std::vector<std::string> names;
-		for (const auto& [key, value] : script)
-			if (key.get_type() == sol::type::string && value.get_type() == sol::type::function)
-				names.push_back(key.as<std::string>());
-		std::ranges::sort(names);
-		for (const std::string& name : names)
-			if (std::ranges::find(known, name) == known.end() && std::ranges::find(s_Taken, name) == s_Taken.end())
-				if (const std::string hint = Suggest(name, known); !hint.empty())
-					out.Hints.push_back(std::format("the engine never calls '{}'.{}", name, hint));
-	}
-	catch (const ScriptFailure& failure)
-	{
-		lua_settop(L, before);
-		return Error{failure.Message, path};
-	}
-	lua_settop(L, before);
-	return out;
+			try
+			{
+				out = ReadScript(state, L);
+			}
+			catch (const ScriptFailure& failure)
+			{
+				out = Error{failure.Message, path};
+			}
+		});
+	return isRead ? out : state.TakeError().What;
 }
 
 void PushScriptValue(lua_State* L, const ScriptValueInfo& info, const Json& value)

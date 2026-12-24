@@ -5,3 +5,6 @@
 .vs/
 .vscode/
 __pycache__/
+# What the editor writes into a project for text editors.
+/tests/Projects/*/.lua-api/
+/tests/Projects/*/.luarc.json

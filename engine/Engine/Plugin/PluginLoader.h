@@ -20,7 +20,8 @@ namespace Engine
 struct PluginTargets
 {
 	ComponentRegistry& Components;
-	std::vector<System>& Systems; // Of the games that begin from now on.
+	std::vector<System>& Systems;           // Of the games that begin from now on.
+	std::vector<ScriptFunction>& Functions; // Likewise: for their scripts.
 	AssetDatabase& Assets;
 	// Calls run for every world that may have components of plugins.
 	std::function<void(const std::function<void(World& world)>& run)> EachWorld;
@@ -160,6 +161,7 @@ public:
 	}
 	Result<void> AddComponent(const Type& type);
 	Result<void> AddSystem(PluginSystem system);
+	Result<void> AddFunction(PluginFunction function);
 	Result<void> AddImporter(AssetImporter importer);
 	Result<void> AddProvider(std::unique_ptr<AssetProvider> provider);
 	Result<void> AddSettings(const Type& type, SettingsScope scope);
@@ -188,6 +190,7 @@ public:
 
 protected:
 	Result<void> AddComponent(const Type& type) override { return m_Intake.AddComponent(type); }
+	Result<void> AddFunction(PluginFunction function) override { return m_Intake.AddFunction(std::move(function)); }
 	Result<void> AddSettings(const Type& type, SettingsScope scope) override
 	{
 		return m_Intake.AddSettings(type, scope);

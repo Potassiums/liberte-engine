@@ -6,6 +6,7 @@
 #include "Engine/Core/Id.h"
 #include "Engine/Core/Json.h"
 #include "Engine/Script/ScriptError.h"
+#include "Engine/Script/ScriptFunction.h"
 
 #include <cstdint>
 #include <functional>
@@ -50,20 +51,13 @@ struct ScriptOptions
 	// The path of the scene that is played, and how to get one. Without a function they are read from the project.
 	std::string Scene;
 	std::function<Result<std::unique_ptr<World>>(const std::string& path)> OpenScene;
+	std::vector<ScriptFunction> Functions; // Of plugins.
 };
 
 class ScriptWorld
 {
 public:
-	struct Parts // Of the game. They have to be there for as long as this is.
-	{
-		World& Content;
-		AssetDatabase& Assets;
-		const InputReader& Input;
-		const PhysicsWorld& Physics;
-		AudioWorld& Audio;
-	};
-	ScriptWorld(const Parts& parts, double secondsPerStep, ScriptOptions options);
+	ScriptWorld(const ScriptParts& parts, double secondsPerStep, ScriptOptions options);
 	~ScriptWorld();
 
 	// The two halves of a step: before characters and bodies are moved, and after.
@@ -87,7 +81,7 @@ private:
 	// Made when the first script is needed: a game without any pays nothing.
 	ScriptGame& Wake();
 
-	Parts m_Parts;
+	ScriptParts m_Parts;
 	double m_SecondsPerStep;
 	ScriptOptions m_Options;
 	std::unique_ptr<ScriptGame> m_Game;

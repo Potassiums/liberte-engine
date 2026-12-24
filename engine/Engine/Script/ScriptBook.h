@@ -3,6 +3,7 @@
 // files, but without a game: for the editor, for checks and for lists.
 #include "Engine/Script/Script.h"
 #include "Engine/Script/ScriptError.h"
+#include "Engine/Script/ScriptFunction.h"
 
 #include <cstdint>
 #include <unordered_map>
@@ -28,10 +29,13 @@ struct ScriptPage // What is known of one script.
 class ScriptBook
 {
 public:
-	explicit ScriptBook(AssetDatabase& assets)
-		: m_Assets(assets)
+	// With the functions that plugins have for scripts, if there are any. They may change if Forget is called then.
+	explicit ScriptBook(AssetDatabase& assets, const std::vector<ScriptFunction>* functions = nullptr)
+		: m_Assets(assets),
+		  m_Functions(functions)
 	{
 	}
+	void Forget() { m_Pages.clear(); } // Everything is read anew.
 	// By its path from the project's folder, or by its id.
 	Result<AssetId> Find(const std::string& path) const;
 	// Read once and again when its file or one that it requires has changed. Good until the next call.
@@ -56,6 +60,7 @@ private:
 	ScriptPage ReadPage(const std::string* text, const std::string& path, AssetId script, Kept* kept);
 
 	AssetDatabase& m_Assets;
+	const std::vector<ScriptFunction>* m_Functions;
 	std::unordered_map<AssetId, Kept> m_Pages;
 };
 

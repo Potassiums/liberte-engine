@@ -23,6 +23,7 @@ enum class ScriptCallback : uint8_t
 };
 inline constexpr size_t s_CallbackCount = static_cast<size_t>(ScriptCallback::Count);
 const char* NameOf(ScriptCallback callback);
+uint64_t& CallsOf(ScriptCallback callback); // As ApiEntry::Calls.
 
 struct ScriptOutline
 {

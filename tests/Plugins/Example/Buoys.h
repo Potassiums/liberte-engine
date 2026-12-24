@@ -64,4 +64,26 @@ inline void Describe(StructBuilder<UserChoices>& type)
 	type.Name("UserChoices").Field("Greeting", &UserChoices::Greeting);
 }
 
+// For scripts: Plugins["example.buoys"].Raise{ Which = self.Entity, Height = 2 }
+struct Lift
+{
+	EntityId Which;
+	float Height = 1;
+};
+inline void Describe(StructBuilder<Lift>& type)
+{
+	type.Name("Lift").Field("Which", &Lift::Which, {.Note = "An entity with a Buoy"});
+	type.Field("Height", &Lift::Height, {.Unit = "m", .Min = -10, .Max = 10});
+}
+struct Lifted
+{
+	vec3 Position{0.0f}; // Where it is now.
+	float Swing = 0;     // How far the waves carry it.
+};
+inline void Describe(StructBuilder<Lifted>& type)
+{
+	type.Name("Lifted").Field("Position", &Lifted::Position, {.Unit = "m"});
+	type.Field("Swing", &Lifted::Swing, {.Unit = "m"});
+}
+
 } // namespace Buoys

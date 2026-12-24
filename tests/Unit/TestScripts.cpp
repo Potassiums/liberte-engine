@@ -1,5 +1,7 @@
 // When scripts are called, and what happens to them.
+#include "Engine/Script/ScriptBook.h"
 #include "Engine/World/Scene.h"
+#include "Unit/PhysicsFixture.h"
 #include "Unit/ScriptFixture.h"
 
 #include <algorithm>
@@ -162,7 +164,8 @@ TEST_CASE("A file that cannot be used says so once, and the rest plays on")
 		{"return { Values = { {\"Speed\", 4, Min = 5} } }", "at least 5"},
 		{"return { Values = { {\"Speed\"} } }", "needs a start value"},
 		{"return { Values = { {\"Shot\", Kind = \"Sond\"} } }", "Did you mean 'Sound'?"},
-		{"return { Values = { {\"Entity\", 4} } }", "something else called 'Entity'"},
+		{"return { Values = { {\"Entity\", 4} } }", "every script has something called 'Entity' already"},
+		{"return { Values = { {\"Go\", 4} }, Go = print }", "the script has something else called 'Go'"},
 		{"return { Values = { {\"How\", \"Fast\", Choices = {\"Slow\", \"Quick\"}} } }", "one of Slow or Quick"},
 	};
 	for (const auto& [text, message] : texts)
@@ -219,6 +222,104 @@ return Thing
 	stage.Step();
 	CHECK_CONTAINS(ProblemOf(stage), "512 MB");
 	CHECK_EQ(stage.Run("1 + 1", thing), Json(2));
+}
+
+TEST_CASE("When all memory is gone the engine still gets what it needs itself")
+{
+	Scripted stage;
+	// It keeps what it could get, down to the last small piece.
+	stage.PutText(R"(local Thing = {}
+function Thing:Update()
+	local all = {}
+	Shared.All = Shared.All or all
+	for _, size in ipairs{ 1000000, 10000, 100, 1 } do
+		pcall(function()
+			while true do
+				local more = { all = Shared.All.last, text = string.rep("x", size) .. #Shared.All }
+				Shared.All.last = more
+			end
+		end)
+	end
+end
+return Thing
+)");
+	const AssetId small = stage.Write("Small", "return { Update = function(self) self.List = {} end }");
+	for (int i = 0; i < 200; i++)
+		stage.Put("Small", {{.Script = small}});
+	stage.Play();
+	stage.Step(2);
+	for (int i = 0; i < 200; i++) // More comes to it while there is nothing left.
+	{
+		World& world = stage.Game->Content();
+		world.Add(world.Create("Late"), Scripts{{{.Script = small}}});
+	}
+	stage.Step(2);
+	CHECK_FALSE(stage.Game->Scripts().Problems().empty());
+}
+
+TEST_CASE("Tables that resist being read are a mistake of the script, not the end of the program")
+{
+	Scripted stage;
+	const char* resists = "{ __index = function(_, name) error('asked for ' .. tostring(name)) end, "
+						  "__len = function() error('asked how long') end, __pairs = function() error('no') end }";
+	SUBCASE("a script itself")
+	{
+		stage.PutText(std::format("return setmetatable({{}}, {})", resists));
+		stage.Play();
+		stage.Step();
+		CHECK_CONTAINS(ProblemOf(stage), "Scripts/Thing.lua:1: asked for Create");
+		CHECK_CONTAINS(ScriptBook(stage.Assets)
+						   .Check(std::format("return setmetatable({{}}, {})", resists), "Now.lua")
+						   .Problem.at(0)
+						   .What.Describe(),
+			"asked for Create");
+	}
+	SUBCASE("a script that is read without an end")
+	{
+		stage.PutText("return setmetatable({}, { __index = function() while true do end end })");
+		stage.Play();
+		stage.Step();
+		CHECK_CONTAINS(ProblemOf(stage), "does not come to an end");
+	}
+	SUBCASE("its values")
+	{
+		stage.PutText(std::format("return {{ Values = {{ setmetatable({{}}, {}) }} }}", resists));
+		stage.Play();
+		stage.Step();
+		CHECK_CONTAINS(ProblemOf(stage), "asked for");
+	}
+	SUBCASE("an answer")
+	{
+		stage.Play();
+		stage.Step();
+		CHECK_EQ(WriteJson(stage.Run(std::format("return setmetatable({{}}, {})", resists)), JsonStyle::Compact), "{}");
+		CHECK_EQ(WriteJson(stage.Run("return setmetatable({}, { __len = function() return 1e15 // 1 | 0 end })"),
+					 JsonStyle::Compact),
+			"{}");
+	}
+	SUBCASE("a mistake that cannot be told")
+	{
+		const std::string fails = "error(setmetatable({}, { __tostring = function() error('again') end }))";
+		stage.PutText(std::format("return {{ Update = function() {} end }}", fails));
+		stage.Put("Other", {{.Script = stage.Write("Other",
+								 std::format("return {{ Create = function(self) self:Run(function() Wait(0) {} end) "
+											 "end }}",
+									 fails))}});
+		stage.Play();
+		stage.Step(3);
+		CHECK_EQ(stage.Game->Scripts().Problems().size(), 2);
+		for (const ScriptProblem& problem : stage.Game->Scripts().Problems())
+			CHECK_FALSE(problem.What.What.Message.empty());
+	}
+	SUBCASE("what would run when nobody can stop it")
+	{
+		stage.Play();
+		CHECK_CONTAINS(
+			stage.Refuse("setmetatable({}, { __gc = function() while true do end end })"), "'__gc' is not there");
+		CHECK_EQ(stage.Run("return getmetatable(setmetatable({}, { __name = 'Own' })).__name"), Json("Own"));
+		CHECK_CONTAINS(stage.Refuse("setmetatable(3, {})"), "table");
+	}
+	CHECK_EQ(stage.Run("1 + 1"), Json(2));
 }
 
 TEST_CASE("Time passes in steps: after, again and again, and in the middle of a function")
@@ -610,6 +711,50 @@ TEST_CASE("Create that failed is done again when it is mended")
 	CHECK_EQ(stage.Run("self.x", thing), Json(3));
 }
 
+TEST_CASE("Another file that is changed does not hide what is wrong")
+{
+	Scripted stage;
+	const std::string goodText = "local G = {}\nfunction G:Update() end\nreturn G";
+	stage.Put("Good", {{.Script = stage.Write("Good", goodText)}});
+	stage.Put("Broken", {{.Script = stage.Write("Broken", goodText)}});
+	stage.Put("Waits", {{.Script = stage.Write("Waits", R"(
+local Waits = {}
+function Waits:Create() self:Run(function() Wait(0.01) error("in the middle") end) end
+return Waits
+)")}});
+	stage.Put("Runs", {{.Script = stage.Write("Runs", R"(
+local Runs = {}
+function Runs:Update() if Shared.IsBad then error("while it runs") end end
+return Runs
+)")}});
+	stage.Play();
+	stage.Run("Shared.IsBad = true");
+	stage.Step(3);
+	const auto problems = [&]
+	{
+		std::string all;
+		for (const ScriptProblem& problem : stage.Game->Scripts().Problems())
+			all += problem.Path + " ";
+		return all;
+	};
+	CHECK_EQ(problems(), "Scripts/Waits.lua Scripts/Runs.lua ");
+
+	// What is called again would say so again. What waited does not go on, so its mistake stays told.
+	stage.Run("Shared.IsBad = false");
+	stage.Write("Broken", "return {"); // Both at once.
+	stage.Write("Good", goodText + "\n");
+	stage.Step(3);
+	CHECK_EQ(problems(), "Scripts/Waits.lua Scripts/Broken.lua ");
+	stage.Write("Good", goodText + "\n\n");
+	stage.Step(3);
+	CHECK_EQ(problems(), "Scripts/Waits.lua Scripts/Broken.lua ");
+
+	stage.Write("Waits", "return { Update = function() end }");
+	stage.Write("Broken", goodText);
+	stage.Step(3);
+	stage.ExpectNoProblems();
+}
+
 TEST_CASE("A changed file is taken over by those that require it")
 {
 	Scripted stage;
@@ -658,6 +803,53 @@ return Sleeper
 	stage.ExpectNoProblems();
 	CHECK_EQ(stage.Game->Scripts().Counts().Running, 0);
 	CHECK_EQ(stage.Run("Shared.Gone"), Json(3));
+}
+
+// Measured by hand: TestStarter UnitTests --test-case="What scripts cost" --no-skip
+TEST_CASE("What scripts cost" * doctest::skip())
+{
+	const auto measure = [](const std::string& what, int count, const std::string& text)
+	{
+		Scripted stage;
+		const AssetId script = text.empty() ? AssetId() : stage.Write("Thing", text);
+		for (int i = 0; i < count; i++)
+			stage.Put("Thing", text.empty() ? std::vector<ScriptUse>() : std::vector<ScriptUse>{{.Script = script}});
+		const std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();
+		stage.Play();
+		stage.Step();
+		MESSAGE("the first step: ",
+			std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count(), " ms");
+		Measure(what, 1200, [&] { stage.Step(); });
+		MESSAGE("they hold ", stage.Game->Scripts().Counts().Bytes / 1024, " KiB");
+		stage.ExpectNoProblems();
+	};
+	measure("1000 entities without scripts, a step", 1000, "");
+	measure("1000 whose Update does nothing", 1000, "return { Update = function(self, seconds) end }");
+	measure("1000 that move on a circle", 1000, R"(
+local Thing = {}
+function Thing:Create() self.Age = 0 end
+function Thing:Update(seconds)
+	self.Age = self.Age + seconds
+	self.Entity.Transform.Position = Vec3(math.cos(self.Age), 0, math.sin(self.Age)) * 3
+end
+return Thing)");
+	measure("1000 that go after another one, and turn to it", 1000, R"(
+local Thing = {}
+function Thing:Create() self.Goal = World.Find("Thing") end
+function Thing:Update(seconds)
+	local here, there = self.Entity.WorldPosition, self.Goal.WorldPosition + Vec3(1, 0, 0)
+	if here:Distance(there) > 0.5 then
+		self.Entity.WorldPosition = here:Towards(there, 2 * seconds)
+		self.Entity:LookAt(there)
+	end
+end
+return Thing)");
+	measure("1000 timers of a tenth of a second", 1000, R"(
+local Thing = {}
+function Thing:Create() self.Count = 0 self:Every(0.1, function() self.Count = self.Count + 1 end) end
+return Thing)");
+	measure("one that adds up a million numbers", 1, R"(
+return { Update = function(self) local sum = 0 for i = 1, 1000000 do sum = sum + i % 7 end self.Sum = sum end })");
 }
 
 } // namespace Engine

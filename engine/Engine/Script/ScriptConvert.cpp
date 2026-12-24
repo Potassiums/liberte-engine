@@ -393,14 +393,16 @@ Json ToJson(lua_State* L, int index, const Type* type, const Field* field, const
 	}
 
 	index = lua_absindex(L, index);
-	const lua_Integer count = luaL_len(L, index);
+	// As it lies there, without asking the functions of a metatable: it is also read where nobody would catch their
+	// errors.
+	const lua_Integer count = static_cast<lua_Integer>(lua_rawlen(L, index));
 	const bool isList = count > 0 || (type && (type->Kind == TypeKind::List || type->Kind == TypeKind::Vector));
 	if (isList && !(type && type->Kind == TypeKind::Struct && !type->IsRow))
 	{
 		Json out = Json::MakeArray();
 		for (lua_Integer i = 1; i <= count; i++)
 		{
-			lua_geti(L, index, i);
+			lua_rawgeti(L, index, i);
 			const Type* element = type ? type->Element : nullptr;
 			const Field* elementField = field;
 			if (type && type->Kind == TypeKind::Struct)
@@ -431,7 +433,8 @@ Json ToJson(lua_State* L, int index, const Type* type, const Field* field, const
 	{
 		if (key.empty())
 			continue;
-		lua_getfield(L, index, key.c_str());
+		lua_pushlstring(L, key.data(), key.size());
+		lua_rawget(L, index);
 		const Field* part = type && type->Kind == TypeKind::Struct ? type->FindField(key) : nullptr;
 		out.Set(key, ToJson(L, -1, part ? part->ValueType : nullptr, part, name, depth + 1));
 		lua_pop(L, 1);
