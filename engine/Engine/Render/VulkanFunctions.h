@@ -47,7 +47,8 @@ namespace Engine
 	X(vkDestroySwapchainKHR)                                                                                           \
 	X(vkGetSwapchainImagesKHR)                                                                                         \
 	X(vkAcquireNextImageKHR)                                                                                           \
-	X(vkQueuePresentKHR)
+	X(vkQueuePresentKHR)                                                                                               \
+	X(vkWaitForPresentKHR)
 
 struct VulkanFunctions
 {

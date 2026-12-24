@@ -740,3 +740,8 @@ thread of their own that is ended from outside, which leaves everything it held 
 **146. The handle of an entity has 64 bits**, half for the slot and half for how often that was used. With 32 bits it was used up after
 4095 times: a game that makes one bullet in each step, and a script that remembered its first target, would have found another
 thing under the same handle after a minute. It costs four bytes wherever one is kept.
+
+**147. The program waits for the screen before it asks for the mouse**, and lets as few pictures as possible lie ready (`ScreenPace`).
+The user found flying slow. A picture takes 4 ms, so that was not it, but in a hidden window each was seen five pictures late.
+Rejected: pictures without waiting for the screen (`MAILBOX`), which keeps the card busy with pictures nobody sees; two pictures in
+the swapchain in place of three, which drivers do not promise and which halves the pictures of a scene that takes a little too long.

@@ -49,17 +49,26 @@ struct FeatureChain
 	VkPhysicalDeviceRayQueryFeaturesKHR RayQuery{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_QUERY_FEATURES_KHR};
 	VkPhysicalDeviceRayTracingPipelineFeaturesKHR RayPipeline{
 		VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_TRACING_PIPELINE_FEATURES_KHR};
+	VkPhysicalDevicePresentIdFeaturesKHR PresentId{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_ID_FEATURES_KHR};
+	VkPhysicalDevicePresentWaitFeaturesKHR PresentWait{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_WAIT_FEATURES_KHR};
 
-	explicit FeatureChain(bool rayTracing)
+	FeatureChain(bool rayTracing, bool tellsWhenSeen)
 	{
 		Core.pNext = &Core11;
 		Core11.pNext = &Core12;
 		Core12.pNext = &Core13;
+		void** next = &Core13.pNext;
 		if (rayTracing)
 		{
-			Core13.pNext = &Acceleration;
+			*next = &Acceleration;
 			Acceleration.pNext = &RayQuery;
 			RayQuery.pNext = &RayPipeline;
+			next = &RayPipeline.pNext;
+		}
+		if (tellsWhenSeen)
+		{
+			*next = &PresentId;
+			PresentId.pNext = &PresentWait;
 		}
 	}
 	FeatureChain(const FeatureChain&) = delete;
@@ -104,6 +113,7 @@ struct FeatureChain
 constexpr const char* RayTracingExtensions[] = {VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME,
 	VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME, VK_KHR_RAY_QUERY_EXTENSION_NAME,
 	VK_KHR_RAY_TRACING_PIPELINE_EXTENSION_NAME};
+constexpr const char* SeenExtensions[] = {VK_KHR_PRESENT_ID_EXTENSION_NAME, VK_KHR_PRESENT_WAIT_EXTENSION_NAME};
 
 struct Candidate
 {
@@ -142,12 +152,14 @@ Candidate Examine(const VulkanFunctions& vk, VkPhysicalDevice device, bool prese
 	if (presents && !Has(extensions, VK_KHR_SWAPCHAIN_EXTENSION_NAME))
 		info.Unusable = "it cannot show pictures in a window";
 
-	const bool rayExtensions =
-		std::ranges::all_of(RayTracingExtensions, [&](auto name) { return Has(extensions, name); });
-	FeatureChain features(rayExtensions);
+	const auto has = [&](auto name) { return Has(extensions, name); };
+	const bool rayExtensions = std::ranges::all_of(RayTracingExtensions, has),
+			   seenExtensions = presents && std::ranges::all_of(SeenExtensions, has);
+	FeatureChain features(rayExtensions, seenExtensions);
 	vk.vkGetPhysicalDeviceFeatures2(device, &features.Core);
 	info.RayTracing = rayExtensions && features.Acceleration.accelerationStructure && features.RayQuery.rayQuery &&
 					  features.RayPipeline.rayTracingPipeline;
+	info.TellsWhenSeen = seenExtensions && features.PresentId.presentId && features.PresentWait.presentWait;
 	for (const auto& needed : features.AllNeeded())
 		if (!*needed.Value)
 			info.Unusable = std::string("it lacks the Vulkan feature ") + needed.Name;
@@ -365,13 +377,17 @@ Result<void> GraphicsDevice::MakeDevice(const GraphicsDeviceDesc& desc)
 		extensions.push_back(VK_KHR_SWAPCHAIN_EXTENSION_NAME);
 	if (m_Adapter.RayTracing)
 		extensions.insert(extensions.end(), std::begin(RayTracingExtensions), std::end(RayTracingExtensions));
+	if (m_Adapter.TellsWhenSeen)
+		extensions.insert(extensions.end(), std::begin(SeenExtensions), std::end(SeenExtensions));
 
-	FeatureChain features(m_Adapter.RayTracing);
+	FeatureChain features(m_Adapter.RayTracing, m_Adapter.TellsWhenSeen);
 	for (const auto& needed : features.AllNeeded())
 		*needed.Value = VK_TRUE;
 	features.Acceleration.accelerationStructure = VK_TRUE;
 	features.RayQuery.rayQuery = VK_TRUE;
 	features.RayPipeline.rayTracingPipeline = VK_TRUE;
+	features.PresentId.presentId = VK_TRUE;
+	features.PresentWait.presentWait = VK_TRUE;
 
 	const float priority = 1;
 	VkDeviceQueueCreateInfo queue{VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO};

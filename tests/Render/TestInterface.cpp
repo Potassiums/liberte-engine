@@ -12,7 +12,10 @@
 #include <doctest/doctest.h>
 
 #include <chrono>
+#include <cstdlib>
 #include <functional>
+#include <iostream>
+#include <map>
 #include <thread>
 
 namespace
@@ -669,6 +672,71 @@ TEST_CASE("What the panels are made of looks as it was accepted")
 	const Image large = DrawInterface(*stage.Card, {1200, 690}, 1.5f, ShowWidgets);
 	CHECK(Tests::CheckAgainstReference("WidgetsLarge", large) == "");
 	CHECK(stage.Errors() == 0);
+}
+
+// Skipped by the tests, because a busy computer says nothing about it; docs/RENDERER.md says how to run it.
+TEST_CASE("How long the window takes while somebody flies through a project" * doctest::skip())
+{
+	const char* folder = std::getenv("MEASURE_PROJECT");
+	REQUIRE_MESSAGE(
+		folder, "MEASURE_PROJECT has to be the folder of a project: a copy, because files are written into it");
+	WindowStage stage({3840, 2160}, 1.5f);
+	stage.Run("Project.Open", WriteJson(Json::MakeObject({{"Folder", std::string(folder)}})));
+	stage.FinishShaders();
+	stage.Rest();
+	using Clock = std::chrono::steady_clock;
+	const auto since = [](Clock::time_point begin)
+	{ return std::chrono::duration<float, std::milli>(Clock::now() - begin).count(); };
+	float drawing = 0;
+	stage.AfterPicture = [&stage, &drawing, since, before = stage.AfterPicture]
+	{
+		const Clock::time_point begin = Clock::now();
+		before();
+		drawing = since(begin);
+	};
+	const auto measure = [&](const char* name, bool isFlying) // To and fro, so that the scene stays in the picture.
+	{
+		std::map<std::string, std::vector<float>> times;
+		for (int i = 0; i < 660; i++)
+		{
+			if (isFlying && i % 60 == 0)
+			{
+				stage.Hold(ImGuiKey_W, i % 120 == 0);
+				stage.Hold(ImGuiKey_S, i % 120 != 0);
+			}
+			if (isFlying)
+				stage.Shared().Frame.Motion = vec2(4 * std::cos(float(i) * 0.1f), 0);
+			const Clock::time_point begin = Clock::now();
+			stage.Step();
+			if (i < 60)
+				continue;
+			times["1 whole"].push_back(since(begin));
+			times["2 interface, processor"].push_back(since(begin) - drawing);
+			times["3 drawing and waiting for the card"].push_back(drawing);
+			for (const PassTimer::Pass& pass : (*stage.Editor->Renderer())->Statistics().Passes)
+				times[std::string("4 card: ") + pass.Name].push_back(pass.Milliseconds);
+		}
+		std::cout << name << '\n';
+		for (auto& [what, all] : times)
+		{
+			std::ranges::sort(all);
+			std::cout << std::format("  {:<36}{:.2f} ms, 99 of 100 within {:.2f} ms, longest {:.2f}\n", what,
+				all[all.size() / 2], all[all.size() * 99 / 100], all.back());
+		}
+	};
+	measure("Nothing moves", false);
+	const ImGuiWindow* viewport = nullptr;
+	for (const ImGuiWindow* each : ImGui::GetCurrentContext()->Windows)
+		if (std::string_view(each->Name).find("Viewport") != std::string_view::npos && each->Active)
+			viewport = each;
+	REQUIRE(viewport);
+	stage.MoveTo(viewport->Rect().GetCenter());
+	stage.Button(true, 1);
+	measure("Flying", true);
+	stage.Hold(ImGuiKey_S, false);
+	stage.Button(false, 1);
+	const Image picture = stage.Picture();
+	REQUIRE(SavePng(std::filesystem::path(OUTPUT_FOLDER) / "Measured.png", picture));
 }
 
 TEST_SUITE_END();

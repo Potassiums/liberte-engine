@@ -33,6 +33,11 @@ public:
 	// Null: there is nothing to draw into just now (the window is minimized). Call it again next frame.
 	nvrhi::IFramebuffer* Begin();
 	void Present();
+	// Waits until the last picture has come to the screen, or the one before it where that is too late for the next one
+	// (ScreenPace). To be called before the mouse is asked for: Begin waits as well, but whoever has asked already
+	// shows where the mouse was then, and that is several pictures ago. False: the graphics card cannot tell, or the
+	// screen shows nothing of the window.
+	bool WaitForScreen();
 
 	nvrhi::Format Format() const { return m_Format; }
 	uvec2 Size() const { return m_Size; }

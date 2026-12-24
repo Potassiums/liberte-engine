@@ -89,6 +89,32 @@ It draws 1920 x 1080 while the camera moves. On 23 December 2026, on a GeForce R
 
 60 pictures a second leave 16.7 ms for each. While other programs kept the processor busy, the last scene took 9 to 10 ms.
 
+The whole of the editor's window with a project of your own, 3840 x 2160, at rest and while somebody flies through it:
+
+```
+MEASURE_PROJECT=<folder of a copy> TestStarter RenderTests --test-case="How long the window takes*" --no-skip
+```
+
+On 24 December 2026, with a scene of 60 entities, clouds, shadows and three lamps, flying:
+
+| Build | A picture | 99 of 100 within | Of that the interface | The most on the card |
+|---|---|---|---|---|
+| Release | 4.1 ms | 4.5 ms | 0.3 ms | Occlusion 2.2 ms, surfaces 0.5 ms |
+| Debug | 7.9 ms | 8.3 ms | 2.5 ms | the same |
+
+## How old a picture is
+
+A quick picture is not yet a new one. Pictures that are done before the screen wants them wait in a row, and whoever asks for
+the mouse and only then finds the row full shows where the mouse was. `Swapchain::WaitForScreen` comes first instead: it waits
+until the screen shows the last picture, then the mouse is asked, then the next picture is made. In a hidden window what one
+sees was 84 ms old before that, five pictures of a screen with 60 of them a second, and is 16 to 18 ms old with it, with as
+many pictures as before ("Whoever waits for the screen first…"). `ScreenPace` allows one or two pictures more where the
+screen would otherwise show some twice, and tries again with fewer after a rest.
+
+- It needs `VK_KHR_present_wait`. Without that it is as it was before.
+- The numbers are from a hidden window, which the driver shows at a pace of its own. With a window on the desktop Windows may
+  need a picture more. That has not been measured.
+
 ## How to add
 
 - **To a material**: a field in `Material` with its line in `Describe`, one in `MaterialData` (`SharedTypes.hlsli`, which C++

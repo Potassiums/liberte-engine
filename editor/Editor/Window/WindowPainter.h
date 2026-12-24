@@ -23,6 +23,8 @@ public:
 	// `before` draws what the interface has in it as textures. Waits for the screen. False: there was nothing to draw
 	// into.
 	bool Draw(const ImDrawData& interface, const std::function<void(nvrhi::ICommandList*)>& before);
+	// After a picture, before the mouse is asked for the next one.
+	void WaitForScreen() { m_Swapchain->WaitForScreen(); }
 
 private:
 	explicit WindowPainter(GraphicsDevice& card)

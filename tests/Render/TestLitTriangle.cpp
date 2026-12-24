@@ -10,7 +10,10 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
+#include <chrono>
 #include <cstdlib>
+#include <vector>
 
 using namespace Engine;
 
@@ -138,6 +141,69 @@ TEST_CASE("The triangle goes to a window's pictures")
 			(*chain)->Present();
 		}
 		CHECK_EQ((*chain)->Size(), (*window)->PixelSize());
+	}
+	CHECK_EQ((*device)->ErrorCount(), 0);
+}
+
+TEST_CASE("Whoever waits for the screen first shows where the mouse is, not where it was")
+{
+	Result<std::unique_ptr<Window>> window =
+		Window::Create({.Title = "Test", .Width = 640, .Height = 360, .Visible = false});
+	REQUIRE_MESSAGE(window.IsOk(), window.GetError().Describe());
+	Result<std::vector<std::string>> extensions = Window::RequiredExtensions();
+	REQUIRE_MESSAGE(extensions.IsOk(), extensions.GetError().Describe());
+	Result<std::unique_ptr<GraphicsDevice>> device =
+		GraphicsDevice::Create({.Validation = true, .SurfaceExtensions = *extensions});
+	REQUIRE_MESSAGE(device.IsOk(), device.GetError().Describe());
+	const nvrhi::CommandListHandle commands = (*device)->Nvrhi()->createCommandList();
+	using Clock = std::chrono::steady_clock;
+	const auto since = [](Clock::time_point begin)
+	{ return std::chrono::duration<double, std::milli>(Clock::now() - begin).count(); };
+	struct Found
+	{
+		double Age = 0, Length = 0; // Milliseconds, the middle of many.
+	};
+	const auto measure = [&](bool waits)
+	{
+		std::vector<double> ages, lengths;
+		auto chain = Swapchain::Create(**device, **window);
+		REQUIRE_MESSAGE(chain.IsOk(), chain.GetError().Describe());
+		for (int run = 0; run < 15; run++)
+		{
+			Clock::time_point asked, last;
+			for (int i = 0; i < 20; i++)
+			{
+				if (waits && (run > 0 || i > 0))
+					CHECK_EQ((*chain)->WaitForScreen(), (*device)->Adapter().TellsWhenSeen);
+				Window::PollEvents();
+				asked = Clock::now();
+				if (i > 5)
+					lengths.push_back(std::chrono::duration<double, std::milli>(asked - last).count());
+				last = asked;
+				nvrhi::IFramebuffer* target = (*chain)->Begin();
+				REQUIRE(target != nullptr);
+				commands->open();
+				commands->clearTextureFloat(
+					target->getDesc().colorAttachments[0].texture, nvrhi::AllSubresources, nvrhi::Color(0.5f));
+				commands->close();
+				(*device)->Nvrhi()->executeCommandList(commands);
+				(*chain)->Present();
+			}
+			// A wait that gives up would look like a picture that was seen.
+			REQUIRE_EQ((*chain)->WaitForScreen(), (*device)->Adapter().TellsWhenSeen);
+			ages.push_back(since(asked));
+		}
+		std::ranges::sort(ages);
+		std::ranges::sort(lengths);
+		return Found{ages[ages.size() / 2], lengths[lengths.size() / 2]};
+	};
+	const Found before = measure(false), after = measure(true);
+	MESSAGE("without waiting ", before.Age, " ms old, every ", before.Length, " ms; with it ", after.Age, " ms, every ",
+		after.Length, " ms");
+	if ((*device)->Adapter().TellsWhenSeen)
+	{
+		CHECK_LT(after.Age, before.Age * 0.75);
+		CHECK_LT(after.Length, before.Length * 1.25); // And no fewer pictures.
 	}
 	CHECK_EQ((*device)->ErrorCount(), 0);
 }

@@ -3,11 +3,15 @@
 #include "Engine/Render/LightGrid.h"
 #include "Engine/Render/Mips.h"
 #include "Engine/Render/RenderScene.h"
+#include "Engine/Render/ScreenPace.h"
 #include "Engine/World/ComponentRegistry.h"
 #include "Engine/World/Transform.h"
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
+#include <cmath>
+#include <deque>
 #include <random>
 
 using namespace Engine;
@@ -313,6 +317,93 @@ TEST_CASE("Without a camera everything is seen")
 		}
 	}
 	CHECK(std::isfinite(CameraAround({}, 1).Position.x));
+}
+
+namespace
+{
+
+// A screen that shows a picture each second, and a program that draws for it at the pace it is given.
+struct ScreenModel
+{
+	double Work = 0.3; // How long a picture takes.
+	int Between = 0;   // Pictures of the screen that the system needs to put the windows together.
+	ScreenPace Pace{1};
+	double Now = 100;
+	std::deque<double> Seen; // When the last pictures came, or will come.
+
+	int LateOf(int pictures)
+	{
+		int late = 0;
+		for (int i = 0; i < pictures; i++)
+		{
+			const size_t behind = size_t(Pace.Behind());
+			if (Seen.size() > behind)
+				Now = std::max(Now, Seen[Seen.size() - 1 - behind]);
+			Pace.Begin(Now);
+			Now += Work;
+			const double soonest = std::floor(Now) + 1 + Between, before = Seen.empty() ? 0 : Seen.back();
+			late += before > 0 && soonest > before + 1;
+			Seen.push_back(std::max(soonest, before + 1));
+		}
+		return late;
+	}
+	void Rest()
+	{
+		Now = std::floor(Now) + 50;
+		Seen.clear();
+	}
+};
+
+} // namespace
+
+TEST_CASE("As few pictures lie ready for the screen as it goes without losing any")
+{
+	ScreenModel screen;
+	CHECK_EQ(screen.LateOf(2000), 0);
+	CHECK_EQ(screen.Pace.Behind(), 0);
+
+	screen.Between = 1; // As with a window that lies among others.
+	CHECK_LE(screen.LateOf(20), 4);
+	CHECK_EQ(screen.Pace.Behind(), 1);
+	CHECK_EQ(screen.LateOf(5000), 0);
+
+	// After a rest it tries again, but each time that is in vain it waits longer.
+	int tries = 0;
+	for (int i = 0; i < 100; i++)
+	{
+		screen.Rest();
+		tries += screen.LateOf(100) > 0;
+		CHECK_EQ(screen.Pace.Behind(), 1);
+	}
+	CHECK_GE(tries, 2);
+	CHECK_LE(tries, 5);
+}
+
+TEST_CASE("Pictures that take long may lie ready, and no longer than they do")
+{
+	ScreenModel screen;
+	screen.Work = 2.2;
+	screen.LateOf(50);
+	CHECK_EQ(screen.Pace.Behind(), ScreenPace::s_MostBehind);
+	screen.Work = 0.3;
+	for (int i = 0; i < 4; i++)
+	{
+		screen.LateOf(5000);
+		screen.Rest();
+	}
+	screen.LateOf(10);
+	CHECK_EQ(screen.Pace.Behind(), 0);
+}
+
+TEST_CASE("A picture that is late now and then changes nothing")
+{
+	ScreenModel screen;
+	for (int i = 0; i < 200; i++)
+	{
+		screen.Work = i % 10 == 0 ? 1.4 : 0.3;
+		screen.LateOf(1);
+	}
+	CHECK_EQ(screen.Pace.Behind(), 0);
 }
 
 TEST_SUITE_END();

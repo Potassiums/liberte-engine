@@ -3,6 +3,7 @@
 #include "Engine/Core/Log.h"
 #include "Engine/Platform/Window.h"
 #include "Engine/Render/GraphicsDevice.h"
+#include "Engine/Render/ScreenPace.h"
 #include "Engine/Render/VulkanFunctions.h"
 #include "Engine/Render/VulkanHandles.h"
 
@@ -17,6 +18,17 @@ namespace Engine
 
 // How many frames the processor may be ahead of the graphics card.
 constexpr size_t FramesAhead = 2;
+// Nanoseconds. The screen may show nothing of a window, and the program goes on all the same.
+constexpr uint64_t LongestWaitForScreen = 100'000'000;
+// Pictures that are not waited for after one that was not seen.
+constexpr int PicturesUnasked = 60;
+
+static double PictureOfScreen() // In seconds. Of the main screen, because nobody says which one a window is on.
+{
+	GLFWmonitor* screen = glfwGetPrimaryMonitor();
+	const GLFWvidmode* mode = screen ? glfwGetVideoMode(screen) : nullptr;
+	return 1.0 / (mode && mode->refreshRate > 0 ? mode->refreshRate : 60);
+}
 
 struct Swapchain::Parts
 {
@@ -38,6 +50,9 @@ struct Swapchain::Parts
 	std::array<Frame, FramesAhead> Frames;
 	size_t Frame = 0;
 	uint32_t Picture = 0;
+	uint64_t Presented = 0; // How many the chain was given, and by that the number of the last one.
+	ScreenPace Pace{PictureOfScreen()};
+	int Unasked = 0;
 	nvrhi::CommandListHandle Commands;
 };
 
@@ -100,6 +115,7 @@ void Swapchain::Release()
 	if (m_Parts->Chain)
 		vk.vkDestroySwapchainKHR(device, m_Parts->Chain, nullptr);
 	m_Parts->Chain = VK_NULL_HANDLE;
+	m_Parts->Presented = 0;
 }
 
 Result<void> Swapchain::Make()
@@ -253,6 +269,12 @@ void Swapchain::Present()
 	info.swapchainCount = 1;
 	info.pSwapchains = &m_Parts->Chain;
 	info.pImageIndices = &m_Parts->Picture;
+	const uint64_t number = ++m_Parts->Presented;
+	VkPresentIdKHR numbers{VK_STRUCTURE_TYPE_PRESENT_ID_KHR};
+	numbers.swapchainCount = 1;
+	numbers.pPresentIds = &number;
+	if (m_Device.Adapter().TellsWhenSeen)
+		info.pNext = &numbers;
 	const VkResult result = m_Device.Functions().vkQueuePresentKHR(handles.Queue, &info);
 	if (result == VK_ERROR_OUT_OF_DATE_KHR || result == VK_SUBOPTIMAL_KHR)
 		m_OutOfDate = true;
@@ -263,6 +285,26 @@ void Swapchain::Present()
 	frame.Waiting = true;
 	m_Parts->Frame = (m_Parts->Frame + 1) % FramesAhead;
 	m_Device.Nvrhi()->runGarbageCollection();
+}
+
+bool Swapchain::WaitForScreen()
+{
+	Parts& parts = *m_Parts;
+	if (!m_Device.Adapter().TellsWhenSeen || !parts.Chain || parts.Presented <= parts.Pace.Behind())
+		return false;
+	if (parts.Unasked > 0)
+	{
+		parts.Unasked--;
+		return false;
+	}
+	const VkResult result = m_Device.Functions().vkWaitForPresentKHR(
+		m_Device.Handles().Device, parts.Chain, parts.Presented - parts.Pace.Behind(), LongestWaitForScreen);
+	const bool wasSeen = result == VK_SUCCESS || result == VK_SUBOPTIMAL_KHR;
+	if (wasSeen)
+		parts.Pace.Begin(glfwGetTime());
+	else
+		parts.Unasked = PicturesUnasked;
+	return wasSeen;
 }
 
 } // namespace Engine

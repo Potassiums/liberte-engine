@@ -160,7 +160,10 @@ void EditorWindow::Run(std::function<bool()> work)
 	while (!HasEnded())
 	{
 		if (m_HasDrawn)
+		{
+			m_Painter->WaitForScreen();
 			glfwPollEvents();
+		}
 		else
 			glfwWaitEventsTimeout(s_LongestWait);
 		Round();
