@@ -46,7 +46,7 @@ Icon IconOf(ShaderFamily family)
 }
 
 ShaderPanel::ShaderPanel(Workspace& workspace)
-	: m_Workspace(workspace),
+	: NodeCanvas(workspace, PanelId::ShaderEditor),
 	  m_Desk(workspace)
 {
 }
@@ -60,12 +60,7 @@ void ShaderPanel::Draw(Workspace&)
 	if (m_Revision != m_Desk.Revision())
 	{
 		m_Revision = m_Desk.Revision();
-		m_Act = Act::None;
-		m_Starts.clear();
-		m_Between.reset();
-		m_Taken.reset();
-		m_IsCopied = false;
-		m_Over = {};
+		Reset();
 	}
 	m_Pictures.BeginWishes(m_Desk.Material(), m_Desk.HasNodes() ? m_Desk.Shader() : AssetId());
 	m_Report = m_Desk.HasNodes() ? m_Workspace.Edited.Shaders().Of(m_Desk.Shader()) : ShaderMaker::Report();
@@ -83,7 +78,7 @@ void ShaderPanel::Draw(Workspace&)
 							   : 0,
 					canvas = room.x - side - code;
 		if (m_Desk.HasNodes())
-			DrawCanvas({canvas, room.y});
+			DrawCanvas({canvas, room.y}, m_Desk.Shader().ToText()); // Nodes of two shaders have the same numbers.
 		else
 			DrawNoNodes(room);
 		if (code > 0 && m_Desk.HasNodes())
@@ -99,13 +94,13 @@ void ShaderPanel::Draw(Workspace&)
 	}
 	ImGui::PopStyleVar();
 	DrawPopups();
-	if (m_Act != Act::None || m_Pictures.IsBusy())
+	if (m_Pictures.IsBusy())
 		m_Workspace.StayAwake();
 }
 
 void ShaderPanel::DrawNoNodes(ImVec2 size)
 {
-	m_Act = Act::None;
+	Reset();
 	ImGui::PushStyleColor(ImGuiCol_ChildBg, s_CanvasGround);
 	ImGui::BeginChild("nodes", size);
 	ImGui::PopStyleColor();
@@ -155,9 +150,7 @@ void ShaderPanel::DrawHeader()
 		{
 			ImGui::OpenPopup(id.c_str());
 			m_PutFor = {};
-			const ImVec2 middle = m_Paper.ToPaper(
-				{(m_Paper.Low.x + m_Paper.High.x) / 2 - Pixels(90), (m_Paper.Low.y + m_Paper.High.y) / 2 - Pixels(60)});
-			m_PutAt = {middle.x, middle.y};
+			m_PutAt = ToVec(m_Paper.ToPaper({Middle().x - Pixels(90), Middle().y - Pixels(60)}));
 		}
 		if (BeginPopupMenu(id.c_str(), {low.x, high.y + Pixels(2)}))
 		{
@@ -179,48 +172,15 @@ float ShaderPanel::DrawTools(float right, float y, float width)
 {
 	CanvasSettings& settings = m_Workspace.Settings().Canvas;
 	const bool hasSizes = width > Pixels(640), hasStep = width > Pixels(560);
-	const float each = Pixels(28), step = hasStep ? Pixels(58) : 0, gap = Pixels(10), percent = Pixels(54),
-				sizes = hasSizes ? 2 * each + percent + gap : 0, left = right - sizes - 6 * each - step - gap;
+	const float each = Pixels(28), left = right - ToolsWidth(hasSizes, hasStep) - 3 * each;
 	float x = left;
-	const auto button = [&](const char* id, Icon icon, bool isOn, bool isQuiet, const char* hint, float wide = 0)
+	DrawCanvasTools(x, y, hasSizes, hasStep);
+	const auto button = [&](const char* id, Icon icon, bool isOn, bool isQuiet, const char* hint)
 	{
 		ImGui::SetCursorScreenPos({x, y});
-		wide = wide > 0 ? wide : each;
-		x += wide;
-		return Button(id, icon, {.IsOn = isOn, .IsQuiet = isQuiet, .Width = wide - Pixels(2)}, hint);
+		x += each;
+		return Button(id, icon, {.IsOn = isOn, .IsQuiet = isQuiet, .Width = each - Pixels(2)}, hint);
 	};
-	if (hasSizes)
-	{
-		const float zoom = m_Desk.HasNodes() ? m_Desk.Now().Zoom : 1;
-		const ImVec2 middle{(m_Paper.Low.x + m_Paper.High.x) / 2, (m_Paper.Low.y + m_Paper.High.y) / 2};
-		if (button("##smaller nodes", Icon::Minus, false, false, "Smaller"))
-			ZoomTo(ZoomStep(zoom, -1), middle);
-		if (button(std::format("{:.0f} %###plain nodes", zoom * 100).c_str(), Icon::None, false, false,
-				"How large the nodes are. A click: 100 %", percent))
-			ZoomTo(1, middle);
-		if (button("##larger nodes", Icon::Plus, false, false, "Larger"))
-			ZoomTo(ZoomStep(zoom, 1), middle);
-		x += gap;
-	}
-	if (button("##node grid", Icon::Grid, settings.Grid, true, "Show the grid"))
-		settings.Grid = !settings.Grid;
-	if (button("##node snap", Icon::Magnet, settings.Snap, false,
-			settings.Snap ? "Nodes stop on the grid\nHold Ctrl while dragging to move them freely"
-						  : "Nodes move freely\nHold Ctrl while dragging to stop on the grid"))
-		settings.Snap = !settings.Snap;
-	if (hasStep)
-	{
-		double value = double(settings.Step);
-		ImGui::SetCursorScreenPos({x + Pixels(2), y});
-		if (NumberField("##node step", value, {.Low = 5, .High = 100, .Step = 0.5, .HasBar = false, .IsWhole = true},
-				step - Pixels(6)))
-			settings.Step = float(value);
-		Hint("How far the lines of the grid are apart");
-		x += step;
-	}
-	x += gap;
-	if (button("##minimap", Icon::Map, settings.Minimap, true, "Show the minimap"))
-		settings.Minimap = !settings.Minimap;
 	ImGui::BeginDisabled(!m_Workspace.IsEditing());
 	if (button("##arrange nodes", Icon::Arrange, false, false, "Arrange all nodes by their wires"))
 	{
@@ -295,37 +255,14 @@ void ShaderPanel::DrawSubject(float left, float right, float y)
 void ShaderPanel::DrawViewMenu()
 {
 	CanvasSettings& settings = m_Workspace.Settings().Canvas;
-	if (MenuItem("Frame All", Icon::FrameAll, "Home"))
-		Frame(true);
-	if (MenuItem("Frame Selected", Icon::Target, "F", false, !m_Desk.Now().Picked.empty()))
-		Frame(false);
-	ImGui::Separator();
+	DrawCanvasMenu(!m_Desk.Now().Picked.empty());
 	const auto turn = [](const char* name, Icon icon, bool& isOn)
 	{
 		if (MenuItem(name, icon, nullptr, isOn))
 			isOn = !isOn;
 	};
-	turn("Grid", Icon::Grid, settings.Grid);
-	turn("Snap to Grid", Icon::Magnet, settings.Snap);
-	turn("Minimap", Icon::Map, settings.Minimap);
 	turn("Preview and Parameters", Icon::Drawer, settings.Side);
 	turn("Code", Icon::Code, settings.Code);
-}
-
-void ShaderPanel::DrawSelectMenu()
-{
-	const bool isAny = !m_Desk.Now().Picked.empty();
-	if (MenuItem("All", Icon::Select, "A"))
-		m_Desk.PickAll();
-	if (MenuItem("None", Icon::None, "Alt+A"))
-		m_Desk.Pick(0);
-	if (MenuItem("Invert"))
-		m_Desk.PickOthers();
-	ImGui::Separator();
-	if (MenuItem("What Leads Here", Icon::Left, nullptr, false, isAny))
-		m_Desk.PickAlong(false);
-	if (MenuItem("Where It Leads", Icon::Right, nullptr, false, isAny))
-		m_Desk.PickAlong(true);
 }
 
 void ShaderPanel::DrawAddMenu(bool hasSearch)
@@ -393,9 +330,7 @@ void ShaderPanel::DrawNodeMenu()
 	if (MenuItem("Duplicate", Icon::Duplicate, "Shift+D", false, canChange))
 	{
 		m_Desk.DuplicatePicked();
-		m_IsCopied = true;
-		m_Starts.clear();
-		m_Act = Act::Grab;
+		BeginGrab(true);
 	}
 	if (MenuItem("Copy", Icon::Copy, "Ctrl+C", false, canCopy))
 		m_Desk.CopyPicked();
@@ -571,11 +506,7 @@ void ShaderPanel::AddNode(ShaderNodeKind kind, AssetId image)
 	ShaderNode& node = *m_Desk.Graph.Find(m_Desk.Add(kind, m_PutAt, std::exchange(m_PutFor, {}), image));
 	if (settings.Snap && !isForWire)
 		node.Position = glm::round(node.Position / settings.Step) * settings.Step;
-	// Near an edge as much further in as it takes to see all of it.
-	const vec2 size = ShapeOf(m_Desk.Graph, node).Size;
-	const ImVec2 low = m_Paper.ToPaper({m_Paper.Low.x + Pixels(12), m_Paper.Low.y + Pixels(34)}),
-				 high = m_Paper.ToPaper({m_Paper.High.x - Pixels(12), m_Paper.High.y - Pixels(12)});
-	node.Position = glm::round(glm::max(vec2(low.x, low.y), glm::min(node.Position, vec2(high.x, high.y) - size)));
+	node.Position = KeptInside(node.Position, ShapeOf(m_Desk.Graph, node).Size);
 	m_Desk.Commit(std::format("Add {}", InfoOf(kind).Title));
 }
 

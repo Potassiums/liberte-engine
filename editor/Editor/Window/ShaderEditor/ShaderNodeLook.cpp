@@ -79,7 +79,7 @@ void ShaderPanel::DrawNode(size_t index)
 		low.y > m_Paper.High.y)
 		return;
 	ImDrawList* list = ImGui::GetWindowDrawList();
-	const bool isPicked = m_Desk.IsPicked(node.Id),
+	const bool isPicked = m_Desk.Now().IsPicked(node.Id),
 			   isWrong = std::ranges::any_of(
 				   m_Report.Problems, [&](const ShaderProblem& problem) { return problem.Node == node.Id; });
 	const float title = s_NodeTitleHeight * unit;

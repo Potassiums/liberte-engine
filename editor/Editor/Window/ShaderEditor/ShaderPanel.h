@@ -4,7 +4,7 @@
 // ShaderPanel.cpp has the frame and the menus, ShaderCanvas.cpp the canvas with the mouse and the keys,
 // ShaderNodeLook.cpp a single node, ShaderSide.cpp what stands beside the canvas.
 #include "Editor/ShaderGraph/ShaderMaker.h"
-#include "Editor/Window/CanvasLook.h"
+#include "Editor/Window/NodeCanvas.h"
 #include "Editor/Window/Panel.h"
 #include "Editor/Window/ShaderEditor/ShaderDesk.h"
 #include "Editor/Window/ShaderEditor/ShaderPictures.h"
@@ -17,7 +17,7 @@ ImU32 ColorOf(ShaderFamily family); // The title of a node.
 ImU32 ColorOf(ShaderSort sort);     // A socket, a wire.
 Icon IconOf(ShaderFamily family);
 
-class ShaderPanel : public Panel
+class ShaderPanel : public Panel, NodeCanvas
 {
 public:
 	explicit ShaderPanel(Workspace& workspace);
@@ -25,17 +25,6 @@ public:
 	void DrawPictures(nvrhi::ICommandList* commands) { m_Pictures.Draw(m_Workspace, commands); }
 
 private:
-	enum class Act : uint8_t // What the mouse is in the middle of.
-	{
-		None,
-		Press, // On a node: a click, or the beginning of a move.
-		Move,
-		Grab, // The same without a button held.
-		Box,
-		Wire,
-		Pan,
-		Cut,
-	};
 	enum class Menu : uint8_t
 	{
 		None,
@@ -53,7 +42,6 @@ private:
 	void DrawSubject(float left, float right, float y);
 	void DrawNoNodes(ImVec2 size);
 	void DrawViewMenu();
-	void DrawSelectMenu();
 	void DrawAddMenu(bool hasSearch);
 	void DrawNodeMenu();
 	void DrawImageMenu();
@@ -63,32 +51,43 @@ private:
 	void AddNode(ShaderNodeKind kind, AssetId image = {});
 
 	// --- ShaderCanvas.cpp ---
-	void DrawCanvas(ImVec2 size);
-	void Measure();
-	void Frame(bool isAll);
-	void ZoomTo(float zoom, ImVec2 still); // What lies there on the screen stays there.
-	ImVec2 PlaceOf(const NodeEnd& end) const;
-	NodeEnd EndAt(ImVec2 point) const; // What the pointer would take hold of.
-	std::span<const ImVec2> LineOf(const ShaderWire& wire) const;
-	const ShaderWire* WireUnder(ImVec2 low, ImVec2 high) const;
-	void UseMouse(bool isPressed);
-	void UseKeys();
-	void BeginMove();
-	void MoveBy(vec2 by);
-	void EndMove(bool isTakenBack);
-	void DropWire();
-	void PanAtEdge();
-	void DrawWires();
-	void DrawMap();
-	void DrawSocketHint();
-	void DrawRemarks();
+	CanvasView& View() override { return m_Desk.Now(); }
+	void Gather(std::vector<Node>& nodes, std::vector<Wire>& wires) override;
+	ImU32 ColorOfEnd(const NodeEnd& end) const override { return ColorOf(m_Desk.SocketOf(end).Sort); }
+	std::string NameOfEnd(const NodeEnd& end) const override;
+	ImU32 ColorOnMap(uint32_t node) const override;
+	void DrawWireOf(const Wire& wire, std::span<const ImVec2> line, bool isBright) override;
+	void DrawOnTop() override;
+	void DrawSocketHint(const NodeEnd& end) const override;
+	void AcceptDrop() override;
+	bool Commit(const std::string& label) override { return m_Desk.Commit(label); }
+	void CommitFields() override;
+	void Place(uint32_t node, vec2 at) override;
+	void Raise(uint32_t node) override { m_Desk.Raise(node); }
+	bool CanGoBetween(uint32_t node) const override;
+	void PutBetween(uint32_t node, const Wire& wire) override { m_Desk.PutBetween(node, OfGraph(wire)); }
+	std::optional<size_t> FindFit(uint32_t node, const NodeEnd& loose) const override;
+	void Join(const NodeEnd& output, const NodeEnd& input, const std::optional<Wire>& instead) override;
+	void Separate(const Wire& wire) override;
+	bool CanDuplicate() const override { return m_Desk.CanPickedBeCopied(); }
+	void Duplicate() override { m_Desk.DuplicatePicked(); }
+	void Remove(bool joinsWires) override { m_Desk.RemovePicked(joinsWires); }
+	void Copy() const override { m_Desk.CopyPicked(); }
+	void Paste(vec2 at) override { m_Desk.Paste(at); }
+	void Fold() override { m_Desk.Turn("Fold", &ShaderNode::IsFolded); }
+	void OpenAddMenu(ImVec2 at) override { Open(Menu::Add, at); }
+	void OpenNodeMenu(ImVec2 at) override { Open(Menu::Node, at); }
+	void OpenRename() override { Open(Menu::Rename, {}); }
+	bool IsMenuOpening() const override { return m_ToOpen != Menu::None; }
+	void UseOwnKeys() override;
+	ShaderWire OfGraph(const Wire& wire) const;
 
 	// --- ShaderNodeLook.cpp ---
 	struct RowPlace // Of a row in a node, in pixels.
 	{
 		float Left, Width, Top, Height, FieldTop;
 	};
-	void DrawNode(size_t index);
+	void DrawNode(size_t index) override;
 	float DrawTitle(ShaderNode& node, ImVec2 low, ImVec2 high, bool isWrong); // Returns where its name ends.
 	void DrawRow(ShaderNode& node, const NodeRow& row, const RowPlace& place);
 	void DrawInput(ShaderNode& node, const NodeRow& row, const RowPlace& place);
@@ -109,36 +108,15 @@ private:
 	void DrawParameter(ShaderNode& node, float width);
 	void DrawShaderCode(ImVec2 size);
 
-	Workspace& m_Workspace;
 	ShaderDesk m_Desk;
 	ShaderPictures m_Pictures;
 	ShaderMaker::Report m_Report;
 	uint64_t m_Revision = 0; // Of the desk, when it was drawn last.
 
-	Paper m_Paper;
-	ImVec2 m_Size{}; // Of the canvas, in the last picture.
-	std::vector<NodeShape> m_Shapes;
-	std::array<ImVec4, 2> m_OnTop{}; // Places over the nodes that keep the mouse to themselves.
-
-	Act m_Act = Act::None;
-	NodeEnd m_Over;        // Under the pointer.
-	ImVec2 m_From{};       // Where it began, on the paper,
-	ImVec2 m_FromScreen{}; // and on the screen.
-	bool m_IsMore = false; // With Shift or Ctrl.
-	bool m_WasPicked = false;
-	bool m_HasGone = false;  // The paper was moved, so the right button opens no menu.
-	bool m_IsCopied = false; // What is moved was only just made.
-	int m_Button = 0;
-	std::vector<std::pair<uint32_t, vec2>> m_Starts; // The one that was taken hold of last.
-	std::optional<ShaderWire> m_Between;             // It would go in there.
-	NodeEnd m_Loose;                                 // Where the wire that is drawn hangs.
-	std::optional<ShaderWire> m_Taken;               // It was a wire before.
-	std::vector<ImVec2> m_Cut;
+	std::vector<NodeShape> m_Shapes; // In the order of the nodes.
 
 	Menu m_ToOpen = Menu::None;
-	ImVec2 m_MenuAt{};  // On the screen.
-	vec2 m_PutAt{0.0f}; // Where a new node goes, on the paper,
-	NodeEnd m_PutFor;   // and what it is for.
+	ImVec2 m_MenuAt{}; // On the screen.
 	uint32_t m_MenuNode = 0;
 	size_t m_MenuChoice = 0;
 	std::string m_Words; // Searched for in the menu that is open.

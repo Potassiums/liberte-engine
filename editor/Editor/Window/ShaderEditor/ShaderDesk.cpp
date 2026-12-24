@@ -215,9 +215,7 @@ void ShaderDesk::Take(std::shared_ptr<const ShaderGraph> graph)
 	view.Order.clear();
 	for (const ShaderNode& node : Graph.Nodes)
 		view.Order.push_back(node.Id);
-	std::erase_if(view.Picked, [&](uint32_t id) { return !Graph.Find(id); });
-	if (!Graph.Find(view.Active))
-		view.Active = view.Picked.empty() ? 0 : view.Picked.back();
+	view.Forget([&](uint32_t id) { return !Graph.Find(id); });
 }
 
 std::string ShaderDesk::NameOf(AssetId asset) const
@@ -300,54 +298,6 @@ void ShaderDesk::UseNodes()
 
 // --- which nodes are meant ---
 
-void ShaderDesk::Pick(uint32_t node, bool isMore)
-{
-	View& view = Now();
-	const auto at = std::ranges::find(view.Picked, node);
-	if (isMore && at != view.Picked.end())
-	{
-		view.Picked.erase(at);
-		if (view.Active == node)
-			view.Active = view.Picked.empty() ? 0 : view.Picked.back();
-		return;
-	}
-	if (!isMore)
-		view.Picked.clear();
-	if (node)
-		view.Picked.push_back(node);
-	view.Active = node;
-}
-
-void ShaderDesk::PickAll()
-{
-	View& view = Now();
-	view.Picked.clear();
-	for (const ShaderNode& node : Graph.Nodes)
-		view.Picked.push_back(node.Id);
-	if (!Graph.Find(view.Active))
-		view.Active = view.Picked.back();
-}
-
-void ShaderDesk::PickOthers()
-{
-	std::vector<uint32_t> others;
-	for (const ShaderNode& node : Graph.Nodes)
-		if (!IsPicked(node.Id))
-			others.push_back(node.Id);
-	Now().Active = others.empty() ? 0 : others.back();
-	Now().Picked = std::move(others);
-}
-
-void ShaderDesk::PickAlong(bool isForward)
-{
-	std::vector<uint32_t>& picked = Now().Picked;
-	for (size_t i = 0; i < picked.size(); i++)
-		for (const ShaderWire& wire : Graph.Wires)
-			if ((isForward ? wire.From : wire.To) == picked[i])
-				if (const uint32_t other = isForward ? wire.To : wire.From; !IsPicked(other))
-					picked.push_back(other);
-}
-
 void ShaderDesk::Raise(uint32_t node)
 {
 	if (const auto at = std::ranges::find(Graph.Nodes, node, &ShaderNode::Id); at != Graph.Nodes.end())
@@ -422,7 +372,7 @@ uint32_t ShaderDesk::Add(ShaderNodeKind kind, vec2 position, const NodeEnd& end,
 		}
 	}
 	Graph.Find(id)->Position = glm::round(Graph.Find(id)->Position);
-	Pick(id);
+	Now().Pick(id);
 	return id;
 }
 

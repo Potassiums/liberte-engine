@@ -182,7 +182,7 @@ void ShaderPanel::DrawParameter(ShaderNode& node, float width)
 		list->AddRectFilled(at, {at.x + width, at.y + height}, s_Colors.Header);
 	if (ImGui::InvisibleButton("name", {padding + words, line}))
 	{
-		m_Desk.Pick(node.Id);
+		m_Desk.Now().Pick(node.Id);
 		Frame(false);
 	}
 	NameItem(ImGui::GetItemID(), ("parameter " + name).c_str());
