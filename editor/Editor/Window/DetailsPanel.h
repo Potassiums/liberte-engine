@@ -16,7 +16,6 @@ private:
 	void DrawEntities(Workspace& workspace);
 	void DrawAsset(Workspace& workspace, const AssetEntry& entry);
 	void DrawFilter(float reservedAtRight);
-	void DrawSplit(Workspace& workspace); // Between names and values, to be dragged.
 
 	ComponentSections m_Sections;
 	ComponentMenu m_Adding;

@@ -3,6 +3,7 @@
 // that runs ahead of the asset while something is dragged. Whatever was done to it, Commit finds out what became
 // different and has the commands of the session do the same to the asset.
 #include "Editor/ShaderGraph/NodeShape.h"
+#include "Editor/Window/ShaderEditor/HeldMesh.h"
 #include "Editor/Window/Workspace.h"
 #include "Engine/ShaderGraph/ShaderNodes.h"
 
@@ -111,7 +112,7 @@ private:
 	EntityId m_LastObject;
 	std::shared_ptr<const ShaderGraph> m_Loaded; // The asset as Graph began, or as it was committed.
 	// Only held, because all of it is asked for in every picture, and the database reads again what nobody holds.
-	std::shared_ptr<const Mesh> m_ClickedMesh;
+	HeldMesh m_ClickedMesh;
 	std::shared_ptr<const Engine::Material> m_ShownMaterial;
 	std::unordered_map<AssetId, View> m_Views;
 	uint64_t m_Revision = 1;

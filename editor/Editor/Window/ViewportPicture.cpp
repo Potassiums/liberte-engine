@@ -1,6 +1,7 @@
 #include "Editor/Window/ViewportPicture.h"
 
 #include "Editor/Window/InterfaceRenderer.h"
+#include "Editor/Window/Modelling/ModelTool.h"
 
 #include <chrono>
 #include <format>
@@ -44,13 +45,20 @@ ImTextureID ViewportPicture::Prepare(Session& session, uvec2 size)
 	return IdOf(m_Texture);
 }
 
-void ViewportPicture::Draw(Session& session, nvrhi::ICommandList* commands)
+void ViewportPicture::Draw(Session& session, nvrhi::ICommandList* commands, const ToolPreview* preview)
 {
 	if (!std::exchange(m_IsWanted, false))
 		return;
 	SceneRenderer* renderer = *session.Renderer();
 	const auto began = std::chrono::steady_clock::now();
 	session.GatherShown(m_Scene);
+	if (preview)
+	{
+		if (const Entity hidden = session.Shown().Find(preview->Hidden); hidden != Entity::None)
+			std::erase_if(m_Scene.Things, [&](const RenderThing& thing) { return thing.Source == hidden; });
+		for (const ToolPreview::Body& body : preview->Bodies)
+			m_Scene.Things.push_back({.WorldFromLocal = body.Place, .Renderer = &body.Look, .Edited = &body.Mesh});
+	}
 	renderer->Render(commands, m_Target, m_Scene, View, *m_Buffers);
 	m_Cost.Processor = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - began).count();
 	m_Cost.Statistics = renderer->Statistics();

@@ -123,7 +123,8 @@ float ShaderPanel::DrawPreview(ImVec2 low, ImVec2 size)
 	ShaderPictures::Look look = m_Look;
 	if (look.On == Body::Model && !renderer)
 		look.On = Body::Sphere;
-	m_Pictures.WishPreview(renderer, look, static_cast<uint32_t>(side));
+	m_Pictures.WishPreview(
+		renderer, renderer ? world.TryGet<EditableMesh>(entity) : nullptr, look, static_cast<uint32_t>(side));
 	ImDrawList* list = ImGui::GetWindowDrawList();
 	const ImVec2 from{x, y}, to{x + side, y + side};
 	list->AddRectFilled(from, to, s_Colors.Well, Pixels(4));

@@ -17,12 +17,15 @@
 //     }
 //
 // Types a field can have: bool, whole numbers, float, double, std::string, vec2-4, quat, EntityId, AssetId, Json
-// (anything), enums and structs that are described, and std::vector of all of these.
+// (anything), enums and structs that are described, std::vector of all of these, and Shared<T> of a described struct
+// that names no entities and no assets.
 #include "Engine/Core/Hash.h"
 #include "Engine/Core/Id.h"
 #include "Engine/Core/Json.h"
+#include "Engine/Core/Shared.h"
 #include "Engine/Math/Math.h"
 
+#include <array>
 #include <concepts>
 #include <cstdint>
 #include <functional>
@@ -52,6 +55,7 @@ enum class TypeKind : uint8_t
 	Enum,
 	List,
 	Struct,
+	Shared, // Is written as what is in it, and changed only as a whole.
 };
 
 struct FieldOptions
@@ -114,10 +118,13 @@ struct Type
 	int Count = 0;         // Vector
 	std::vector<EnumValue> Values;
 
-	const Type* Element = nullptr; // List
+	const Type* Element = nullptr; // List, Shared
 	size_t (*ListCount)(const void* list) = nullptr;
 	void* (*ListAt)(void* list, size_t index) = nullptr;
 	void (*ListResize)(void* list, size_t count) = nullptr;
+
+	const void* (*LookInto)(const void* shared) = nullptr;  // Shared
+	void (*PutInto)(void* shared, void* element) = nullptr; // Moves it.
 
 	std::vector<Field> Fields; // Struct
 	bool IsRow = false;        // Written as a list of its values.
@@ -199,14 +206,28 @@ public:
 	StructBuilder& Field(std::string_view name, V T::* member, const FieldOptions& options = {})
 	{
 		const T sample{};
-		const size_t offset = reinterpret_cast<const char*>(&(sample.*member)) - reinterpret_cast<const char*>(&sample);
+		return Add<V>(name, sample, sample.*member, options);
+	}
+	// One of the elements of an array, under a name of its own.
+	template <class V, size_t N>
+	StructBuilder& Field(
+		std::string_view name, std::array<V, N> T::* member, size_t index, const FieldOptions& options = {})
+	{
+		const T sample{};
+		return Add<V>(name, sample, (sample.*member)[index], options);
+	}
+
+private:
+	template <class V>
+	StructBuilder& Add(std::string_view name, const T& sample, const V& part, const FieldOptions& options)
+	{
+		const size_t offset = reinterpret_cast<const char*>(&part) - reinterpret_cast<const char*>(&sample);
 		m_Type.Fields.push_back(
 			{std::string(name), &TypeOf<V>(), offset, std::string(options.Note), std::string(options.Unit), options.Min,
 				options.Max, options.IsColor, options.IsRequired, std::string(options.AssetKind)});
 		return *this;
 	}
 
-private:
 	Type& m_Type;
 };
 
@@ -243,6 +264,15 @@ struct IsList : std::false_type
 template <class T>
 struct IsList<std::vector<T>> : std::true_type
 {
+};
+template <class T>
+struct IsShared : std::false_type
+{
+};
+template <class T>
+struct IsShared<Shared<T>> : std::true_type
+{
+	using Element = T;
 };
 
 template <class T>
@@ -329,6 +359,16 @@ Type MakeType()
 		type.ListCount = [](const void* list) { return static_cast<const T*>(list)->size(); };
 		type.ListAt = [](void* list, size_t index) -> void* { return &(*static_cast<T*>(list))[index]; };
 		type.ListResize = [](void* list, size_t count) { static_cast<T*>(list)->resize(count); };
+	}
+	else if constexpr (IsShared<T>::value)
+	{
+		using E = typename IsShared<T>::Element;
+		type.Kind = TypeKind::Shared;
+		type.Element = &TypeOf<E>();
+		type.Name = type.Element->Name;
+		type.LookInto = [](const void* shared) -> const void* { return &**static_cast<const T*>(shared); };
+		type.PutInto = [](void* shared, void* element)
+		{ *static_cast<T*>(shared) = T(std::move(*static_cast<E*>(element))); };
 	}
 	else
 	{

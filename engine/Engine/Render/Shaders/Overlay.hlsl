@@ -126,7 +126,14 @@ float4 OverlayPixel(ScreenVertex input) : SV_Target
 	return float4(g_Push.IsTargetSrgb ? FromSrgb(color.rgb) : color.rgb, color.a);
 }
 
-// --- lines in the world ---
+// --- lines and faces in the world ---
+
+// Both mostly lie on what they are about, so that is not yet in front of them.
+float SeenAt(float2 pixel, float depth, float behind)
+{
+	const float thing = g_Depth.Load(int3(pixel, 0));
+	return thing == 0 || depth >= thing * 0.998 ? 1 : behind;
+}
 
 StructuredBuffer<OverlayLine> g_Lines : register(t1, space0);
 
@@ -165,11 +172,11 @@ LineCorner LineVertex(uint vertex : SV_VertexID)
 	const float2 along = (to.xy - from.xy) * toPixels;
 	const float size = length(along);
 	const float2 forward = size > 1e-4 ? along / size : float2(1, 0), side = float2(-forward.y, forward.x);
-	const float reach = 0.5 * g_Push.LineWidth + 1; // A pixel more, for a soft edge.
+	const float reach = 0.5 * data.Width + 1; // A pixel more, for a soft edge.
 	const bool isEnd = place >= 2;
 	output.Side = (place & 1) ? reach : -reach;
 	// Longer by half its width, so that lines which meet leave no notch.
-	const float2 away = side * output.Side + forward * (isEnd ? 0.5 : -0.5) * g_Push.LineWidth;
+	const float2 away = side * output.Side + forward * (isEnd ? 0.5 : -0.5) * data.Width;
 	const float4 end = isEnd ? to : from;
 	// The depth goes its own way: a view without perspective ends at the farthest thing, but lines go on behind that.
 	output.Depth = end.z;
@@ -179,10 +186,35 @@ LineCorner LineVertex(uint vertex : SV_VertexID)
 
 float4 LinePixel(LineCorner input) : SV_Target
 {
-	const float4 color = g_Lines[input.Number].Color;
-	// Most lines lie on what they are about, so that is not yet in front of them.
-	const float thing = g_Depth.Load(int3(input.Position.xy, 0));
-	const bool isSeen = thing == 0 || input.Depth >= thing * 0.998;
-	const float cover = saturate(0.5 * g_Push.LineWidth + 0.5 - abs(input.Side));
-	return float4(g_Push.IsTargetSrgb ? FromSrgb(color.rgb) : color.rgb, color.a * cover * (isSeen ? 1 : 0.35));
+	const OverlayLine data = g_Lines[input.Number];
+	const float cover = saturate(0.5 * data.Width + 0.5 - abs(input.Side));
+	return float4(g_Push.IsTargetSrgb ? FromSrgb(data.Color.rgb) : data.Color.rgb,
+		data.Color.a * cover * SeenAt(input.Position.xy, input.Depth, data.Behind));
+}
+
+StructuredBuffer<OverlayFace> g_Faces : register(t1, space0);
+
+struct FaceCorner
+{
+	float4 Position : SV_Position;
+	float2 Depth : DEPTH; // To be divided in each pixel, because a corner can lie behind the eye.
+	nointerpolation uint Number : NUMBER;
+};
+
+FaceCorner FaceVertex(uint vertex : SV_VertexID)
+{
+	const uint corners[6] = {0, 1, 2, 0, 2, 3};
+	const float4 at = mul(g_Frame.ClipFromWorld, float4(g_Faces[vertex / 6].Corners[corners[vertex % 6]].xyz, 1));
+	FaceCorner output;
+	output.Position = float4(at.xy, at.w * 0.5, at.w); // As with lines, nothing is too far away to be drawn.
+	output.Depth = at.zw;
+	output.Number = vertex / 6;
+	return output;
+}
+
+float4 FacePixel(FaceCorner input) : SV_Target
+{
+	const OverlayFace data = g_Faces[input.Number];
+	return float4(g_Push.IsTargetSrgb ? FromSrgb(data.Color.rgb) : data.Color.rgb,
+		data.Color.a * SeenAt(input.Position.xy, input.Depth.x / input.Depth.y, data.Corners[0].w));
 }

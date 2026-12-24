@@ -114,6 +114,8 @@ Json MakeWithoutNote(const Type& type, const Field* field)
 		return Json::MakeObject({{"type", "array"}, {"items", MakeSchema(*type.Element, field)}});
 	case TypeKind::Struct:
 		return type.IsRow ? MakeRow(type) : MakeStruct(type);
+	case TypeKind::Shared:
+		return MakeSchema(*type.Element, field);
 	}
 	return {};
 }
@@ -147,7 +149,7 @@ Json MakeSchema(const Type& type, const Field* field)
 {
 	Json out = MakeWithoutNote(type, field);
 	// An element of a list is described where the list is.
-	if (type.Kind != TypeKind::List && type.Kind != TypeKind::Struct)
+	if (type.Kind != TypeKind::List && type.Kind != TypeKind::Struct && type.Kind != TypeKind::Shared)
 	{
 		if (std::string meaning = DescribeMeaning(type, field); !meaning.empty())
 			out.Set("description", std::move(meaning));

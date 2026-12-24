@@ -123,7 +123,8 @@ TEST_CASE_FIXTURE(QueryFixture, "The state says what is open and what can be und
 TEST_CASE_FIXTURE(QueryFixture, "A query changes nothing")
 {
 	const std::string entity =
-		Run("Entity.Create", R"({"Name": "Tree", "Components": {"Animator": {}, "Atmosphere": {}, "TileMap": {}}})")
+		Run("Entity.Create", R"({"Name": "Tree", "Components": {"Animator": {}, "Atmosphere": {}, "TileMap": {},
+			"EditableMesh": {}}})")
 			.Find("Entity")
 			->AsString();
 	const std::map<std::string, std::string> arguments{
@@ -135,6 +136,7 @@ TEST_CASE_FIXTURE(QueryFixture, "A query changes nothing")
 		{"Sheet.Read", With(R"({"Texture": $1})", {BuiltInMesh("Cube").ToText()})},
 		{"Shader.Read", With(R"({"Shader": $1})", {BuiltInMesh("Cube").ToText()})},
 		{"TileMap.Read", With(R"({"Entity": $1})", {entity})},
+		{"Mesh.Read", With(R"({"Entity": $1})", {entity})},
 		{"View.Pick", R"({"At": [640, 360]})"},
 		{"Physics.CastRay", R"({"From": [0, 9, 0], "To": [0, 0, 0]})"},
 		{"Physics.Overlap", R"({"At": [0, 0, 0]})"},

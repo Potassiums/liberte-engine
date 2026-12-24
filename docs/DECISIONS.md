@@ -144,7 +144,7 @@ both. Tests and automation push the same events as the window does.
 the user's screen for every test. Now each program gets that DLL beside itself when it is built, from the folder of the
 compiler that built it; a compiler without it is an error while configuring. On Windows `TestStarter` starts every test: it
 turns off the windows for missing DLLs and crashes, which the programs it starts inherit, and it takes a program that hangs
-down with it when `ctest` stops it after two minutes. Inside the programs `SendFailuresToStderr` does the same for assertions
+down with it when `ctest` stops it after five minutes. Inside the programs `SendFailuresToStderr` does the same for assertions
 and `abort`. Rejected: changing the system's PATH or its error reporting, which are the user's.
 
 ## Files from outside
@@ -395,8 +395,8 @@ triangles. So nearly all of it is tested by clicking, on machines without a card
 `ItemBook` finds things by the name that is on them, through the hooks that the library has for its own test engine. Rejected:
 that engine itself, whose licence asks larger companies for money.
 
-**72. Only what works is shown.** There is no button for the Animation page, Modelling Mode, wireframe or a game in a window
-of its own until there is something behind it. A button that does nothing teaches people not to trust the others.
+**72. Only what works is shown.** There is no button for the Animation page, wireframe or a game in a window of its own until
+there is something behind it. A button that does nothing teaches people not to trust the others.
 
 **73. It draws when there may be something new**, not as often as the screen can (`WINDOW.md`). An editor stands open all day beside
 other programs, on laptops too.
@@ -412,47 +412,70 @@ switch for it in the game itself can come with Lua (5).
 **76. Without an option the program opens the window**, and there it answers other programs as well. `--mcp` and `--headless` go on
 without one. `--hidden` is for tests.
 
+## Modelling
+
+**77. What is modelled lies in the scene, as a component** (`EditableMesh`), not in a file of its own. A wall that was just pulled
+up belongs to the place where it stands; one that had to be named and saved first would not be built. Copying the entity copies
+the wall, and undo needs no files. The price: a scene with much of it is large, and the same shape twice is in it twice. Rejected: an
+asset for each shape. One can still be made of it later.
+
+**78. The points are double, and closed bodies stay closed.** Shapes are cut out of each other hundreds of times, and a gap of one
+millionth of a metre lets light through and makes the next cut fail. What the graphics card gets is float. Where a combination
+cannot be worked out exactly, it is refused and nothing changes: a wrong mesh that looks right is worse.
+
+**79. A large value is shared, not copied** (`Shared<T>`). The history, the copy of the scene that is played, the preview and the
+renderer all hold the same mesh. Nobody can change it in place, so nobody has to ask whether it is still the same: the address
+says so.
+
+**80. A tool shows and does not touch the scene until it is accepted.** Then it runs the commands an agent would, as one step. So
+half a shape is never saved, never in the history and never in a game that is played. Its own steps are undone with the same
+Ctrl+Z, and everything goes in the order in which it was done: a cancelled shape comes back once whatever was done after it is
+undone. Rejected: a separate undo for the tool, which would have two answers to the same keys.
+
+**81. While a shape is made, its gizmo moves and turns at once,** whichever tool of the viewport is chosen. The keys that choose
+between them, E and R, belong to CubeGrid there, as in Unreal.
+
 ## Shaders made of nodes
 
-**77. A shader made of nodes is an asset of its own, and a material names it.** The material keeps what says how it is drawn
+**82. A shader made of nodes is an asset of its own, and a material names it.** The material keeps what says how it is drawn
 (`Mode`, `CutoutLevel`, `IsTwoSided`, `IsUnlit`) and where its texture lies; the nodes say the rest. Several materials can
 share a shader, and the node Material Values gives it what each of them says. A material without one goes through the same
 code as before. Rejected: the nodes inside of the `.material`, which would have to be compiled and changed for each copy of
 it.
 
-**78. The editor compiles with the DXC that builds the engine, as a library, with the same sources and options.** The brief
+**83. The editor compiles with the DXC that builds the engine, as a library, with the same sources and options.** The brief
 has HLSL compiled at build time; that stays so for all of the engine's own. What a user makes while the editor runs cannot
 be, and a second compiler would sooner or later understand something else. The library is part of the package that was pinned
 already, takes 22 MB beside the editor and is loaded when the first shader needs it. Rejected: starting `dxc.exe` for each
 pass, which needs files written for it and its messages caught, and does the same; an interpreter of the nodes on the card,
 slow in every picture of a game for the comfort of the editor.
 
-**79. The result is kept in the project, in `.Shaders`, and a game takes only that.** So neither a game nor `runtime`
+**84. The result is kept in the project, in `.Shaders`, and a game takes only that.** So neither a game nor `runtime`
 contains a compiler or a line of the editor. The file has a key made of the written HLSL and of the engine's shader files, so
 after an update of the engine it is stale and is made anew. All shaders of a project are compiled, used or not: a game may
 ask for any of them by its id.
 
-**80. Numbers, colours and textures are no part of the code.** They are read from a buffer. A slider that compiled at each
+**85. Numbers, colours and textures are no part of the code.** They are read from a buffer. A slider that compiled at each
 movement could not be used, and materials that differ only in numbers share their pipelines. The price is a few reads for
 each pixel.
 
-**81. While something is wrong, the last shader that worked stays.** Nobody wants to see magenta between two wires. Magenta
+**86. While something is wrong, the last shader that worked stays.** Nobody wants to see magenta between two wires. Magenta
 comes when there never was one, and the page always says what is wrong and at which node. For that the writer notes for each
 line whose it is.
 
-**82. The nodes write into the structure that the engine's own shader fills** (`Surface.hlsli`), and everything after it,
+**87. The nodes write into the structure that the engine's own shader fills** (`Surface.hlsli`), and everything after it,
 light, shadows, haze, is one code for both. Material kinds of plugins fit in there as well (`PLUGIN.md`). It has what glTF's
 materials have. The user's old editor had more in its Output (a second gloss, light through skin, rims) for one game's
 materials; a general one can come when the renderer has them.
 
-**83. One gesture is one step.** The page changes a copy of the nodes and then finds out what is different; the same commands
+**88. One gesture is one step.** The page changes a copy of the nodes and then finds out what is different; the same commands
 an agent uses do that to the asset, as a group. So the page has no way of its own to change anything, and a node that is
 deleted with five wires comes back with one Ctrl+Z.
 
-**84. The place below the viewport has pages**, and each its own layout. The nodes need half of the height, the Content
+**89. The place below the viewport has pages**, and each its own layout. The nodes need half of the height, the Content
 Browser a third; in one dock each change between them would push the splitter around. Panels that somebody has put elsewhere
 are left alone, because then they want to see both.
 
-**85. The preview has a renderer of its own**, for the light of a sky is worked out once in each: with one for both, the
+**90. The preview has a renderer of its own**, for the light of a sky is worked out once in each: with one for both, the
 scene's and the preview's would be made anew in every picture. It loads only what the preview shows. It is lit by a room made
 of numbers, so that no picture has to be shipped and the same material always looks the same there, whatever the scene is.

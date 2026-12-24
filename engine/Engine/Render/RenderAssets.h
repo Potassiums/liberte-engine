@@ -6,6 +6,8 @@
 #include "Engine/Assets/Material.h"
 #include "Engine/Assets/Mesh.h"
 #include "Engine/Assets/Texture.h"
+#include "Engine/Core/Shared.h"
+#include "Engine/Modelling/EditMesh.h"
 #include "Engine/Render/GraphShaders.h"
 #include "Engine/Render/Mips.h"
 #include "Engine/Render/Passes.h"
@@ -67,6 +69,7 @@ public:
 	void End();
 
 	const MeshOnCard& GetMesh(AssetId id);
+	const MeshOnCard& GetMesh(const Shared<EditMesh>& mesh); // Until it is gone or another was put in its place.
 	// No id: the engine's grey one. That of a shader: a material that has it and is plain otherwise.
 	MaterialOnCard GetMaterial(AssetId id);
 	// Where it is, as SampleTexture in Scene.hlsli takes it.
@@ -123,6 +126,12 @@ private:
 	uint64_t m_Revision = 0;
 
 	std::unordered_map<AssetId, MeshOnCard> m_Meshes;
+	struct EditedOnCard
+	{
+		std::weak_ptr<const EditMesh> Source;
+		MeshOnCard Mesh;
+	};
+	std::unordered_map<const EditMesh*, EditedOnCard> m_EditedMeshes;
 	uint32_t m_MeshCount = 0;
 	std::unordered_map<TextureKey, TextureOnCard, HashKey> m_TexturesOnCard;
 	std::unordered_map<AssetId, MaterialOnCard> m_MaterialsOnCard;

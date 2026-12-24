@@ -2,8 +2,11 @@
 
 #include "Engine/Assets/Material.h"
 #include "Engine/Assets/Mesh.h"
+#include "Engine/Assets/Texture.h"
+#include "Engine/Math/Color.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <format>
 
@@ -102,13 +105,44 @@ void AddRound(Mesh& mesh, float top)
 		});
 }
 
+// A metre: a plain field with a slightly lighter line each 25 cm and a clear one round it.
+Texture MakeGrid()
+{
+	constexpr uint32_t Size = 1024;
+	// How much of a pixel lies on the lines that are `each` pixels apart.
+	const auto line = [](uint32_t at, uint32_t each, float half)
+	{
+		const float place = std::fmod(float(at) + 0.5f, float(each));
+		return std::clamp(half + 0.5f - std::min(place, float(each) - place), 0.0f, 1.0f);
+	};
+	std::array<float, Size> quarter, whole;
+	for (uint32_t i = 0; i < Size; i++)
+	{
+		quarter[i] = line(i, Size / 4, 3);
+		whole[i] = line(i, Size, 10);
+	}
+	const vec3 levels = FromSrgb(vec3(0.4f, 0.48f, 1));
+	Texture out;
+	out.Picture = Image(Size, Size);
+	for (uint32_t y = 0; y < Size; y++)
+		for (uint32_t x = 0; x < Size; x++)
+		{
+			const float light = glm::mix(
+				glm::mix(levels.x, levels.y, std::max(quarter[x], quarter[y])), levels.z, std::max(whole[x], whole[y]));
+			uint8_t* pixel = out.Picture.At(x, y);
+			std::fill_n(pixel, 3, static_cast<uint8_t>(std::lround(ToSrgb(vec3(light)).x * 255)));
+			pixel[3] = 255;
+		}
+	return out;
+}
+
 class BuiltIn : public AssetFile
 {
 public:
 	std::vector<AssetPart> Parts() const override
 	{
 		return {{"Mesh", "Cube"}, {"Mesh", "Sphere"}, {"Mesh", "Plane"}, {"Mesh", "Cylinder"}, {"Mesh", "Cone"},
-			{"Material", "Default"}};
+			{"Material", "Default"}, {"Material", "Grid"}, {"Texture", "Grid"}};
 	}
 	Result<std::shared_ptr<const void>> Read(const AssetPart* part) override
 	{
@@ -118,8 +152,16 @@ public:
 		{
 			auto material = std::make_shared<Material>();
 			material->Color = vec4(0.6f, 0.6f, 0.6f, 1);
+			if (part->Name == "Grid")
+			{
+				material->Color = vec4(0.34f, 0.34f, 0.34f, 1);
+				material->Roughness = 0.85f;
+				material->ColorTexture = PartId(s_BuiltInFile, "Texture", "Grid");
+			}
 			return std::shared_ptr<const void>(std::move(material));
 		}
+		if (part->Kind == "Texture")
+			return std::shared_ptr<const void>(std::make_shared<Texture>(MakeGrid()));
 		auto mesh = std::make_shared<Mesh>();
 		if (part->Name == "Cube")
 		{

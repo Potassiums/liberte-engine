@@ -55,13 +55,15 @@ void ShaderPictures::BeginWishes(AssetId material, AssetId shader)
 	m_IsWanted = static_cast<bool>(shader);
 }
 
-void ShaderPictures::WishPreview(const MeshRenderer* own, const Look& look, uint32_t size)
+void ShaderPictures::WishPreview(const MeshRenderer* own, const EditableMesh* made, const Look& look, uint32_t size)
 {
 	m_Wish.Size = std::clamp(size, 16u, 1024u);
 	m_Wish.On = look;
 	if (look.On != Body::Model || !own)
 		return;
 	m_Wish.Mesh = own->Mesh;
+	if (!own->Mesh && made)
+		m_Wish.Made = made->Content;
 	m_Wish.Materials = own->Materials;
 }
 
@@ -224,22 +226,20 @@ void ShaderPictures::DrawPreview(Workspace& workspace, nvrhi::ICommandList* comm
 	case Body::Model:
 		m_Shown.Mesh = m_Wish.Mesh;
 		m_Shown.Materials = m_Wish.Materials;
+		m_ShownMade.Content = m_Wish.Made;
+		if (const Mesh* mesh = m_Model.Turn(session.Assets(), m_Wish.Mesh, m_Wish.Made); mesh && !mesh->Box.IsEmpty())
 		{
-			const Result<std::shared_ptr<const Mesh>> mesh = session.Assets().Load<Mesh>(m_Wish.Mesh);
-			m_Model = mesh ? *mesh : nullptr;
-			if (m_Model && !m_Model->Box.IsEmpty())
-			{
-				middle = m_Model->Box.Center();
-				size = std::max(glm::length(m_Model->Box.HalfSize()), 0.001f);
-				room = 1.02f;
-			}
-			break;
+			middle = mesh->Box.Center();
+			size = std::max(glm::length(mesh->Box.HalfSize()), 0.001f);
+			room = 1.02f;
 		}
+		break;
 	}
 	if (look.On != Body::Model)
 	{
 		m_Shown.Materials = {m_Wish.Material ? m_Wish.Material : m_Wish.Shader};
-		m_Model = nullptr;
+		m_ShownMade = {};
+		m_Model.Drop();
 	}
 
 	// The eye goes round the body, and the lights and the room with it: so it looks as if the body was turned, but what
@@ -255,7 +255,9 @@ void ShaderPictures::DrawPreview(Workspace& workspace, nvrhi::ICommandList* comm
 	view.Eye.Lens.FieldOfView = s_FieldOfView;
 	view.Eye.Lens.Near = std::max(reach - size * 1.8f, size * 0.02f);
 
-	m_Scene.Things = {{.WorldFromLocal = place, .Renderer = &m_Shown}};
+	m_Scene.Things = {{.WorldFromLocal = place,
+		.Renderer = &m_Shown,
+		.Edited = m_ShownMade.Content->IsEmpty() ? nullptr : &m_ShownMade}};
 	m_Scene.Background.Turn = glm::degrees(-yaw);
 	m_Scene.Lights.clear();
 	if (look.HasMainLight)

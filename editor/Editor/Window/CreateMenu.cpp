@@ -1,5 +1,6 @@
 #include "Editor/Window/CreateMenu.h"
 
+#include "Editor/Window/Modelling/Modeller.h"
 #include "Editor/Window/Widgets.h"
 #include "Engine/Assets/BuiltIn.h"
 #include "Engine/Assets/Mesh.h"
@@ -95,18 +96,6 @@ ScenePlace PlaceFor(const std::optional<ImVec2>& pointer)
 	return s_PlaceOf ? s_PlaceOf(pointer) : ScenePlace();
 }
 
-// "Cube", and if there is one already "Cube 2".
-std::string FreeName(const World& world, const std::string& name)
-{
-	std::unordered_set<std::string_view> taken;
-	for (const World::OutlineEntry& entry : world.Outline())
-		taken.insert(world.NameOf(entry.At));
-	std::string free = name;
-	for (int i = 2; taken.contains(free); i++)
-		free = std::format("{} {}", name, i);
-	return free;
-}
-
 void SelectMade(Workspace& workspace, const Json& answer)
 {
 	const Json* entity = answer.Find("Entity");
@@ -133,6 +122,7 @@ void MakeEntity(Workspace& workspace, const std::string& name, Json components, 
 
 void Make(Workspace& workspace, const Creation& what)
 {
+	workspace.ModelTools().Begin(ToolId::None); // One selects what is new now.
 	const ScenePlace place = PlaceFor(s_Menu.Pointer);
 	std::optional<Transform> at;
 	if (what.HasPlace)
@@ -302,6 +292,7 @@ void PlaceAsset(Workspace& workspace, AssetId asset, const ScenePlace& place, En
 	if (!found)
 		return;
 	const AssetEntry entry = *found; // Commands may change the list.
+	workspace.ModelTools().Begin(ToolId::None);
 	const World& world = workspace.Edited.Scene();
 	workspace.NoteUse(asset);
 	if (entry.Kind == "Model")
@@ -328,10 +319,16 @@ void PlaceAsset(Workspace& workspace, AssetId asset, const ScenePlace& place, En
 			return;
 		}
 		// Onto all of its parts: which one is meant cannot be told from a place.
-		const Result<std::shared_ptr<const Mesh>> mesh =
-			workspace.Edited.Assets().Load<Mesh>(world.TryGet<MeshRenderer>(thing)->Mesh);
+		const AssetId meshId = world.TryGet<MeshRenderer>(thing)->Mesh;
+		size_t parts = 1;
+		if (const Result<std::shared_ptr<const Mesh>> mesh =
+				meshId ? workspace.Edited.Assets().Load<Mesh>(meshId) : Error{})
+			parts = std::max(parts, (*mesh)->Parts.size());
+		else if (const EditableMesh* edited = world.TryGet<EditableMesh>(thing))
+			for (const EditTriangle& triangle : edited->Content->Triangles)
+				parts = std::max<size_t>(parts, triangle.Material + size_t(1));
 		Json materials = Json::MakeArray();
-		for (size_t i = 0; i < (mesh ? std::max<size_t>(1, (*mesh)->Parts.size()) : 1); i++)
+		for (size_t i = 0; i < parts; i++)
 			materials.Append(asset.ToText());
 		const EntityId id = world.IdOf(thing);
 		workspace.Run("Component.Set",

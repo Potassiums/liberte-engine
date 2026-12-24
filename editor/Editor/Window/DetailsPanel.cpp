@@ -48,24 +48,6 @@ void DetailsPanel::DrawFilter(float reservedAtRight)
 		m_Filter.HasOnlyChanged = !m_Filter.HasOnlyChanged;
 }
 
-void DetailsPanel::DrawSplit(Workspace& workspace)
-{
-	ImGuiWindow* window = ImGui::GetCurrentWindow();
-	const ImRect& room = window->InnerRect;
-	float& share = workspace.Settings().NamesWidth;
-	const float x = std::floor(room.Min.x + room.GetWidth() * share);
-	const ImVec2 most = window->DC.CursorMaxPos; // It is no content, else the rows could be scrolled out of sight.
-	ImGui::SetCursorScreenPos({x - Pixels(4), room.Min.y});
-	ImGui::InvisibleButton("names and values", {Pixels(6), std::max(1.0f, room.GetHeight())});
-	window->DC.CursorMaxPos = most;
-	if (!ImGui::IsItemHovered() && !ImGui::IsItemActive())
-		return;
-	ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeEW);
-	window->DrawList->AddRectFilled({x - 1, room.Min.y}, {x, room.Max.y}, s_Colors.Accent);
-	if (ImGui::IsItemActive())
-		share = std::clamp((ImGui::GetIO().MousePos.x - room.Min.x) / room.GetWidth(), 0.15f, 0.8f);
-}
-
 void DetailsPanel::DrawEntities(Workspace& workspace)
 {
 	const World& world = workspace.Edited.Shown();
@@ -156,7 +138,7 @@ void DetailsPanel::DrawEntities(Workspace& workspace)
 	}
 	ImGui::Dummy({1, Pixels(12)});
 	if (shown)
-		DrawSplit(workspace);
+		DragNamesWidth(workspace.Settings().NamesWidth);
 	ImGui::EndChild();
 	ImGui::PopStyleVar();
 }
@@ -262,7 +244,7 @@ void DetailsPanel::DrawAsset(Workspace& workspace, const AssetEntry& entry)
 	ImGui::EndDisabled();
 	ImGui::Dummy({1, Pixels(12)});
 	if (listed)
-		DrawSplit(workspace);
+		DragNamesWidth(workspace.Settings().NamesWidth);
 	ImGui::EndChild();
 	ImGui::PopStyleVar();
 }

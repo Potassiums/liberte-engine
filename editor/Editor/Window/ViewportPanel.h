@@ -2,6 +2,7 @@
 // The viewport: the scene's picture, what lies over it, and what the mouse does in it.
 #include "Editor/Window/CreateMenu.h"
 #include "Editor/Window/GizmoLook.h"
+#include "Editor/Window/Modelling/Modeller.h"
 #include "Editor/Window/NavigationGizmo.h"
 #include "Editor/Window/Panel.h"
 #include "Editor/Window/ViewportPicture.h"
@@ -17,7 +18,7 @@ public:
 	void Draw(Workspace& workspace) override;
 	void DrawPicture(Workspace& workspace, nvrhi::ICommandList* commands)
 	{
-		m_Picture.Draw(workspace.Edited, commands);
+		m_Picture.Draw(workspace.Edited, commands, workspace.ModelTools().Preview());
 	}
 
 	// So that all of them are in the picture; none: the whole scene.
@@ -49,6 +50,8 @@ private:
 	// What the mouse does.
 	void MoveView(Workspace& workspace, bool isHovered);
 	bool UseGizmo(Workspace& workspace, bool isHovered); // True: the pointer is on it.
+	// Where it is to stand, and what it moves then. None: it is not seen.
+	std::optional<GizmoStand> FindGizmo(Workspace& workspace, std::vector<GizmoThing>& things);
 	void PullGizmo(Workspace& workspace);
 	void EndGizmo(Workspace& workspace, bool isTakenBack);
 	std::vector<GizmoThing> GizmoThings(Workspace& workspace) const; // Those that can be moved, the main one last.
@@ -82,9 +85,13 @@ private:
 	std::vector<Marker> m_Markers;
 	GizmoPart m_Hot = GizmoPart::None;
 	std::optional<GizmoStand> m_Stand;
+	std::optional<GizmoStand> m_Rings; // Around that one: the handle of a tool is moved and turned by the same handles.
+	bool m_IsOnRings = false;
 	std::optional<GizmoDrag> m_Drag;
 	bool m_HasPulled = false;
 	std::vector<std::pair<EntityId, Transform>> m_BeforeDrag;
+	bool m_PullsTool = false; // The drag is that of a tool's handle, which stood here before.
+	Placement m_ToolBefore;
 
 	bool m_IsLooking = false, m_IsSliding = false, m_IsOrbiting = false; // By the button that is held.
 	bool m_IsPressed = false;                                            // The left button, for a click.

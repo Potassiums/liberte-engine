@@ -2,7 +2,9 @@
 // What the Shader Editor shows of a shader as pictures: the material on a body, and what comes out of single nodes.
 // They are drawn between two pictures of the window, and only when there is something new to see.
 #include "Editor/ShaderGraph/NodeShaders.h"
+#include "Editor/Window/ShaderEditor/HeldMesh.h"
 #include "Editor/Window/Workspace.h"
+#include "Engine/Modelling/ModellingComponents.h"
 #include "Engine/Render/Components.h"
 #include "Engine/Render/RenderScene.h"
 #include "Engine/Render/SceneRenderer.h"
@@ -36,8 +38,9 @@ public:
 	};
 
 	// While the interface is made: what of it can be seen. It is there one picture later, or when it is compiled.
-	void BeginWishes(AssetId material, AssetId shader);                         // The material may be none.
-	void WishPreview(const MeshRenderer* own, const Look& look, uint32_t size); // `own`: for Body::Model.
+	void BeginWishes(AssetId material, AssetId shader); // The material may be none.
+	// `own` and what was modelled for it: for Body::Model. Either may be none.
+	void WishPreview(const MeshRenderer* own, const EditableMesh* made, const Look& look, uint32_t size);
 	void WishNode(uint32_t node) { m_Wish.Nodes.push_back(node); }
 
 	ImTextureID Preview() const;                    // ImTextureID_Invalid: not yet.
@@ -56,6 +59,7 @@ private:
 		uint32_t Size = 0; // Of the preview. 0: it is not seen.
 		Look On;
 		AssetId Mesh;
+		Shared<EditMesh> Made; // Counts if there is no Mesh.
 		std::vector<AssetId> Materials;
 		bool operator==(const Wish&) const = default;
 	};
@@ -93,7 +97,8 @@ private:
 	bool m_HasNewNodes = false; // Compiled, but not drawn yet.
 	RenderScene m_Scene;
 	MeshRenderer m_Shown;
-	std::shared_ptr<const Mesh> m_Model; // Held for Body::Model: the database reads again what nobody holds.
+	EditableMesh m_ShownMade;
+	HeldMesh m_Model; // For Body::Model.
 	SpriteRenderer m_WallGround;
 	TileMap m_WallSquares;
 

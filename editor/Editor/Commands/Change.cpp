@@ -46,6 +46,15 @@ void SetTiles(World& world, const TilesChanged& change, int TileChange::* to)
 	map->DropEmpty();
 }
 
+constexpr const char* s_EditableMesh = "EditableMesh"; // The same.
+
+void SetMesh(World& world, EntityId id, const Shared<EditMesh>& mesh)
+{
+	EditableMesh* component = world.TryGet<EditableMesh>(Find(world, id));
+	assert(component);
+	component->Content = mesh;
+}
+
 bool IsBefore(const TileChange& a, const TileChange& b)
 {
 	return std::pair(a.Cell.y, a.Cell.x) < std::pair(b.Cell.y, b.Cell.x);
@@ -96,6 +105,7 @@ struct Redoer
 		SetComponent(Target, change.Id, change.Name, change.After);
 	}
 	void operator()(const TilesChanged& change) const { SetTiles(Target, change, &TileChange::After); }
+	void operator()(const MeshChanged& change) const { SetMesh(Target, change.Id, change.After); }
 	void operator()(const ProjectChanged& change) const { SetProject(Project, change.After); }
 	void operator()(const AssetChanged& change) const { SetAsset(Assets, change.Id, change.Before, change.After); }
 };
@@ -117,6 +127,7 @@ struct Undoer
 		SetComponent(Target, change.Id, change.Name, change.Before);
 	}
 	void operator()(const TilesChanged& change) const { SetTiles(Target, change, &TileChange::Before); }
+	void operator()(const MeshChanged& change) const { SetMesh(Target, change.Id, change.Before); }
 	void operator()(const ProjectChanged& change) const { SetProject(Project, change.Before); }
 	void operator()(const AssetChanged& change) const { SetAsset(Assets, change.Id, change.After, change.Before); }
 };
@@ -127,8 +138,8 @@ void ChangeList::Add(Change change)
 {
 	if (auto* component = std::get_if<ComponentChanged>(&change))
 	{
-		// What lies between the two does not matter: nothing but the entity's own coming and going, and the tiles
-		// below, touches a component.
+		// What lies between the two does not matter: nothing but the entity's own coming and going, and the tiles and
+		// meshes below, touches a component.
 		const auto [latest, isFirst] =
 			m_LatestOfComponent.try_emplace({component->Id, component->Name}, m_Changes.size());
 		if (!isFirst)
@@ -158,6 +169,16 @@ void ChangeList::Add(Change change)
 			}
 			all.insert(all.end(), earlier, last->Cells.cend());
 			last->Cells = std::move(all);
+			return;
+		}
+	}
+	else if (auto* mesh = std::get_if<MeshChanged>(&change))
+	{
+		m_LatestOfComponent.erase({mesh->Id, s_EditableMesh}); // As for the tiles.
+		auto* last = m_Changes.empty() ? nullptr : std::get_if<MeshChanged>(&m_Changes.back());
+		if (last && last->Id == mesh->Id)
+		{
+			last->After = std::move(mesh->After);
 			return;
 		}
 	}
@@ -257,6 +278,8 @@ void ChangeList::RemoveUnchanged()
 			}
 			if (const auto* component = std::get_if<ComponentChanged>(&change))
 				return component->Before == component->After;
+			if (const auto* mesh = std::get_if<MeshChanged>(&change))
+				return mesh->Before == mesh->After;
 			if (const auto* renamed = std::get_if<EntityRenamed>(&change))
 				return renamed->Before == renamed->After;
 			if (const auto* moved = std::get_if<EntityMoved>(&change))
@@ -279,6 +302,8 @@ void ChangeList::FindLatest()
 			m_LatestOfComponent[{component->Id, component->Name}] = i;
 		else if (const auto* tiles = std::get_if<TilesChanged>(&m_Changes[i]))
 			m_LatestOfComponent.erase({tiles->Id, s_TileMap});
+		else if (const auto* mesh = std::get_if<MeshChanged>(&m_Changes[i]))
+			m_LatestOfComponent.erase({mesh->Id, s_EditableMesh});
 	}
 }
 

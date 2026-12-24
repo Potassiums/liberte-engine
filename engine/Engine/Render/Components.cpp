@@ -9,7 +9,8 @@ namespace Engine
 void Describe(StructBuilder<MeshRenderer>& type)
 {
 	type.Name("MeshRenderer").Note("Draws a mesh where the entity is");
-	type.Field("Mesh", &MeshRenderer::Mesh, {.AssetKind = "Mesh"});
+	type.Field("Mesh", &MeshRenderer::Mesh,
+		{.Note = "Without one it draws the EditableMesh on the same entity, if there is one", .AssetKind = "Mesh"});
 	type.Field("Materials", &MeshRenderer::Materials,
 		{.Note = "For the parts of the mesh in their order. Where one is null or missing, the mesh brings its own",
 			.AssetKind = "Material"});

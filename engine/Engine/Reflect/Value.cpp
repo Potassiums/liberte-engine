@@ -245,7 +245,7 @@ Result<void> CheckAll(const Type& type, const void* value, const std::string& na
 				return good;
 		return {};
 	}
-	if (type.Kind != TypeKind::Struct)
+	if (type.Kind != TypeKind::Struct) // What is shared was checked when it was put there.
 		return {};
 	for (const Field& field : type.Fields)
 		if (const Result<void> good = CheckAll(
@@ -307,6 +307,8 @@ std::string DescribeValid(const Type& type, const Field* field)
 			return std::format("a list with {}, in this order; those at its end may be left out", JoinWords(names));
 		return names.empty() ? "an empty object" : "an object with " + JoinWords(names);
 	}
+	case TypeKind::Shared:
+		return DescribeValid(*type.Element, field);
 	}
 	return {};
 }
@@ -376,6 +378,8 @@ Json ToJson(const Type& type, const void* value)
 				{field.Name, ToJson(*field.ValueType, static_cast<const std::byte*>(value) + field.Offset)});
 		return out;
 	}
+	case TypeKind::Shared:
+		return ToJson(*type.Element, type.LookInto(value));
 	}
 	return {};
 }
@@ -468,6 +472,14 @@ Result<void> FromJson(const Type& type, void* value, const Json& json, const std
 	}
 	case TypeKind::Struct:
 		return ReadStruct(type, value, json, name);
+	case TypeKind::Shared:
+	{
+		AnyValue read(*type.Element);
+		if (const Result<void> good = FromJson(*type.Element, read.Data(), json, name, field); !good)
+			return good;
+		type.PutInto(value, read.Data());
+		return {};
+	}
 	}
 	return {};
 }
@@ -553,6 +565,11 @@ bool AreEqual(const Type& type, const void* a, const void* b)
 					static_cast<const std::byte*>(b) + field.Offset))
 				return false;
 		return true;
+	case TypeKind::Shared:
+	{
+		const void *inA = type.LookInto(a), *inB = type.LookInto(b);
+		return inA == inB || AreEqual(*type.Element, inA, inB);
+	}
 	}
 	return false;
 }
@@ -609,6 +626,8 @@ Result<ValueRef> FindValue(const Type& type, void* value, std::string_view path,
 				return Error{std::format("{} has no part '{}'. Its parts are {}", soFar, part, letters)};
 			at = {&TypeOf<float>(), static_cast<float*>(at.Value) + index, at.Limits};
 		}
+		else if (at.ValueType->Kind == TypeKind::Shared)
+			return Error{std::format("{} can only be read and changed as a whole, so '{}' leads nowhere", soFar, part)};
 		else
 			return Error{
 				std::format("{} has no part '{}': it is {}", soFar, part, DescribeValid(*at.ValueType, at.Limits))};

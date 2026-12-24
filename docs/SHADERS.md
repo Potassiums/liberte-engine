@@ -52,10 +52,10 @@ one, with nodes that look like it. A material out of a model's file cannot be ch
 | Others | M mutes, H folds, F2 or a double click on the title renames, the eye shows what comes out of a node |
 | Look around | Wheel zooms, the middle or right button moves the paper, Home shows all, F what is picked |
 
-Beside the canvas is the material on a ball, a cube, a plane or the entity's own mesh, which can be turned, and below it the
-values of the nodes that are meant to be set (Value, Colour, Vector, textures). The button `</>` shows the HLSL, with the
-lines of the picked node marked. An error is shown at the node it comes from, at its lines, and at the bottom of the canvas;
-a click there goes to the node.
+Beside the canvas is the material on a ball, a cube, a plane or the entity's own mesh, imported or modelled, which can be
+turned, and below it the values of the nodes that are meant to be set (Value, Colour, Vector, textures). The button `</>`
+shows the HLSL, with the lines of the picked node marked. An error is shown at the node it comes from, at its lines, and at
+the bottom of the canvas; a click there goes to the node.
 
 All of it is in `Editor/Window/ShaderEditor`. `ShaderDesk` holds a copy of the nodes that the mouse changes; `Commit` finds
 the difference and has the commands below do it, all of one gesture as one step of the history. `ShaderPictures` draws the

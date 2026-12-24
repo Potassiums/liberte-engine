@@ -139,6 +139,15 @@ TEST_CASE("A long list of plain values is wrapped, and only then")
 	CHECK_EQ(Read(text).Find("numbers")->AsArray(), numbers);
 }
 
+TEST_CASE("A row of values with small lists among them stays on a line")
+{
+	const char* text = "{\n\t\"Rows\": [\n\t\t[1, [0.5, 2], [], \"a\"],\n\t\t[2, null]\n\t],\n\t\"Lists\": [\n\t\t"
+					   "[1, 2],\n\t\t3\n\t],\n\t\"Deep\": [\n\t\t1,\n\t\t[\n\t\t\t[2]\n\t\t]\n\t]\n}\n";
+	const Result<Json> read = ReadJson(text);
+	REQUIRE(read.IsOk());
+	CHECK_EQ(WriteJson(*read), text);
+}
+
 TEST_CASE("Numbers survive being written exactly")
 {
 	CHECK_EQ(Compact(0.1f), "0.1");

@@ -2,6 +2,7 @@
 // that is in tests/Render.
 #include "Editor/CountedAssets.h"
 #include "Editor/ShaderGraph/NodeShape.h"
+#include "Editor/Window/Modelling/Modeller.h"
 #include "Editor/WindowFixture.h"
 #include "Engine/Assets/BuiltIn.h"
 #include "Engine/Assets/Material.h"
@@ -628,6 +629,54 @@ TEST_CASE_FIXTURE(NodesFixture, "What is shown is not read again for every pictu
 	for (int i = 0; i < 20; i++)
 		Step();
 	CHECK(counted->Reads == before);
+}
+
+TEST_CASE_FIXTURE(NodesFixture, "What was made in the Modelling Mode has materials as well")
+{
+	const std::string box = Run("Mesh.MakeForm", R"({"Form": "Box"})").Find("Entity")->AsString();
+	Select(box);
+	CHECK_FALSE(Has("slot")); // One material.
+	Click("Use Nodes");
+	Rest();
+	const World& world = Editor->Scene();
+	const std::vector<AssetId> materials = world.TryGet<MeshRenderer>(world.Find(*EntityId::Parse(box)))->Materials;
+	REQUIRE(materials.size() == 1); // It had the engine's own before: that is copied for it.
+	const auto material = Editor->Assets().Load<Material>(materials[0]);
+	REQUIRE(material);
+	CHECK((*material)->Shader);
+	CHECK(Has("node Material Output"));
+}
+
+TEST_CASE_FIXTURE(NodesFixture, "A shape in the making waits while somebody works on nodes")
+{
+	Press(ImGuiMod_Shift | ImGuiKey_5);
+	Rest();
+	Click("Modelling/Box");
+	Click("Viewport/picture");
+	Ui::Modeller& tools = Shared().ModelTools();
+	REQUIRE(tools.IsReady());
+
+	// The keys that would accept or cancel it, or build with it, are the canvas's now.
+	Click("node Value");
+	Press(ImGuiKey_Enter);
+	Press(ImGuiKey_E);
+	Press(ImGuiKey_X);
+	Rest();
+	CHECK(Graph().Find(3) == nullptr);
+	Press(ImGuiKey_Escape);
+	Rest();
+	CHECK(tools.InUse() == Ui::ToolId::Box);
+	CHECK(tools.IsReady());
+
+	// What was done last is undone first, whichever of the two it was.
+	Press(ImGuiMod_Ctrl | ImGuiKey_Z);
+	Rest();
+	CHECK(Graph().Find(3) != nullptr);
+	CHECK(tools.IsReady());
+	Press(ImGuiMod_Ctrl | ImGuiKey_Z);
+	Rest();
+	CHECK_FALSE(tools.IsReady());
+	CHECK(Graph().Find(3) != nullptr);
 }
 
 TEST_SUITE_END();

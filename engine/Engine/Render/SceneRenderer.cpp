@@ -1,6 +1,7 @@
 #include "Engine/Render/SceneRenderer.h"
 
 #include "Engine/Core/Log.h"
+#include "Engine/Modelling/ModellingComponents.h"
 #include "Engine/Render/AtmosphereMaps.h"
 #include "Engine/Render/Cascades.h"
 #include "Engine/Render/FlatPainter.h"
@@ -42,6 +43,8 @@
 #include "Shaders/OcclusionDistanceMain.h"
 #include "Shaders/OcclusionOcclusionMain.h"
 #include "Shaders/OcclusionShrinkMain.h"
+#include "Shaders/OverlayFacePixel.h"
+#include "Shaders/OverlayFaceVertex.h"
 #include "Shaders/OverlayLinePixel.h"
 #include "Shaders/OverlayLineVertex.h"
 #include "Shaders/OverlayMaskPixel.h"
@@ -98,7 +101,7 @@ public:
 	AirVolume Haze;
 
 	CachedBindings Lighting, Atmosphere, MakeDistances, ComputeOcclusion, BlurOcclusion, BeginExposure, CountLight,
-		ChooseExposure, Tone, SmoothEdges, Copy, MaskDepth, Overlay, Lines;
+		ChooseExposure, Tone, SmoothEdges, Copy, MaskDepth, Overlay, Faces, Lines;
 	std::array<CachedBindings, s_OcclusionMips> ShrinkDistances;
 	std::array<CachedBindings, s_MostBloomMips> BloomDownSets, BloomUpSets;
 	PassTimer Timer;
@@ -345,7 +348,7 @@ struct SceneRenderer::Parts
 
 	ComputePass MoveSkins, MakeDistances, ShrinkDistances, ComputeOcclusion, BlurOcclusion, BloomDown, BloomUp,
 		BeginExposure, CountLight, ChooseExposure;
-	ScreenPass Tone, SmoothEdges, Copy, Overlay, Lines;
+	ScreenPass Tone, SmoothEdges, Copy, Overlay, Faces, Lines;
 
 	nvrhi::SamplerHandle Smooth, Compare;
 	nvrhi::BufferHandle Frame;
@@ -359,6 +362,7 @@ struct SceneRenderer::Parts
 	GrowingBuffer Clusters{"Clusters", sizeof(Shaders::ClusterRange)};
 	GrowingBuffer ClusterLights{"ClusterLights", sizeof(uint32_t)};
 	GrowingBuffer ShadowViews{"ShadowViews", sizeof(Shaders::ShadowView)};
+	GrowingBuffer OverlayFaces{"OverlayFaces", sizeof(Shaders::OverlayFace)};
 	GrowingBuffer OverlayLines{"OverlayLines", sizeof(Shaders::OverlayLine)};
 	nvrhi::TextureHandle SunShadows, LampShadows;
 	std::vector<nvrhi::FramebufferHandle> SunTargets, LampTargets;
@@ -398,6 +402,7 @@ struct SceneRenderer::Parts
 	};
 	std::map<std::pair<uint32_t, const Skeleton*>, Binding> Bindings; // By the number of the mesh.
 	std::vector<uint32_t> DrawnPlaces;
+	std::vector<Shaders::OverlayFace> FaceData;
 	std::vector<Shaders::OverlayLine> LineData;
 	std::vector<const DrawItem*> ShadowCasters, SolidItems, NearLamp;
 };
@@ -453,6 +458,7 @@ Result<void> SceneRenderer::Parts::Create()
 			 SmoothEdges.Create(Device, screen, {"EdgePixel", s_FinishEdgePixel}),
 			 Copy.Create(Device, screen, {"CopyPixel", s_FinishCopyPixel}),
 			 Overlay.Create(Device, screen, {"OverlayPixel", s_OverlayOverlayPixel}, true),
+			 Faces.Create(Device, {"FaceVertex", s_OverlayFaceVertex}, {"FacePixel", s_OverlayFacePixel}, true),
 			 Lines.Create(Device, {"LineVertex", s_OverlayLineVertex}, {"LinePixel", s_OverlayLinePixel}, true),
 		 })
 		if (!created)
@@ -628,7 +634,8 @@ void SceneRenderer::Parts::Gather(
 	Skins.clear();
 	for (const RenderThing& thing : scene.Things)
 	{
-		const MeshOnCard& mesh = Assets.GetMesh(thing.Renderer->Mesh);
+		const MeshOnCard& mesh =
+			thing.Edited ? Assets.GetMesh(thing.Edited->Content) : Assets.GetMesh(thing.Renderer->Mesh);
 		const bool isSkin = mesh.Weights && thing.Character >= 0;
 		const RenderCharacter* character = isSkin ? &scene.Characters[static_cast<size_t>(thing.Character)] : nullptr;
 		// Where its own entity is does not matter for a mesh that follows joints: they say where it is in the model.
@@ -647,6 +654,8 @@ void SceneRenderer::Parts::Gather(
 		const auto outline = outlined.find(thing.Source);
 		for (uint32_t part = 0; part < mesh.Parts.size(); part++)
 		{
+			if (mesh.Parts[part].IndexCount == 0)
+				continue;
 			AssetId id = mesh.Parts[part].Material;
 			if (part < thing.Renderer->Materials.size() && thing.Renderer->Materials[part])
 				id = thing.Renderer->Materials[part];
@@ -1447,7 +1456,6 @@ void SceneRenderer::Render(nvrhi::ICommandList* commands, nvrhi::IFramebuffer* t
 	push.AxisZ = overlay.AxisZ;
 	push.OutlineWidth = hasOutlines ? overlay.OutlineWidth : 0;
 	push.IsTargetSrgb = finish.IsTargetSrgb;
-	push.LineWidth = overlay.LineWidth;
 	const auto overlayFrame = BindingSetItem::ConstantBuffer(0, parts.Frame);
 	const auto overlayPushed = BindingSetItem::PushConstants(1, sizeof(push));
 	if ((overlay.HasGrid || hasOutlines) && buffers.MakeMask(device))
@@ -1469,23 +1477,34 @@ void SceneRenderer::Render(nvrhi::ICommandList* commands, nvrhi::IFramebuffer* t
 			target, push);
 		buffers.Timer.End(commands);
 	}
-	if (!overlay.Lines.empty())
+	const auto drawInWorld =
+		[&](const char* name, ScreenPass& pass, CachedBindings& bindings, GrowingBuffer& buffer, const auto& data)
 	{
-		buffers.Timer.Begin(commands, "Lines");
-		parts.LineData.clear();
-		for (const RenderLine& line : overlay.Lines)
-			parts.LineData.push_back({line.Color, line.From, 0, line.To, 0});
-		parts.OverlayLines.Write(device, commands, parts.LineData.data(), parts.LineData.size());
-		parts.Lines.Run(commands,
-			buffers.Lines.Get(
-				parts.Lines, nvrhi::BindingSetDesc()
-								 .addItem(overlayFrame)
-								 .addItem(overlayPushed)
-								 .addItem(BindingSetItem::Texture_SRV(0, buffers.Depth))
-								 .addItem(BindingSetItem::StructuredBuffer_SRV(1, parts.OverlayLines.Get()))),
-			target, push, static_cast<uint32_t>(parts.LineData.size() * 6));
+		if (data.empty())
+			return;
+		buffers.Timer.Begin(commands, name);
+		buffer.Write(device, commands, data.data(), data.size());
+		pass.Run(commands,
+			bindings.Get(pass, nvrhi::BindingSetDesc()
+								   .addItem(overlayFrame)
+								   .addItem(overlayPushed)
+								   .addItem(BindingSetItem::Texture_SRV(0, buffers.Depth))
+								   .addItem(BindingSetItem::StructuredBuffer_SRV(1, buffer.Get()))),
+			target, push, static_cast<uint32_t>(data.size() * 6));
 		buffers.Timer.End(commands);
+	};
+	parts.FaceData.clear();
+	for (const RenderFace& face : overlay.Faces)
+	{
+		const auto& [a, b, c, d] = face.Corners;
+		parts.FaceData.push_back({face.Color, {vec4(a, face.Behind), vec4(b, 0), vec4(c, 0), vec4(d, 0)}});
 	}
+	parts.LineData.clear();
+	for (const RenderLine& line : overlay.Lines)
+		parts.LineData.push_back(
+			{line.Color, line.From, line.Width > 0 ? line.Width : overlay.LineWidth, line.To, line.Behind});
+	drawInWorld("Faces", parts.Faces, buffers.Faces, parts.OverlayFaces, parts.FaceData);
+	drawInWorld("Lines", parts.Lines, buffers.Lines, parts.OverlayLines, parts.LineData);
 	m_Statistics.Passes = buffers.Timer.Passes();
 }
 

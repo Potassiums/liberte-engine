@@ -5,6 +5,7 @@
 #include "Editor/Window/DetailsPanel.h"
 #include "Editor/Window/LightingPanel.h"
 #include "Editor/Window/LogPanels.h"
+#include "Editor/Window/Modelling/ModellingPanel.h"
 #include "Editor/Window/OutlinerPanel.h"
 #include "Editor/Window/ShaderEditor/ShaderPanel.h"
 #include "Editor/Window/ViewportPanel.h"
@@ -29,6 +30,7 @@ constexpr float TitleHeight = 34, StatusHeight = 28;
 // In the order of PanelId.
 constexpr PanelText s_PanelTexts[s_PanelCount] = {
 	{"Viewport", Icon::Perspective, ActionId::Viewport},
+	{"Modelling", Icon::ModellingMode, ActionId::Modelling},
 	{"Outliner", Icon::Outliner, ActionId::Outliner},
 	{"Details", Icon::Details, ActionId::Details},
 	{"Lighting", Icon::Sun, ActionId::Lighting},
@@ -48,6 +50,12 @@ const PanelText& TextOf(PanelId panel)
 ImGuiWindow* WindowOf(PanelId panel)
 {
 	return ImGui::FindWindowByName(PanelName(TextOf(panel).Name).c_str());
+}
+
+// What it takes of a room that is that wide.
+float ShareOfModelling(float width)
+{
+	return std::clamp(Pixels(326) / std::max(1.0f, width), 0.1f, 0.45f);
 }
 
 bool IsSeen(PanelId panel)
@@ -93,6 +101,7 @@ Shell::Shell(Session& session)
 	auto viewport = std::make_unique<ViewportPanel>();
 	m_Viewport = viewport.get();
 	put(PanelId::Viewport, std::move(viewport));
+	put(PanelId::Modelling, std::make_unique<ModellingPanel>());
 	put(PanelId::Outliner, std::make_unique<OutlinerPanel>());
 	put(PanelId::Details, std::make_unique<DetailsPanel>());
 	put(PanelId::Lighting, std::make_unique<LightingPanel>());
@@ -131,6 +140,7 @@ void Shell::AddActions()
 {
 	Workspace& shared = m_Workspace;
 	Session& session = shared.Edited;
+	Modeller& tools = shared.ModelTools();
 	ActionTable& all = shared.Actions;
 	const auto isEditing = [&shared] { return shared.IsEditing(); };
 	const auto hasSelection = [&shared] { return shared.IsEditing() && !shared.Selected().empty(); };
@@ -200,10 +210,13 @@ void Shell::AddActions()
 		.Run =
 			[&]
 		{
+			// A tool in use has steps of its own.
+			if (tools.Undo())
+				return;
 			if (const auto step = shared.Run("Edit.Undo"))
 				shared.Say("Undone: " + step->Find("Label")->AsString());
 		},
-		.Can = [&] { return shared.IsEditing() && session.GetHistory().CanUndo(); }};
+		.Can = [&] { return shared.IsEditing() && (tools.CanUndo() || session.GetHistory().CanUndo()); }};
 	all[ActionId::Redo] = {.Name = "Redo",
 		.Look = Icon::Redo,
 		.Keys = ImGuiMod_Ctrl | ImGuiKey_Y,
@@ -212,10 +225,12 @@ void Shell::AddActions()
 		.Run =
 			[&]
 		{
+			if (tools.Redo())
+				return;
 			if (const auto step = shared.Run("Edit.Redo"))
 				shared.Say("Done again: " + step->Find("Label")->AsString());
 		},
-		.Can = [&] { return shared.IsEditing() && session.GetHistory().CanRedo(); }};
+		.Can = [&] { return shared.IsEditing() && (tools.CanRedo() || session.GetHistory().CanRedo()); }};
 	all[ActionId::Create] = {.Name = "Create",
 		.Look = Icon::CreateNew,
 		.Keys = ImGuiMod_Shift | ImGuiKey_A,
@@ -250,8 +265,15 @@ void Shell::AddActions()
 		.Look = Icon::Trash,
 		.Keys = ImGuiKey_Delete,
 		.IsForScene = true,
-		.Run = [&] { shared.Run("Entity.Delete", Json::MakeObject({{"Entities", ToJson(shared.Selected())}})); },
-		.Can = hasSelection};
+		.Run =
+			[&]
+		{
+			if (tools.HoldsSomething())
+				shared.Say(std::format("Accept or cancel {} first", tools.Text().Name), LogLevel::Warning);
+			else
+				shared.Run("Entity.Delete", Json::MakeObject({{"Entities", ToJson(shared.Selected())}}));
+		},
+		.Can = [&tools, hasSelection] { return hasSelection() || tools.HoldsSomething(); }};
 	all[ActionId::SelectAll] = {.Name = "Select All",
 		.Look = Icon::Select,
 		.Keys = ImGuiMod_Ctrl | ImGuiKey_A,
@@ -296,6 +318,21 @@ void Shell::AddActions()
 			hide(ids, false);
 		},
 		.Can = [&] { return shared.IsEditing() && !session.Hidden().empty(); }};
+
+	const auto mode = [&](ActionId id, const char* name, Icon look, ImGuiKey key, EditMode which, const char* note)
+	{
+		all[id] = {.Name = name,
+			.Look = look,
+			.Keys = ImGuiMod_Shift | key,
+			.Note = note,
+			.Run = [&, which] { SetMode(which); },
+			.Can = isEditing,
+			.IsOn = [&, which] { return shared.Settings().Mode == which; }};
+	};
+	mode(ActionId::SelectionMode, "Selection Mode", Icon::SelectionMode, ImGuiKey_1, EditMode::Selection,
+		"A click selects what is there, to be moved and changed");
+	mode(ActionId::ModellingMode, "Modelling Mode", Icon::ModellingMode, ImGuiKey_5, EditMode::Modelling,
+		"With the tools that make shapes");
 
 	const auto tool = [&](ActionId id, const char* name, Icon look, ImGuiKey key, GizmoTool which, const char* note)
 	{
@@ -375,6 +412,7 @@ void Shell::AddActions()
 			return;
 		}
 		shared.Played = mode;
+		tools.Begin(ToolId::None); // What is ready is there in the game.
 		if (shared.Run("Play.Start"))
 		{
 			shared.Show(PanelId::Viewport);
@@ -435,6 +473,8 @@ void Shell::AddPanelActions()
 			.IsOn = [this, id] { return m_Workspace.IsOpen[static_cast<size_t>(id)] && !m_Pages.IsAway(id); }};
 	};
 	panel(PanelId::Viewport, 0, "The scene");
+	panel(PanelId::Modelling, 0, "The tools that make shapes, in the Modelling Mode");
+	all[ActionId::Modelling].Can = [this] { return m_Workspace.Settings().Mode == EditMode::Modelling; };
 	panel(PanelId::Outliner, 0, "Everything in the scene, as a tree");
 	panel(PanelId::Details, ImGuiKey_F4, "What is selected, with all its values");
 	panel(PanelId::Lighting, ImGuiMod_Ctrl | ImGuiKey_L, "Sun, sky, weather and how the picture is made");
@@ -493,10 +533,20 @@ void Shell::UpdateActions()
 	if (isPopupOpen && !io.WantTextInput && ImGui::IsKeyPressed(ImGuiKey_Escape, false))
 		CloseMenus();
 	// While something is dragged Esc ends that, and nothing else.
-	if (io.WantTextInput || shared.IsFlying || isPopupOpen || ImGui::GetDragDropPayload() || ImGui::IsMouseDown(0) ||
-		ImGui::IsMouseReleased(0))
+	if (io.WantTextInput || shared.IsFlying || isPopupOpen || ImGui::GetDragDropPayload())
+		return;
+	if (shared.ModelTools().UseKeys() || ImGui::IsMouseDown(0) || ImGui::IsMouseReleased(0))
 		return;
 	shared.Actions.ReadKeys(m_KeysAreForScene);
+}
+
+void Shell::SetMode(EditMode mode)
+{
+	Workspace& shared = m_Workspace;
+	shared.ModelTools().Begin(ToolId::None);
+	shared.Settings().Mode = mode;
+	if (mode == EditMode::Modelling)
+		shared.IsOpen[static_cast<size_t>(PanelId::Modelling)] = true;
 }
 
 // --- the frame ---
@@ -515,6 +565,7 @@ void Shell::Draw()
 	}
 	if (std::exchange(shared.Frame.WasAskedToClose, false))
 		shared.Actions.Run(ActionId::Exit);
+	shared.ModelTools().Update();
 	UpdateActions();
 	if (shared.HasGameInput && !shared.Edited.IsPaused() && TurnsWithMouse(shared.Edited.Project()))
 		shared.Frame.WantsPointer = true;
@@ -550,6 +601,7 @@ void Shell::Draw()
 	const ImGuiID space = ImGui::GetID("panels");
 	if (std::exchange(m_WantsDefaultLayout, false) || !ImGui::DockBuilderGetNode(space))
 		DefaultLayout(space, room);
+	PlaceModelling();
 	ImGui::DockSpace(space, room, ImGuiDockNodeFlags_NoCloseButton | ImGuiDockNodeFlags_NoWindowMenuButton);
 	ImGui::End();
 
@@ -575,17 +627,20 @@ void Shell::DefaultLayout(ImGuiID space, ImVec2 size)
 	ImGui::DockBuilderSetNodeSize(space, size);
 	const float right = std::clamp(Pixels(388) / std::max(1.0f, size.x), 0.2f, 0.42f),
 				below = std::clamp(Pixels(292) / std::max(1.0f, size.y), 0.22f, 0.42f);
-	ImGuiID middle = space, side = 0, bottom = 0, lowerSide = 0, nodes = 0;
+	ImGuiID middle = space, side = 0, bottom = 0, lowerSide = 0, nodes = 0, left = 0;
 	ImGui::DockBuilderSplitNode(middle, ImGuiDir_Right, right, &side, &middle);
 	ImGui::DockBuilderSplitNode(middle, ImGuiDir_Down, below, &bottom, &middle);
 	ImGui::DockBuilderSplitNode(middle, ImGuiDir_Down, Pages::ShareOfNodes / (1 - below), &nodes, &middle);
 	ImGui::DockBuilderSplitNode(side, ImGuiDir_Down, 0.66f, &lowerSide, &side);
+	// As long as it is not seen, the viewport has its room.
+	ImGui::DockBuilderSplitNode(middle, ImGuiDir_Left, ShareOfModelling(size.x * (1 - right)), &left, &middle);
 	const auto dock = [&](PanelId panel, ImGuiID node)
 	{
 		ImGui::DockBuilderDockWindow(PanelName(TextOf(panel).Name).c_str(), node);
 		m_Workspace.IsOpen[static_cast<size_t>(panel)] = true;
 	};
 	dock(PanelId::Viewport, middle);
+	dock(PanelId::Modelling, left);
 	dock(PanelId::Outliner, side);
 	dock(PanelId::Details, lowerSide);
 	dock(PanelId::Lighting, lowerSide);
@@ -598,6 +653,29 @@ void Shell::DefaultLayout(ImGuiID space, ImVec2 size)
 	// Each new window takes the front of its place, so once they are there the first ones are brought back.
 	m_ToFrontLater = {PanelId::Browser, PanelId::Details, PanelId::Viewport};
 	m_Settling = 2;
+}
+
+// Layouts from before there was such a panel have no place for it: then it gets one at the left of the viewport.
+void Shell::PlaceModelling()
+{
+	if (!IsPanelThere(PanelId::Modelling) || WindowOf(PanelId::Modelling))
+		return;
+	const std::string name = PanelName(TextOf(PanelId::Modelling).Name);
+	if (ImGui::FindWindowSettingsByID(ImHashStr(name.c_str())))
+		return;
+	const ImGuiWindow* view = WindowOf(PanelId::Viewport);
+	if (!view || !view->DockNode)
+		return;
+	ImGuiID left = 0;
+	ImGui::DockBuilderSplitNode(
+		view->DockNode->ID, ImGuiDir_Left, ShareOfModelling(view->DockNode->Size.x), &left, nullptr);
+	ImGui::DockBuilderDockWindow(name.c_str(), left);
+}
+
+bool Shell::IsPanelThere(PanelId panel) const
+{
+	return m_Workspace.IsOpen[static_cast<size_t>(panel)] &&
+		   (panel != PanelId::Modelling || m_Workspace.ModeNow() == EditMode::Modelling);
 }
 
 void Shell::KeepLayout()
@@ -629,7 +707,7 @@ void Shell::DrawPanels()
 	const std::optional<PanelId> toFront = std::exchange(shared.ToFront, {});
 	for (size_t i = 0; i < s_PanelCount; i++)
 	{
-		if (!shared.IsOpen[i] || m_Pages.IsAway(static_cast<PanelId>(i)))
+		if (!IsPanelThere(static_cast<PanelId>(i)) || m_Pages.IsAway(static_cast<PanelId>(i)))
 			continue;
 		const PanelText& text = s_PanelTexts[i];
 		const bool isViewport = static_cast<PanelId>(i) == PanelId::Viewport;
@@ -878,6 +956,8 @@ void Shell::DrawToolbar()
 	ImGui::SetCursorScreenPos({at.x + Pixels(10), y});
 	shared.Actions.Button(ActionId::Save);
 	ToolGap();
+	DrawModeMenu(y, width >= Pixels(700));
+	ImGui::SameLine(0, Pixels(6));
 	if (Button("Create###create button", Icon::CreateNew,
 			{.IsEnabled = shared.Actions.Can(ActionId::Create), .IsFlat = false, .Opens = true},
 			shared.Actions[ActionId::Create].Note, shared.Actions.KeysOf(ActionId::Create).c_str()))
@@ -897,6 +977,35 @@ void Shell::DrawToolbar()
 			: most;
 	DrawSceneMenu(from, right, y);
 	ImGui::PopClipRect();
+}
+
+// What the window is set up for, which decides what the mouse does in the viewport.
+void Shell::DrawModeMenu(float y, bool hasName)
+{
+	Workspace& shared = m_Workspace;
+	const ActionTable& actions = shared.Actions;
+	const Action& now =
+		actions[shared.Settings().Mode == EditMode::Modelling ? ActionId::ModellingMode : ActionId::SelectionMode];
+	if (Button(std::format("{}###mode", hasName ? now.Name : "").c_str(), now.Look,
+			{.IsEnabled = shared.IsEditing(),
+				.IsFlat = false,
+				.Opens = true,
+				.Width = Pixels(hasName ? 172.0f : 44.0f)},
+			std::format("{}\n{}", now.Name, now.Note)))
+		ImGui::OpenPopup("modes");
+	const ImVec2 low = ImGui::GetItemRectMin();
+	if (BeginPopupMenu("modes", {low.x, y + FieldHeight() + Pixels(4)}))
+	{
+		MenuHeading("What the Window Is Set Up For");
+		for (const ActionId id : {ActionId::SelectionMode, ActionId::ModellingMode})
+			if (ChoiceRow(actions[id].Name, actions[id].Look, actions.IsOn(id), actions[id].Note, Pixels(230),
+					actions.KeysOf(id).c_str()))
+			{
+				actions.Run(id);
+				ImGui::CloseCurrentPopup();
+			}
+		EndPopupMenu();
+	}
 }
 
 float Shell::DrawPlayControls(float left, float middle, float y)
@@ -1092,7 +1201,12 @@ void Shell::DrawStatusBar()
 	const Workspace::Remark& remark = shared.LastRemark;
 	const double since = ImGui::GetTime() - remark.At;
 	if (since > Stay)
+	{
+		// Without one, what the mouse and the keys do for the tool that is in use.
+		if (const char* help = shared.ModelTools().Help(); *help && shared.IsEditing())
+			TextIn(list, {left, top}, {right, bottom}, help, s_Colors.Dim);
 		return;
+	}
 	const ImU32 color = remark.Level == LogLevel::Error     ? s_Colors.Bad
 						: remark.Level == LogLevel::Warning ? s_Colors.Warning
 															: s_Colors.Text;

@@ -43,7 +43,8 @@ void ProblemLine(const std::string& problem)
 
 void Shell::WhenSaved(std::function<void()> run)
 {
-	if (!m_Workspace.Edited.IsModified() && !m_Workspace.Edited.IsProjectModified())
+	if (!m_Workspace.Edited.IsModified() && !m_Workspace.Edited.IsProjectModified() &&
+		!m_Workspace.ModelTools().IsReady())
 	{
 		run();
 		return;
@@ -66,7 +67,9 @@ void Shell::Save(std::function<void()> then)
 		return;
 	if (shared.Edited.IsProjectModified() && !shared.Run("Project.Save"))
 		return;
-	shared.Say("Saved");
+	const Modeller& tools = shared.ModelTools();
+	shared.Say(tools.IsReady() ? std::format("Saved, but without the {}: it is not accepted yet", tools.Text().Name)
+							   : "Saved");
 	if (then)
 		then();
 }
@@ -82,6 +85,9 @@ void Shell::DrawUnsavedQuestion()
 		ImGui::TextUnformatted(std::format("The scene {} has changes that are not saved.", NameOfScene()).c_str());
 	if (session.IsProjectModified())
 		ImGui::TextUnformatted("The project's settings have changes that are not saved.");
+	const Modeller& tools = m_Workspace.ModelTools();
+	if (tools.IsReady())
+		ImGui::TextUnformatted(std::format("{} is not accepted yet. Saving accepts it.", tools.Text().Name).c_str());
 	constexpr const char* answers[] = {"Save", "Don't Save", "Cancel"};
 	const int answer = Answers(answers);
 	if (answer >= 0)
@@ -91,7 +97,10 @@ void Shell::DrawUnsavedQuestion()
 		return;
 	std::function<void()> run = std::exchange(m_WhenAnswered, {});
 	if (answer == 0)
+	{
+		m_Workspace.ModelTools().Accept();
 		Save(std::move(run));
+	}
 	else if (answer == 1 && run)
 		run();
 }
@@ -406,6 +415,11 @@ void Shell::DrawKeysWindow()
 	line("Ctrl while dragging", "In steps; with snapping on, without them");
 	line("Shift while dragging", "Finer");
 	line("The gizmo at the top right", "Click: look from that side. Drag: turn the view");
+	heading("In the Modelling Mode");
+	line("Click", "Puts down what the tool makes; Shift: and goes on with the next");
+	line("Enter", "Accepts it: then it is in the scene, in one step");
+	line("Esc", "Breaks off what is under way; again: throws it away");
+	line("Ctrl+Z, Ctrl+Y", "The tool's own steps, until it is accepted");
 	heading("While a game is played");
 	line("Esc", "Gives back the keys and the mouse; again: stops");
 	line("Click into the picture", "Gives them to the game again");

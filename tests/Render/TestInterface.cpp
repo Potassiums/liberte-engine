@@ -431,6 +431,81 @@ TEST_CASE("A mesh is not read again for every picture of its preview")
 	stage.Drag(stage.PlaceOf("shader preview"), stage.PlaceOf("shader preview") + ImVec2(60, 40));
 	stage.Rest();
 	CHECK(counted->Reads == before);
+}
+
+TEST_CASE("The preview shows what was modelled")
+{
+	WindowStage stage;
+	stage.MakeProject();
+	const std::string shader = stage.Run("Shader.Create", R"({"Path": "Green.shader"})").Find("Asset")->AsString();
+	stage.Run(
+		"Shader.Set", R"({"Shader": ")" + shader + R"(", "Nodes": [{"Id": 1, "Values": {"BaseColor": [0, 1, 0]}}]})");
+	const std::string material = stage
+									 .Run("Asset.Create", R"({"Path": "Green.material", "Values": {"Shader": ")" +
+															  shader + R"(", "IsUnlit": true}})")
+									 .Find("Asset")
+									 ->AsString();
+	const std::string box = stage.Run("Mesh.MakeForm", R"({"Form": "Box"})").Find("Entity")->AsString();
+	stage.Run("Component.Set", R"({"Entities": [")" + box +
+								   R"("], "Component": "MeshRenderer", "Values": {"Materials": [")" + material +
+								   "\"]}}");
+	stage.Run("Selection.Set", R"({"Entities": [")" + box + "\"]}");
+	stage.Shared().Show(Ui::PanelId::ShaderEditor);
+	stage.Rest();
+	const ImRect place = stage.Item("shader preview").Place;
+	const auto share = [&] // Of the preview that is green.
+	{
+		stage.MoveTo({800, 890});
+		stage.FinishShaders();
+		const Image image = stage.Picture();
+		int greens = 0;
+		for (int y = int(place.Min.y); y < int(place.Max.y); y++)
+			for (int x = int(place.Min.x); x < int(place.Max.x); x++)
+			{
+				const uint8_t* pixel = image.At(uint32_t(x), uint32_t(y));
+				greens += pixel[1] > 200 && pixel[0] < 180 && pixel[2] < 130; // The tone curve makes it paler.
+			}
+		return float(greens) / (place.GetWidth() * place.GetHeight());
+	};
+	stage.Click("##on cube");
+	const float cube = share();
+	CHECK(cube > 0.2f);
+	stage.Click("##on model"); // A box too, only not made as large.
+	const float model = share();
+	CHECK(model > 0.15f);
+	CHECK(model < 0.8f);
+	CHECK(stage.Card->ErrorCount() == 0);
+}
+
+TEST_CASE("The Modelling Mode with a house in the making")
+{
+	WindowStage stage({1600, 1000});
+	stage.MakeProject();
+	FillScene(stage);
+	stage.Press(ImGuiMod_Shift | ImGuiKey_5);
+	stage.Rest();
+	const auto at = [&](vec3 place)
+	{
+		const ImRect picture = stage.Item("Viewport/picture").Place;
+		const ViewPicture seen{stage.Editor->View().Eye({}), {picture.GetWidth(), picture.GetHeight()}};
+		const std::optional<vec2> point = seen.PointOf(place);
+		REQUIRE(point);
+		return ImVec2(picture.Min.x + point->x, picture.Min.y + point->y);
+	};
+	stage.Click("Modelling/CubeGrid"); // On nothing: the crate that is selected has a mesh of the engine.
+	stage.Drag(at({0.5f, 0, 1.5f}), at({2.5f, 0, 2.5f}));
+	stage.Press(ImGuiKey_E);
+	stage.Press(ImGuiKey_E);
+	stage.Press(ImGuiMod_Ctrl | ImGuiKey_Q);
+	stage.Drag(at({1.25f, 1.25f, 3}), at({1.75f, 0.25f, 3})); // A door.
+	stage.Press(ImGuiKey_Q);
+	stage.Drag(at({0.25f, 2, 2.75f}), at({2.75f, 2, 1.25f}));
+	stage.Press(ImGuiKey_Z); // One side of the roof goes up.
+	stage.ClickAt(at({3, 2, 2}));
+	stage.Press(ImGuiKey_E);
+	stage.Press(ImGuiKey_E);
+	stage.MoveTo(at({-1, 0, 3}));
+	CHECK(Tests::CheckAgainstReference("WindowModelling", stage.Picture()) == "");
 	CHECK(stage.Card->ErrorCount() == 0);
 }
 

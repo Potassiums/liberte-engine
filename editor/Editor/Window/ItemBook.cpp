@@ -79,6 +79,15 @@ void NameItem(ImGuiID id, const char* label)
 		static_cast<ItemBook*>(context.TestEngine)->Name(id, label);
 }
 
+void NamePlace(ImVec2 at, const char* label)
+{
+	ImGuiContext& g = *ImGui::GetCurrentContext(); // The next line wants it by that name.
+	const ImGuiID id = ImGui::GetID(label);
+	const ImRect box(at.x - 3, at.y - 3, at.x + 3, at.y + 3);
+	IMGUI_TEST_ENGINE_ITEM_ADD(id, box, nullptr);
+	NameItem(id, label);
+}
+
 } // namespace Engine::Editor::Ui
 
 // What Dear ImGui expects of a test engine.

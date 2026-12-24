@@ -448,12 +448,7 @@ void DrawGizmo(ImDrawList* list, const GizmoStand& stand, const ViewPicture& pic
 		const std::optional<ImVec2> at = painter.PointOf(place);
 		if (!at)
 			continue;
-		const std::string name = std::format("{} {}", NameOfTool(stand.Tool), names[i]);
-		const ImGuiID id = ImGui::GetID(name.c_str());
-		const ImRect box(at->x - 3, at->y - 3, at->x + 3, at->y + 3);
-		ImGuiContext& g = *ImGui::GetCurrentContext(); // The next line wants it.
-		IMGUI_TEST_ENGINE_ITEM_ADD(id, box, nullptr);
-		NameItem(id, name.c_str());
+		NamePlace(*at, std::format("{} {}", NameOfTool(stand.Tool), names[i]).c_str());
 	}
 }
 

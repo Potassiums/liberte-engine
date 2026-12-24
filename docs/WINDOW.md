@@ -16,7 +16,9 @@ All of it is in `editor/Editor/Window`, namespace `Engine::Editor::Ui`.
 | `Actions` | Everything with a name, an icon and a key. Menus, buttons and the list of keys are made from it |
 | `ViewportPanel` | The scene: picture, camera, picking, gizmo (`GizmoLook`), pills (`ViewportBars`), navigation gizmo, compass |
 | `OutlinerPanel`, `DetailsPanel`, `LightingPanel` | The tree, the values of what is selected, sun and sky |
+| `Modelling` | The Modelling Mode: its panel and its tools (`MODELLING.md`) |
 | `PropertyRows` | A row for each field of any described type. Details, Lighting and materials are made of them |
+| `SettingRows` | The same look for values that belong to no component: the settings of a tool |
 | `BrowserPanel`, `LogPanels` | Content Browser; Output Log and History |
 | `Pages` | The buttons at the left end of the status bar: what lies below the viewport |
 | `ShaderEditor/` | The Shader Editor (`SHADERS.md`). `CanvasLook` draws its paper, wires and minimap, for other canvases too |
@@ -64,6 +66,7 @@ above it, like menus and hints, is `Unzoomed`.
 - **A panel**: a `Panel`, a `PanelId`, its name and icon in `s_PanelTexts`, and a place in `Shell::DefaultLayout`.
 - **A component**: nothing. Its section in Details follows from its description. `ComponentSections` has what a few of them get
   besides.
+- **A tool that makes shapes**: `MODELLING.md`.
 - **A change**: `workspace.Run("Some.Command", …)`. It tells the user what went wrong. A value that is dragged gets
   `workspace.DragKey()` as its `MergeKey`, so that the whole drag is one step.
 

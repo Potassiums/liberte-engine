@@ -43,15 +43,19 @@ private:
 	void AddActions();
 	void AddPanelActions();
 	void UpdateActions(); // Keys.
+	void SetMode(EditMode mode);
 	void DrawTitle();
 	void DrawTitleButtons(float left);
 	void DrawMenus();
 	void DrawToolbar();
+	void DrawModeMenu(float y, bool hasName);
 	float DrawPlayControls(float left, float middle, float y); // Returns where they end.
 	void DrawSceneMenu(float left, float right, float y);
 	void DrawStatusBar();
 	void DrawPanels();
 	void DefaultLayout(ImGuiID space, ImVec2 size);
+	void PlaceModelling();
+	bool IsPanelThere(PanelId panel) const;
 	bool IsSettling() const { return m_Settling > 0 || !m_ToFrontLater.empty(); }
 	void FollowUse();
 

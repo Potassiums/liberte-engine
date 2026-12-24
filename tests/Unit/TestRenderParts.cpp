@@ -1,4 +1,5 @@
 #include "Engine/Game/EngineTypes.h"
+#include "Engine/Modelling/ModellingComponents.h"
 #include "Engine/Render/LightGrid.h"
 #include "Engine/Render/Mips.h"
 #include "Engine/Render/RenderScene.h"
@@ -165,6 +166,81 @@ TEST_CASE("Odd sizes shrink to a single pixel")
 	CHECK_EQ(mips[0].Width, 2);
 	CHECK_EQ(mips[0].Height, 1);
 	CHECK(MakeMips(Image(1, 1), TextureUse::Data).empty());
+}
+
+TEST_CASE("A mesh of the editor becomes one that can be drawn")
+{
+	// A roof of two halves that are smooth together, a wall of another material below it, and a line that nobody sees.
+	EditMesh roof;
+	roof.Points = {{-1, 0, 0}, {-1, 0, -2}, {0, 1, 0}, {0, 1, -2}, {1, 0, 0}, {1, 0, -2}, {0, -1, 0}};
+	const auto add = [&](std::array<uint32_t, 3> at, uint32_t group, uint32_t smooth, uint16_t material)
+	{
+		EditTriangle& triangle = roof.Triangles.emplace_back(at);
+		for (size_t c = 0; c < 3; c++)
+			triangle.Uv[c] = vec2(roof.Points[at[c]].x, roof.Points[at[c]].z);
+		triangle.Group = group;
+		triangle.Smooth = smooth;
+		triangle.Material = material;
+	};
+	add({0, 2, 3}, 0, 1, 0);
+	add({0, 3, 1}, 0, 1, 0);
+	add({2, 4, 5}, 1, 1, 0);
+	add({2, 5, 3}, 1, 1, 0);
+	add({0, 6, 4}, 2, 0, 2);
+	add({0, 4, 4}, 2, 0, 2);
+	CHECK_EQ(roof.FreeGroup(), 3);
+	CHECK_EQ(roof.FreeSmooth(), 2);
+
+	const Mesh mesh = ToMesh(roof);
+	REQUIRE_EQ(mesh.Parts.size(), 3);
+	CHECK_EQ(mesh.Parts[0].IndexCount, 12);
+	CHECK_EQ(mesh.Parts[1].IndexCount, 0); // So that the third part is the third material.
+	CHECK_EQ(mesh.Parts[2].IndexCount, 3);
+	CHECK_EQ(mesh.Positions.size(), 6 + 3); // The ridge's corners are one for both halves.
+	for (size_t i = 0; i < mesh.Positions.size(); i++)
+		if (mesh.Positions[i].y == 1)
+			CHECK_LT(glm::distance(mesh.Normals[i], vec3(0, 1, 0)), 1e-5f);
+	CHECK_LT(glm::distance(mesh.Normals[mesh.Indices[12]], vec3(0, 0, 1)), 1e-5f);
+	CHECK_EQ(mesh.Box.Min.y, -1);
+	CHECK_EQ(mesh.Box.Max.y, 1);
+	CHECK_EQ(mesh.Parts[0].Box.Min.y, 0);
+
+	for (EditTriangle& triangle : roof.Triangles)
+		triangle.Smooth = 0;
+	CHECK_EQ(ToMesh(roof).Positions.size(), 8 + 3);
+	CHECK(ToMesh({}).Parts.empty());
+}
+
+TEST_CASE("A renderer without a mesh draws the one that is made in the editor")
+{
+	ComponentRegistry components;
+	AddEngineComponents(components);
+	World world(components);
+	EditMesh triangle;
+	triangle.Points = {{0, 0, 0}, {1, 0, 0}, {0, 1, 0}};
+	triangle.Triangles.emplace_back(std::array<uint32_t, 3>{0, 1, 2});
+	const auto make = [&](const char* name, AssetId mesh, const EditMesh& edited)
+	{
+		const Entity entity = world.Create(name);
+		world.Add<MeshRenderer>(entity, {mesh, {}, true});
+		world.Add<EditableMesh>(entity, {edited});
+		return entity;
+	};
+	make("Has another", AssetId{5}, triangle);
+	const Entity edited = make("Edited", {}, triangle);
+	make("Empty", {}, {});
+	world.Add<EditableMesh>(world.Create("Not drawn"), {triangle});
+	AssetDatabase assets;
+	AnimationPlayer player(assets);
+	const RenderScene scene = GatherScene(world, player);
+	REQUIRE_EQ(scene.Things.size(), 2);
+	CHECK_EQ(scene.Things[0].Edited, nullptr);
+	CHECK(scene.Things[1].Source == edited);
+	CHECK_EQ(scene.Things[1].Edited, world.TryGet<EditableMesh>(edited));
+
+	const std::unique_ptr<World> copy = world.Copy(); // As a game does: it takes no room of its own.
+	CHECK_EQ(copy->TryGet<EditableMesh>(copy->Find(world.IdOf(edited)))->Content.Pointer(),
+		world.TryGet<EditableMesh>(edited)->Content.Pointer());
 }
 
 TEST_CASE("A world becomes a scene to draw")

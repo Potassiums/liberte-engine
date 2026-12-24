@@ -4,6 +4,7 @@
 #include "Engine/Assets/Material.h"
 #include "Engine/Assets/Mesh.h"
 #include "Engine/Core/File.h"
+#include "Engine/Modelling/ModellingComponents.h"
 #include "Engine/Reflect/Value.h"
 #include "Engine/Render/Components.h"
 
@@ -112,15 +113,16 @@ ShaderDesk::Subject ShaderDesk::Clicked()
 	const World& world = m_Workspace.Edited.Shown();
 	const Entity entity = world.Find(selected.back()); // A game that is played may have deleted it.
 	const MeshRenderer* renderer = entity != Entity::None ? world.TryGet<MeshRenderer>(entity) : nullptr;
-	const auto mesh = renderer ? assets.Load<Mesh>(renderer->Mesh) : Result<std::shared_ptr<const Mesh>>(nullptr);
-	m_ClickedMesh = mesh ? *mesh : nullptr;
-	if (!m_ClickedMesh)
+	const EditableMesh* made = renderer ? world.TryGet<EditableMesh>(entity) : nullptr;
+	const Mesh* mesh =
+		renderer ? m_ClickedMesh.Turn(assets, renderer->Mesh, made ? made->Content : Shared<EditMesh>()) : nullptr;
+	if (!mesh)
 		return {};
 	Subject subject{.Object = selected.back()};
-	for (size_t i = 0; i < m_ClickedMesh->Parts.size(); i++)
+	for (size_t i = 0; i < mesh->Parts.size(); i++)
 	{
 		const AssetId own = i < renderer->Materials.size() ? renderer->Materials[i] : AssetId();
-		const AssetId material = own ? own : m_ClickedMesh->Parts[i].Material;
+		const AssetId material = own ? own : mesh->Parts[i].Material;
 		subject.Materials.push_back(material ? material : s_DefaultMaterial);
 	}
 	return subject;

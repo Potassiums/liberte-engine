@@ -77,6 +77,7 @@ void RenderAssets::Complain(AssetId id, const Error& error)
 bool RenderAssets::Begin(nvrhi::ICommandList* commands)
 {
 	m_Commands = commands;
+	std::erase_if(m_EditedMeshes, [](const auto& mesh) { return mesh.second.Source.expired(); });
 	if (m_Revision == m_Assets.Revision() && !m_Shaders.HasNews())
 		return false;
 	DropWhatChanged();
@@ -197,6 +198,14 @@ const MeshOnCard& RenderAssets::GetMesh(AssetId id)
 	const AssetEntry* entry = m_Assets.Find(id);
 	out.Version = entry ? entry->Version : 0;
 	return m_Meshes[id] = std::move(out);
+}
+
+const MeshOnCard& RenderAssets::GetMesh(const Shared<EditMesh>& mesh)
+{
+	EditedOnCard& found = m_EditedMeshes[mesh.Pointer().get()];
+	if (found.Source.lock() != mesh.Pointer()) // Another one may have come to lie where an old one was.
+		found = {mesh.Pointer(), Upload(ToMesh(*mesh))};
+	return found.Mesh;
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

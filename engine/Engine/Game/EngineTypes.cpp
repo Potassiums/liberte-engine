@@ -2,6 +2,7 @@
 
 #include "Engine/Animation/AnimationPlayer.h"
 #include "Engine/Animation/SpriteAnimator.h"
+#include "Engine/Modelling/ModellingComponents.h"
 #include "Engine/Physics/PhysicsComponents.h"
 #include "Engine/Render/Components.h"
 #include "Engine/Render/SpriteComponents.h"
@@ -23,6 +24,7 @@ void AddEngineComponents(ComponentRegistry& components)
 {
 	Add<Transform>(components);
 	AddRenderComponents(components);
+	AddModellingComponents(components);
 	Add<Atmosphere>(components);
 	AddAnimationComponents(components);
 	AddSpriteAnimator(components);

@@ -13,6 +13,7 @@ namespace Engine::Editor::Ui
 enum class PanelId : uint8_t
 {
 	Viewport,
+	Modelling, // Only seen in its mode.
 	Outliner,
 	Details,
 	Lighting,
@@ -54,13 +55,13 @@ struct FileDialogs
 	std::function<void(const std::filesystem::path& path)> Reveal; // Shows it in the system's own browser of files.
 };
 
+class Modeller;
+
 class Workspace
 {
 public:
-	explicit Workspace(Session& session)
-		: Edited(session)
-	{
-	}
+	explicit Workspace(Session& session);
+	~Workspace();
 	Workspace(const Workspace&) = delete;
 	Workspace& operator=(const Workspace&) = delete;
 
@@ -70,6 +71,7 @@ public:
 	FileDialogs Dialogs;
 
 	Preferences& Settings() { return Edited.UserPreferences(); }
+	EditMode ModeNow() const { return Edited.UserPreferences().Mode; }
 	KnownProject* Known(); // The open project's place in there. Null: none is open.
 
 	// Runs a command of the session. What goes wrong is said to the user; then there is no answer.
@@ -80,6 +82,9 @@ public:
 
 	std::vector<EntityId> Selected() const { return Edited.Selected(); }
 	void Select(std::vector<EntityId> entities);
+	// The tools of the Modelling Mode, whether they can be seen or not.
+	Modeller& ModelTools() { return *m_Modeller; }
+	const Modeller& ModelTools() const { return *m_Modeller; }
 	bool IsPlaying() const { return Edited.Game() != nullptr; }
 	bool IsEditing() const { return !IsPlaying(); }
 
@@ -121,6 +126,7 @@ public:
 
 private:
 	uint64_t m_Drag = 0;
+	std::unique_ptr<Modeller> m_Modeller;
 };
 
 // "CastsShadows" as people read it: "Casts Shadows". What only says that it is a switch is left out, and it is written
@@ -131,6 +137,8 @@ ImU32 ColorOfAsset(std::string_view kind);
 Icon IconOfComponent(std::string_view name);
 // By the most telling of its components.
 Icon IconOfEntity(const World& world, Entity entity);
+// "Cube", and if there is one already "Cube 2".
+std::string FreeName(const World& world, const std::string& name);
 // "Point Light", "Mesh", "Group": what an entity is, in a word or two.
 std::string KindOfEntity(const World& world, Entity entity);
 

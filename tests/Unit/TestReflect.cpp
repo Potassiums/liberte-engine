@@ -61,6 +61,32 @@ void Describe(StructBuilder<WrongRow>& type)
 {
 	type.Name("WrongRow").Row().Field("All", &WrongRow::All);
 }
+struct Crowd
+{
+	std::vector<Dot> Dots;
+	std::array<float, 2> Pair{1, 2};
+};
+void Describe(StructBuilder<Crowd>& type)
+{
+	type.Name("Crowd").Field("Dots", &Crowd::Dots);
+	type.Field("First", &Crowd::Pair, 0).Field("Second", &Crowd::Pair, 1, {.Max = 10});
+}
+struct Holder
+{
+	Shared<Crowd> Held;
+};
+void Describe(StructBuilder<Holder>& type)
+{
+	type.Name("Holder").Field("Held", &Holder::Held, {.Note = "A crowd"});
+}
+struct Secretive // What it names inside would be missed.
+{
+	Shared<NoKind> Held;
+};
+void Describe(StructBuilder<Secretive>& type)
+{
+	type.Name("Secretive").Field("Held", &Secretive::Held);
+}
 struct Unnamed
 {
 };
@@ -259,6 +285,42 @@ TEST_CASE("Rows are written as lists, without what has its default at their end"
 	CHECK_FALSE(CheckType(TypeOf<WrongRow>()).IsOk());
 	CHECK(CheckType(TypeOf<Dot>()).IsOk());
 	CHECK_EQ(MakeSchema(TypeOf<Dot>()).Find("prefixItems")->AsArray().size(), 3);
+}
+
+TEST_CASE("What is shared is written as what is in it, and changed as a whole")
+{
+	Holder holder;
+	CHECK_EQ(WriteJson(ToJson(holder), JsonStyle::Compact), R"({"Held":{"Dots":[],"First":1,"Second":2}})");
+	holder.Held = Crowd{{{0.5f, 1, ""}}, {3, 4}};
+	const Holder copy = holder;
+	CHECK_EQ(copy.Held.Pointer(), holder.Held.Pointer());
+
+	const Json json = ToJson(holder);
+	CHECK_EQ(WriteJson(json, JsonStyle::Compact), R"({"Held":{"Dots":[[0.5]],"First":3,"Second":4}})");
+	Result<Holder> back = FromJson<Holder>(json, "Holder");
+	REQUIRE(back.IsOk());
+	CHECK_NE(back->Held.Pointer(), holder.Held.Pointer());
+	CHECK(AreEqual(TypeOf<Holder>(), &*back, &holder));
+	CHECK(SetFields(TypeOf<Holder>(), &*back, *ReadJson(R"({"Held": {"First": 7}})"), "Holder").IsOk());
+	CHECK_EQ(back->Held->Pair[0], 7);
+	CHECK_EQ(copy.Held->Pair[0], 3);
+	CHECK_FALSE(AreEqual(TypeOf<Holder>(), &*back, &holder));
+
+	CHECK_EQ(FromJson<Holder>(*ReadJson(R"({"Held": {"Second": 11}})"), "Holder").GetError().Message,
+		"Holder.Held.Second has to be a number of at most 10, not the number 11");
+	CHECK_EQ(FindValue(TypeOf<Holder>(), &holder, "Held.First", "Holder").GetError().Message,
+		"Holder.Held can only be read and changed as a whole, so 'First' leads nowhere");
+	CHECK(CheckType(TypeOf<Holder>()).IsOk());
+	CHECK_EQ(CheckType(TypeOf<Secretive>()).GetError().Message,
+		"NoKind is shared, so it may name neither entities nor assets");
+	const Json schema = MakeSchema(TypeOf<Holder>());
+	const Json* held = schema.Find("properties")->Find("Held");
+	CHECK_EQ(held->Find("description")->AsString(), "A crowd");
+	CHECK(held->Find("properties")->Find("Dots"));
+
+	Holder moved = std::move(holder);
+	CHECK_EQ(moved.Held->Dots.size(), 1);
+	CHECK_EQ(holder.Held->Dots.size(), 0); // NOLINT(bugprone-use-after-move): what is left behind is a sound one.
 }
 
 TEST_SUITE_END();

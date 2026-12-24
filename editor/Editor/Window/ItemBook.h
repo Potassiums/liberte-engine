@@ -43,5 +43,6 @@ private:
 
 // Gives the last item a name in the book. The library's own widgets do it by themselves.
 void NameItem(ImGuiID id, const char* label);
+void NamePlace(ImVec2 at, const char* label); // Something that is drawn there and is no item of Dear ImGui's.
 
 } // namespace Engine::Editor::Ui

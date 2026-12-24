@@ -181,14 +181,7 @@ void NavigationGizmo::Draw(Workspace& workspace, const quat& eye, ImVec2 middle)
 	if (!GImGui->TestEngineHookItems)
 		return;
 	for (const Seen& seen : all) // For tests: each ball by its side's name.
-	{
-		const std::string name = std::format("Look {}", s_Sides[seen.Side].Name);
-		const ImGuiID id = ImGui::GetID(name.c_str());
-		const ImRect box(seen.At.x - 3, seen.At.y - 3, seen.At.x + 3, seen.At.y + 3);
-		ImGuiContext& g = *ImGui::GetCurrentContext(); // The next line wants it.
-		IMGUI_TEST_ENGINE_ITEM_ADD(id, box, nullptr);
-		NameItem(id, name.c_str());
-	}
+		NamePlace(seen.At, std::format("Look {}", s_Sides[seen.Side].Name).c_str());
 }
 
 } // namespace Engine::Editor::Ui
