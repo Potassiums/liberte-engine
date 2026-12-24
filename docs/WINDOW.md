@@ -18,12 +18,24 @@ All of it is in `editor/Editor/Window`, namespace `Engine::Editor::Ui`.
 | `OutlinerPanel`, `DetailsPanel`, `LightingPanel` | The tree, the values of what is selected, sun and sky |
 | `PropertyRows` | A row for each field of any described type. Details, Lighting and materials are made of them |
 | `BrowserPanel`, `LogPanels` | Content Browser; Output Log and History |
+| `Pages` | The buttons at the left end of the status bar: what lies below the viewport |
+| `ShaderEditor/` | The Shader Editor (`SHADERS.md`). `CanvasLook` draws its paper, wires and minimap, for other canvases too |
 | `Widgets`, `Icons`, `Theme` | Buttons, fields, pills and speech bubbles; icons as outlines; colours and fonts |
 | `Interface`, `InterfaceRenderer` | Dear ImGui with these settings, and its picture through NVRHI |
 | `ItemBook` | Where everything is, by its name, for tests |
 
 What the user has set for themself, among it where the panels and the window are, is in `Preferences`, in the file `Editor.json` of
 the user's folder (`README.md`). It belongs to no project. An agent reads and changes it with `Preferences.Read` and `.Set`.
+
+## Pages
+
+General (Content Browser, Output Log, History) and the Shader Editor share the place below the viewport, half of the height
+for the nodes. Each has a dock of its own there, and the panels of the page that is not shown are left out, so each page
+comes back as it was left. A panel that the user has put elsewhere belongs to no page and stays. `Show` turns to the page of
+a panel by itself. A layout from before there were pages gets the new place added.
+
+A new page: a `WindowPage` (`Preferences.h`), a line in `s_Pages`, its panels in `PageOf`, and a place in
+`Shell::DefaultLayout` and `Pages::MakePlace`.
 
 ## When it draws
 
@@ -40,6 +52,9 @@ All sizes are written in points and go through `Pixels()`: 1 on a screen with 96
 the user's (Ctrl and plus or minus). Colours are in `s_Colors`. They are the screen's own numbers, so the window's pictures are
 not sRGB ones: see-through greys look as they were meant only if they are mixed that way.
 
+On a canvas that is zoomed, `Zoomed` makes all of that larger while it lives, so the same widgets are used there. What opens
+above it, like menus and hints, is `Unzoomed`.
+
 ## How to add
 
 - **An action**: an `ActionId`, an entry in `Shell::AddActions` and a line in a menu. `Can` says when it is possible.
@@ -52,7 +67,8 @@ not sRGB ones: see-through greys look as they were meant only if they are mixed 
 ## Tests
 
 - `WindowFixture` is the whole interface with a mouse and a keyboard that a test moves: `Click("Outliner/Crate")`,
-  `Press(ImGuiMod_Ctrl | ImGuiKey_S)`. It needs neither a window nor a card. `UnitTests`, suite `Window`.
+  `Press(ImGuiMod_Ctrl | ImGuiKey_S)`. It needs neither a window nor a card, and has a clipboard of its own, for the other
+  one belongs to whoever works on the computer. `UnitTests`, suites `Window` and `ShaderEditor`.
 - `RenderTests`, suite `Interface`, draws it into a texture and compares; suite `EditorWindow` makes the real window, which is
   never shown, and starts the whole program with `--hidden`.
 - The editor without an option opens its window. No test may start it like that.

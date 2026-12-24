@@ -1,9 +1,10 @@
 # Status
 
 **Milestones 0, Foundations, 1, Core, 2, Automation, 3, Renderer, 3A, skeletal animation, and 3B, the atmosphere: done on
-Windows.** Linux and macOS are postponed. Of milestone 4, the editor, the interface for plugins is done and the first part of the
-window: viewport, Outliner, Details, Lighting, Content Browser, log, history, and playing in it. Of milestone 4A, 2D, everything
-is done that needs no brushes. Of milestone 5, gameplay, physics is done but for meshes and joints.
+Windows.** Linux and macOS are postponed. Of milestone 4, the editor, the interface for plugins is done and the first part of
+the window: viewport, Outliner, Details, Lighting, Content Browser, log, history, playing in it, and the Shader Editor. Of
+milestone 4A, 2D, everything is done that needs no brushes. Of milestone 5, gameplay, physics is done but for meshes and
+joints.
 
 ## What works
 
@@ -33,9 +34,9 @@ out for want of a graphics card.
 **Automation**
 - The editor runs without a window: `--headless` for JSON-RPC, `--mcp` as an MCP server, `--mcp --attach` for one that is running
   (`README.md` says how).
-- 85 commands: projects and their settings, plugins, scenes, entities, components, assets, files, sheets, tile maps, colliders,
-  animations, the atmosphere, history, playing, physics, screenshots, log. Each tells its arguments as a JSON Schema. The parity
-  test asks for every one of them over the wire.
+- 94 commands: projects and their settings, plugins, scenes, entities, components, assets, files, sheets, tile maps,
+  colliders, animations, shaders, the atmosphere, history, playing, physics, screenshots, log. Each tells its arguments as a
+  JSON Schema. The parity test asks for every one of them over the wire.
 - A game is played in a copy of the scene, in real time or by an exact number of steps, with keys, sticks and pointer injected.
   Its entities and input actions can be read at any moment. Characters play their clips in it, and things fall and collide;
   scripts come with milestone 5.
@@ -103,6 +104,22 @@ Measured in release: 50,000 entities are saved in 0.3 s and loaded in 0.6 s; one
 - By hand, on a desktop that is not shown: maximised it leaves the taskbar free, comes back where it was, answers other programs
   while it is minimised, and takes about 1 % of one core at rest. **Nobody has used it with a real mouse yet.**
 
+**Shaders made of nodes** (`SHADERS.md` says how they work, how the page is used, what the limits are and how fast it is)
+- A material can look as nodes say: 37 kinds beside the Output, among them textures, noises, ramps, maths, bumps, the time,
+  and a piece of own HLSL. What it makes is drawn everywhere, in the viewport, in screenshots and in a played game, opaque,
+  cut out and transparent.
+- They are compiled in the editor, beside the work, and kept in the project. The renderer without the editor draws them from
+  there.
+- Numbers, colours and textures show at once. An error is told at its node; until it is gone the last shader that worked
+  stays.
+- The page: canvas with search, wires, copy and paste, muting, folding, cutting, minimap; pictures of nodes; the material on
+  a ball, a cube, a plane or its own mesh; the parameters as a list; the HLSL. All of it can be undone, and works while an
+  agent does the same.
+- Nine commands, tried through MCP with the real editor: made, broken, told what is wrong, mended, drawn and played.
+- The nodes that are made of the showcase's materials give the same picture as those. Every node is compiled by the tests
+  with everything that can be chosen in it. 22 tests click and type through the page; four new reference pictures were looked
+  at before they were accepted. **Nobody has used it with a real mouse yet.**
+
 **What the editor's window stands on** (none of it needs the window)
 - What is selected and where the user looks at the scene from belong to the session. An agent reads and sets both, brings
   entities into the picture, asks what is at a pixel, and takes a screenshot of what the user sees.
@@ -144,9 +161,12 @@ Measured in release: 50,000 entities are saved in 0.3 s and loaded in 0.6 s; one
 Of the brief's list for the automation interface, these come with what they are about: scripts and their errors (5), sounds
 and other assets (5), export (6).
 
-- **Of the window**: Modelling Mode, the Shader Editor, the Animation page, wireframe, a game in a window of its own, the start
+- **Of the window**: Modelling Mode, the Animation page, wireframe, a game in a window of its own, the start
   screen, small pictures of assets, brushes for tile maps, and what plugins can add to it. None of these has a button until it
   works. A game cannot say itself yet whether it wants the pointer: it is held when the game asks how far the mouse moves.
+
+- **Of shaders**: groups of nodes, frames, nodes and kinds of materials from plugins, moving vertices, anything the engine's
+  materials do not have themselves (`SHADERS.md`). Exported games will need `.Shaders` packed with them (6).
 
 - **Linux** is postponed (the user, 22 December 2026). Its one CI run stopped while compiling the engine: GCC's
   `-Wmissing-field-initializers` objects to `Error{"text"}`, and warnings are errors. That may be a matter of one option in
@@ -170,8 +190,8 @@ and other assets (5), export (6).
 
 ## Next
 
-1. The rest of milestone 4: the window's larger parts (modelling, Shader Editor, Animation page), the start screen and what plugins
-   can add to all of that.
+1. The rest of milestone 4: the window's larger parts (modelling, Animation page), the start screen and what plugins can add
+   to all of that.
 2. The rest of 4A: painting tiles and cutting sheets in that window.
 3. The rest of milestone 5, gameplay: Lua, sound, prefabs, the interface inside a game, and of physics colliders from meshes and
    joints.

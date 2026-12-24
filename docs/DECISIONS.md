@@ -395,8 +395,8 @@ triangles. So nearly all of it is tested by clicking, on machines without a card
 `ItemBook` finds things by the name that is on them, through the hooks that the library has for its own test engine. Rejected:
 that engine itself, whose licence asks larger companies for money.
 
-**72. Only what works is shown.** There is no button for the Shader Editor, the Animation page, Modelling Mode, wireframe or a game
-in a window of its own until there is something behind it. A button that does nothing teaches people not to trust the others.
+**72. Only what works is shown.** There is no button for the Animation page, Modelling Mode, wireframe or a game in a window
+of its own until there is something behind it. A button that does nothing teaches people not to trust the others.
 
 **73. It draws when there may be something new**, not as often as the screen can (`WINDOW.md`). An editor stands open all day beside
 other programs, on laptops too.
@@ -411,3 +411,48 @@ switch for it in the game itself can come with Lua (5).
 
 **76. Without an option the program opens the window**, and there it answers other programs as well. `--mcp` and `--headless` go on
 without one. `--hidden` is for tests.
+
+## Shaders made of nodes
+
+**77. A shader made of nodes is an asset of its own, and a material names it.** The material keeps what says how it is drawn
+(`Mode`, `CutoutLevel`, `IsTwoSided`, `IsUnlit`) and where its texture lies; the nodes say the rest. Several materials can
+share a shader, and the node Material Values gives it what each of them says. A material without one goes through the same
+code as before. Rejected: the nodes inside of the `.material`, which would have to be compiled and changed for each copy of
+it.
+
+**78. The editor compiles with the DXC that builds the engine, as a library, with the same sources and options.** The brief
+has HLSL compiled at build time; that stays so for all of the engine's own. What a user makes while the editor runs cannot
+be, and a second compiler would sooner or later understand something else. The library is part of the package that was pinned
+already, takes 22 MB beside the editor and is loaded when the first shader needs it. Rejected: starting `dxc.exe` for each
+pass, which needs files written for it and its messages caught, and does the same; an interpreter of the nodes on the card,
+slow in every picture of a game for the comfort of the editor.
+
+**79. The result is kept in the project, in `.Shaders`, and a game takes only that.** So neither a game nor `runtime`
+contains a compiler or a line of the editor. The file has a key made of the written HLSL and of the engine's shader files, so
+after an update of the engine it is stale and is made anew. All shaders of a project are compiled, used or not: a game may
+ask for any of them by its id.
+
+**80. Numbers, colours and textures are no part of the code.** They are read from a buffer. A slider that compiled at each
+movement could not be used, and materials that differ only in numbers share their pipelines. The price is a few reads for
+each pixel.
+
+**81. While something is wrong, the last shader that worked stays.** Nobody wants to see magenta between two wires. Magenta
+comes when there never was one, and the page always says what is wrong and at which node. For that the writer notes for each
+line whose it is.
+
+**82. The nodes write into the structure that the engine's own shader fills** (`Surface.hlsli`), and everything after it,
+light, shadows, haze, is one code for both. Material kinds of plugins fit in there as well (`PLUGIN.md`). It has what glTF's
+materials have. The user's old editor had more in its Output (a second gloss, light through skin, rims) for one game's
+materials; a general one can come when the renderer has them.
+
+**83. One gesture is one step.** The page changes a copy of the nodes and then finds out what is different; the same commands
+an agent uses do that to the asset, as a group. So the page has no way of its own to change anything, and a node that is
+deleted with five wires comes back with one Ctrl+Z.
+
+**84. The place below the viewport has pages**, and each its own layout. The nodes need half of the height, the Content
+Browser a third; in one dock each change between them would push the splitter around. Panels that somebody has put elsewhere
+are left alone, because then they want to see both.
+
+**85. The preview has a renderer of its own**, for the light of a sky is worked out once in each: with one for both, the
+scene's and the preview's would be made anew in every picture. It loads only what the preview shows. It is lit by a room made
+of numbers, so that no picture has to be shipped and the same material always looks the same there, whatever the scene is.

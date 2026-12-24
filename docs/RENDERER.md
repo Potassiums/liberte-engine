@@ -22,6 +22,10 @@ one for each viewport.
 | 11 | Finish | `Finish.hlsl` | Tone curve, then FXAA, then noise of half a step against banding |
 | 12 | Overlay | `Overlay.hlsl` | Only for an editor (`RenderView::Overlay`): draws what is outlined into a mask, then the ground's grid, the line around it and any other lines (`RenderOverlay::Lines`: colliders) over the finished picture. Lines are weaker where something hides them |
 
+A material with a shader made of nodes (`SHADERS.md`) goes through the same steps with pipelines of its own. In step 7
+`Graph.hlsl` takes the place of `Surface.hlsl`: both fill the `Surface` of `Surface.hlsli`, and everything after that is the
+same code. In steps 4, 5 and 12 it does so only if the material is cut out.
+
 Light is multiplied with the exposure as soon as it is computed (step 7), so that a sun of 100,000 lux fits into 16-bit
 floats as well as a candle does.
 
@@ -89,7 +93,8 @@ It draws 1920 x 1080 while the camera moves. On 23 December 2026, on a GeForce R
 
 - **To a material**: a field in `Material` with its line in `Describe`, one in `MaterialData` (`SharedTypes.hlsli`, which C++
   and HLSL both read), `RenderAssets::AddMaterial`, and `GetSurface` in `Surface.hlsl`. If glTF has it:
-  `GltfFile::ReadMaterial` and the showcase.
+  `GltfFile::ReadMaterial` and the showcase. For nodes: an input of the Output (`ShaderNodes.cpp`, `Writer::WriteOutput`) and
+  what `ShaderGraphOf` makes of it.
 - **A step**: a shader with a line `AddShader` in `engine/CMakeLists.txt`, a `ComputePass` or `ScreenPass`, and its place in
   `SceneRenderer::Render` between `Timer.Begin` and `Timer.End`, so that it shows up in the measurement.
 - **A kind of light**: a component, `GatherScene`, `LightFrom` in `Lighting.hlsli`, and `Cascades` if it casts shadows.

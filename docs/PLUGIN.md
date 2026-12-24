@@ -122,7 +122,7 @@ To come, each with what it is about:
 | Panels, pages of the bottom bar, asset views and thumbnails, inspector parts, viewport parts (icons, lines, handles, overlays), shader nodes, project types | the editor window (milestone 4) |
 | Prefab sources: a whole level of a foreign format as one prefab. What is changed on it is saved as the instance's overrides | prefabs (5) |
 | Lua functions, as a table under the plugin's name | Lua (5) |
-| Material kinds: parameters, and an HLSL function that fills the engine's surface structure | the Shader Editor (4) |
+| Material kinds: parameters, and an HLSL function that fills the engine's surface structure. The structure is there (`Surface.hlsli`), and so is what compiles such a function, keeps it for games and gives it its numbers (`SHADERS.md`); what a plugin registers is not | plugins in the window (4) |
 
 Not offered: Vulkan, NVRHI, EnTT, ImGui or files of the editor. What proves missing is added to the interface, not worked
 around.

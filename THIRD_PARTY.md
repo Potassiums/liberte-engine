@@ -14,7 +14,7 @@ repository.
 | [stb_image](https://github.com/nothings/stb) | 2.34 | `21866938dc82` | public domain or MIT | yes | Reading JPEG |
 | [Dear ImGui](https://github.com/ocornut/imgui), docking | 1.93.1 | `144727fad6de` | MIT | no | The editor's interface |
 | [doctest](https://github.com/doctest/doctest) | 2.5.3 | `2d0a9359a60c` | MIT | no | Tests |
-| [DirectXShaderCompiler](https://github.com/microsoft/DirectXShaderCompiler) | 1.10.2611 | `dxc_2026_11_26.zip`, `linux_dxc_2026_11_25.x86_x64.tar.gz` | University of Illinois (LLVM), parts MIT, `dxil.dll` under Microsoft's terms | no | HLSL to SPIR-V while building |
+| [DirectXShaderCompiler](https://github.com/microsoft/DirectXShaderCompiler) | 1.10.2611 | `dxc_2026_11_26.zip`, `linux_dxc_2026_11_25.x86_x64.tar.gz` | University of Illinois (LLVM), parts MIT, `dxil.dll` under Microsoft's terms | no | HLSL to SPIR-V while building, and in the editor for materials made of nodes: for that `dxcompiler.dll` (or `libdxcompiler.so`) is copied beside it, without `dxil.dll` |
 
 In this repository, in the editor (`editor/Fonts`), as they are in the release:
 
