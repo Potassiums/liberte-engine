@@ -108,7 +108,7 @@ valid, and what was registered is remembered as the plugin's, so that it can all
 | What | Module | How it behaves |
 |---|---|---|
 | **Component types** | both | The same registration the engine's own components use. Serialization, inspector, Lua and automation follow from it |
-| **Systems** | both | Called in every step of a game, after or before named ones. `PluginStep::Physics` tells what touches what and what a ray hits (`PHYSICS.md`); bodies are moved through their components |
+| **Systems** | both | Called in every step of a game, after or before named ones. `PluginStep::Physics` tells what touches what and what a ray hits (`PHYSICS.md`); bodies are moved through their components. `PluginStep::Audio` plays sounds (`AUDIO.md`); one that uses it and names no other says `.Before = "Sound"`, or it is heard a step late |
 | **Importers** | both | Files of the project to assets, of the engine's kinds or its own. With `Content` they are made and changed in the editor like materials |
 | **Asset providers** | both | Assets that lie outside the project, read-only, listed at once and loaded on demand: another program's files, an archive. Each has a stable id made from the plugin, the provider and its key there, so references survive. A provider says whether its assets may be copied into an export; if not, the export names them and leaves them out |
 | **Settings** | both | A described struct for each user, one for each project. What a project has set is undone like everything in it |

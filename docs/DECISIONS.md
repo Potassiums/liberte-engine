@@ -501,3 +501,39 @@ are left alone, because then they want to see both.
 **95. The preview has a renderer of its own**, for the light of a sky is worked out once in each: with one for both, the
 scene's and the preview's would be made anew in every picture. It loads only what the preview shows. It is lit by a room made
 of numbers, so that no picture has to be shipped and the same material always looks the same there, whatever the scene is.
+
+## Sound
+
+(Numbers from 120 on, because other branches were adding entries at the same time.)
+
+**120. The mixer is our own; miniaudio reads files and opens the device.** The brief names miniaudio, and it can also mix and
+place sounds. But its engine runs by the device's clock and tells nothing about what it does. Here a game has to sound the
+same twice, an agent has to know what a scene sounds like without a device, and tests look at every sample. That needs a
+mixer that is moved on by the steps of the game. It is 600 lines, with resampling and a limiter. Rejected: miniaudio's engine
+with a device that is only pretended, whose timing is its own; its node graph moved on by hand, which keeps most of the code
+that was to be saved and would still need the levels, the choice among too many and fades that do not click.
+
+**121. What a game knows about its sounds comes from its steps, never from the speakers.** `IsPlaying` turns false in the
+same step whether somebody listens or not. The price: when a computer is too slow for the game's steps, what is heard and
+what the game says drift apart until the sound is over. A game whose rules depended on the sound card could not be tested or
+played back.
+
+**122. Without a window that is seen, the editor is silent**, and `--sound` is how one asks for sound in words. The editor is
+started by agents and tests all day, at a computer where somebody works. `ENGINE_NO_SOUND`, which the tests set, stands above
+that and is handed on to every program they start. Not a preference: it would be one for all editors of a user, and the one
+with the window and the one of an agent want different things.
+
+**123. What may be heard at once is limited by importance, then by loudness**, and what is left out goes on unheard.
+Rejected: ending the oldest, as many engines do; a loop that was ended because of a few shots would never come back.
+
+**124. A sound file has no volume of its own.** A source has one, and so has a group. A third place would only be one more to
+look for why something is soft. `Asset.Read` says how loud a file is.
+
+**125. A scene that is seen flat is heard flat**, also without `PhysicsRules`: a flat scene's camera stands 10 m before it,
+and with that counted as distance everything in it would be soft for no reason that can be seen.
+
+**126. Volume and place are the source's, not the file's or a shared "attenuation" asset's.** Unreal has assets for that.
+They pay off with hundreds of sounds, and prefabs will do the same here (5) without one more kind of thing to know.
+
+**127. A sound is not told to the history.** Listening in the editor changes nothing in the project, and a group's volume in
+a running game is gone with the game, like everything in it.
