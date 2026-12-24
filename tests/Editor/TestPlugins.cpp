@@ -252,6 +252,31 @@ TEST_CASE_FIXTURE(PluginFixture, "A plugin adds one of everything")
 	Run("Play.Stop");
 	CHECK_EQ(Get<Transform>(first).Position.y, 0);
 
+	// It asks what touches its buoys, and pushes that.
+	const std::string thrown = Run("Entity.Create", R"({"Name": "Ball", "Components": {"Body": {},
+		"Collider": {"Shape": "Sphere"}, "Transform": {"Position": [0, 2, 0]}}})")
+								   .Find("Entity")
+								   ->AsString();
+	Run("Component.Add", With(R"({"Entities": [$1], "Component": "Collider"})", {first}));
+	Run("Play.Start", R"({"Paused": true})");
+	const auto highestLater = [&]
+	{
+		float highest = 0;
+		for (int i = 0; i < 20; i++)
+		{
+			Run("Play.Step", R"({"Frames": 3})");
+			highest = i < 13 ? 0 : std::max(highest, heightOf(thrown)); // It has fallen by then.
+		}
+		return highest;
+	};
+	CHECK_GT(highestLater(), 1.5f);
+	Run("Play.Stop");
+	Run("Edit.Undo");
+	Run("Play.Start", R"({"Paused": true})");
+	CHECK_LT(highestLater(), 0.5f); // Nothing is solid under it.
+	Run("Play.Stop");
+	Run("Edit.Undo");
+
 	// The provider, whose assets cannot be changed but copied by nobody else either.
 	const AssetId cone = FindAsset("Mesh", "With 4 sides");
 	REQUIRE(cone);

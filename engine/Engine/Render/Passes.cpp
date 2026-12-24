@@ -65,7 +65,7 @@ nvrhi::BindingSetHandle ScreenPass::Bind(const nvrhi::BindingSetDesc& resources)
 }
 
 void ScreenPass::Run(nvrhi::ICommandList* commands, nvrhi::IBindingSet* resources, nvrhi::IFramebuffer* target,
-	const void* push, size_t pushSize)
+	const void* push, size_t pushSize, uint32_t corners)
 {
 	const nvrhi::FramebufferInfoEx& info = target->getFramebufferInfo();
 	if (!m_Pipeline || m_Target != info)
@@ -89,7 +89,7 @@ void ScreenPass::Run(nvrhi::ICommandList* commands, nvrhi::IBindingSet* resource
 	state.viewport.addViewportAndScissorRect(info.getViewport());
 	commands->setGraphicsState(state);
 	commands->setPushConstants(push, pushSize);
-	commands->draw(nvrhi::DrawArguments().setVertexCount(3));
+	commands->draw(nvrhi::DrawArguments().setVertexCount(corners));
 }
 
 void PassTimer::BeginPicture(nvrhi::IDevice* device)

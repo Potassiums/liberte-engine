@@ -5,12 +5,14 @@ include(FetchContent)
 get_filename_component(DEPENDENCY_DOWNLOADS ${CMAKE_CURRENT_LIST_DIR}/../.deps/downloads ABSOLUTE)
 file(MAKE_DIRECTORY ${DEPENDENCY_DOWNLOADS})
 
-# Pass NO_BUILD_SCRIPT for a library whose own CMake files are not used.
+# Pass NO_BUILD_SCRIPT for a library whose own CMake files are not used, SCRIPT_IN for one that has them in a subfolder.
 function(DeclareDependency name url hash)
-	cmake_parse_arguments(PARSE_ARGV 3 arg "NO_BUILD_SCRIPT" "" "")
+	cmake_parse_arguments(PARSE_ARGV 3 arg "NO_BUILD_SCRIPT" "SCRIPT_IN" "")
 	set(extra)
 	if(arg_NO_BUILD_SCRIPT)
 		set(extra SOURCE_SUBDIR not-used)
+	elseif(arg_SCRIPT_IN)
+		set(extra SOURCE_SUBDIR ${arg_SCRIPT_IN})
 	endif()
 	# FetchContent would keep the archive in the build folder, whatever DOWNLOAD_DIR says. This does nothing when the file is
 	# there with this checksum. The lock is for two build folders that are configured at the same time.

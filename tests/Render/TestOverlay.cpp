@@ -1,3 +1,5 @@
+#include "Editor/View/ColliderLines.h"
+#include "Engine/Physics/PhysicsComponents.h"
 #include "Render/ReferenceImage.h"
 #include "Render/Stage.h"
 
@@ -169,6 +171,92 @@ TEST_CASE("From any height the grid has lines, but never too many")
 		CHECK_GT(share, 0.001);
 		CHECK_LT(share, 0.35);
 	}
+}
+
+TEST_CASE("Lines lie where they are in the world, and are weaker behind something")
+{
+	Stage stage;
+	LookDown(stage);
+	stage.SetSky({.Color = vec3(0)});
+	stage.Put("Roof", "Cube", Black(), {1, 5, 1}, vec3(0), vec3(1)); // From 215 to 245 across, 165 to 195 down.
+	const vec4 red{1, 0, 0, 1}, green{0, 1, 0, 1};
+	const Image image = Draw(stage,
+		{.Lines = {{{-2, 0, 1}, {2, 0, 1}, red}, {{-3, 0, -2}, {-3, 0, 2}, green}, {{3, 0, 3}, {4, 0, 4}, green}},
+			.LineWidth = 4});
+	const auto at = [&](int x, int y) { return image.At(uint32_t(x), uint32_t(y)); };
+	for (const int x : {142, 200, 210, 250, 258})
+	{
+		INFO(x);
+		CHECK_GT(at(x, 180)[0], 250);
+		CHECK_GT(at(x, 179)[0], 250);
+		CHECK_EQ(at(x, 184)[0], 0);
+		CHECK_EQ(at(x, 175)[0], 0);
+	}
+	CHECK_EQ(at(134, 180)[0], 0);
+	CHECK_EQ(at(266, 180)[0], 0);
+	const int hidden = at(230, 180)[0];
+	CHECK_GT(hidden, 60);
+	CHECK_LT(hidden, 120);
+	for (const int y : {92, 150, 208})
+		CHECK_GT(at(110, y)[1], 250);
+	CHECK_GT(at(305, 255)[1], 250); // Neither along nor across.
+	CHECK_EQ(at(312, 248)[1], 0);
+}
+
+TEST_CASE("Of a line that goes on behind the eye only the part before it is drawn")
+{
+	Stage stage;
+	stage.SetSky({.Color = vec3(0)});
+	stage.Eye.Position = {0, 1, 0};
+	stage.Eye.Rotation = quat(1, 0, 0, 0);
+	const vec4 red{1, 0, 0, 1};
+	const Image without = Draw(stage, {});
+	for (const bool isTurned : {false, true})
+	{
+		const vec3 before(0, 0, -50), behind(0, 0, 10);
+		const Image image =
+			Draw(stage, {.Lines = {{isTurned ? behind : before, isTurned ? before : behind, red}}, .LineWidth = 3});
+		// From the lower edge up to just below the middle, and nowhere above it.
+		for (const int y : {160, 200, 298})
+			CHECK_GT(image.At(200, uint32_t(y))[0], 200);
+		for (int y = 0; y < 150; y++)
+			REQUIRE_EQ(DifferenceAt(image, without, 200, y), 0);
+	}
+	const Image image = Draw(stage, {.Lines = {{{-5, 0, 1}, {5, 2, 3}, red}, {{0, 0, 5}, {0, 0, 9}, red}}});
+	CHECK(image.Pixels == without.Pixels);
+}
+
+TEST_CASE("What is solid is outlined")
+{
+	Stage stage;
+	stage.SetSky({.Color = vec3(0.35f, 0.4f, 0.5f)});
+	stage.Scene->Add<DirectionalLight>(stage.Put("Sun", {0, 0, 0}, {-50, 30, 0}), {});
+	const Material grey{.Color = {0.5f, 0.5f, 0.5f, 1}, .Roughness = 0.7f}, warm{.Color = {0.7f, 0.4f, 0.2f, 1}};
+	const auto solid = [&](Entity entity, const Collider& collider) { stage.Scene->Add(entity, collider); };
+	solid(stage.Put("Floor", "Cube", grey, {0, -0.1f, 0}, vec3(0), {7, 0.2f, 4}), {});
+	solid(stage.Put("Crate", "Cube", warm, {-2.4f, 0.5f, 0}, {0, 30, 0}), {});
+	solid(stage.Put("Ball", "Sphere", warm, {-0.8f, 0.5f, 0.6f}), {.Shape = ColliderShape::Sphere});
+	solid(stage.Put("Figure", "Cube", warm, {0.6f, 0.9f, 0}, vec3(0), {0.5f, 1.8f, 0.4f}),
+		{.Shape = ColliderShape::Capsule, .Radius = 0.6f, .Height = 1});
+	solid(stage.Put("Ramp", {1.6f, 0, 0}),
+		{.Shape = ColliderShape::Polygon, .Points = {{0, 0}, {1.4f, 0}, {1.4f, 0.8f}}});
+	solid(stage.Put("Ledge", "Cube", warm, {0.6f, 2.3f, 0}, vec3(0), {1.6f, 0.1f, 1}), {.IsOneWay = true});
+	solid(stage.Put("Door", {-2.4f, 1, -1.2f}), {.Size = {1.4f, 2, 0.3f}, .IsTrigger = true}); // Partly hidden.
+	stage.Look({2.6f, 2.9f, 6.5f}, {-0.1f, 1, 0});
+	Editor::SceneShapes shapes(stage.Assets);
+	const auto draw = [&]
+	{
+		return Draw(
+			stage, {.Lines = Editor::LinesOfColliders(*stage.Scene, shapes, stage.Renderer->Animations())}, {960, 540});
+	};
+	CHECK_EQ(CheckAgainstReference("Colliders", draw()), "");
+
+	// In a flat scene there are only outlines in the plane.
+	stage.Scene->Add(stage.Put("Physics", vec3(0)), PhysicsRules{.IsFlat = true});
+	stage.Eye.Position = {0, 1.2f, 20};
+	stage.Eye.Rotation = quat(1, 0, 0, 0);
+	stage.Eye.Lens = {.Kind = Projection::Orthographic, .Height = 4};
+	CHECK_EQ(CheckAgainstReference("CollidersFlat", draw()), "");
 }
 
 TEST_SUITE_END();

@@ -1,6 +1,7 @@
 #include "Engine/Assets/SpriteSheet.h"
 
 #include "Engine/Core/Image.h"
+#include "Engine/Math/Outline.h"
 
 #include <algorithm>
 #include <cmath>
@@ -76,6 +77,27 @@ void Describe(StructBuilder<SpriteClip>& type)
 		});
 }
 
+void Describe(StructBuilder<TileShape>& type)
+{
+	type.Name("TileShape");
+	type.Field("Frames", &TileShape::Frames, {.Note = "Their numbers", .Min = 0, .IsRequired = true});
+	type.Field("Points", &TileShape::Points,
+		{.Note = "The corners of what is solid, one after the other, 3 to 32, without a dent: to the right and down "
+				 "from "
+				 "the frame's upper left corner. Empty: nothing of it is solid",
+			.Unit = "pixels",
+			.Min = 0});
+	type.Check(
+		[](const TileShape& shape) -> Result<void>
+		{
+			if (shape.Points.empty())
+				return {};
+			if (const Result<void> good = CheckOutline(shape.Points); !good)
+				return Error{std::format("what is solid {}", good.GetError().Message)};
+			return {};
+		});
+}
+
 void Describe(StructBuilder<SpriteSheet>& type)
 {
 	type.Name("SpriteSheet");
@@ -96,6 +118,9 @@ void Describe(StructBuilder<SpriteSheet>& type)
 	type.Field("Frames", &SpriteSheet::Frames,
 		{.Note = "In place of cells, for pictures of different sizes in one. Sheet.Cut finds them"});
 	type.Field("Clips", &SpriteSheet::Clips, {.Note = "Movements, made up of frames"});
+	type.Field("TileShapes", &SpriteSheet::TileShapes,
+		{.Note = "What of a tile is solid where that is not the whole cell, for slopes, half blocks and grass. It "
+				 "counts for a TileMap with a Collider of the Shape Tiles"});
 	type.Check(
 		[](const SpriteSheet& sheet) -> Result<void>
 		{
@@ -107,6 +132,12 @@ void Describe(StructBuilder<SpriteSheet>& type)
 				for (size_t j = 0; j < i; j++)
 					if (sheet.Clips[i].Name == sheet.Clips[j].Name)
 						return Error{std::format("two clips are named \"{}\"", sheet.Clips[i].Name)};
+			std::vector<int> shaped;
+			for (const TileShape& shape : sheet.TileShapes)
+				shaped.insert(shaped.end(), shape.Frames.begin(), shape.Frames.end());
+			std::ranges::sort(shaped);
+			if (const auto twice = std::ranges::adjacent_find(shaped); twice != shaped.end())
+				return Error{std::format("TileShapes gives the frame {} two shapes", *twice)};
 			return sheet.CellSize.x > 0 ? CheckFrame("a cell", sheet.CellSize, sheet.Border) : Result<void>();
 		});
 }

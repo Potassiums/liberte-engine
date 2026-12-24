@@ -2,6 +2,7 @@
 
 #include "Editor/Commands/Answers.h"
 #include "Editor/Session.h"
+#include "Editor/View/ColliderLines.h"
 #include "Engine/Animation/SpriteAnimator.h"
 #include "Engine/Core/Base64.h"
 #include "Engine/Core/File.h"
@@ -26,6 +27,7 @@ struct ScreenshotArguments
 	int Height = 720;
 	float Seconds = 0;
 	RenderShow Show = RenderShow::Picture;
+	bool Colliders = false;
 	std::string Path;
 	bool Overwrite = false;
 };
@@ -51,6 +53,10 @@ void Describe(StructBuilder<ScreenshotArguments>& type)
 			.Max = 600});
 	type.Field("Show", &ScreenshotArguments::Show,
 		{.Note = "Occlusion: only how much of the sky each place sees. Normals: only which way surfaces face"});
+	type.Field("Colliders", &ScreenshotArguments::Colliders,
+		{.Note = "True: lines around everything that has a Collider, green for what is solid and yellow for triggers. "
+				 "They are weaker where something hides them. What IsOneWay has an arrow the way it lets things "
+				 "through"});
 	type.Field("Path", &ScreenshotArguments::Path,
 		{.Note = "Writes the picture to this file, ending in .png, instead of returning it. In a folder of the project "
 				 "whose name begins with a dot, as in .Pictures/Hall.png, it does not become an asset"});
@@ -130,8 +136,10 @@ Result<Json> TakeScreenshot(Session& session, const ScreenshotArguments& argumen
 	const Result<RenderCamera> camera = ChooseCamera(session, world, arguments, scene);
 	if (!camera)
 		return camera.GetError();
-	const Result<Image> image =
-		(*renderer)->Picture(scene, *camera, uvec2(arguments.Width, arguments.Height), arguments.Show);
+	RenderView view{.Eye = *camera, .Show = arguments.Show, .Dither = false};
+	if (arguments.Colliders)
+		view.Overlay.Lines = LinesOfColliders(world, session.Shapes(), session.Animations());
+	const Result<Image> image = (*renderer)->Picture(scene, view, uvec2(arguments.Width, arguments.Height));
 	if (!image)
 		return image.GetError();
 

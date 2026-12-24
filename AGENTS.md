@@ -27,6 +27,7 @@ To use the editor yourself: `editor --mcp` (`README.md`). For a quick look, pipe
   `Engine/Assets` (the database, glTF, materials, textures), `Engine/Animation` (skeletons, clips and what plays them: read
   `docs/ANIMATION.md`), `Engine/Sky` (the atmosphere: read `docs/ATMOSPHERE.md`), `Engine/Render` (device, swapchain, and
   the renderer with its `Shaders`: read `docs/RENDERER.md`; sprites and tile maps: read `docs/2D.md`),
+  `Engine/Physics` (what is solid and what moves: read `docs/PHYSICS.md`; Jolt is used nowhere else),
   `Engine/Game` (projects, and the simulation that plays them), `Engine/PluginApi` (what plugins see of all this) and
   `Engine/Plugin` (what loads them: read `docs/PLUGIN.md`). `Core` without log, `Math` and `Reflect` are `engine_base`, a
   library that plugins link too, so it must keep no state

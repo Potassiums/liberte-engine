@@ -354,3 +354,31 @@ gets them, at the latest with the finish (12).
 
 **64. The history keeps the cells of a map that changed, not the map.** A component is otherwise kept as a whole, before and after.
 For a map of a million tiles each touch of the brush would then cost megabytes and be slow. A stroke is one step.
+
+**65. One set of components for physics in space and in the plane, and flat is a property of the scene** (`PhysicsRules.IsFlat`).
+What a script or an agent has learned for one kind of game is right for the other. In a flat scene Z does not count for what
+collides, so layers of pictures at different distances still meet. Rejected: `Collider2D` and `Body2D` beside the others, twice the
+components, commands and pages of the inspector; a switch on each body, because a flat one and one in space have no sensible way
+to touch.
+
+**66. A figure that is steered is no body.** `Character` is moved by Jolt's `CharacterVirtual`, which looks for its way through
+what is there, with a body inside of it so that others notice it. It walks before everything else moves and is put back onto its
+ground afterwards, so it stands still on lifts in both directions. Rejected: a body that may not tilt and is pushed along. It
+slides on slopes, sticks to walls and hops over seams, and every game would work against that with rules of its own. The price:
+a figure is not thrown by what hits it, unless a script does that.
+
+**67. The same game is the same to the last bit.** Jolt is built with its option for that, asks for nothing newer than SSE 4.2, and
+runs on one thread; everything the engine does around it goes in the order of the scene, never in that of an address or a hash.
+Tests, recorded input and later the network (11) can rely on it. It was compared between two runs on one machine; between
+machines and compilers it is Jolt's promise and not tried here. More threads can come without losing it, because Jolt keeps its
+order, but the code that listens to contacts would have to be ready for them.
+
+**68. Solid tiles are put together, and what is solid of a tile belongs to the sheet.** Full squares beside each other become few
+large boxes, all of one map one shape, made anew when a tile changes. That costs little for large maps and leaves no seams to
+catch on. `SpriteSheet.TileShapes` says which frames have another outline, because a slope is one wherever it is placed.
+Rejected: a body for each tile; shapes set for each cell of a map.
+
+**69. What is solid is measured in one place** (`SolidShape`), for Jolt and for the lines that show it. Otherwise the picture and the
+game would sooner or later disagree about scale, thickness or a tilted box, and nobody could see why a figure is stuck. For the
+same reason the queries of the editor, when nothing is played, make the bodies from a copy of the scene and ask those, instead
+of having rules of their own.

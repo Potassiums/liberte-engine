@@ -53,6 +53,12 @@ public:
 	void Destroy(Entity entity); // With everything below it.
 	bool IsAlive(Entity entity) const { return m_Nodes.contains(entity); }
 	size_t Count() const { return m_Ids.size(); }
+	// Counts how often an entity was created, destroyed or moved in the tree, or got or lost a component. What is in
+	// the components does not count.
+	uint64_t Revision() const { return m_Revision; }
+	// To which entities that happened since then, some more than once; those that were destroyed are not alive any
+	// more. Nothing if it is too long ago: then it may be any of them. Good until the next change.
+	std::optional<std::span<const Entity>> ChangedSince(uint64_t revision) const;
 
 	EntityId IdOf(Entity entity) const { return Get(entity).Id; }
 	Entity Find(EntityId id) const; // None if there is none.
@@ -186,6 +192,7 @@ private:
 		assert(IsAlive(entity));
 		return m_Nodes.get(entity);
 	}
+	void NoteChange(Entity entity);
 	std::vector<Entity>& SiblingsUnder(Entity parent) // To change them.
 	{
 		m_IsOutlineOld = true;
@@ -234,6 +241,8 @@ private:
 	std::vector<Entity> m_Roots;
 	mutable std::vector<OutlineEntry> m_Outline;
 	mutable bool m_IsOutlineOld = true;
+	uint64_t m_Revision = 0;
+	std::vector<Entity> m_Changed;                       // In the last of the changes that m_Revision counts.
 	std::vector<std::unique_ptr<ComponentPool>> m_Pools; // By ComponentType::Index; empty until the first is added.
 };
 

@@ -143,6 +143,39 @@ TEST_CASE_FIXTURE(Fixture, "The outline is what the tree is at the moment")
 	CHECK_EQ(World::Lookup<Transform>(world).TryGet(all[1]), nullptr);
 }
 
+TEST_CASE_FIXTURE(Fixture, "A world tells which entities changed")
+{
+	World world(Registry);
+	const Entity a = world.Create("a"), b = world.Create("b", a), c = world.Create("c");
+	uint64_t seen = world.Revision();
+	const auto changes = [&]
+	{
+		const std::optional<std::span<const Entity>> changed = world.ChangedSince(seen);
+		seen = world.Revision();
+		return changed ? std::vector(changed->begin(), changed->end()) : std::vector{Entity::None};
+	};
+	CHECK(changes().empty());
+	world.Add(b, Health{5});
+	world.SetParent(c, a);
+	CHECK_EQ(changes(), std::vector{b, c});
+	world.TryGet<Health>(b)->Points = 3;
+	world.SetName(b, "B");
+	CHECK(changes().empty());
+	world.Remove<Health>(b);
+	world.Destroy(a);
+	CHECK_EQ(changes(), std::vector{b, c, b, a}); // Those below it are gone as well.
+
+	// It does not remember for ever.
+	const uint64_t before = world.Revision();
+	for (int i = 0; i < 10000; i++)
+		world.Create("x");
+	CHECK_FALSE(world.ChangedSince(before));
+	CHECK_FALSE(world.ChangedSince(world.Revision() + 1)); // Of another world.
+	CHECK_EQ(world.ChangedSince(world.Revision() - 1000)->size(), 1000);
+	world.KeepAll(*Registry.Find<Health>(), "gone");
+	CHECK_EQ(changes(), std::vector{Entity::None});
+}
+
 TEST_CASE_FIXTURE(Fixture, "Components are stored, found, visited and removed")
 {
 	World world(Registry);

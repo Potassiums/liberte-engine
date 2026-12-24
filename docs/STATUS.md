@@ -3,7 +3,7 @@
 **Milestones 0, Foundations, 1, Core, 2, Automation, 3, Renderer, 3A, skeletal animation, and 3B, the atmosphere: done on
 Windows.** Linux and macOS are postponed. Milestone 4, the editor, has begun: the interface for plugins is done, and
 what the window will stand on: the selection, the view and the gizmo. The window itself waits for the user's word. Of milestone
-4A, 2D, everything is done that needs no window.
+4A, 2D, everything is done that needs no window. Of milestone 5, gameplay, physics is done but for meshes and joints.
 
 ## What works
 
@@ -33,12 +33,12 @@ out for want of a graphics card.
 **Automation**
 - The editor runs without a window: `--headless` for JSON-RPC, `--mcp` as an MCP server, `--mcp --attach` for one that is running
   (`README.md` says how).
-- 74 commands: projects and their settings, plugins, scenes, entities, components, assets, sheets, tile maps, animations, the
-  atmosphere, history, playing, screenshots, log. Each tells its arguments as a JSON Schema. The parity test asks for every one
-  of them over the wire.
-- A game is played in a copy of the scene, in real time or by an exact number of steps, with keys, sticks and pointer
-  injected. Its entities and input actions can be read at any moment. Characters play their clips in it; scripts and physics
-  come with milestone 5.
+- 78 commands: projects and their settings, plugins, scenes, entities, components, assets, sheets, tile maps, colliders,
+  animations, the atmosphere, history, playing, physics, screenshots, log. Each tells its arguments as a JSON Schema. The parity
+  test asks for every one of them over the wire.
+- A game is played in a copy of the scene, in real time or by an exact number of steps, with keys, sticks and pointer injected.
+  Its entities and input actions can be read at any moment. Characters play their clips in it, and things fall and collide;
+  scripts come with milestone 5.
 - A test starts the real editor as an agent does and builds, saves, plays and inspects a scene through MCP; a second editor, with
   the other version of the protocol, opens and reads it. The messages were checked against both official schemas once, by
   hand. **No session of Claude itself has been connected yet.**
@@ -110,6 +110,20 @@ Measured in release: 50,000 entities are saved in 0.3 s and loaded in 0.6 s; one
 - A map of 1000 x 1000 tiles costs 0.1 ms. **100,000 single sprites take 0.9 ms on the card, but 5.5 ms on the processor; the
   aim was 2 ms.**
 
+**Physics** (`PHYSICS.md` says how it works, what its limits are and how fast it is)
+- Boxes, balls, capsules, polygons and tile maps are solid. Bodies fall, bounce, slide, roll and come to rest; lifts carry what
+  stands on them; triggers tell what is in them; layers pass through each other.
+- A figure that is steered walks, climbs steps and slopes, slides along walls, jumps through platforms from below, rides on lifts
+  and pushes crates.
+- The same components serve games in space and flat ones. Over the tiles of a map everything goes as over one floor.
+- Rays, shapes and touches can be asked for by systems and plugins, and by an agent, also about a scene that is not played.
+- One command fits a collider to what is drawn; a screenshot shows the outlines of all that is solid.
+- The same game is the same to the last bit on this machine.
+- Tried through MCP with the real editor: a small level with slopes, crates, a ball and a figure, from the pictures to the played
+  game. Two new reference pictures were looked at before they were accepted.
+- 1000 bodies on a heap take 3.3 ms a step, 1.9 in a flat scene; 10,000 things that stand still 0.9 ms.
+- What a game calculates wrong, like a speed divided by zero, is put back, and the log says so.
+
 ## What is missing from milestones 0 to 3B
 
 Of the brief's list for the automation interface, these come with what they are about: scripts and their errors (5), sounds
@@ -127,7 +141,7 @@ and other assets (5), export (6). "With the editor window open" comes with the w
 - **Of the atmosphere**: thick clouds, shafts of light, fog in hollows. The brief asks for none of them; `ATMOSPHERE.md` lists
   them as limits. Lua's way to it comes with Lua (5), its place in the feature test project and in exported games with those
   (5, 6).
-- **Of 2D**: brushes and the cutting of sheets by hand in the window (4), what moves and collides (5), the two proof games (7).
+- **Of 2D**: brushes and the cutting of sheets by hand in the window (4), the two proof games (7).
   Normal maps on sprites and shadows from them are limits, not plans.
 - **Pictures between two steps of a game.** Things are drawn where the last step of 1/60 s left them. Moving them on smoothly
   for faster screens comes with the editor's viewport (4), where it can be seen.
@@ -141,7 +155,8 @@ and other assets (5), export (6). "With the editor window open" comes with the w
    playing in it; then its larger parts (Create menu, modelling, Shader Editor, Animation page), the start screen and what
    plugins can add to all of that.
 2. The rest of 4A: painting tiles and cutting sheets in that window.
-3. Milestone 5, gameplay, 2D physics included.
+3. The rest of milestone 5, gameplay: Lua, sound, prefabs, the interface inside a game, and of physics colliders from meshes and
+   joints.
 
 ## Questions for the user
 

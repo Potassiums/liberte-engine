@@ -135,6 +135,8 @@ TEST_CASE_FIXTURE(QueryFixture, "A query changes nothing")
 		{"Sheet.Read", With(R"({"Texture": $1})", {BuiltInMesh("Cube").ToText()})},
 		{"TileMap.Read", With(R"({"Entity": $1})", {entity})},
 		{"View.Pick", R"({"At": [640, 360]})"},
+		{"Physics.CastRay", R"({"From": [0, 9, 0], "To": [0, 0, 0]})"},
+		{"Physics.Overlap", R"({"At": [0, 0, 0]})"},
 	};
 	const std::string before = Text();
 	const uint64_t state = Editor->GetHistory().State();

@@ -39,6 +39,8 @@
 #include "Shaders/OcclusionDistanceMain.h"
 #include "Shaders/OcclusionOcclusionMain.h"
 #include "Shaders/OcclusionShrinkMain.h"
+#include "Shaders/OverlayLinePixel.h"
+#include "Shaders/OverlayLineVertex.h"
 #include "Shaders/OverlayMaskPixel.h"
 #include "Shaders/OverlayMaskVertex.h"
 #include "Shaders/OverlayOverlayPixel.h"
@@ -93,7 +95,7 @@ public:
 	AirVolume Haze;
 
 	CachedBindings Lighting, Atmosphere, MakeDistances, ComputeOcclusion, BlurOcclusion, BeginExposure, CountLight,
-		ChooseExposure, Tone, SmoothEdges, Copy, MaskDepth, Overlay;
+		ChooseExposure, Tone, SmoothEdges, Copy, MaskDepth, Overlay, Lines;
 	std::array<CachedBindings, s_OcclusionMips> ShrinkDistances;
 	std::array<CachedBindings, s_MostBloomMips> BloomDownSets, BloomUpSets;
 	PassTimer Timer;
@@ -336,7 +338,7 @@ struct SceneRenderer::Parts
 
 	ComputePass MoveSkins, MakeDistances, ShrinkDistances, ComputeOcclusion, BlurOcclusion, BloomDown, BloomUp,
 		BeginExposure, CountLight, ChooseExposure;
-	ScreenPass Tone, SmoothEdges, Copy, Overlay;
+	ScreenPass Tone, SmoothEdges, Copy, Overlay, Lines;
 
 	nvrhi::SamplerHandle Smooth, Compare;
 	nvrhi::BufferHandle Frame;
@@ -350,6 +352,7 @@ struct SceneRenderer::Parts
 	GrowingBuffer Clusters{"Clusters", sizeof(Shaders::ClusterRange)};
 	GrowingBuffer ClusterLights{"ClusterLights", sizeof(uint32_t)};
 	GrowingBuffer ShadowViews{"ShadowViews", sizeof(Shaders::ShadowView)};
+	GrowingBuffer OverlayLines{"OverlayLines", sizeof(Shaders::OverlayLine)};
 	nvrhi::TextureHandle SunShadows, LampShadows;
 	std::vector<nvrhi::FramebufferHandle> SunTargets, LampTargets;
 	CachedBindings SceneSet, ShadowSet;
@@ -385,6 +388,7 @@ struct SceneRenderer::Parts
 	};
 	std::map<std::pair<uint32_t, const Skeleton*>, Binding> Bindings; // By the number of the mesh.
 	std::vector<uint32_t> DrawnPlaces;
+	std::vector<Shaders::OverlayLine> LineData;
 	std::vector<const DrawItem*> ShadowCasters, SolidItems, NearLamp;
 };
 
@@ -436,6 +440,7 @@ Result<void> SceneRenderer::Parts::Create()
 			 SmoothEdges.Create(Device, screen, {"EdgePixel", s_FinishEdgePixel}),
 			 Copy.Create(Device, screen, {"CopyPixel", s_FinishCopyPixel}),
 			 Overlay.Create(Device, screen, {"OverlayPixel", s_OverlayOverlayPixel}, true),
+			 Lines.Create(Device, {"LineVertex", s_OverlayLineVertex}, {"LinePixel", s_OverlayLinePixel}, true),
 		 })
 		if (!created)
 			return created;
@@ -1365,6 +1370,18 @@ void SceneRenderer::Render(nvrhi::ICommandList* commands, nvrhi::IFramebuffer* t
 
 	const RenderOverlay& overlay = view.Overlay;
 	const bool hasOutlines = !outlined.empty() || !parts.Flats.Outlined().empty();
+	Shaders::OverlayPush push{};
+	push.Outline = overlay.OutlineColor;
+	push.MainOutline = overlay.MainOutlineColor;
+	push.GridColor = overlay.GridColor;
+	push.AxisX = overlay.AxisX;
+	push.GridStep = overlay.HasGrid ? overlay.GridStep : 0;
+	push.AxisZ = overlay.AxisZ;
+	push.OutlineWidth = hasOutlines ? overlay.OutlineWidth : 0;
+	push.IsTargetSrgb = finish.IsTargetSrgb;
+	push.LineWidth = overlay.LineWidth;
+	const auto overlayFrame = BindingSetItem::ConstantBuffer(0, parts.Frame);
+	const auto overlayPushed = BindingSetItem::PushConstants(1, sizeof(push));
 	if ((overlay.HasGrid || hasOutlines) && buffers.MakeMask(device))
 	{
 		buffers.Timer.Begin(commands, "Overlay");
@@ -1375,22 +1392,30 @@ void SceneRenderer::Render(nvrhi::ICommandList* commands, nvrhi::IFramebuffer* t
 			for (const FlatPainter::Run& run : parts.Flats.Outlined())
 				drawFlat(DrawPass::FlatMask, buffers.MaskTarget, run);
 		}
-		Shaders::OverlayPush push{};
-		push.Outline = overlay.OutlineColor;
-		push.MainOutline = overlay.MainOutlineColor;
-		push.GridColor = overlay.GridColor;
-		push.AxisX = overlay.AxisX;
-		push.GridStep = overlay.HasGrid ? overlay.GridStep : 0;
-		push.AxisZ = overlay.AxisZ;
-		push.OutlineWidth = hasOutlines ? overlay.OutlineWidth : 0;
-		push.IsTargetSrgb = finish.IsTargetSrgb;
 		parts.Overlay.Run(commands,
 			buffers.Overlay.Get(parts.Overlay, nvrhi::BindingSetDesc()
-												   .addItem(BindingSetItem::ConstantBuffer(0, parts.Frame))
-												   .addItem(BindingSetItem::PushConstants(1, sizeof(push)))
+												   .addItem(overlayFrame)
+												   .addItem(overlayPushed)
 												   .addItem(BindingSetItem::Texture_SRV(0, buffers.Depth))
 												   .addItem(BindingSetItem::Texture_SRV(1, buffers.Mask))),
 			target, push);
+		buffers.Timer.End(commands);
+	}
+	if (!overlay.Lines.empty())
+	{
+		buffers.Timer.Begin(commands, "Lines");
+		parts.LineData.clear();
+		for (const RenderLine& line : overlay.Lines)
+			parts.LineData.push_back({line.Color, line.From, 0, line.To, 0});
+		parts.OverlayLines.Write(device, commands, parts.LineData.data(), parts.LineData.size());
+		parts.Lines.Run(commands,
+			buffers.Lines.Get(
+				parts.Lines, nvrhi::BindingSetDesc()
+								 .addItem(overlayFrame)
+								 .addItem(overlayPushed)
+								 .addItem(BindingSetItem::Texture_SRV(0, buffers.Depth))
+								 .addItem(BindingSetItem::StructuredBuffer_SRV(1, parts.OverlayLines.Get()))),
+			target, push, static_cast<uint32_t>(parts.LineData.size() * 6));
 		buffers.Timer.End(commands);
 	}
 	m_Statistics.Passes = buffers.Timer.Passes();

@@ -331,7 +331,8 @@ TEST_CASE_FIXTURE(SpriteFixture, "A project can begin flat")
 {
 	const auto check = [&]
 	{
-		CHECK_EQ(Tree(), "Camera Background");
+		CHECK_EQ(Tree(), "Camera Background Physics");
+		CHECK(FindRules(Editor->Scene()).Rules.IsFlat);
 		const Entity camera = FindCamera(Editor->Scene());
 		REQUIRE_NE(camera, Entity::None);
 		CHECK_EQ(Editor->Scene().TryGet<Camera>(camera)->Kind, Projection::Orthographic);

@@ -26,6 +26,32 @@ DeclareDependency(entt # 4.0.0
 	https://github.com/skypjack/entt/archive/85c6bba014049b5de8fad49d25424df2f1f6a8c1.tar.gz
 	1160aaa50e9f28dc0e250079d6bc507e1566a9ee6db5f4f968a29d357ef17a00 NO_BUILD_SCRIPT)
 
+# --- physics ---
+DeclareDependency(jolt # 5.7.0
+	https://github.com/jrouwe/JoltPhysics/archive/cf16769bb0ede9c45d57d06068ff0689e9702f5c.tar.gz
+	4a6b3fed152fd0fa3d9a855f0e8ed06e74ecd5fa1021ae2e1fc3249c30d769bd SCRIPT_IN Build)
+block()
+	# The same input has to give the same game, whatever compiled it and wherever it runs.
+	set(CROSS_PLATFORM_DETERMINISTIC ON)
+	# A game runs on every processor that Windows 11 runs on, so nothing newer than SSE 4.2 is asked for.
+	foreach(option USE_AVX USE_AVX2 USE_AVX512 USE_LZCNT USE_TZCNT USE_F16C USE_FMADD)
+		set(${option} OFF)
+	endforeach()
+	# Built like the rest of the program, or its classes could not be derived from.
+	set(CPP_EXCEPTIONS_ENABLED ON)
+	set(CPP_RTTI_ENABLED ON)
+	set(OVERRIDE_CXX_FLAGS OFF)
+	set(INTERPROCEDURAL_OPTIMIZATION OFF)
+	set(USE_STATIC_MSVC_RUNTIME_LIBRARY OFF)
+	# Its warnings, and what is for its own programs only.
+	foreach(option ENABLE_ALL_WARNINGS ENABLE_INSTALL ENABLE_OBJECT_STREAM FLOATING_POINT_EXCEPTIONS_ENABLED
+			DEBUG_RENDERER_IN_DEBUG_AND_RELEASE PROFILER_IN_DEBUG_AND_RELEASE GENERATE_DEBUG_SYMBOLS JPH_USE_DX12
+			JPH_USE_VK JPH_USE_MTL JPH_USE_CPU_COMPUTE)
+		set(${option} OFF)
+	endforeach()
+	FetchContent_MakeAvailable(jolt)
+endblock()
+
 # --- tests ---
 DeclareDependency(doctest # 2.5.3
 	https://github.com/doctest/doctest/archive/2d0a9359a60c51affe2a9bebb1be1dca47868151.tar.gz

@@ -1,0 +1,295 @@
+#include "Editor/SessionFixture.h"
+#include "Editor/View/ColliderLines.h"
+#include "Engine/Assets/BuiltIn.h"
+#include "Engine/Core/File.h"
+#include "Engine/Core/Image.h"
+#include "Engine/Physics/PhysicsWorld.h"
+#include "Engine/Reflect/Value.h"
+#include "Engine/Render/SpriteComponents.h"
+#include "TemporaryFolder.h"
+
+#include <doctest/doctest.h>
+
+using namespace Engine;
+using namespace Engine::Editor;
+
+namespace
+{
+
+struct PhysicsFixture : SessionFixture
+{
+	PhysicsFixture()
+		: SessionFixture(MakeEngineSystems())
+	{
+		Run("Project.Create", WriteJson(Json::MakeObject({{"Folder", PathToUtf8(Folder / "Game")}})));
+	}
+	std::string Make(const std::string& name, const std::string& components, const std::string& parent = "null")
+	{
+		return Run("Entity.Create",
+			R"({"Name": ")" + name + R"(", "Parent": )" + parent + R"(, "Components": )" + components + "}")
+			.Find("Entity")
+			->AsString();
+	}
+	// A picture of eight by eight pixels, 8 to the metre.
+	std::string AddPicture(const std::vector<std::string>& rows)
+	{
+		Image image(8, 8);
+		for (uint32_t y = 0; y < 8; y++)
+			for (uint32_t x = 0; x < 8; x++)
+				if (rows[y][x] == '#')
+					std::fill_n(image.At(x, y), 4, uint8_t(255));
+		REQUIRE(SavePng(Folder / "Game/Picture.png", image).IsOk());
+		Run("Asset.Refresh");
+		const std::string id = Editor->Assets().FindFile("Picture.png")->Id.ToText();
+		Run("Asset.Set", With(R"({"Asset": $1, "Values": {"Sheet.PixelsPerMetre": 8}})", {id}));
+		return id;
+	}
+	const Collider& Fit(const std::string& id, const char* shape = "Automatic")
+	{
+		Run("Collider.Fit", With(R"({"Entities": [$1], "Shape": ")" + std::string(shape) + "\"}", {id}));
+		return Get<Collider>(id);
+	}
+
+	Tests::TemporaryFolder Folder;
+};
+
+void CheckNear(vec3 a, vec3 b)
+{
+	INFO(a.x, " ", a.y, " ", a.z, " and ", b.x, " ", b.y, " ", b.z);
+	CHECK_LT(glm::distance(a, b), 1e-4f);
+}
+
+} // namespace
+
+TEST_SUITE_BEGIN("PhysicsCommands");
+
+TEST_CASE_FIXTURE(PhysicsFixture, "A collider is fitted to what is not empty in a sprite")
+{
+	const std::string picture = AddPicture({
+		"        ",
+		"        ",
+		"  ####  ",
+		"  ####  ",
+		"   ##   ",
+		"   ##   ",
+		"   ##   ",
+		"   ##   ",
+	});
+	const std::string sprite = Make("Nail", With(R"({"SpriteRenderer": {"Texture": $1},
+			"Transform": {"Position": [3, 1, 0], "Rotation": [0, 0, 30], "Scale": [2, 2, 1]}})",
+												{picture}));
+	const std::string before = Text();
+	Collider collider = Fit(sprite);
+	CHECK_EQ(collider.Shape, ColliderShape::Box);
+	CHECK_EQ(collider.Size, vec3(0.5f, 0.75f, 1)); // Exactly, though it was turned and calculated.
+	CHECK_EQ(collider.Center, vec3(0, -0.125f, 0));
+	Run("Edit.Undo");
+	CHECK_EQ(Text(), before);
+
+	// What else is set stays, and so does the shape.
+	Run("Component.Add",
+		With(
+			R"({"Entities": [$1], "Component": "Collider", "Fields": {"Shape": "Capsule", "Bounce": 0.5}})", {sprite}));
+	collider = Fit(sprite);
+	CHECK_EQ(collider.Shape, ColliderShape::Capsule);
+	CHECK_EQ(collider.Radius, doctest::Approx(0.25));
+	CHECK_EQ(collider.Height, doctest::Approx(0.75));
+	CHECK_EQ(collider.Bounce, 0.5f);
+	CHECK_EQ(Fit(sprite, "Sphere").Radius, doctest::Approx(0.375));
+
+	collider = Fit(sprite, "Polygon");
+	CheckNear(collider.Center, vec3(0));
+	const std::vector<vec2> corners{
+		{-0.25f, 0}, {-0.125f, -0.5f}, {0.125f, -0.5f}, {0.25f, 0}, {0.25f, 0.25f}, {-0.25f, 0.25f}};
+	REQUIRE_EQ(collider.Points.size(), corners.size());
+	for (size_t i = 0; i < corners.size(); i++)
+		CheckNear({collider.Points[i], 0}, {corners[i], 0});
+
+	// A flipped picture has its hole elsewhere.
+	Run("Component.Set",
+		With(R"({"Entities": [$1], "Component": "SpriteRenderer", "Values": {"IsFlippedY": true}})", {sprite}));
+	CheckNear(Fit(sprite, "Box").Center, {0, 0.125f, 0});
+}
+
+TEST_CASE_FIXTURE(PhysicsFixture, "A collider is fitted to meshes, also to those below")
+{
+	const auto mesh = [&](const char* shape, const std::string& more)
+	{ return With(R"({"MeshRenderer": {"Mesh": $1})" + more + "}", {BuiltInMesh(shape).ToText()}); };
+	const std::string car = Make("Car", R"({"Transform": {"Position": [5, 0, 0], "Rotation": [0, 90, 0]}})");
+	Make("Hull", mesh("Cube", R"(, "Transform": {"Position": [0, 1, 0], "Scale": [2, 1, 4]})"), With("$1", {car}));
+	// It is solid in a way of its own.
+	Make("Aerial", mesh("Cube", R"(, "Transform": {"Position": [0, 9, 0]}, "Collider": {})"), With("$1", {car}));
+	const Collider collider = Fit(car);
+	CheckNear(collider.Size, {2, 1, 4});
+	CheckNear(collider.Center, {0, 1, 0});
+
+	// Round things are as round in the world as they are large there.
+	const std::string ball = Make("Ball", mesh("Sphere", R"(, "Transform": {"Scale": [2, 1, 1]})"));
+	CHECK_EQ(Fit(ball, "Sphere").Radius, doctest::Approx(0.5));
+
+	const std::string figure = Make("Figure", mesh("Cube", R"(, "Character": {})"));
+	CHECK_EQ(Fit(figure).Shape, ColliderShape::Capsule);
+	const std::string map = Make("Map", R"({"TileMap": {}})");
+	CHECK_EQ(Fit(map).Shape, ColliderShape::Tiles);
+
+	const std::string empty = Make("Empty", R"({"Transform": {}})");
+	const std::string both = With(R"({"Entities": [$1, $2], "Shape": "Sphere"})", {figure, empty});
+	CHECK_EQ(FailureOf("Collider.Fit", both),
+		"\"Empty\" shows nothing that a Collider could be fitted to. Component.Set gives it any size");
+	CHECK_EQ(Get<Collider>(figure).Shape, ColliderShape::Capsule); // All of them or none.
+	CHECK(FailureOf("Collider.Fit", With(R"({"Entities": [$1], "Shape": "Polygon"})", {figure}))
+			  .find("has no sprite that a Polygon could go around") != std::string::npos);
+	Run("Component.Set",
+		With(R"({"Entities": [$1], "Component": "Transform", "Values": {"Scale": [0, 1, 1]}})", {ball}));
+	CHECK_EQ(FailureOf("Collider.Fit", With(R"({"Entities": [$1]})", {ball})), "\"Ball\" is scaled to nothing");
+}
+
+TEST_CASE_FIXTURE(PhysicsFixture, "The scene is asked what is solid, and then the game")
+{
+	Run("Project.Set", R"({"Values": {"CollisionLayers": [{"Name": "Ground"}, {"Name": "Loot"}]}})");
+	const std::string floor = Make(
+		"Floor", R"({"Transform": {"Position": [0, -1, 0]}, "Collider": {"Size": [20, 2, 20], "Layer": "Ground"}})");
+	const std::string crate = Make("Crate", R"({"Transform": {"Position": [0, 1, 0]}, "Body": {}})");
+	const std::string lid =
+		Make("Lid", R"({"Transform": {"Position": [0, 0.5, 0]}, "Collider": {"Layer": "Loot"}})", With("$1", {crate}));
+	const std::string door = Make("Door", R"({"Transform": {"Position": [0, 4, 0]}, "Collider": {"IsTrigger": true}})");
+	const std::string before = Text();
+	const auto cast = [&](const std::string& more = "")
+	{ return Run("Physics.CastRay", With(R"({"From": [0, 9, 0], "To": [0, -9, 0])" + more + "}", {crate})); };
+	const auto name = [](const Json& hit)
+	{ return hit.Find("Entity")->IsNull() ? std::string("nothing") : hit.Find("Name")->AsString(); };
+
+	Json hit = cast();
+	CHECK_EQ(name(hit), "Crate");
+	CHECK_EQ(hit.Find("Collider")->AsString(), lid);
+	CHECK_EQ(hit.Find("Distance")->AsReal(), doctest::Approx(7).epsilon(1e-4));
+	CHECK_EQ(hit.Find("Normal")->AsArray()[1].AsReal(), doctest::Approx(1).epsilon(1e-4));
+	hit = cast(R"(, "Except": $1)");
+	CHECK_EQ(name(hit), "Floor");
+	CHECK_EQ(hit.Find("Collider"), nullptr);
+	CHECK_EQ(name(cast(R"(, "Layers": ["Ground"])")), "Floor");
+	CHECK_EQ(name(cast(R"(, "SeesTriggers": true)")), "Door");
+	CHECK_EQ(name(Run("Physics.CastRay", R"({"From": [0, 9, 0], "To": [0, 5, 0]})")), "nothing");
+	CHECK_EQ(FailureOf("Physics.CastRay", R"({"From": [0, 9, 0], "To": [0, 0, 0], "Layers": ["Sky"]})"),
+		"the project has no CollisionLayer named \"Sky\". It has Ground, Loot");
+	CHECK_EQ(FailureOf("Physics.CastRay", R"({"From": [0, 9, 0], "To": [0, 9, 0]})"),
+		"From and To are the same place, so there is no way between them");
+	const auto countAt = [&](const char* at)
+	{
+		return Run("Physics.Overlap", R"({"At": )" + std::string(at) + R"(, "Size": [0.5, 2.5, 0.5]})")
+			.Find("Entities")
+			->AsArray()
+			.size();
+	};
+	CHECK_EQ(countAt("[0, 1, 0]"), 2);
+	CHECK_EQ(countAt("[5, 2, 0]"), 0);
+	const auto read = [&](const std::string& id) { return Run("Physics.Read", With(R"({"Entity": $1})", {id})); };
+	CHECK(read(crate).Find("Touches")->AsArray().empty());
+	CHECK_EQ(Text(), before);
+
+	Run("Play.Start", R"({"Paused": true})");
+	CHECK_EQ(cast().Find("Distance")->AsReal(), doctest::Approx(7).epsilon(1e-4));
+	const auto stepUntil = [&](const std::string& id, std::string_view field)
+	{
+		int steps = 0;
+		while (steps < 200 && !read(id).Find(field)->AsBool())
+			Run("Play.Step"), steps++;
+		return steps;
+	};
+	CHECK_LT(stepUntil(crate, "IsAsleep"), 200);
+	CHECK_EQ(cast().Find("Distance")->AsReal(), doctest::Approx(8).epsilon(0.01)); // It has fallen by a metre.
+	Json state = read(crate);
+	REQUIRE_EQ(state.Find("Touches")->AsArray().size(), 1);
+	const Json& touch = state.Find("Touches")->AsArray()[0];
+	CHECK_EQ(touch.Find("Entity")->AsString(), floor);
+	CHECK_EQ(touch.Find("Phase")->AsString(), "Stays");
+	CHECK_FALSE(touch.Find("IsTrigger")->AsBool());
+	CHECK_EQ(touch.Find("Normal")->AsArray()[1].AsReal(), doctest::Approx(1).epsilon(1e-3));
+	CHECK_EQ(Run("Physics.Read").Find("Things")->AsInteger(), 3);
+	CHECK_EQ(Run("Physics.Read").Find("Awake")->AsInteger(), 0);
+	Run("Play.Stop");
+	CHECK_EQ(Text(), before);
+
+	const std::string figure = Make(
+		"Figure", R"({"Transform": {"Position": [5, 1.5, 0]}, "Character": {}, "Collider": {"Shape": "Capsule"}})");
+	Run("Play.Start", R"({"Paused": true})");
+	CHECK_LT(stepUntil(figure, "IsOnGround"), 60);
+	CHECK_EQ(read(figure).Find("Ground")->Find("Name")->AsString(), "Floor");
+	Run("Play.Stop");
+	const std::string other = Create("Other");
+	CHECK_EQ(FailureOf("Physics.Read", With(R"({"Entity": $1})", {other})),
+		"\"Other\" has no Body, no Character and no Collider");
+}
+
+// What is drawn must be what one bumps into: a thin plate just beside the lines meets nothing, and a little farther in
+// it does, from every side. A little, because corners are rounded.
+TEST_CASE("The lines around colliders lie where things are solid")
+{
+	Log::SetEcho(false);
+	ComponentRegistry registry;
+	AddEngineComponents(registry);
+	AssetDatabase assets;
+	SceneShapes shapes(assets);
+	AnimationPlayer animations(assets);
+	const vec3 at(3, -2, 0.5f), stretched(1.5f, 0.5f, 2);
+	const auto check =
+		[&](const Collider& collider, const Transform& transform, bool isFlat, const TileMap* map = nullptr)
+	{
+		World world(registry);
+		const Entity parent = world.Create("Parent"), entity = world.Create("Solid", parent);
+		world.Add(parent, Transform{{1, 1, 0}, FromEulerDegrees({0, 0, isFlat ? 20.0f : 0.0f})});
+		world.Add(entity, transform);
+		world.Add(entity, collider);
+		if (map)
+			world.Add(entity, *map);
+		world.Add(world.Create("Physics"), PhysicsRules{.IsFlat = isFlat});
+		const std::vector<RenderLine> lines = LinesOfColliders(world, shapes, animations);
+		REQUIRE_FALSE(lines.empty());
+		Bounds box;
+		for (const RenderLine& line : lines)
+		{
+			box.Add(line.From);
+			box.Add(line.To);
+		}
+		if (isFlat)
+			CHECK_EQ(box.HalfSize().z, doctest::Approx(0).epsilon(1e-4));
+		const PhysicsWorld physics(world, assets, {});
+		for (int axis = 0; axis < (isFlat ? 2 : 3); axis++)
+			for (const float side : {-1.0f, 1.0f})
+				for (const bool isIn : {false, true})
+				{
+					vec3 place = box.Center(), size(20);
+					size[axis] = 0.02f;
+					place[axis] += side * (box.HalfSize()[axis] + (isIn ? -0.05f : 0.02f));
+					CAPTURE(axis);
+					CAPTURE(side);
+					CAPTURE(isIn);
+					CHECK_EQ(physics.Overlap({.Size = size}, place, quat(1, 0, 0, 0)).size(), isIn ? 1 : 0);
+				}
+	};
+	TileMap map;
+	map.CellSize = {0.5f, 0.25f};
+	for (const ivec2 cell : {ivec2(-3, 0), ivec2(-2, 0), ivec2(-2, 1), ivec2(20, -5)})
+		map.Put(cell, 0);
+	const vec3 centre(0.25f, 0.5f, 0);
+	const std::vector<vec2> triangle{{-1, 0}, {1, 0.5f}, {0, 2}};
+	for (const Collider& collider : {Collider{.Shape = ColliderShape::Box, .Center = centre, .Size = {1, 2, 3}},
+			 Collider{.Shape = ColliderShape::Polygon, .Center = centre, .Points = triangle},
+			 Collider{.Shape = ColliderShape::Tiles, .Size = {1, 1, 0.5f}},
+			 Collider{.Shape = ColliderShape::Sphere, .Center = centre, .Radius = 0.7f},
+			 Collider{.Shape = ColliderShape::Capsule, .Center = centre, .Radius = 0.3f, .Height = 2},
+			 Collider{.Shape = ColliderShape::Capsule, .Center = centre, .Radius = 0.8f, .Height = 0.5f}})
+	{
+		const std::string shape = ToJson(collider).Find("Shape")->AsString();
+		CAPTURE(shape);
+		const bool isRound = collider.Shape == ColliderShape::Sphere || collider.Shape == ColliderShape::Capsule;
+		const TileMap* tiles = collider.Shape == ColliderShape::Tiles ? &map : nullptr;
+		check(collider, {at, FromEulerDegrees({0, 0, 35}), stretched}, true, tiles);
+		if (!isRound && !tiles) // Out of the plane as well.
+			check(collider, {at, FromEulerDegrees({10, 30, 35}), stretched}, true);
+		// Three circles around a ball reach farthest only while it stands straight.
+		check(collider, {at, isRound ? quat(1, 0, 0, 0) : FromEulerDegrees({20, 50, 35}), stretched}, false, tiles);
+	}
+}
+
+TEST_SUITE_END();

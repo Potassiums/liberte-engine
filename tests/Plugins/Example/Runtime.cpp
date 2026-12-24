@@ -147,6 +147,14 @@ private:
 				const float before = std::sin(s_Circle * (time - step.Seconds) / seconds);
 				transform.Position.y += buoy.Height * (std::sin(s_Circle * time / seconds) - before);
 			});
+		// What falls onto one that is solid is thrown up again at 4 m/s, unless it would hit its head.
+		for (const Touch& touch : step.Physics.Touches())
+		{
+			Body* body = step.World.TryGet<Body>(touch.Other);
+			if (body && touch.Phase == TouchPhase::Begins && step.World.TryGet<Buoy>(touch.Thing) &&
+				!step.Physics.CastRay(touch.Position, {0, 1, 0}, 3, {.Except = touch.Other}))
+				body->Push({0, 4 * body->Mass, 0});
+		}
 		// One that is flat turns round with every wave, and one with a map leaves a tile on it for every second.
 		step.World.Each<Buoy, SpriteRenderer>([&](Entity, const Buoy&, SpriteRenderer& sprite)
 			{ sprite.IsFlippedX = std::cos(s_Circle * time / usual) < 0; });

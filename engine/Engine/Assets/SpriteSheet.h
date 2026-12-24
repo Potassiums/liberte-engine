@@ -40,6 +40,15 @@ struct SpriteClip
 };
 void Describe(StructBuilder<SpriteClip>& type);
 
+// What of some frames is solid when they are tiles, for a Collider with the Shape Tiles. Of all others it is the whole
+// cell.
+struct TileShape
+{
+	std::vector<int> Frames;
+	std::vector<vec2> Points;
+};
+void Describe(StructBuilder<TileShape>& type);
+
 struct SpriteSheet
 {
 	float PixelsPerMetre = 100;
@@ -50,6 +59,7 @@ struct SpriteSheet
 	vec4 Border{0.0f};
 	std::vector<SpriteFrame> Frames;
 	std::vector<SpriteClip> Clips;
+	std::vector<TileShape> TileShapes;
 
 	const SpriteClip* Find(std::string_view clip) const; // Null: there is none.
 	// How many cells fit beside and below each other. The whole picture is one.

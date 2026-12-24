@@ -39,7 +39,8 @@ public:
 	}
 
 	// The box around it in the world. Empty: its mesh cannot be read or has nothing in it.
-	Bounds BoundsOf(const RenderScene& scene, const RenderThing& thing);
+	// The box is along the axes of the world, or of whatever `toSpace` leads to from there.
+	Bounds BoundsOf(const RenderScene& scene, const RenderThing& thing, const mat4& toSpace = mat4(1.0f));
 	Bounds BoundsOf(const RenderFlat& flat);
 	Bounds BoundsOf(const RenderScene& scene); // Around everything.
 	// What of the scene the renderer would show there to an eye with this rotation. `isIn` leaves things out: what is
@@ -47,6 +48,9 @@ public:
 	std::optional<SurfaceHit> Hit(const RenderScene& scene, const Ray& ray, const quat& eye = quat(1, 0, 0, 0),
 		const std::function<bool(Entity)>& isIn = {});
 	const SheetShape& SheetOf(AssetId texture); // Until the next call of anything here.
+	// Points in the world that enclose what is not empty in its picture: of each row of pixels the ends. Of what is
+	// larger than its picture, because it is Sliced or Tiled, the corners.
+	std::vector<vec3> EdgesOf(const RenderFlat& sprite);
 
 private:
 	struct Shape // Of all meshes the boxes are kept, but only of those a ray came near everything else.

@@ -6,6 +6,7 @@
 // here asks what time it is: whoever runs it says how much has passed, or asks for steps.
 #include "Engine/Assets/AssetDatabase.h"
 #include "Engine/Game/Project.h"
+#include "Engine/Physics/PhysicsWorld.h"
 #include "Engine/World/World.h"
 
 #include <functional>
@@ -19,6 +20,7 @@ struct StepContext
 	World& Content;
 	AssetDatabase& Assets;
 	const InputReader& Input;
+	PhysicsWorld& Physics;
 	float Seconds = 0; // How long the step is.
 	uint64_t Step = 0; // From 1.
 };
@@ -47,6 +49,7 @@ public:
 
 	const World& Content() const { return *m_Content; }
 	const InputReader& Input() const { return m_Input; }
+	const PhysicsWorld& Physics() const { return m_Physics; }
 	uint64_t StepCount() const { return m_StepCount; }
 	double Seconds() const { return static_cast<double>(m_StepCount) * m_StepSeconds; } // Of the game's own time.
 
@@ -56,6 +59,7 @@ private:
 
 	std::unique_ptr<World> m_Content;
 	AssetDatabase& m_Assets;
+	PhysicsWorld m_Physics;
 	std::vector<System> m_Systems;
 	InputReader m_Input;
 	double m_StepSeconds = 0;

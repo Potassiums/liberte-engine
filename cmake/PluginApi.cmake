@@ -10,7 +10,7 @@ file(GLOB pluginHeaders CONFIGURE_DEPENDS ${engineRoot}/engine/Engine/Core/*.h $
 list(APPEND pluginHeaders ${engineRoot}/editor/Editor/Commands/CommandText.h)
 foreach(name World/Entity World/Transform Assets/Asset Assets/Mesh Assets/Material Assets/Texture
 	Assets/SpriteSheet Assets/Model Animation/Animation Animation/Animator Animation/Skeleton Animation/SpriteAnimator
-	Render/Components Render/SpriteComponents Sky/Atmosphere)
+	Render/Components Render/SpriteComponents Sky/Atmosphere Physics/PhysicsComponents)
 	list(APPEND pluginHeaders ${engineRoot}/engine/Engine/${name}.h)
 endforeach()
 

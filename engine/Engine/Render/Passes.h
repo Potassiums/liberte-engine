@@ -48,7 +48,7 @@ private:
 	nvrhi::ComputePipelineHandle m_Pipeline;
 };
 
-// Draws a triangle over a whole picture.
+// Draws a triangle over a whole picture, or as many corners as its vertex shader makes something else of.
 class ScreenPass
 {
 public:
@@ -57,15 +57,15 @@ public:
 		nvrhi::IDevice* device, const ShaderCode& vertex, const ShaderCode& pixel, bool isMixed = false);
 	nvrhi::BindingSetHandle Bind(const nvrhi::BindingSetDesc& resources);
 	template <class Push>
-	void Run(
-		nvrhi::ICommandList* commands, nvrhi::IBindingSet* resources, nvrhi::IFramebuffer* target, const Push& push)
+	void Run(nvrhi::ICommandList* commands, nvrhi::IBindingSet* resources, nvrhi::IFramebuffer* target,
+		const Push& push, uint32_t corners = 3)
 	{
-		Run(commands, resources, target, &push, sizeof(Push));
+		Run(commands, resources, target, &push, sizeof(Push), corners);
 	}
 
 private:
 	void Run(nvrhi::ICommandList* commands, nvrhi::IBindingSet* resources, nvrhi::IFramebuffer* target,
-		const void* push, size_t pushSize);
+		const void* push, size_t pushSize, uint32_t corners);
 
 	nvrhi::IDevice* m_Device = nullptr;
 	nvrhi::ShaderHandle m_Vertex, m_Pixel;

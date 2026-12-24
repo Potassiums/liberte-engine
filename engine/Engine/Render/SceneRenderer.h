@@ -17,6 +17,13 @@ enum class RenderShow : uint8_t
 };
 void Describe(EnumBuilder<RenderShow>& type);
 
+struct RenderLine // From one place in the world to another.
+{
+	vec3 From{0.0f};
+	vec3 To{0.0f};
+	vec4 Color{1.0f};
+};
+
 // What an editor shows over the picture. It changes nothing in it, neither its light nor its exposure.
 struct RenderOverlay
 {
@@ -26,7 +33,9 @@ struct RenderOverlay
 	float OutlineWidth = 2;           // Pixels.
 	bool HasGrid = false;             // On the ground, where Y is 0.
 	float GridStep = 1;               // Metres between the finest lines; from farther away there are fewer.
-	// In the screen's numbers, 0 to 1.
+	std::vector<RenderLine> Lines;    // Anywhere in the world. Weaker where something hides them.
+	float LineWidth = 1.5f;           // Pixels.
+	// Colours are in the screen's numbers, 0 to 1.
 	vec4 OutlineColor{0.45f, 0.67f, 0.95f, 0.8f};
 	vec4 MainOutlineColor{0.38f, 0.67f, 1.0f, 1.0f};
 	vec4 GridColor{0.55f, 0.57f, 0.6f, 0.45f};

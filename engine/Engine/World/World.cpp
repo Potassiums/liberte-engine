@@ -45,6 +45,7 @@ Entity World::Create(std::string name, Entity parent, size_t index, EntityId id)
 	m_Ids[id] = entity;
 	std::vector<Entity>& siblings = SiblingsUnder(parent);
 	siblings.insert(siblings.begin() + std::min(index, siblings.size()), entity);
+	NoteChange(entity);
 	return entity;
 }
 
@@ -60,6 +61,7 @@ void World::Destroy(Entity entity)
 		m_Ids.erase(IdOf(*it));
 		m_Nodes.erase(*it);
 		m_Entities.erase(*it);
+		NoteChange(*it);
 	}
 }
 
@@ -90,6 +92,23 @@ void World::SetParent(Entity entity, Entity parent, size_t index)
 	std::vector<Entity>& siblings = SiblingsUnder(parent);
 	siblings.insert(siblings.begin() + std::min(index, siblings.size()), entity);
 	Get(entity).Parent = parent;
+	NoteChange(entity);
+}
+
+void World::NoteChange(Entity entity)
+{
+	constexpr size_t Most = 8192;
+	if (m_Changed.size() == Most)
+		m_Changed.erase(m_Changed.begin(), m_Changed.begin() + Most / 2);
+	m_Changed.push_back(entity);
+	m_Revision++;
+}
+
+std::optional<std::span<const Entity>> World::ChangedSince(uint64_t revision) const
+{
+	if (revision > m_Revision || m_Revision - revision > m_Changed.size())
+		return std::nullopt;
+	return std::span(m_Changed).last(static_cast<size_t>(m_Revision - revision));
 }
 
 std::vector<Entity> World::InOrder(Entity from) const
@@ -143,6 +162,7 @@ void* World::Add(Entity entity, const ComponentType& type)
 	std::unique_ptr<ComponentPool>& pool = m_Pools[type.Index];
 	if (!pool)
 		pool = std::make_unique<ComponentPool>(type.Description);
+	NoteChange(entity);
 	return pool->Add(entity);
 }
 
@@ -150,6 +170,7 @@ void World::Remove(Entity entity, const ComponentType& type)
 {
 	assert(TryGet(entity, type));
 	m_Pools[type.Index]->Remove(entity);
+	NoteChange(entity);
 }
 
 std::vector<std::string> World::ComponentsOf(Entity entity) const
@@ -223,6 +244,8 @@ void World::KeepAll(const ComponentType& type, const std::string& reason)
 		Get(pool->EntityAt(i))
 			.Kept.push_back({type.Name, {type.Description.Version, ToJson(type.Description, pool->At(i))}, reason});
 	m_Pools[type.Index].reset();
+	m_Changed.clear(); // Many at once.
+	m_Revision++;
 }
 
 std::vector<Error> World::ReadKept()

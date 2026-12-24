@@ -2,6 +2,7 @@
 
 #include "Engine/Animation/AnimationPlayer.h"
 #include "Engine/Animation/SpriteAnimator.h"
+#include "Engine/Physics/PhysicsComponents.h"
 #include "Engine/Render/Components.h"
 #include "Engine/Render/SpriteComponents.h"
 #include "Engine/Sky/Atmosphere.h"
@@ -25,6 +26,10 @@ void AddEngineComponents(ComponentRegistry& components)
 	Add<Atmosphere>(components);
 	AddAnimationComponents(components);
 	AddSpriteAnimator(components);
+	Add<Collider>(components);
+	Add<Body>(components);
+	Add<Character>(components);
+	Add<PhysicsRules>(components);
 }
 
 std::vector<System> MakeEngineSystems()
@@ -43,7 +48,9 @@ std::vector<System> MakeEngineSystems()
 				player = std::make_shared<SpritePlayer>(context.Assets);
 			player->Advance(context.Content, context.Seconds);
 		}};
-	return {clock, animation, sprites}; // Scripts and physics come with milestone 5.
+	// The last: what the others have set in this step has its effect at once.
+	System physics{"Physics", "", [](StepContext& context) { context.Physics.Step(context.Seconds); }};
+	return {clock, animation, sprites, physics}; // Scripts come with milestone 5.
 }
 
 } // namespace Engine

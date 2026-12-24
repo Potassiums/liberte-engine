@@ -57,7 +57,7 @@ struct GuardedSystem
 		if (HasFailed)
 			return;
 		WorldPort world(context.Content);
-		PluginStep step{world, context.Assets, context.Input, context.Seconds, context.Step};
+		PluginStep step{world, context.Assets, context.Input, context.Physics, context.Seconds, context.Step};
 		HasFailed = !From.Guard->Run(From.Part,
 			[&]() -> Result<void>
 			{

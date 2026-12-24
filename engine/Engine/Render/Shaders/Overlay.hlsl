@@ -1,4 +1,4 @@
-// What an editor shows over a finished picture: a grid on the ground, and lines around what is selected.
+// What an editor shows over a finished picture: a grid on the ground, lines around what is selected, and any others.
 #include "Scene.hlsli"
 
 // --- the mask: which pixels belong to what is outlined ---
@@ -124,4 +124,65 @@ float4 OverlayPixel(ScreenVertex input) : SV_Target
 	color.rgb = lerp(color.rgb, outline.rgb, color.a > 0 ? outline.a : 1);
 	color.a = 1 - (1 - color.a) * (1 - outline.a);
 	return float4(g_Push.IsTargetSrgb ? FromSrgb(color.rgb) : color.rgb, color.a);
+}
+
+// --- lines in the world ---
+
+StructuredBuffer<OverlayLine> g_Lines : register(t1, space0);
+
+struct LineCorner
+{
+	float4 Position : SV_Position;
+	noperspective float Side : SIDE; // Pixels from the middle of the line.
+	noperspective float Depth : DEPTH;
+	nointerpolation uint Number : NUMBER;
+};
+
+LineCorner LineVertex(uint vertex : SV_VertexID)
+{
+	const OverlayLine data = g_Lines[vertex / 6];
+	const uint corner = vertex % 6; // 0 1 2, 2 1 3: the even ones at the beginning of the line.
+	const uint place = corner < 3 ? corner : corner == 3 ? 2 : corner == 4 ? 1 : 3;
+	float4 from = mul(g_Frame.ClipFromWorld, float4(data.From, 1)), to = mul(g_Frame.ClipFromWorld, float4(data.To, 1));
+	LineCorner output;
+	output.Side = 0;
+	output.Depth = 0;
+	output.Number = vertex / 6;
+	output.Position = float4(0, 0, 0, 1);
+	// What is behind the eye has no place in the picture, so the line is cut off just before it.
+	const float nearFrom = from.w - from.z, nearTo = to.w - to.z;
+	if (nearFrom <= 0 && nearTo <= 0)
+		return output;
+	const float4 way = to - from;
+	if (nearFrom < 0)
+		from += way * (nearFrom / (nearFrom - nearTo));
+	if (nearTo < 0)
+		to -= way * (nearTo / (nearTo - nearFrom));
+	from /= from.w;
+	to /= to.w;
+
+	const float2 toPixels = 0.5 / g_Frame.PixelSize;
+	const float2 along = (to.xy - from.xy) * toPixels;
+	const float size = length(along);
+	const float2 forward = size > 1e-4 ? along / size : float2(1, 0), side = float2(-forward.y, forward.x);
+	const float reach = 0.5 * g_Push.LineWidth + 1; // A pixel more, for a soft edge.
+	const bool isEnd = place >= 2;
+	output.Side = (place & 1) ? reach : -reach;
+	// Longer by half its width, so that lines which meet leave no notch.
+	const float2 away = side * output.Side + forward * (isEnd ? 0.5 : -0.5) * g_Push.LineWidth;
+	const float4 end = isEnd ? to : from;
+	// The depth goes its own way: a view without perspective ends at the farthest thing, but lines go on behind that.
+	output.Depth = end.z;
+	output.Position = float4(end.xy + away / toPixels, 0.5, 1);
+	return output;
+}
+
+float4 LinePixel(LineCorner input) : SV_Target
+{
+	const float4 color = g_Lines[input.Number].Color;
+	// Most lines lie on what they are about, so that is not yet in front of them.
+	const float thing = g_Depth.Load(int3(input.Position.xy, 0));
+	const bool isSeen = thing == 0 || input.Depth >= thing * 0.998;
+	const float cover = saturate(0.5 * g_Push.LineWidth + 0.5 - abs(input.Side));
+	return float4(g_Push.IsTargetSrgb ? FromSrgb(color.rgb) : color.rgb, color.a * cover * (isSeen ? 1 : 0.35));
 }

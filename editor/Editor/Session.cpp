@@ -7,6 +7,7 @@
 #include "Editor/Commands/EditorCommands.h"
 #include "Editor/Commands/EntityCommands.h"
 #include "Editor/Commands/EntityQueries.h"
+#include "Editor/Commands/PhysicsCommands.h"
 #include "Editor/Commands/PlayCommands.h"
 #include "Editor/Commands/PluginCommands.h"
 #include "Editor/Commands/ProjectCommands.h"
@@ -46,6 +47,7 @@ Session::Session(ComponentRegistry& components, std::vector<System> systems, Plu
 	AddAnimationCommands(m_Commands, *this);
 	AddAtmosphereCommands(m_Commands, *this);
 	AddSpriteCommands(m_Commands, *this);
+	AddPhysicsCommands(m_Commands, *this);
 	AddPlayCommands(m_Commands, *this);
 	AddRenderCommands(m_Commands, *this);
 	AddPluginCommands(m_Commands, *this);

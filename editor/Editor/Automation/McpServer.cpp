@@ -24,9 +24,9 @@ constexpr const char* s_HandshakeVersions[] = {"2025-11-25", "2025-06-18", "2025
 constexpr int s_UnsupportedVersion = -32022;
 
 constexpr const char* s_Instructions =
-	"The editor of a 3D game engine. A project is a folder with settings, scenes and assets. A scene is a tree of "
-	"entities; "
-	"what an entity is comes from its components, and its Transform says where it is relative to its parent.\n"
+	"The editor of a game engine for 3D and 2D games. A project is a folder with settings, scenes and assets. A scene "
+	"is a tree of entities; what an entity is comes from its components, and its Transform says where it is relative "
+	"to its parent.\n"
 	"Begin with Editor_State. Project_Create or Project_Open opens a project. Component_Types says which components "
 	"there are and what is valid in them. Entity_Create, Component_Set and the other edits change the open scene, each "
 	"as "
@@ -38,6 +38,10 @@ constexpr const char* s_Instructions =
 	"it after every step that changes how it looks. A scene needs light: an Atmosphere is sun, moon and sky by the "
 	"hour (Atmosphere_SetSun places the sun); or else a DirectionalLight or lamps, and a Sky for what is not lit by "
 	"them.\n"
+	"What is solid has a Collider, what falls has a Body beside it, and a steered figure a Character in place of that. "
+	"Collider_Fit gives a collider the size of what is drawn, and Render_Screenshot with Colliders shows it.\n"
+	"A 2D game begins with a Scene that is Flat, for Project_Create or Scene_New: pictures are shown by a "
+	"SpriteRenderer or in the cells of a TileMap, and everything collides in one plane.\n"
 	"To try the game: Play_Start with Paused true, then Play_Press and Play_Step, which advances it by an exact number "
 	"of frames, Entity_Read for what has become of it, and Play_Stop, which leaves the scene as it was.\n"
 	"Lengths are in metres, +Y is up, forward is -Z, angles are in degrees. Entities are named by their ids, 16 "

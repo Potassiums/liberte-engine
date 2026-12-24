@@ -28,6 +28,8 @@ void Describe(StructBuilder<ProjectSettings>& type)
 	type.Field("StepsPerSecond", &ProjectSettings::StepsPerSecond,
 		{.Note = "How often the simulation takes a step, whatever the frame rate is", .Min = 1, .Max = 1000});
 	type.Field("Input", &ProjectSettings::Input);
+	type.Field("CollisionLayers", &ProjectSettings::CollisionLayers,
+		{.Note = "What Collider.Layer can name: say here what passes through what"});
 	type.Field("Plugins", &ProjectSettings::Plugins, {.Note = "What it needs. Plugin.Use changes that"});
 	type.Check(
 		[](const ProjectSettings& settings) -> Result<void>
@@ -38,7 +40,7 @@ void Describe(StructBuilder<ProjectSettings>& type)
 				if (std::find_if(
 						settings.Plugins.begin(), at, [&](const PluginUse& use) { return use.Id == at->Id; }) != at)
 					return Error{std::format("Plugins names '{}' twice", at->Id)};
-			return {};
+			return CheckLayers(settings.CollisionLayers);
 		});
 }
 

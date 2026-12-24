@@ -62,17 +62,18 @@ const SheetShape& SceneShapes::SheetOf(AssetId texture)
 	return out;
 }
 
-Bounds SceneShapes::BoundsOf(const RenderScene& scene, const RenderThing& thing)
+Bounds SceneShapes::BoundsOf(const RenderScene& scene, const RenderThing& thing, const mat4& toSpace)
 {
 	DropWhatChanged();
 	const Shape& shape = ShapeOf(thing.Renderer->Mesh);
 	if (shape.Box.IsEmpty())
 		return {};
 	if (shape.SkinJoints.empty() || thing.Character < 0)
-		return Transformed(shape.Box, thing.WorldFromLocal);
+		return Transformed(shape.Box, toSpace * thing.WorldFromLocal);
 	const RenderCharacter& character = scene.Characters[static_cast<size_t>(thing.Character)];
 	const std::vector<int> joints = BindSkin(shape.SkinJoints, *character.Joints);
-	return Transformed(BoxOf(shape.SkinJoints, joints, character.Places, shape.Box), character.WorldFromModel);
+	return Transformed(
+		BoxOf(shape.SkinJoints, joints, character.Places, shape.Box), toSpace * character.WorldFromModel);
 }
 
 FlatQuad SceneShapes::QuadOfTile(const RenderFlat& map)
@@ -244,6 +245,43 @@ bool SceneShapes::IsSolidAt(const RenderFlat& flat, vec2 at)
 		opacity *= static_cast<float>(sheet.Opacity[size_t(whole.y) * sheet.Picture.x + whole.x]) / 255;
 	}
 	return opacity >= Shaders::LeastSolid;
+}
+
+std::vector<vec3> SceneShapes::EdgesOf(const RenderFlat& flat)
+{
+	const SpriteRenderer& sprite = *flat.Sprite;
+	const SheetShape& sheet = SheetOf(sprite.Texture);
+	const FlatQuad quad = QuadOf(sprite, ShownShape(sheet.Frames, sprite.Frame), flat.WorldFromLocal);
+	std::vector<vec3> out;
+	const auto add = [&](float left, float right, float up)
+	{
+		for (const float along : {left, right})
+			out.push_back(quad.Corner + quad.Right * along + quad.Up * up);
+	};
+	const std::optional<SpriteFrame> frame =
+		sheet.Opacity.empty() ? std::nullopt : sheet.Sheet.FrameAt(sprite.Frame, sheet.Picture);
+	if (frame && sprite.Fill == SpriteFill::Stretched)
+	{
+		const uvec2 at(frame->At), size(frame->Size);
+		const float least = Shaders::LeastSolid * 255 / std::max(sprite.Color.a, 1e-3f);
+		for (uint32_t y = 0; y < size.y; y++)
+		{
+			const auto row = std::span(sheet.Opacity).subspan(size_t(at.y + y) * sheet.Picture.x + at.x, size.x);
+			const auto isSolid = [&](uint8_t opacity) { return static_cast<float>(opacity) >= least; };
+			const auto first = std::ranges::find_if(row, isSolid);
+			if (first == row.end())
+				continue;
+			const auto last = std::ranges::find_if(row.rbegin(), row.rend(), isSolid).base();
+			for (const uint32_t edge : {y, y + 1})
+				add(static_cast<float>(first - row.begin()) / frame->Size.x,
+					static_cast<float>(last - row.begin()) / frame->Size.x,
+					1 - static_cast<float>(edge) / frame->Size.y);
+		}
+	}
+	if (out.empty())
+		for (const float up : {0.0f, 1.0f})
+			add(0, 1, up);
+	return out;
 }
 
 // They cannot be told apart by their distance alone, as everything solid: what is drawn last is what is seen.

@@ -88,6 +88,13 @@ TEST_CASE("What makes no sense in a sheet is refused with the reason")
 	CHECK(ProblemOf(R"({"Clips": [{"Name": "Run", "Frames": [0]}, {"Name": "Run", "Frames": [1]}]})")
 			  .find("two clips are named \"Run\"") != std::string::npos);
 	CHECK_FALSE(ProblemOf(R"({"PixelsPerMetre": 0})").empty());
+	CHECK_EQ(ProblemOf(R"({"TileShapes": [{"Frames": [1, 2], "Points": []}, {"Frames": [3], "Points": [[0, 0], [8, 0],
+		[8, 8]]}]})"),
+		"");
+	CHECK(ProblemOf(R"({"TileShapes": [{"Frames": [1, 2]}, {"Frames": [2]}]})").find("gives the frame 2 two shapes") !=
+		  std::string::npos);
+	CHECK(ProblemOf(R"({"TileShapes": [{"Frames": [0], "Points": [[0, 0], [8, 0], [2, 2], [0, 8]]}]})")
+			  .find("has a dent at 2, 2") != std::string::npos);
 }
 
 TEST_CASE("Frames are found by the nothing around them, in the order in which one reads")
