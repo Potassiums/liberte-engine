@@ -9,17 +9,24 @@
 namespace Engine::Editor
 {
 
-static constexpr int s_MostAtOnce = 3; // The rest of the processor is for the work.
+static constexpr int s_MostAtOnce = 2; // Each on four threads. The rest of the processor is for the work.
 
 ShaderMaker::~ShaderMaker() = default;
 
 void ShaderMaker::Compile(Job& job)
 {
-	for (size_t i = 0; i < job.Made.Stages.size() && job.Problems.empty(); i++)
+	std::array<ShaderOutcome, static_cast<size_t>(ShaderStage::Count)> outcomes;
 	{
-		ShaderOutcome outcome = CompileGraph("Graph.hlsl", EntryOf(static_cast<ShaderStage>(i)), job.Written);
-		job.Made.Stages[i] = std::move(outcome.Code);
-		job.Problems = std::move(outcome.Problems);
+		std::vector<std::jthread> others;
+		for (size_t i = 0; i < outcomes.size(); i++)
+			others.emplace_back([&, i]
+				{ outcomes[i] = CompileGraph("Graph.hlsl", EntryOf(static_cast<ShaderStage>(i)), job.Written); });
+	}
+	for (size_t i = 0; i < outcomes.size(); i++)
+	{
+		job.Made.Stages[i] = std::move(outcomes[i].Code);
+		if (job.Problems.empty()) // They are nearly always the same in all of them.
+			job.Problems = std::move(outcomes[i].Problems);
 	}
 	job.IsOver = true;
 }

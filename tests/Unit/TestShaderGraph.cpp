@@ -333,6 +333,9 @@ TEST_CASE("One output alone can be written, to be looked at")
 	CHECK(Has(factor, "surface.Color = (noiseTexture2_Factor).xxx;"));
 	CHECK(Has(color, "surface.Color = noiseTexture2_Color;"));
 	CHECK_FALSE(Has(factor, "surface.Roughness"));
+	// Its colour is three noises, which are only made if something asks for them.
+	CHECK(Has(factor, ", 1);"));
+	CHECK(Has(color, ", 3);"));
 }
 
 TEST_CASE("The nodes of a material say what it said")

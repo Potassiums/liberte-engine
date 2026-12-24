@@ -48,6 +48,7 @@ public:
 
 	WrittenShader Write(ShownOutput shown)
 	{
+		m_Shown = shown;
 		const ShaderNode* only = shown.Node ? m_Graph.Find(shown.Node) : nullptr;
 		if (only && shown.Output < InfoOf(only->Kind).Outputs.size())
 		{
@@ -181,6 +182,15 @@ private:
 		Line(node, std::format("surface.Emission = max({} * {}, 0);", light, strength));
 	}
 
+	// Something may ask for it.
+	bool IsUsed(const ShaderNode& node, size_t output) const
+	{
+		const std::string& name = InfoOf(node.Kind).Outputs[output].Name;
+		return (m_Shown.Node == node.Id && m_Shown.Output == output) ||
+			   std::ranges::any_of(
+				   m_Graph.Wires, [&](const ShaderWire& wire) { return wire.From == node.Id && wire.Output == name; });
+	}
+
 	void Emit(const ShaderNode& node);
 	void Mix(const ShaderNode& node);
 	void Ramp(const ShaderNode& node);
@@ -189,6 +199,7 @@ private:
 	void Expression(const ShaderNode& node);
 
 	const ShaderGraph& m_Graph;
+	ShownOutput m_Shown;
 	WrittenShader m_Out;
 	std::vector<std::pair<uint32_t, std::string>> m_Functions, m_Body; // Text with the node it belongs to.
 	std::set<uint32_t> m_Done;
@@ -270,9 +281,9 @@ void Writer::Emit(const ShaderNode& node)
 	case K::NoiseTexture:
 	{
 		const std::string along = in(0), scale = in(1), detail = in(2), roughness = in(3), distortion = in(4);
-		say(std::format("float3 {};", out(1)));
-		say(std::format("const float {} = NoiseTexture({}, {}, {}, {}, {}, {});", out(0), along, scale, detail,
-			roughness, distortion, out(1)));
+		say(std::format("const float3 {} = NoiseTexture({}, {}, {}, {}, {}, {});", out(1), along, scale, detail,
+			roughness, distortion, IsUsed(node, 1) ? 3 : 1));
+		say(std::format("const float {} = {}.x;", out(0), out(1)));
 		break;
 	}
 	case K::VoronoiTexture:

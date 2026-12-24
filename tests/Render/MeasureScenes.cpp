@@ -1,7 +1,9 @@
 // How long pictures take. Skipped by the tests, because a busy computer says nothing about it; docs/RENDERER.md says
 // how to run it, and what came out.
+#include "Editor/ShaderGraph/ShaderMaker.h"
 #include "Engine/Assets/BuiltIn.h"
 #include "Engine/Assets/Texture.h"
+#include "Engine/ShaderGraph/ShaderNodes.h"
 #include "Render/Stage.h"
 
 #include <doctest/doctest.h>
@@ -148,6 +150,40 @@ TEST_CASE("How long pictures of 1920 x 1080 take" * doctest::skip())
 			{BuiltInMesh("Cube"), {}, true});
 	Measure(stage, "With 20,000 boxes above", {1920, 1080});
 	CHECK_EQ(stage.Errors(), 0);
+}
+
+TEST_CASE("How long nodes take" * doctest::skip())
+{
+	Stage stage({}, false);
+	Editor::ShaderMaker maker(stage.Assets);
+	stage.Renderer->TakeShadersFrom(maker);
+	MESSAGE(stage.Card->Adapter().Name);
+	stage.Look(vec3(0, 3, 0.01f), vec3(0)); // The floor fills the picture.
+	const Entity floor = stage.Put("Floor", "Plane", {}, vec3(0), vec3(0), vec3(50));
+	Measure(stage, "Without nodes", {1920, 1080});
+	const auto measure = [&](const char* name, ShaderNodeKind kind, const char* output, Json values)
+	{
+		ShaderGraph graph;
+		ShaderNode node = MakeShaderNode(kind);
+		node.Id = 2;
+		for (const Json::Member& value : values.AsObject())
+			node.Values.Set(value.Name, value.Value);
+		graph.Nodes.push_back(std::move(node));
+		REQUIRE(graph.Connect({2, output, 1, "BaseColor"}).IsOk());
+		AnyValue content(TypeOf<ShaderGraph>());
+		*static_cast<ShaderGraph*>(content.Data()) = std::move(graph);
+		Material material;
+		material.Shader = *stage.Assets.Create(std::string(name) + ".shader", content);
+		stage.Scene->TryGet<MeshRenderer>(floor)->Materials = {stage.Add(name, material)};
+		maker.Poll();
+		maker.Finish();
+		Measure(stage, name, {1920, 1080});
+	};
+	const Json detailed = Json::MakeObject({{"Scale", 12}, {"Detail", 5}});
+	measure("Noise", ShaderNodeKind::NoiseTexture, "Factor", detailed);
+	measure("Noise in colours", ShaderNodeKind::NoiseTexture, "Color", detailed);
+	measure("Cells", ShaderNodeKind::VoronoiTexture, "Distance", Json::MakeObject({{"Scale", 12}}));
+	stage.Renderer.reset(); // It asks the maker.
 }
 
 TEST_CASE("How long 100,000 sprites take" * doctest::skip())

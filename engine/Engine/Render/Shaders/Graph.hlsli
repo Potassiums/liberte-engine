@@ -157,22 +157,19 @@ float3 CellOf(float3 place) // Three numbers from 0 to 1, others for each cell o
 	return float3(v) / 4294967295.0;
 }
 
-float SlopeAt(float3 cell, float3 within, float3 corner)
-{
-	return dot(normalize(CellOf(cell + corner) * 2 - 1 + 1e-4), within - corner);
-}
-
+// The noises go through their corners, layers and channels in loops, although there are only a few: the compiler puts each
+// function where it is called, and with a copy for every corner a shader of ten noises took it seconds.
 float GradientNoise(float3 place) // About -1 to 1.
 {
 	const float3 cell = floor(place), f = place - cell, u = f * f * f * (f * (f * 6 - 15) + 10);
-	const float2 o = float2(0, 1);
-	const float4 near = float4(SlopeAt(cell, f, o.xxx), SlopeAt(cell, f, o.xyx), SlopeAt(cell, f, o.xxy),
-		SlopeAt(cell, f, o.xyy));
-	const float4 far = float4(SlopeAt(cell, f, o.yxx), SlopeAt(cell, f, o.yyx), SlopeAt(cell, f, o.yxy),
-		SlopeAt(cell, f, o.yyy));
-	const float4 alongX = lerp(near, far, u.x);
-	const float2 alongY = lerp(alongX.xz, alongX.yw, u.y);
-	return lerp(alongY.x, alongY.y, u.z) * 1.4;
+	float sum = 0;
+	[loop] for (int i = 0; i < 8; i++)
+	{
+		const float3 corner = float3(i & 1, (i >> 1) & 1, i >> 2), share = lerp(1 - u, u, corner);
+		const float slope = dot(normalize(CellOf(cell + corner) * 2 - 1 + 1e-4), f - corner);
+		sum += slope * share.x * share.y * share.z;
+	}
+	return sum * 1.4;
 }
 
 float LayeredNoise(float3 place, float detail, float roughness) // 0 to 1.
@@ -190,14 +187,27 @@ float LayeredNoise(float3 place, float detail, float roughness) // 0 to 1.
 	return saturate(sum / max(weight, 1e-4) * 0.5 + 0.5);
 }
 
-float NoiseTexture(float3 place, float scale, float detail, float roughness, float distortion, out float3 color)
+float3 OnlyAt(int channel)
+{
+	return float3(channel == 0, channel == 1, channel == 2);
+}
+
+// Three noises beside each other, or only the first of them if `count` is 1.
+float3 NoiseTexture(float3 place, float scale, float detail, float roughness, float distortion, int count)
 {
 	place *= scale;
 	if (distortion != 0)
-		place += distortion *
-				 float3(GradientNoise(place + 13.5), GradientNoise(place + 41.2), GradientNoise(place + 71.7));
-	const float noise = LayeredNoise(place, detail, roughness);
-	color = float3(noise, LayeredNoise(place + 37.1, detail, roughness), LayeredNoise(place + 93.4, detail, roughness));
+	{
+		const float3 shifts = float3(13.5, 41.2, 71.7);
+		float3 aside = 0;
+		[loop] for (int axis = 0; axis < 3; axis++)
+			aside += GradientNoise(place + dot(shifts, OnlyAt(axis))) * OnlyAt(axis);
+		place += distortion * aside;
+	}
+	const float3 shifts = float3(0, 37.1, 93.4);
+	float3 noise = 0;
+	[loop] for (int i = 0; i < count; i++)
+		noise += LayeredNoise(place + dot(shifts, OnlyAt(i)), detail, roughness) * OnlyAt(i);
 	return noise;
 }
 
