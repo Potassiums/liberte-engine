@@ -645,7 +645,7 @@ void ViewportPanel::Draw(Workspace& workspace)
 			Click(workspace, isHovered, !isOnGizmo);
 	}
 	MoveView(workspace, isHovered);
-	m_Navigation.Update(workspace, seesGame || m_IsLooking || m_IsSliding || m_Drag.has_value());
+	m_Navigation.Update(workspace, seesGame || m_IsLooking || m_IsOrbiting || m_IsSliding || m_Drag.has_value());
 	if (m_Drag) // It stands where the things are now, and nothing else is in the way.
 	{
 		m_Rings.reset();

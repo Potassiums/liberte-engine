@@ -177,9 +177,7 @@ InputControl ControlOfMouseButton(int button)
 Window::Window(GLFWwindow* window)
 	: m_Window(window)
 {
-	double x = 0, y = 0;
-	glfwGetCursorPos(window, &x, &y);
-	m_Pointer = vec2(x, y);
+	ResetPointerPosition();
 	glfwSetWindowUserPointer(window, this);
 	glfwSetKeyCallback(window, [](GLFWwindow* native, int key, int, int action, int)
 		{ static_cast<Window*>(glfwGetWindowUserPointer(native))->ButtonChanged(ControlOfKey(key), action); });
@@ -199,6 +197,23 @@ Window::Window(GLFWwindow* window)
 			if (away != 0)
 				events.push_back({InputControl::WheelY, static_cast<float>(away)});
 		});
+}
+
+void Window::HoldPointer(bool isHeld)
+{
+	// Raw motion ignores queued cursor positions from centering and restoring the pointer between drags.
+	if (glfwRawMouseMotionSupported())
+		glfwSetInputMode(m_Window, GLFW_RAW_MOUSE_MOTION, isHeld ? GLFW_TRUE : GLFW_FALSE);
+	glfwSetInputMode(m_Window, GLFW_CURSOR, isHeld ? GLFW_CURSOR_DISABLED : GLFW_CURSOR_NORMAL);
+	// GLFW switches between real and virtual coordinates without necessarily sending a move.
+	ResetPointerPosition();
+}
+
+void Window::ResetPointerPosition()
+{
+	double x = 0, y = 0;
+	glfwGetCursorPos(m_Window, &x, &y);
+	m_Pointer = vec2(x, y);
 }
 
 void Window::ButtonChanged(InputControl control, int action)
@@ -232,13 +247,6 @@ std::vector<InputEvent> Window::TakeEvents()
 {
 	ReadGamepad();
 	return std::exchange(m_Events, {});
-}
-
-void Window::DropMotion()
-{
-	PollEvents();
-	std::erase_if(m_Events, [](const InputEvent& event)
-		{ return event.Control == InputControl::MouseX || event.Control == InputControl::MouseY; });
 }
 
 Result<std::unique_ptr<Window>> Window::Create(const WindowDesc& desc)

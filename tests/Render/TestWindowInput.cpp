@@ -103,21 +103,6 @@ TEST_CASE("Keys and mouse of a window become events")
 	CHECK_EQ(wheel, 1);
 	CHECK((*window)->TakeEvents().empty());
 
-	// Motions that wait can be dropped, and only they: the next is counted from where the last one ended.
-	PostMessageW(native, WM_MOUSEMOVE, 0, MAKELPARAM(500, 300));
-	key(WM_KEYDOWN, 'D');
-	key(WM_KEYUP, 'D');
-	(*window)->DropMotion();
-	PostMessageW(native, WM_MOUSEMOVE, 0, MAKELPARAM(503, 300));
-	Window::PollEvents();
-	std::vector<InputEvent> left = (*window)->TakeEvents();
-	std::erase_if(left, [](const InputEvent& event) { return event.Control == InputControl::Count; });
-	REQUIRE_EQ(left.size(), 3);
-	CHECK_EQ(left[0].Control, InputControl::D);
-	CHECK_EQ(left[1].Control, InputControl::D);
-	CHECK_EQ(left[2].Control, InputControl::MouseX);
-	CHECK_EQ(left[2].Value, 3);
-
 	// What is still held when the focus goes is let go.
 	key(WM_KEYDOWN, 'A');
 	Window::PollEvents();

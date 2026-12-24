@@ -32,15 +32,13 @@ public:
 
 	// Takes in what the system and the user did since the last call.
 	static void PollEvents();
+	void HoldPointer(bool isHeld);
 	bool ShouldClose() const;
 	uvec2 PixelSize() const; // Zero while it is minimized.
 
 	// What was pressed, let go and moved since the last call, in the order it happened. When the window loses the focus
 	// everything that was held is let go. Of several gamepads the first is used.
 	std::vector<InputEvent> TakeEvents();
-	// Takes in what waits by now, but not where the pointer went. For when the program has moved it itself, and what
-	// the system has to tell of it may still be from before.
-	void DropMotion();
 
 	// What GraphicsDeviceDesc::SurfaceExtensions has to be to draw into windows.
 	static Result<std::vector<std::string>> RequiredExtensions();
@@ -49,6 +47,7 @@ public:
 private:
 	explicit Window(GLFWwindow* window);
 	void ButtonChanged(InputControl control, int action);
+	void ResetPointerPosition();
 	void PointerMoved(vec2 pointer);
 	void ReadGamepad();
 
