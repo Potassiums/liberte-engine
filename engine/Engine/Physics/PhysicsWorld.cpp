@@ -52,10 +52,21 @@ struct Pose // Of an entity in the world.
 {
 	mat4 Matrix{1.0f};
 	quat Rotation{1.0f, 0.0f, 0.0f, 0.0f};
+	vec3 Mirror{1.0f}; // -1 for each axis along which it is mirrored, before it is turned.
 
 	vec3 Position() const { return vec3(Matrix[3]); }
 	bool operator==(const Pose&) const = default;
 };
+vec3 MirrorOf(const vec3& scale)
+{
+	return {scale.x < 0 ? -1 : 1, scale.y < 0 ? -1 : 1, scale.z < 0 ? -1 : 1};
+}
+// How something turns in a mirror. Seen in the same one again it is as it was.
+quat Mirrored(const quat& rotation, const vec3& mirror)
+{
+	const vec3 axis = mirror * (mirror.x * mirror.y * mirror.z);
+	return {rotation.w, rotation.x * axis.x, rotation.y * axis.y, rotation.z * axis.z};
+}
 using Engine::IsSound;
 bool IsSound(const mat4& place)
 {
@@ -365,7 +376,9 @@ Pose PhysicsWorld::Bodies::PoseOf(Entity entity) const
 	const Transform* transform = m_Transforms->TryGet(entity);
 	const Entity parent = m_World.ParentOf(entity);
 	if (parent == Entity::None)
-		return transform ? Pose{LocalMatrix(*transform), glm::normalize(transform->Rotation)} : Pose();
+		return transform
+				   ? Pose{LocalMatrix(*transform), glm::normalize(transform->Rotation), MirrorOf(transform->Scale)}
+				   : Pose();
 	if (parent != m_LastParent)
 	{
 		const Pose above = PoseOf(parent);
@@ -374,7 +387,9 @@ Pose PhysicsWorld::Bodies::PoseOf(Entity entity) const
 	}
 	if (!transform)
 		return m_LastPose;
-	return {m_LastPose.Matrix * LocalMatrix(*transform), glm::normalize(m_LastPose.Rotation * transform->Rotation)};
+	return {m_LastPose.Matrix * LocalMatrix(*transform),
+		glm::normalize(m_LastPose.Rotation * Mirrored(transform->Rotation, m_LastPose.Mirror)),
+		m_LastPose.Mirror * MirrorOf(transform->Scale)};
 }
 
 Pose PhysicsWorld::Bodies::SoundPoseOf(const Thing& thing)
@@ -1144,7 +1159,7 @@ bool PhysicsWorld::Bodies::Put(const Thing& thing, const vec3& position, const q
 	if (!IsSound(above) || !IsSound(local)) // Something above it is scaled to nothing.
 		return false;
 	transform.Position = local;
-	transform.Rotation = glm::normalize(glm::inverse(above.Rotation) * rotation);
+	transform.Rotation = Mirrored(glm::normalize(glm::inverse(above.Rotation) * rotation), above.Mirror);
 	return true;
 }
 

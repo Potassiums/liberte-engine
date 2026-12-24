@@ -368,6 +368,34 @@ TEST_CASE("What makes no sense in layers and shapes is refused with the reason")
 	CHECK_FALSE(collider(R"({"Shape": "Polygon", "Points": [[0, 2], [1, -1], [-1, 1], [1, 1], [-1, -1]]})").empty());
 }
 
+TEST_CASE_FIXTURE(Physical, "What is below a mirrored parent is drawn where it is, also while it turns")
+{
+	// Mirrored twice it is as it was, but its axes point elsewhere.
+	const vec3 sizes[] = {{-1, 1, 1}, {1, -2, 1}, {-1, -1, 1}, {-1, -1, -1}};
+	for (int i = 0; i < 4; i++)
+	{
+		INFO(i);
+		const Entity outer = Content.Create("Outer");
+		Content.Add(outer, Transform{.Position = {i * 20, 5, 0}, .Scale = sizes[i]});
+		const Entity inner = Content.Create("Inner", outer);
+		Content.Add(inner, Transform{.Rotation = glm::angleAxis(0.3f, vec3(0, 1, 0)), .Scale = {1, 1, -1}});
+		const Entity bar = Content.Create("Bar", inner);
+		Content.Add(bar, Transform());
+		Content.Add(bar, Collider{.Size = {4, 0.2f, 0.4f}});
+		Content.Add(bar, Body{.GravityScale = 0, .Damping = 0, .AngularDamping = 0, .AngularVelocity = {0, 45, 0}});
+		const auto along = [&] { return glm::normalize(vec3(WorldMatrix(Content, bar)[0])); };
+		const vec3 before = along();
+		Step(60);
+		CHECK_LT(glm::distance(along(), glm::angleAxis(glm::radians(45.0f), vec3(0, 1, 0)) * before), 0.02f);
+		// It is met where its end is drawn.
+		const vec3 middle(WorldMatrix(Content, bar)[3]);
+		const vec3 end = middle + along() * 1.9f;
+		const vec3 other = middle + vec3(-along().z, 0, along().x) * 1.9f;
+		CHECK(Get().CastRay(end + vec3(0, 3, 0), {0, -1, 0}, 5));
+		CHECK_FALSE(Get().CastRay(other + vec3(0, 3, 0), {0, -1, 0}, 5));
+	}
+}
+
 TEST_CASE_FIXTURE(Physical, "Platforms carry from above and let through from below")
 {
 	for (const bool isFlat : {false, true})
