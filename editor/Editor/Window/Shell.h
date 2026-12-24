@@ -3,6 +3,7 @@
 // questions that are asked in front of all of it. It draws one picture after the other with Dear ImGui and knows
 // neither the window nor the graphics card, so a test can use it with a made-up mouse.
 #include "Editor/SceneStart.h"
+#include "Editor/Window/Pages.h"
 #include "Editor/Window/Panel.h"
 
 #include <nvrhi/nvrhi.h>
@@ -12,6 +13,7 @@ struct ImGuiWindow;
 namespace Engine::Editor::Ui
 {
 
+class ShaderPanel;
 class ViewportPanel;
 
 class Shell
@@ -75,6 +77,8 @@ private:
 	Workspace m_Workspace;
 	std::array<std::unique_ptr<Panel>, s_PanelCount> m_Panels;
 	ViewportPanel* m_Viewport = nullptr;
+	ShaderPanel* m_Shaders = nullptr;
+	Pages m_Pages{m_Workspace};
 
 	bool m_HasEnded = false;
 	bool m_IsLayoutLoaded = false;

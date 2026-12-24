@@ -19,6 +19,7 @@ enum class PanelId : uint8_t
 	Browser,
 	Log,
 	History,
+	ShaderEditor,
 	Count
 };
 inline constexpr size_t s_PanelCount = static_cast<size_t>(PanelId::Count);
@@ -97,7 +98,7 @@ public:
 	};
 	Remark LastRemark;
 
-	std::array<bool, s_PanelCount> IsOpen{true, true, true, true, true, true, true};
+	std::array<bool, s_PanelCount> IsOpen{true, true, true, true, true, true, true, true};
 	std::optional<PanelId> ToFront;
 	PanelId InUse = PanelId::Viewport; // Where was clicked last.
 	bool WantsToRename = false;        // What is selected, in the Outliner.

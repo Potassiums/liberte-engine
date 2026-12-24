@@ -28,6 +28,24 @@ enum class PlayMode : uint8_t
 };
 void Describe(EnumBuilder<PlayMode>& type);
 
+enum class WindowPage : uint8_t // What lies below the viewport.
+{
+	General, // The Content Browser, the Output Log and the History.
+	Shader,
+};
+void Describe(EnumBuilder<WindowPage>& type);
+
+struct CanvasSettings // Of the canvas that the nodes of a shader lie on.
+{
+	bool Grid = true;
+	bool Snap = false;
+	float Step = 20; // From one line of the grid to the next, in points.
+	bool Minimap = true;
+	bool Side = true; // The preview and the parameters.
+	bool Code = false;
+};
+void Describe(StructBuilder<CanvasSettings>& type);
+
 struct WindowPlace // Of the editor's window, in the units of the screen.
 {
 	int X = 0;
@@ -74,6 +92,8 @@ struct Preferences
 	bool HasTiles = true; // In the Content Browser; else a list.
 	float FoldersWidth = 220;
 	float NamesWidth = 0.4f; // The share that the names of properties take of their panel.
+	WindowPage Page = WindowPage::General;
+	CanvasSettings Canvas;
 	WindowPlace Window;
 	std::string Layout;                 // Where the panels are, as Dear ImGui writes it. Empty: as they come.
 	std::vector<KnownProject> Projects; // The one that was open last first.

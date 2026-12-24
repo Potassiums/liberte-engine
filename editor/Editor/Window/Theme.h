@@ -5,6 +5,7 @@
 #include <imgui.h>
 
 #include <cstdint>
+#include <optional>
 
 namespace Engine::Editor::Ui
 {
@@ -75,6 +76,30 @@ void AddFonts();
 void ApplyTheme(float scale);
 float ThemeScale();
 float Pixels(float points); // Whole ones, and at least one of anything that is not nothing.
+
+// While there is one of these everything is drawn that much larger, as on a canvas one zooms into. What was pushed to
+// the style of Dear ImGui in between has to be gone again at its end.
+class Zoomed
+{
+public:
+	explicit Zoomed(float zoom);
+	~Zoomed();
+	Zoomed(const Zoomed&) = delete;
+	Zoomed& operator=(const Zoomed&) = delete;
+
+private:
+	ImGuiStyle m_Before;
+	float m_Scale;
+};
+// Out of it again for a while: what opens above a canvas is as large as everywhere.
+class Unzoomed
+{
+public:
+	Unzoomed();
+
+private:
+	std::optional<Zoomed> m_Back;
+};
 
 void PushFace(Face face, float points = 0); // 0: as large as before.
 void PopFace();

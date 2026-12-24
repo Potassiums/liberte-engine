@@ -54,6 +54,7 @@ enum class ActionId : uint8_t
 	Browser,
 	Log,
 	History,
+	ShaderEditor,
 	Larger,
 	Smaller,
 	PlainSize,

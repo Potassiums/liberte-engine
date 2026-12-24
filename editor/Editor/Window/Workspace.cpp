@@ -107,6 +107,7 @@ constexpr AssetLook s_AssetLooks[] = {
 	{"Model", Icon::Cube, IM_COL32(88, 162, 198, 255)},
 	{"Mesh", Icon::Mesh, IM_COL32(79, 167, 156, 255)},
 	{"Material", Icon::Sphere, IM_COL32(98, 168, 111, 255)},
+	{"Shader", Icon::Nodes, IM_COL32(120, 158, 206, 255)},
 	{"Texture", Icon::Texture, IM_COL32(194, 95, 92, 255)},
 	{"Skeleton", Icon::Person, IM_COL32(161, 127, 99, 255)},
 	{"Animation", Icon::Animation, IM_COL32(201, 138, 75, 255)},

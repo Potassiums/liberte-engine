@@ -8,7 +8,9 @@
 
 #include <doctest/doctest.h>
 
+#include <chrono>
 #include <functional>
+#include <thread>
 
 namespace
 {
@@ -158,6 +160,15 @@ struct WindowStage : WindowFixture
 			Card->Nvrhi()->runGarbageCollection();
 		};
 	}
+	void FinishShaders() // Also of the small pictures of nodes: as long as they are being made, the window stays awake.
+	{
+		Editor->Shaders().Finish();
+		for (int i = 0; i < 1000 && (i < 8 || Shared().IsAwake); i++)
+		{
+			std::this_thread::sleep_for(std::chrono::milliseconds(10));
+			Step();
+		}
+	}
 	Image Picture()
 	{
 		Rest();
@@ -222,6 +233,179 @@ TEST_CASE("The whole window")
 	FillScene(stage);
 	const Image image = stage.Picture();
 	CHECK(Tests::CheckAgainstReference("Window", image) == "");
+	CHECK(stage.Card->ErrorCount() == 0);
+}
+
+TEST_CASE("The Shader Editor")
+{
+	WindowStage stage;
+	stage.MakeProject();
+	FillScene(stage);
+	// Rust on the crate: noise, a ramp for the colour, and the same noise for the roughness.
+	const std::string material = stage.Run("Asset.List", R"({"Kind": "Material", "Name": "Crate"})")
+									 .Find("Assets")
+									 ->AsArray()[0]
+									 .Find("Asset")
+									 ->AsString(),
+					  shader =
+						  stage.Run("Shader.Create", R"({"Path": "Materials/Rust.shader"})").Find("Asset")->AsString();
+	stage.Run("Shader.Add", R"({"Shader": ")" + shader + R"(", "Nodes": [
+		{"Id": 2, "Kind": "TextureCoordinate"},
+		{"Id": 3, "Kind": "NoiseTexture", "Values": {"Scale": 6, "Detail": 5}, "HasPicture": true},
+		{"Id": 4, "Kind": "ColorRamp", "Stops": [[0.36, [0.03, 0.03, 0.035, 1]], [0.5, [0.3, 0.07, 0.015, 1]], [0.68, [0.75, 0.3, 0.08, 1]]]},
+		{"Id": 5, "Kind": "MapRange", "Values": {"FromMin": 0.35, "FromMax": 0.65, "ToMin": 0.3, "ToMax": 0.9}},
+		{"Id": 6, "Kind": "Color", "Label": "Paint", "Values": {"Color": [0.1, 0.3, 0.5]}}],
+		"Wires": [[2, "UV", 3, "Vector"], [3, "Factor", 4, "Factor"], [3, "Factor", 5, "Value"],
+			[4, "Color", 1, "BaseColor"], [5, "Value", 1, "Roughness"]]})");
+	stage.Run("Shader.Arrange", R"({"Shader": ")" + shader + "\"}");
+	stage.Run("Asset.Set", R"({"Asset": ")" + material + R"(", "Values": {"Shader": ")" + shader + "\"}}");
+	stage.Shared().Show(Ui::PanelId::ShaderEditor);
+	stage.Rest();
+	stage.FinishShaders();
+	const Image image = stage.Picture();
+	CHECK(Tests::CheckAgainstReference("ShaderEditor", image) == "");
+	CHECK(stage.Card->ErrorCount() == 0);
+}
+
+TEST_CASE("An error is shown at its node, in the code and on the body")
+{
+	WindowStage stage({1600, 1300});
+	stage.MakeProject();
+	stage.Shared().Settings().Canvas.Code = true;
+	const std::string shader = stage.Run("Shader.Create", R"({"Path": "Test.shader"})").Find("Asset")->AsString();
+	stage.Run("Shader.Add", R"({"Shader": ")" + shader + R"(", "Nodes": [
+		{"Id": 2, "Kind": "Mapping", "Values": {"Scale": [2, 2, 1]}},
+		{"Id": 3, "Kind": "ImageTexture", "Label": "Bricks"},
+		{"Id": 4, "Kind": "CheckerTexture", "Values": {"Color1": [0.8, 0.3, 0.1]}, "HasPicture": true},
+		{"Id": 5, "Kind": "Expression", "Code": "a * shine", "IsFolded": false},
+		{"Id": 6, "Kind": "Mix", "IsMuted": true},
+		{"Id": 7, "Kind": "Value", "IsFolded": true}],
+		"Wires": [[2, "Vector", 3, "Vector"], [2, "Vector", 4, "Vector"], [4, "Color", 6, "A"], [3, "Color", 6, "B"],
+			[7, "Value", 6, "Factor"], [6, "Color", 5, "A"], [5, "Vector", 1, "BaseColor"]]})");
+	stage.Run("Shader.Set", R"({"Shader": ")" + shader + R"(", "Nodes": [{"Id": 1, "OpenGroups": ["Emission"]}]})");
+	stage.Run("Shader.Arrange", R"({"Shader": ")" + shader + "\"}");
+	stage.Rest();
+	stage.DoubleClick("Test"); // In the Content Browser.
+	stage.Rest();
+	stage.Click("node Mix");
+	stage.FinishShaders();
+	const Image image = stage.Picture();
+	CHECK(Tests::CheckAgainstReference("ShaderNodes", image) == "");
+	CHECK(stage.Card->ErrorCount() == 0);
+
+	// The picture of a node that leads nowhere: the shader itself is not compiled again for it.
+	const auto greens = [](const Image& seen)
+	{
+		int count = 0;
+		for (size_t i = 0; i < seen.Pixels.size(); i += 4)
+			count += seen.Pixels[i] == 0 && seen.Pixels[i + 1] == 255 && seen.Pixels[i + 2] == 0;
+		return count;
+	};
+	CHECK(greens(image) == 0);
+	stage.Run("Shader.Add", R"({"Shader": ")" + shader + R"(", "Nodes": [
+		{"Id": 8, "Kind": "CombineXyz", "Values": {"Y": 1}, "HasPicture": true, "Position": [0, -300]}]})");
+	stage.FinishShaders();
+	CHECK(greens(stage.Picture()) > 1000);
+}
+
+TEST_CASE("A shader on every body, and seen through")
+{
+	WindowStage stage({1600, 1300});
+	stage.MakeProject();
+	const std::string source = PathToUtf8(PathFromUtf8(TESTS_FOLDER) / "Assets/Mannequin/Mannequin.glb");
+	stage.Run("Asset.Import", WriteJson(Json::MakeObject({{"Files", Json::MakeArray({source})}})));
+	const std::string mesh = stage.Run("Asset.List", R"({"Kind": "Mesh", "Name": "Mannequin"})")
+								 .Find("Assets")
+								 ->AsArray()[0]
+								 .Find("Asset")
+								 ->AsString();
+	const auto make = [&](const std::string& name, const char* nodes, const char* values)
+	{
+		const std::string shader =
+			stage.Run("Shader.Create", R"({"Path": ")" + name + R"(.shader"})").Find("Asset")->AsString();
+		stage.Run("Shader.Add", R"({"Shader": ")" + shader + "\", " + nodes + "}");
+		return stage
+			.Run("Asset.Create",
+				R"({"Path": ")" + name + R"(.material", "Values": {"Shader": ")" + shader + "\"" + values + "}}")
+			.Find("Asset")
+			->AsString();
+	};
+	const std::string squares = make("Squares", R"("Nodes": [
+		{"Id": 2, "Kind": "CheckerTexture", "Values": {"Scale": 8, "Color1": [0.7, 0.2, 0.05], "Color2": [0.05, 0.05, 0.06]}}],
+		"Wires": [[2, "Color", 1, "BaseColor"], [2, "Factor", 1, "Metallic"]])",
+		"");
+	const std::string glass = make("Glass", R"("Nodes": [
+		{"Id": 2, "Kind": "Fresnel"}], "Wires": [[2, "Factor", 1, "Alpha"]])",
+		R"(, "Mode": "Transparent")");
+	const std::string figure =
+		stage
+			.Run("Entity.Create", R"({"Name": "Figure", "Components": {"MeshRenderer": {"Mesh": ")" + mesh +
+									  R"(", "Materials": [")" + squares + "\", \"" + glass + "\"]}}}")
+			.Find("Entity")
+			->AsString();
+	stage.Run("Selection.Set", R"({"Entities": [")" + figure + "\"]}");
+	stage.Shared().Show(Ui::PanelId::ShaderEditor);
+	stage.Rest();
+
+	const ImRect place = stage.Item("shader preview").Place;
+	const uint32_t side = static_cast<uint32_t>(place.GetWidth());
+	Image all(side * 7, side);
+	uint32_t count = 0;
+	const auto look = [&]
+	{
+		stage.MoveTo({800, 1290}); // Where it opens no hint over the picture.
+		stage.FinishShaders();
+		const Image image = stage.Picture();
+		Image seen(side, side);
+		for (uint32_t y = 0; y < side; y++)
+			std::copy_n(image.At(uint32_t(place.Min.x), uint32_t(place.Min.y) + y), side * 4, seen.At(0, y));
+		for (uint32_t y = 0; y < side && count < 7; y++)
+			std::copy_n(seen.At(0, y), side * 4, all.At(count * side, y));
+		count++;
+		return seen;
+	};
+	look();
+	for (const char* body : {"##on cube", "##on plane", "##on model"})
+	{
+		stage.Click(body);
+		look();
+	}
+	stage.Click("##on sphere");
+	stage.Drag(stage.PlaceOf("shader preview"), stage.PlaceOf("shader preview") + ImVec2(60, 40)); // Turned,
+	stage.Click("##main light");                                                                   // and darker.
+	look();
+	stage.Click("##main light");
+	stage.Click("slot");
+	stage.Rest();
+	stage.Click("slot 2"); // The second material.
+	stage.Rest();
+	look();
+	const std::string shader = stage.Run("Asset.List", R"({"Kind": "Shader", "Name": "Glass"})")
+								   .Find("Assets")
+								   ->AsArray()[0]
+								   .Find("Asset")
+								   ->AsString();
+	stage.Run("Shader.Disconnect", R"({"Shader": ")" + shader + R"(", "Inputs": [[1, "Alpha"]]})");
+	stage.Run("Shader.Set",
+		R"({"Shader": ")" + shader + R"(", "Nodes": [{"Id": 1, "Values": {"Metallic": 1, "Roughness": 0.1}}]})");
+	const Image chrome = look();
+	CHECK(Tests::CheckAgainstReference("ShaderPreviews", all) == "");
+	// The lights and the room stay where they are when the body is turned.
+	stage.Drag(stage.PlaceOf("shader preview"), stage.PlaceOf("shader preview") + ImVec2(70, 0));
+	CHECK(Compare(look(), chrome, 12).Share < 0.02);
+
+	// Nothing is drawn again until there is something new, and what moves is drawn all the time.
+	CHECK_FALSE(stage.Shared().IsAwake);
+	stage.Click("##pin shader"); // Then only the Shader Editor shows it.
+	stage.Run("Entity.Delete", R"({"Entities": [")" + figure + "\"]}");
+	stage.Run("Shader.Add", R"({"Shader": ")" + shader + R"(", "Nodes": [{"Id": 3, "Kind": "Time"}],
+		"Wires": [[3, "Fraction", 1, "BaseColor"]]})");
+	stage.Editor->Shaders().Finish();
+	stage.Rest();
+	CHECK(stage.Shared().IsAwake);
+	stage.Click("##node side"); // The preview was the only one that did.
+	stage.Rest();
+	CHECK_FALSE(stage.Shared().IsAwake);
 	CHECK(stage.Card->ErrorCount() == 0);
 }
 

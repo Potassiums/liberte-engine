@@ -1,0 +1,148 @@
+#include "Editor/Window/Pages.h"
+
+#include "Editor/Window/Panel.h"
+#include "Editor/Window/Widgets.h"
+
+#include <imgui_internal.h>
+
+#include <algorithm>
+
+namespace Engine::Editor::Ui
+{
+
+namespace
+{
+
+struct PageText
+{
+	WindowPage Page;
+	const char* Name;
+	Icon Look;
+	const char* Note;
+};
+constexpr PageText s_Pages[] = {
+	{WindowPage::General, "General", Icon::Browser, "The project's files, the log and the history"},
+	{WindowPage::Shader, "Shader Editor", Icon::Nodes, "Materials made of nodes"},
+};
+
+std::optional<WindowPage> PageOf(PanelId panel)
+{
+	switch (panel)
+	{
+	case PanelId::Browser:
+	case PanelId::Log:
+	case PanelId::History:
+		return WindowPage::General;
+	case PanelId::ShaderEditor:
+		return WindowPage::Shader;
+	default:
+		return {};
+	}
+}
+
+bool IsOn(PanelId panel, WindowPage page)
+{
+	return PageOf(panel) == page;
+}
+
+// Also of a panel that is not drawn just now, or was not drawn yet.
+const ImGuiDockNode* PlaceOf(PanelId panel)
+{
+	if (const ImGuiWindow* window = WindowOf(panel))
+		return window->DockId ? ImGui::DockBuilderGetNode(window->DockId) : nullptr;
+	const std::string name = PanelName(TextOf(panel).Name);
+	const ImGuiWindowSettings* settings = ImGui::FindWindowSettingsByID(ImHashStr(name.c_str()));
+	return settings && settings->DockId ? ImGui::DockBuilderGetNode(settings->DockId) : nullptr;
+}
+
+// Where the ways of the two from the top of the tree part, it is one above the other.
+bool IsBelowViewport(PanelId panel)
+{
+	const ImGuiDockNode *own = PlaceOf(panel), *view = PlaceOf(PanelId::Viewport);
+	for (; own && own->ParentNode; own = own->ParentNode)
+		for (const ImGuiDockNode* other = view; other && other->ParentNode; other = other->ParentNode)
+			if (own != other && own->ParentNode == other->ParentNode)
+				return own->ParentNode->SplitAxis == ImGuiAxis_Y && own->ParentNode->ChildNodes[1] == own;
+	return false;
+}
+
+} // namespace
+
+bool Pages::IsAway(PanelId panel) const
+{
+	const std::optional<WindowPage> page = PageOf(panel);
+	return page && page != m_Workspace.Settings().Page && IsBelowViewport(panel);
+}
+
+void Pages::TurnTo(WindowPage page)
+{
+	WindowPage& now = m_Workspace.Settings().Page;
+	m_Workspace.StayAwake();
+	std::optional<PanelId> first;
+	bool isOneOpen = false;
+	for (size_t i = 0; i < s_PanelCount; i++)
+	{
+		const PanelId panel = static_cast<PanelId>(i);
+		if (IsOn(panel, now) && page != now && IsSeen(panel))
+			m_InFront[static_cast<size_t>(now)] = panel;
+		if (!IsOn(panel, page))
+			continue;
+		isOneOpen |= m_Workspace.IsOpen[i];
+		if (!first)
+			first = panel;
+	}
+	for (size_t i = 0; i < s_PanelCount && !isOneOpen; i++)
+		if (IsOn(static_cast<PanelId>(i), page))
+			m_Workspace.IsOpen[i] = true;
+	now = page;
+	const std::optional<PanelId> last = m_InFront[static_cast<size_t>(page)];
+	const PanelId front = last && m_Workspace.IsOpen[static_cast<size_t>(*last)] ? *last : *first;
+	if (m_Workspace.IsOpen[static_cast<size_t>(front)])
+		m_Returned = {front};
+}
+
+void Pages::Update()
+{
+	MakePlace();
+	const WindowPage now = m_Workspace.Settings().Page;
+	if (m_Workspace.ToFront && IsAway(*m_Workspace.ToFront))
+	{
+		TurnTo(*PageOf(*m_Workspace.ToFront));
+		m_Returned = {*std::exchange(m_Workspace.ToFront, {})};
+	}
+	else if (now != WindowPage::General)
+	{
+		bool isOneOpen = false;
+		for (size_t i = 0; i < s_PanelCount; i++)
+			isOneOpen |= m_Workspace.IsOpen[i] && IsOn(static_cast<PanelId>(i), now);
+		if (!isOneOpen)
+			TurnTo(WindowPage::General);
+	}
+}
+
+void Pages::MakePlace()
+{
+	const std::string name = PanelName(TextOf(PanelId::ShaderEditor).Name);
+	if (WindowOf(PanelId::ShaderEditor) || ImGui::FindWindowSettingsByID(ImHashStr(name.c_str())))
+		return;
+	const ImGuiDockNode* view = PlaceOf(PanelId::Viewport);
+	if (!view || view->Windows.empty()) // It is not there itself yet.
+		return;
+	ImGuiID below = 0;
+	ImGui::DockBuilderSplitNode(view->ID, ImGuiDir_Down, ShareOfNodes, &below, nullptr);
+	ImGui::DockBuilderDockWindow(name.c_str(), below);
+}
+
+void Pages::DrawButtons(float& left, float top, float height)
+{
+	for (const PageText& page : s_Pages)
+	{
+		ImGui::SetCursorScreenPos({left, top + std::floor((height - FieldHeight()) / 2)});
+		if (Button(std::format("{}###page {}", page.Name, page.Name).c_str(), page.Look,
+				{.IsOn = m_Workspace.Settings().Page == page.Page}, page.Note))
+			TurnTo(page.Page);
+		left = ImGui::GetItemRectMax().x + Pixels(4);
+	}
+}
+
+} // namespace Engine::Editor::Ui

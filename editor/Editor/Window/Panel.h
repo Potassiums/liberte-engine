@@ -3,8 +3,20 @@
 // closed.
 #include "Editor/Window/Workspace.h"
 
+struct ImGuiWindow;
+
 namespace Engine::Editor::Ui
 {
+
+struct PanelText
+{
+	const char* Name;
+	Icon Look;
+	ActionId Shown;
+};
+const PanelText& TextOf(PanelId panel);
+ImGuiWindow* WindowOf(PanelId panel); // Null: it was never open.
+bool IsSeen(PanelId panel);           // Open, and in front in its place.
 
 class Panel
 {

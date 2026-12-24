@@ -1,4 +1,5 @@
 #include "Editor/SessionFixture.h"
+#include "Editor/ShaderGraph/NodeShaders.h"
 #include "Editor/ShaderGraph/ShaderMaker.h"
 #include "Engine/Assets/Material.h"
 #include "Engine/Core/File.h"
@@ -7,7 +8,9 @@
 
 #include <doctest/doctest.h>
 
+#include <chrono>
 #include <format>
+#include <thread>
 
 using namespace Engine;
 using namespace Engine::Editor;
@@ -185,6 +188,45 @@ TEST_CASE_FIXTURE(ShaderFixture, "Shaders are compiled when they change and kept
 	ShaderMaker next(Editor->Assets());
 	CHECK(next.Find(id, WriteShader(graph)).Is == CompiledShaders::State::Ready);
 	CHECK_FALSE(next.IsBusy());
+}
+
+TEST_CASE("Single nodes are compiled for as long as somebody asks for them")
+{
+	NodeShaders shaders;
+	std::vector<WrittenShader> written;
+	for (const ShaderNodeKind kind : {ShaderNodeKind::NoiseTexture, ShaderNodeKind::CheckerTexture,
+			 ShaderNodeKind::VoronoiTexture, ShaderNodeKind::WaveTexture})
+	{
+		ShaderGraph graph;
+		ShaderNode node = MakeShaderNode(kind);
+		node.Id = 2;
+		graph.Nodes.push_back(std::move(node));
+		written.push_back(WriteShader(graph, {2, 0}));
+	}
+	for (const WrittenShader& each : written)
+		CHECK_FALSE(shaders.Find(each));
+	CHECK_FALSE(shaders.Poll());
+	// From here on only the first and the last are looked at.
+	bool hasNews = false;
+	for (int i = 0; i < 3000 && shaders.IsBusy(); i++)
+	{
+		shaders.Find(written[0]);
+		shaders.Find(written[3]);
+		hasNews |= shaders.Poll();
+		std::this_thread::sleep_for(std::chrono::milliseconds(10));
+	}
+	REQUIRE_FALSE(shaders.IsBusy());
+	CHECK(hasNews);
+	for (const size_t seen : {size_t(0), size_t(3)})
+	{
+		const ShaderOutcome* made = shaders.Find(written[seen]);
+		REQUIRE(made);
+		CHECK(made->Problems.empty());
+		CHECK_FALSE(made->Code.empty());
+	}
+	CHECK_FALSE(shaders.IsBusy());
+	CHECK_FALSE(shaders.Find(written[2])); // It was still waiting then, so it was never made.
+	CHECK(shaders.IsBusy());
 }
 
 TEST_SUITE_END();

@@ -14,7 +14,7 @@ namespace Engine::Editor::Ui
 namespace
 {
 
-float s_Scale = 1;
+float s_Scale = 1, s_WholeScale = 1; // The second without a canvas that is zoomed.
 
 ImFont* AddFont(std::span<const unsigned char> bytes)
 {
@@ -94,9 +94,11 @@ void PopFace()
 	ImGui::PopFont();
 }
 
-void ApplyTheme(float scale)
+namespace
 {
-	s_Scale = std::clamp(scale, 0.5f, 4.0f);
+
+ImGuiStyle MakeStyle() // For the scale there is now.
+{
 	ImGuiStyle style;
 	style.FontSizeBase = s_TextSize;
 	style.FontScaleDpi = s_Scale;
@@ -195,7 +197,39 @@ void ApplyTheme(float scale)
 	set(ImGuiCol_NavWindowingHighlight, s_Colors.AccentHot);
 	set(ImGuiCol_NavWindowingDimBg, IM_COL32(0, 0, 0, 100));
 	set(ImGuiCol_ModalWindowDimBg, IM_COL32(0, 0, 0, 140));
-	ImGui::GetStyle() = style;
+	return style;
+}
+
+} // namespace
+
+void ApplyTheme(float scale)
+{
+	s_Scale = s_WholeScale = std::clamp(scale, 0.5f, 4.0f);
+	ImGui::GetStyle() = MakeStyle();
+}
+
+Zoomed::Zoomed(float zoom)
+	: m_Before(ImGui::GetStyle()),
+	  m_Scale(s_Scale)
+{
+	s_Scale *= zoom;
+	ImGuiStyle& style = ImGui::GetStyle();
+	style = MakeStyle();
+	style.Alpha = m_Before.Alpha;
+	ImGui::PushFont(nullptr, s_TextSize);
+}
+
+Zoomed::~Zoomed()
+{
+	ImGui::GetStyle() = m_Before; // First, because the lettering goes back by it.
+	s_Scale = m_Scale;
+	ImGui::PopFont();
+}
+
+Unzoomed::Unzoomed()
+{
+	if (s_Scale != s_WholeScale)
+		m_Back.emplace(s_WholeScale / s_Scale);
 }
 
 } // namespace Engine::Editor::Ui

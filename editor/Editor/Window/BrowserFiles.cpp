@@ -120,7 +120,7 @@ void BrowserPanel::OpenEntry(Workspace& workspace, Entry entry)
 	{
 		SelectKeys(workspace, {file.Key});
 		workspace.NoteUse(file.Asset);
-		workspace.Show(PanelId::Details);
+		workspace.Show(file.Kind == "Shader" ? PanelId::ShaderEditor : PanelId::Details);
 	}
 }
 

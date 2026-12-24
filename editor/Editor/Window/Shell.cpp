@@ -6,6 +6,7 @@
 #include "Editor/Window/LightingPanel.h"
 #include "Editor/Window/LogPanels.h"
 #include "Editor/Window/OutlinerPanel.h"
+#include "Editor/Window/ShaderEditor/ShaderPanel.h"
 #include "Editor/Window/ViewportPanel.h"
 #include "Editor/Window/Widgets.h"
 #include "Engine/Core/File.h"
@@ -25,12 +26,6 @@ namespace
 
 constexpr float TitleHeight = 34, StatusHeight = 28;
 
-struct PanelText
-{
-	const char* Name;
-	Icon Look;
-	ActionId Shown;
-};
 // In the order of PanelId.
 constexpr PanelText s_PanelTexts[s_PanelCount] = {
 	{"Viewport", Icon::Perspective, ActionId::Viewport},
@@ -40,7 +35,10 @@ constexpr PanelText s_PanelTexts[s_PanelCount] = {
 	{"Content Browser", Icon::Browser, ActionId::Browser},
 	{"Output Log", Icon::Log, ActionId::Log},
 	{"History", Icon::History, ActionId::History},
+	{"Shader Editor", Icon::Nodes, ActionId::ShaderEditor},
 };
+
+} // namespace
 
 const PanelText& TextOf(PanelId panel)
 {
@@ -57,6 +55,9 @@ bool IsSeen(PanelId panel)
 	const ImGuiWindow* window = WindowOf(panel);
 	return window && window->WasActive && !window->Hidden;
 }
+
+namespace
+{
 
 // All that are open, down to a question if they were opened in one: that has its own answer to Esc.
 void CloseMenus()
@@ -98,6 +99,9 @@ Shell::Shell(Session& session)
 	put(PanelId::Browser, std::make_unique<BrowserPanel>());
 	put(PanelId::Log, std::make_unique<LogPanel>());
 	put(PanelId::History, std::make_unique<HistoryPanel>());
+	auto shaders = std::make_unique<ShaderPanel>(m_Workspace);
+	m_Shaders = shaders.get();
+	put(PanelId::ShaderEditor, std::move(shaders));
 	AddActions();
 	AddPanelActions();
 }
@@ -107,6 +111,7 @@ Shell::~Shell() = default;
 void Shell::DrawPictures(nvrhi::ICommandList* commands)
 {
 	m_Viewport->DrawPicture(m_Workspace, commands);
+	m_Shaders->DrawPictures(commands);
 }
 
 void Shell::SendToGame(const std::vector<InputEvent>& events, vec2 pixelsPerPoint)
@@ -427,7 +432,7 @@ void Shell::AddPanelActions()
 				else
 					m_Workspace.Show(id);
 			},
-			.IsOn = [this, id] { return m_Workspace.IsOpen[static_cast<size_t>(id)]; }};
+			.IsOn = [this, id] { return m_Workspace.IsOpen[static_cast<size_t>(id)] && !m_Pages.IsAway(id); }};
 	};
 	panel(PanelId::Viewport, 0, "The scene");
 	panel(PanelId::Outliner, 0, "Everything in the scene, as a tree");
@@ -436,6 +441,7 @@ void Shell::AddPanelActions()
 	panel(PanelId::Browser, ImGuiMod_Ctrl | ImGuiKey_Space, "The project's files");
 	panel(PanelId::Log, 0, "What the editor and the game say");
 	panel(PanelId::History, 0, "What was done, to go back to");
+	panel(PanelId::ShaderEditor, ImGuiMod_Shift | ImGuiKey_F3, "Materials made of nodes");
 
 	const auto resize = [this](float times)
 	{
@@ -569,9 +575,10 @@ void Shell::DefaultLayout(ImGuiID space, ImVec2 size)
 	ImGui::DockBuilderSetNodeSize(space, size);
 	const float right = std::clamp(Pixels(388) / std::max(1.0f, size.x), 0.2f, 0.42f),
 				below = std::clamp(Pixels(292) / std::max(1.0f, size.y), 0.22f, 0.42f);
-	ImGuiID middle = space, side = 0, bottom = 0, lowerSide = 0;
+	ImGuiID middle = space, side = 0, bottom = 0, lowerSide = 0, nodes = 0;
 	ImGui::DockBuilderSplitNode(middle, ImGuiDir_Right, right, &side, &middle);
 	ImGui::DockBuilderSplitNode(middle, ImGuiDir_Down, below, &bottom, &middle);
+	ImGui::DockBuilderSplitNode(middle, ImGuiDir_Down, Pages::ShareOfNodes / (1 - below), &nodes, &middle);
 	ImGui::DockBuilderSplitNode(side, ImGuiDir_Down, 0.66f, &lowerSide, &side);
 	const auto dock = [&](PanelId panel, ImGuiID node)
 	{
@@ -585,6 +592,8 @@ void Shell::DefaultLayout(ImGuiID space, ImVec2 size)
 	dock(PanelId::Browser, bottom);
 	dock(PanelId::Log, bottom);
 	dock(PanelId::History, bottom);
+	dock(PanelId::ShaderEditor, nodes);
+	m_Workspace.Settings().Page = WindowPage::General;
 	ImGui::DockBuilderFinish(space);
 	// Each new window takes the front of its place, so once they are there the first ones are brought back.
 	m_ToFrontLater = {PanelId::Browser, PanelId::Details, PanelId::Viewport};
@@ -604,6 +613,12 @@ void Shell::KeepLayout()
 void Shell::DrawPanels()
 {
 	Workspace& shared = m_Workspace;
+	m_Pages.Update();
+	if (std::vector<PanelId> returned = m_Pages.TakeReturned(); !returned.empty())
+	{
+		m_ToFrontLater = std::move(returned);
+		m_Settling = 2;
+	}
 	if (m_Settling > 0)
 		m_Settling--;
 	else if (!shared.ToFront && !m_ToFrontLater.empty())
@@ -614,7 +629,7 @@ void Shell::DrawPanels()
 	const std::optional<PanelId> toFront = std::exchange(shared.ToFront, {});
 	for (size_t i = 0; i < s_PanelCount; i++)
 	{
-		if (!shared.IsOpen[i])
+		if (!shared.IsOpen[i] || m_Pages.IsAway(static_cast<PanelId>(i)))
 			continue;
 		const PanelText& text = s_PanelTexts[i];
 		const bool isViewport = static_cast<PanelId>(i) == PanelId::Viewport;
@@ -628,9 +643,10 @@ void Shell::DrawPanels()
 			ImGui::SetNextWindowClass(&alone);
 		}
 		ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
-		const ImGuiWindowFlags flags = isViewport ? ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse |
-														ImGuiWindowFlags_NoNavInputs
-												  : ImGuiWindowFlags_None;
+		const bool hasOwnMouse = isViewport || static_cast<PanelId>(i) == PanelId::ShaderEditor;
+		const ImGuiWindowFlags flags = hasOwnMouse ? ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse |
+														 ImGuiWindowFlags_NoNavInputs
+												   : ImGuiWindowFlags_None;
 		const bool isSeen =
 			ImGui::Begin(PanelName(text.Name).c_str(), &shared.IsOpen[i], flags | ImGuiWindowFlags_NoCollapse);
 		ImGui::PopStyleVar();
@@ -1032,14 +1048,16 @@ void Shell::DrawStatusBar()
 	Workspace& shared = m_Workspace;
 	const float height = Pixels(StatusHeight), top = window->Pos.y + window->Size.y - height, bottom = top + height;
 	list->AddRectFilled({window->Pos.x, top}, {window->Pos.x + window->Size.x, bottom}, s_Colors.Panel);
-	float left = window->Pos.x + Pixels(12), right = window->Pos.x + window->Size.x - Pixels(10);
+	float left = window->Pos.x + Pixels(6), right = window->Pos.x + window->Size.x - Pixels(10);
 
+	m_Pages.DrawButtons(left, top, height);
+	left += Pixels(8);
 	// What the log warns of.
 	const LogPanel& log = static_cast<const LogPanel&>(*m_Panels[static_cast<size_t>(PanelId::Log)]);
 	if (const LogEntry* worst = log.Worst())
 	{
 		const bool isError = worst->Level == LogLevel::Error;
-		ImGui::SetCursorScreenPos({window->Pos.x + Pixels(6), top + std::floor((height - FieldHeight()) / 2)});
+		ImGui::SetCursorScreenPos({left, top + std::floor((height - FieldHeight()) / 2)});
 		if (Button("##worst", isError ? Icon::Error : Icon::Warning,
 				{.Width = Pixels(28), .IconColor = isError ? s_Colors.Bad : s_Colors.Warning}, worst->Message))
 			shared.Show(PanelId::Log);

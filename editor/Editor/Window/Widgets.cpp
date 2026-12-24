@@ -113,8 +113,10 @@ void EmptyNote(Icon icon, const char* text, const char* more)
 
 void Hint(std::string_view text, const char* keys)
 {
-	if (text.empty() || !ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip | ImGuiHoveredFlags_AllowWhenDisabled) ||
-		!ImGui::BeginTooltip())
+	if (text.empty() || !ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip | ImGuiHoveredFlags_AllowWhenDisabled))
+		return;
+	const Unzoomed whole; // On a canvas too.
+	if (!ImGui::BeginTooltip())
 		return;
 	ImGui::PushTextWrapPos(Pixels(360));
 	ImGui::TextUnformatted(text.data(), text.data() + text.size());
@@ -681,6 +683,7 @@ Edit ColorField(const char* id, vec4& color, bool hasOpacity, float width, bool 
 	if (isPressed)
 		ImGui::OpenPopup("pick");
 	Edit edit;
+	const Unzoomed whole; // Whatever canvas the field is on.
 	ImGui::SetNextWindowPos({at.x, end.y + Pixels(2)}, ImGuiCond_Appearing);
 	if (ImGui::BeginPopup("pick"))
 	{

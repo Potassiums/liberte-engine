@@ -28,6 +28,25 @@ void Describe(EnumBuilder<PlayMode>& type)
 		.Value("Simulate", PlayMode::Simulate, "The game goes on, but nobody plays: one flies around in it");
 }
 
+void Describe(EnumBuilder<WindowPage>& type)
+{
+	type.Name("WindowPage")
+		.Value("General", WindowPage::General, "The Content Browser, the Output Log and the History")
+		.Value("Shader", WindowPage::Shader, "The Shader Editor");
+}
+
+void Describe(StructBuilder<CanvasSettings>& type)
+{
+	type.Name("CanvasSettings");
+	type.Field("Grid", &CanvasSettings::Grid);
+	type.Field("Snap", &CanvasSettings::Snap, {.Note = "Nodes that are moved stop on the grid"});
+	type.Field("Step", &CanvasSettings::Step,
+		{.Note = "From one line of the grid to the next", .Unit = "points", .Min = 5, .Max = 100});
+	type.Field("Minimap", &CanvasSettings::Minimap);
+	type.Field("Side", &CanvasSettings::Side, {.Note = "The preview and the parameters beside the nodes"});
+	type.Field("Code", &CanvasSettings::Code, {.Note = "The HLSL that is made of the nodes"});
+}
+
 void Describe(StructBuilder<WindowPlace>& type)
 {
 	type.Name("WindowPlace");
@@ -80,6 +99,8 @@ void Describe(StructBuilder<Preferences>& type)
 		{.Note = "Of the tree in the Content Browser", .Unit = "points", .Min = 80, .Max = 800});
 	type.Field("NamesWidth", &Preferences::NamesWidth,
 		{.Note = "The share that the names of properties take of their panel", .Min = 0.15, .Max = 0.8});
+	type.Field("Page", &Preferences::Page, {.Note = "What lies below the viewport"});
+	type.Field("Canvas", &Preferences::Canvas, {.Note = "Of the canvas in the Shader Editor"});
 	type.Field("Window", &Preferences::Window);
 	type.Field("Layout", &Preferences::Layout, {.Note = "Where the panels are. Empty: as they come"});
 	type.Field("Projects", &Preferences::Projects, {.Note = "The one that was open last first"});
