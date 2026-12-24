@@ -20,6 +20,9 @@ std::optional<double> ParseReal(std::string_view text);
 // Whether all of the text is as the pattern says, in which * stands for any text, also for none.
 bool MatchesPattern(std::string_view text, std::string_view pattern);
 
+// Whatever the case. Only of the letters A to Z.
+bool IsSameName(std::string_view one, std::string_view other);
+
 // "A, B and C"
 std::string JoinWords(std::span<const std::string> words, std::string_view last = "and");
 // " Did you mean 'Range'?" when one of them is close to what was written, else nothing. Goes at the end of a message.

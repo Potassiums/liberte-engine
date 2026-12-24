@@ -272,8 +272,9 @@ means "as it stands", and the three angles of most joints stay far from where su
 the shortest way round, as glTF does, so an imported clip looks the same after it was made editable.
 
 **47. What a character does is all in its Animator**: a list of motions and the name of the one that is playing. A script,
-an agent and the inspector do the same thing, set `Playing`, and fading follows by itself. Rejected for now: a graph of
-states with conditions. It can be built on this when a game needs one; `Next` covers what follows by itself.
+an agent and the inspector do the same thing, set `Playing`, and fading follows by itself. `Next` covers what follows by
+itself. A graph of states with conditions was rejected at first and came later, as another way to fill the same component
+(98).
 
 **48. Vertices are moved once in a picture, by a compute shader**, and then drawn like any others by every pass: shadows,
 depth, surfaces. Moving them in each vertex shader would do the same work up to a dozen times and need every shader twice.
@@ -511,3 +512,26 @@ beside it stands as the copy says. When the mouse is let go, the curves that bec
 
 **97. The Timeline shows its own picture of the character**, not the one in the viewport. The scene stays as it is while a clip
 is looked at, a character can be shown that stands in no scene, and a game can go on beside it.
+
+**98. A character with a graph is still an Animator.** `Graph` names an asset, and with it `Motions`, `Playing` and
+`FadeSeconds` do not count. So everything that asks an Animator how a character stands, the renderer, what hangs on joints,
+the Timeline, asks as before, and one component more could not contradict the other. An Animator without a graph takes the
+path it always took: one question is asked more, and nothing it does or costs is different. "New from this character" makes
+a graph that does what the motions did, so nobody has to begin from nothing.
+
+**99. A game speaks to a graph by its parameters only**: numbers, switches and triggers, kept with the Animator by name.
+Whoever plays does not have to know which states there are, and the states can be changed without the game's code. A trigger
+goes off by itself after one step, whether something waited for it or not. Remembering it until it is used, as Unity does,
+leaves jumps behind that happen seconds later.
+
+**100. Conditions are formulas of a small language of their own**, not Lua and not C++. A formula can be checked while it is
+typed, with the place of a mistake; it has no state and always ends; and it is quick enough to be asked in each step of each
+character. It is written as Lua writes it, so that nobody has to learn a second way when scripts come.
+
+**101. A graph is flat**: all nodes, states and transitions lie in one list each, with Ids that are used once in the whole
+graph, and each names what it belongs to. A command, a wire or a message names anything by one number, however deep it is.
+Nested files would have needed paths for that.
+
+**102. A state that is entered while it still fades out stands still in what fades.** Its clips can only be at one place, and
+that belongs to the state as it is now. Playing it twice would need two of everything in it, for a fifth of a second that
+nobody looks at closely. Nothing jumps, and that is what one sees.
