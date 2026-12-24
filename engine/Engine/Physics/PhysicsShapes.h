@@ -15,6 +15,7 @@ struct PlacedShape
 	JPH::RefConst<JPH::Shape> Shape;
 	vec3 Position{0.0f};
 	quat Rotation{1.0f, 0.0f, 0.0f, 0.0f};
+	std::string Remark = {}; // What is wrong with what it is made from, although it is solid.
 };
 
 struct ShapeOrder
@@ -22,7 +23,8 @@ struct ShapeOrder
 	mat4 Place{1.0f}; // From the entity with the collider to the body.
 	bool IsFlat = false;
 	uint64_t UserData = 0; // The shape and all its pieces tell it to whoever hits them.
-	float Shrink = 0;      // Smaller by this on all sides.
+	float Shrink = 0;      // Smaller by this on all sides. Not of what is made from meshes.
+	const ShownMeshes* Meshes = nullptr;
 };
 
 // Not of Tiles. The message says what is wrong with the entity: "its Collider ...".
@@ -53,5 +55,8 @@ private:
 
 // Null if there are none.
 JPH::RefConst<JPH::Shape> Join(std::span<const PlacedShape> shapes);
+// The UserData of the collider that a place on a joined shape belongs to. What Jolt itself tells is that of the
+// innermost piece, which many colliders share if it was made from a mesh. The next shape around it then has it.
+uint64_t UserDataAt(const JPH::Shape& whole, const JPH::SubShapeID& at);
 
 } // namespace Engine

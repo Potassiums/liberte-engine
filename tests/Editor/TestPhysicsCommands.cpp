@@ -144,6 +144,69 @@ TEST_CASE_FIXTURE(PhysicsFixture, "A collider is fitted to meshes, also to those
 	CHECK_EQ(FailureOf("Collider.Fit", With(R"({"Entities": [$1]})", {ball})), "\"Ball\" is scaled to nothing");
 }
 
+TEST_CASE_FIXTURE(PhysicsFixture, "A model becomes solid as a whole or part by part, by its meshes")
+{
+	const auto mesh = [&](const char* shape, const std::string& place)
+	{
+		return With(R"({"MeshRenderer": {"Mesh": $1}, "Transform": {"Position": )" + place + "}}",
+			{BuiltInMesh(shape).ToText()});
+	};
+	const auto fit = [&](const std::string& id, const std::string& more)
+	{ return Run("Collider.Fit", With(R"({"Entities": [$1], )" + more + "}", {id})); };
+	const std::string table = Make("Table", R"({"Transform": {}})");
+	const std::string top = Make("Top", mesh("Cube", "[0, 2, 0]"), With("$1", {table}));
+	const std::string leg = Make("Leg", mesh("Cylinder", "[0, 1, 0]"), With("$1", {table}));
+	const std::string before = Text();
+
+	Json answer = fit(table, R"("Shape": "Mesh")");
+	CHECK_EQ(Get<Collider>(table).Shape, ColliderShape::Mesh);
+	const Json& whole = answer.Find("Entities")->AsArray()[0];
+	CHECK_GT(whole.Find("Solid")->Find("Triangles")->AsInteger(), 12);
+	CHECK_EQ(whole.Find("Solid")->Find("Remarks"), nullptr);
+	CHECK_FALSE(Editor->Scene().Has<Collider>(Find(top)));
+	const Json down = Run("Physics.CastRay", R"({"From": [0.4, 9, 0.4], "To": [0.4, 0, 0.4]})");
+	CHECK_EQ(down.Find("Distance")->AsReal(), doctest::Approx(6.5));
+	Run("Edit.Undo");
+	CHECK_EQ(Text(), before);
+
+	answer = fit(table, R"("Shape": "Convex", "EachPart": true)");
+	REQUIRE_EQ(answer.Find("Entities")->AsArray().size(), 2);
+	CHECK_EQ(answer.Find("Entities")->AsArray()[0].Find("Solid")->Find("Corners")->AsInteger(), 8);
+	CHECK_FALSE(Editor->Scene().Has<Collider>(Find(table)));
+	CHECK_EQ(Get<Collider>(top).Shape, ColliderShape::Convex);
+	CHECK_EQ(Get<Collider>(leg).Shape, ColliderShape::Convex);
+	Run("Edit.Undo");
+	CHECK_EQ(Text(), before);
+	// The same with simple shapes, each as large as its part.
+	fit(table, R"("Shape": "Box", "EachPart": true)");
+	CheckNear(Get<Collider>(top).Size, vec3(1));
+	CheckNear(Get<Collider>(top).Center, vec3(0));
+	Run("Edit.Undo");
+
+	// What cannot be is refused, and nothing has changed then.
+	const std::string ground = Make("Ground", mesh("Plane", "[0, 0, 0]"));
+	const std::string named = Text();
+	const auto refusal = [&](const std::string& id, const char* shape)
+	{ return FailureOf("Collider.Fit", With(R"({"Entities": [$1], "Shape": ")" + std::string(shape) + "\"}", {id})); };
+	CHECK_EQ(refusal(ground, "Convex"),
+		"\"Ground\" cannot be made solid like this: its mesh is flat, and there is no hull around what has no "
+		"thickness. Take a Mesh or a Box");
+	const std::string bare = Make("Bare", R"({"Transform": {}})");
+	CHECK_EQ(refusal(bare, "Mesh"),
+		"\"Bare\" cannot be made solid like this: its Collider is made from a mesh, but it shows none. Name one in its "
+		"Mesh, or take another Shape");
+	CHECK_EQ(FailureOf("Collider.Fit", With(R"({"Entities": [$1], "EachPart": true})", {bare})),
+		"\"Bare\" has no part that shows anything");
+	Run("Edit.Undo");
+	CHECK_EQ(Text(), named);
+	Run("Component.Add", With(R"({"Entities": [$1], "Component": "Body"})", {table}));
+	CHECK_EQ(refusal(table, "Mesh"),
+		"\"Table\" cannot be made solid like this: the Body of \"Table\" is Dynamic, and the triangles of a Mesh "
+		"cannot "
+		"fall. Take Convex, with EachPart if it has dents that count, or make the Body Kinematic or Static");
+	CHECK_FALSE(Editor->Scene().Has<Collider>(Find(table)));
+}
+
 TEST_CASE_FIXTURE(PhysicsFixture, "The scene is asked what is solid, and then the game")
 {
 	Run("Project.Set", R"({"Values": {"CollisionLayers": [{"Name": "Ground"}, {"Name": "Loot"}]}})");
@@ -278,7 +341,9 @@ TEST_CASE("The lines around colliders lie where things are solid")
 			 Collider{.Shape = ColliderShape::Tiles, .Size = {1, 1, 0.5f}},
 			 Collider{.Shape = ColliderShape::Sphere, .Center = centre, .Radius = 0.7f},
 			 Collider{.Shape = ColliderShape::Capsule, .Center = centre, .Radius = 0.3f, .Height = 2},
-			 Collider{.Shape = ColliderShape::Capsule, .Center = centre, .Radius = 0.8f, .Height = 0.5f}})
+			 Collider{.Shape = ColliderShape::Capsule, .Center = centre, .Radius = 0.8f, .Height = 0.5f},
+			 Collider{.Shape = ColliderShape::Convex, .Mesh = BuiltInMesh("Cone")},
+			 Collider{.Shape = ColliderShape::Mesh, .Mesh = BuiltInMesh("Cone")}})
 	{
 		const std::string shape = ToJson(collider).Find("Shape")->AsString();
 		CAPTURE(shape);

@@ -59,8 +59,9 @@ public:
 	// The first thing that lies along the way. What it starts in is not hit. Nothing is found farther away than 100 km.
 	virtual std::optional<PhysicsHit> CastRay(
 		const vec3& from, const vec3& direction, float length, const PhysicsFilter& filter = {}) const = 0;
-	// The same for a shape that is moved along: a Box, Sphere, Capsule or Polygon, with its Center. What it lies in at
-	// the start is hit at a Distance of 0. The other fields of the collider do not count.
+	// The same for a shape that is moved along: a Box, Sphere, Capsule or Polygon with its Center, or a Convex that
+	// names its Mesh. What it lies in at the start is hit at a Distance of 0. The other fields of the collider do not
+	// count.
 	virtual std::optional<PhysicsHit> CastShape(const Collider& shape, const vec3& from, const quat& rotation,
 		const vec3& direction, float length, const PhysicsFilter& filter = {}) const = 0;
 	// Everything that a shape would touch there, each thing once.

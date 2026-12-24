@@ -7,7 +7,6 @@
 #include "Engine/Render/SpriteShape.h"
 #include "Engine/World/Transform.h"
 
-#include <Jolt/Core/Factory.h>
 #include <Jolt/Core/JobSystemSingleThreaded.h>
 #include <Jolt/Core/TempAllocator.h>
 #include <Jolt/Physics/Body/BodyCreationSettings.h>
@@ -18,11 +17,8 @@
 #include <Jolt/Physics/Collision/Shape/EmptyShape.h>
 #include <Jolt/Physics/Collision/ShapeCast.h>
 #include <Jolt/Physics/PhysicsSystem.h>
-#include <Jolt/RegisterTypes.h>
 
 #include <algorithm>
-#include <cstdarg>
-#include <cstdio>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -51,38 +47,6 @@ constexpr float s_LiftGap = 0.1f;
 constexpr float s_StillUp = 0.7f;
 // Nobody stands on what is steeper than this: the cosine of 80 degrees.
 constexpr float s_StillSide = 0.17f;
-
-void Trace(const char* format, ...)
-{
-	char text[1024];
-	va_list arguments;
-	va_start(arguments, format);
-	std::vsnprintf(text, sizeof(text), format, arguments);
-	va_end(arguments);
-	Log::Warning("Physics", "{}", text);
-}
-
-#ifdef JPH_ENABLE_ASSERTS
-bool TellFailure(const char* expression, const char* message, const char* file, JPH::uint line)
-{
-	std::fprintf(stderr, "%s:%u: Jolt: %s %s\n", file, line, expression, message ? message : "");
-	return true; // Stop there.
-}
-#endif
-
-// Jolt keeps a list of its types, once for the whole program.
-void PrepareJolt()
-{
-	[[maybe_unused]] static const bool isReady = []
-	{
-		JPH::RegisterDefaultAllocator();
-		JPH::Trace = Trace;
-		JPH_IF_ENABLE_ASSERTS(JPH::AssertFailed = TellFailure;)
-		JPH::Factory::sInstance = new JPH::Factory();
-		JPH::RegisterTypes();
-		return true;
-	}();
-}
 
 struct Pose // Of an entity in the world.
 {
@@ -127,6 +91,7 @@ struct Part // A collider.
 	uint64_t Members = 1;
 	uint64_t Meets = ~0ull;
 	std::unique_ptr<TilesShape> Tiles;
+	std::vector<MeshSource> Meshes; // Of a Convex and a Mesh.
 };
 
 struct Thing // What moves as one.
@@ -248,6 +213,7 @@ private:
 	void Unmake(Thing& thing);
 	std::vector<PlacedShape> ShapesOf(Thing& thing);
 	Result<PlacedShape> ShapeOf(Part& part, float shrink);
+	Result<PlacedShape> ShapeToLookWith(const Collider& shape, const quat& rotation) const;
 	void WakeAround(const JPH::Body& solid);
 
 	// A figure walks before everything else moves. What it stands on then goes the same way, and only after that it is
@@ -331,6 +297,7 @@ private:
 		m_BodyOf.emplace(m_World);
 		m_Characters.emplace(m_World);
 		m_TileMaps.emplace(m_World);
+		m_Meshes.emplace(m_World);
 	}
 	vec3 InPlane(vec3 vector) const
 	{
@@ -347,7 +314,7 @@ private:
 	static Thing& ThingOf(const JPH::Body& body) { return *reinterpret_cast<Thing*>(body.GetUserData()); }
 	static const Part& PartOf(const JPH::Body& body, const JPH::SubShapeID& at)
 	{
-		return *reinterpret_cast<const Part*>(body.GetShape()->GetSubShapeUserData(at));
+		return *reinterpret_cast<const Part*>(UserDataAt(*body.GetShape(), at));
 	}
 	const JPH::Body* TryGetSolid(const JPH::BodyID& id) const
 	{
@@ -381,6 +348,8 @@ private:
 	std::optional<World::Lookup<Body>> m_BodyOf;
 	std::optional<World::Lookup<Character>> m_Characters;
 	std::optional<World::Lookup<TileMap>> m_TileMaps;
+	std::optional<MeshFinder> m_Meshes;
+	std::vector<MeshSource> m_FoundMeshes;
 
 	float m_Seconds = 0;
 	std::vector<Contact> m_Noted;        // In this step, as they came.
@@ -730,6 +699,15 @@ bool PhysicsWorld::Bodies::TakeInParts(Thing& thing, const Pose& pose)
 		const TileMap* map = now.Shape == ColliderShape::Tiles ? m_TileMaps->TryGet(part->At) : nullptr;
 		if (map && part->Tiles && part->Tiles->IsOld(*map, CellSizeOf(*map, SheetOf(map->Texture).First)))
 			hasChanged = true;
+		if (IsOfMeshes(now.Shape))
+		{
+			m_Meshes->Find(part->At, now, m_FoundMeshes);
+			if (m_FoundMeshes != part->Meshes)
+			{
+				part->Meshes = m_FoundMeshes;
+				hasChanged = true;
+			}
+		}
 		// Where a part is on its thing can only change if one of them has moved in the world or below the other.
 		if (!isNew && part->At == thing.At && pose == thing.Place)
 			continue;
@@ -895,10 +873,15 @@ Result<PlacedShape> PhysicsWorld::Bodies::ShapeOf(Part& part, float shrink)
 		return Error{"its Collider is nowhere where anything can be"};
 	if (!IsWithin(part.Settings.Friction, 0, s_Farthest) || !IsWithin(part.Settings.Bounce, 0, s_Farthest))
 		return Error{"its Collider has a Friction or a Bounce that nothing can have"};
-	const ShapeOrder order{part.Place, m_Rules.IsFlat, reinterpret_cast<uint64_t>(&part), shrink};
+	ShapeOrder order{part.Place, m_Rules.IsFlat, reinterpret_cast<uint64_t>(&part), shrink};
 	if (part.Settings.Shape != ColliderShape::Tiles)
 	{
 		part.Tiles.reset();
+		if (!IsOfMeshes(part.Settings.Shape))
+			return MakeShape(part.Settings, order);
+		const ShownMeshes meshes{
+			m_Assets.Kept<SolidMeshes>(), part.Meshes, part.Settings.IsTrigger, part.Whole->Place.Rotation};
+		order.Meshes = &meshes;
 		return MakeShape(part.Settings, order);
 	}
 	const TileMap* map = m_TileMaps->TryGet(part.At);
@@ -915,11 +898,22 @@ std::vector<PlacedShape> PhysicsWorld::Bodies::ShapesOf(Thing& thing)
 	std::vector<PlacedShape> shapes;
 	for (const std::unique_ptr<Part>& part : thing.Parts)
 	{
+		if (thing.How == Motion::Dynamic && part->Settings.Shape == ColliderShape::Mesh)
+		{
+			Say(part->At,
+				"its Collider is a Mesh, whose triangles cannot fall. Take a Convex or several simple colliders for a "
+				"Dynamic Body, or make the Body Kinematic or Static");
+			continue;
+		}
 		Result<PlacedShape> shape = ShapeOf(*part, 0);
 		if (!shape)
 			Say(part->At, shape.GetError().Message);
 		else if (shape->Shape)
+		{
+			if (!shape->Remark.empty())
+				Say(Entity::None, shape->Remark);
 			shapes.push_back(shape.Take());
+		}
 	}
 	return shapes;
 }
@@ -957,6 +951,12 @@ void PhysicsWorld::Bodies::Make(Thing& thing, const Pose& pose)
 		if (!isDynamic && thing.How != Motion::Kinematic)
 			return;
 		shape = new JPH::EmptyShape(); // It moves and meets nothing.
+	}
+	if (shape->GetSubShapeIDBitsRecursive() > JPH::SubShapeID::MaxBits)
+	{
+		Say(thing.At,
+			"what is solid of it has more parts and triangles than one body can have. Take several, or simpler meshes");
+		return;
 	}
 	if (!m_System)
 		MakeSystem();
@@ -1009,6 +1009,13 @@ void PhysicsWorld::Bodies::Make(Thing& thing, const Pose& pose)
 		else if (!body->CanTurn)
 			settings.mAllowedDOFs =
 				EAllowedDOFs::TranslationX | EAllowedDOFs::TranslationY | EAllowedDOFs::TranslationZ;
+	}
+	else if (shape->MustBeStatic())
+	{
+		// Triangles have no weight, and what is moved needs one, although it does not count.
+		settings.mOverrideMassProperties = JPH::EOverrideMassProperties::MassAndInertiaProvided;
+		settings.mMassPropertiesOverride.mMass = 1;
+		settings.mMassPropertiesOverride.mInertia = JPH::Mat44::sIdentity();
 	}
 	if (isDynamic || thing.How == Motion::Kinematic)
 	{
@@ -1565,6 +1572,16 @@ std::optional<PhysicsHit> PhysicsWorld::Bodies::CastRay(
 		FromJolt(solid.GetWorldSpaceSurfaceNormal(closest.mHit.mSubShapeID2, at)), closest.mHit.mFraction * length};
 }
 
+Result<PlacedShape> PhysicsWorld::Bodies::ShapeToLookWith(const Collider& shape, const quat& rotation) const
+{
+	if (shape.Shape != ColliderShape::Convex)
+		return MakeShape(shape, {.IsFlat = m_Rules.IsFlat});
+	const MeshSource named{.Asset = shape.Mesh, .IsNamed = true};
+	const ShownMeshes meshes{
+		m_Assets.Kept<SolidMeshes>(), std::span(&named, shape.Mesh ? 1 : 0), false, glm::normalize(rotation)};
+	return MakeShape(shape, {.IsFlat = m_Rules.IsFlat, .Meshes = &meshes});
+}
+
 std::optional<PhysicsHit> PhysicsWorld::Bodies::CastShape(const Collider& shape, const vec3& from, const quat& rotation,
 	const vec3& direction, float length, const PhysicsFilter& filter) const
 {
@@ -1574,7 +1591,7 @@ std::optional<PhysicsHit> PhysicsWorld::Bodies::CastShape(const Collider& shape,
 		!(length > 0))
 		return {};
 	length = std::min(length, s_FarthestLook);
-	const Result<PlacedShape> made = MakeShape(shape, {.IsFlat = m_Rules.IsFlat});
+	const Result<PlacedShape> made = ShapeToLookWith(shape, rotation);
 	if (!made)
 		return {};
 	const JPH::RefConst<JPH::Shape> whole = Join(std::span(&*made, 1));
@@ -1596,15 +1613,18 @@ std::optional<PhysicsHit> PhysicsWorld::Bodies::CastShape(const Collider& shape,
 std::vector<Entity> PhysicsWorld::Bodies::Overlap(
 	const Collider& shape, const vec3& at, const quat& rotation, const PhysicsFilter& filter) const
 {
-	const Result<PlacedShape> made = MakeShape(shape, {.IsFlat = m_Rules.IsFlat});
+	const Result<PlacedShape> made = ShapeToLookWith(shape, rotation);
 	if (!m_System || !IsSound(Pose{glm::translate(mat4(1), at), rotation}) || !made)
 		return {};
 	const JPH::RefConst<JPH::Shape> whole = Join(std::span(&*made, 1));
 	const JPH::RMat44 place = CenterOfMassPlace(*whole, InPlane(at), rotation);
 	JPH::AllHitCollisionCollector<JPH::CollideShapeCollector> hits;
 	const Filter only(*this, filter);
+	JPH::CollideShapeSettings settings;
+	// Who looks from inside of a closed mesh sees all its triangles from behind, and has to notice them as well.
+	settings.mBackFaceMode = JPH::EBackFaceMode::CollideWithBackFaces;
 	m_System->GetNarrowPhaseQueryNoLock().CollideShape(
-		whole, JPH::Vec3::sOne(), place, {}, place.GetTranslation(), hits, {}, only, only, only);
+		whole, JPH::Vec3::sOne(), place, settings, place.GetTranslation(), hits, {}, only, only, only);
 	std::vector<const Part*> parts;
 	for (const JPH::CollideShapeResult& hit : hits.mHits)
 		parts.push_back(&PartOf(*TryGetSolid(hit.mBodyID2), hit.mSubShapeID2));

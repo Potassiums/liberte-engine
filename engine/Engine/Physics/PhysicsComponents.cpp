@@ -18,6 +18,12 @@ void Describe(EnumBuilder<ColliderShape>& type)
 	type.Value("Tiles", ColliderShape::Tiles,
 		"All tiles of the TileMap beside it. Those whose texture's Sheet gives them another shape in TileShapes have "
 		"that one; what should be seen but not be solid goes into another map");
+	type.Value("Convex", ColliderShape::Convex,
+		"The hull around a mesh, as if it were wrapped up tightly: for all that falls and has no simpler shape. What "
+		"has dents or holes that count takes several colliders below one body");
+	type.Value("Mesh", ColliderShape::Mesh,
+		"The triangles of a mesh as they are, from the side where one sees them: for levels, landscapes and all that "
+		"stays where it is. A body with one has to be Kinematic or Static");
 }
 
 void Describe(StructBuilder<Collider>& type)
@@ -26,21 +32,31 @@ void Describe(StructBuilder<Collider>& type)
 		.Note("Makes the entity solid. It is a part of the Body on it or above it; without one it is a part of the "
 			  "world that others bump into. Collider.Fit makes it as large as what the entity shows");
 	type.Field("Shape", &Collider::Shape);
-	type.Field("Center", &Collider::Center, {.Note = "From the entity. Not of Tiles", .Unit = "m"});
+	type.Field("Center", &Collider::Center,
+		{.Note = "From the entity", .Unit = "m", .GoesWith = "Shape: Box, Sphere, Capsule, Polygon"});
 	type.Field("Size", &Collider::Size,
 		{.Note = "From side to side of a Box. Of a Polygon and of Tiles only Z counts: how thick they are. A flat "
 				 "scene does not ask for Z",
 			.Unit = "m",
-			.Min = 0.001});
-	type.Field("Radius", &Collider::Radius, {.Note = "Of a Sphere and a Capsule", .Unit = "m", .Min = 0.001});
+			.Min = 0.001,
+			.GoesWith = "Shape: Box, Polygon, Tiles"});
+	type.Field("Radius", &Collider::Radius, {.Unit = "m", .Min = 0.001, .GoesWith = "Shape: Sphere, Capsule"});
 	type.Field("Height", &Collider::Height,
-		{.Note = "Of a Capsule, along Y, with its round ends. Less than twice the Radius makes it a Sphere",
+		{.Note = "Along Y, with its round ends. Less than twice the Radius makes it a Sphere",
 			.Unit = "m",
-			.Min = 0.001});
+			.Min = 0.001,
+			.GoesWith = "Shape: Capsule"});
 	type.Field("Points", &Collider::Points,
-		{.Note = "Of a Polygon: its corners one after the other, 3 to 32, without a dent. For another shape take "
-				 "several colliders on entities below the body",
-			.Unit = "m"});
+		{.Note = "Its corners one after the other, 3 to 32, without a dent. For another shape take several colliders "
+				 "on entities below the body",
+			.Unit = "m",
+			.GoesWith = "Shape: Polygon"});
+	type.Field("Mesh", &Collider::Mesh,
+		{.Note = "What it is made from: a simple mesh can stand in for a detailed one. Null: what the entity shows, "
+				 "together with all below it that has no Collider, Body or Character of its own, so that one collider "
+				 "makes a whole model solid. What bones move is left out",
+			.AssetKind = "Mesh",
+			.GoesWith = "Shape: Convex, Mesh"});
 	type.Field("Friction", &Collider::Friction,
 		{.Note = "0: like ice, 1: like rubber. Of two that touch, the root of both multiplied counts",
 			.Min = 0,
@@ -50,7 +66,9 @@ void Describe(StructBuilder<Collider>& type)
 			.Min = 0,
 			.Max = 1});
 	type.Field("IsTrigger", &Collider::IsTrigger,
-		{.Note = "It stops nothing and only tells what is in it: for coins, doors and the ends of levels"});
+		{.Note = "It stops nothing and only tells what is in it: for coins, doors and the ends of levels. A Mesh "
+				 "notices "
+				 "only what touches its triangles, not what is inside"});
 	type.Field("IsOneWay", &Collider::IsOneWay,
 		{.Note = "It carries what comes from above, the way of its Y, and lets everything else through: for platforms "
 				 "that one can jump up to from below"});

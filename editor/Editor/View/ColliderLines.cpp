@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 
 namespace Engine::Editor
 {
@@ -17,6 +18,7 @@ namespace
 
 constexpr int s_HalfCircle = 16; // Lines to make one of.
 constexpr float s_HalfTurn = 3.14159265f;
+constexpr size_t s_MostMeshLines = 100'000; // Of all meshes together.
 
 class LineMaker
 {
@@ -170,11 +172,39 @@ void AddSolid(LineMaker& lines, const Collider& collider, const SolidShape& soli
 		if (solid.Straight > 0)
 			lines.AddRing(solid.Radius, -solid.Straight);
 		break;
+	case ColliderShape::Convex: // These come from their meshes.
+	case ColliderShape::Mesh:
 	case ColliderShape::Tiles:
 		break;
 	}
 	if (collider.IsOneWay)
 		lines.AddArrow({0, top}, ArrowOn(width));
+}
+
+struct MeshLines
+{
+	std::shared_ptr<const SolidMesh> Solid;
+	mat4 Place{1.0f};
+	vec4 Color{1.0f};
+};
+
+// A level has more triangles than anybody can look at. Then of each mesh only its first lines are drawn, which are the
+// ones that tell the most.
+void AddMeshes(LineMaker& lines, const std::vector<MeshLines>& meshes)
+{
+	size_t all = 0;
+	for (const MeshLines& mesh : meshes)
+		all += mesh.Solid->Lines().size();
+	const double share =
+		std::min(1.0, static_cast<double>(s_MostMeshLines) / static_cast<double>(std::max<size_t>(all, 1)));
+	for (const MeshLines& mesh : meshes)
+	{
+		lines.Begin(mesh.Place, mesh.Color);
+		const std::vector<SolidMesh::Line>& edges = mesh.Solid->Lines();
+		const auto count = static_cast<size_t>(std::ceil(static_cast<double>(edges.size()) * share));
+		for (const auto& [from, to] : std::span(edges).first(count))
+			lines.Add(mesh.Solid->Points[from], mesh.Solid->Points[to]);
+	}
 }
 
 } // namespace
@@ -184,6 +214,9 @@ std::vector<RenderLine> LinesOfColliders(const World& world, SceneShapes& shapes
 	std::vector<RenderLine> out;
 	const bool isFlat = FindRules(world).Rules.IsFlat;
 	LineMaker lines(out, isFlat);
+	const MeshFinder finder(world);
+	std::vector<MeshSource> sources;
+	std::vector<MeshLines> meshes;
 	world.Each<Collider>(
 		[&](Entity entity, const Collider& collider)
 		{
@@ -196,7 +229,10 @@ std::vector<RenderLine> LinesOfColliders(const World& world, SceneShapes& shapes
 					AddTiles(lines, collider, *map, shapes, isFlat);
 				return;
 			}
-			const Result<SolidShape> solid = Measure(collider, place, isFlat);
+			if (IsOfMeshes(collider.Shape))
+				finder.Find(entity, collider, sources);
+			const ShownMeshes shown{shapes.Assets().Kept<SolidMeshes>(), sources};
+			const Result<SolidShape> solid = Measure(collider, place, isFlat, &shown);
 			if (!solid)
 				return;
 			vec3 position = solid->Position;
@@ -204,7 +240,15 @@ std::vector<RenderLine> LinesOfColliders(const World& world, SceneShapes& shapes
 				position.z = place[3].z; // Beside what it belongs to, also for whoever looks from the side.
 			lines.Begin(ToMatrix({.Position = position, .Rotation = solid->Rotation}), color);
 			AddSolid(lines, collider, *solid, isFlat);
+			for (const PlacedMesh& mesh : solid->Meshes)
+			{
+				vec3 at = mesh.Position;
+				if (isFlat)
+					at.z = place[3].z;
+				meshes.push_back({mesh.Solid, ToMatrix({at, mesh.Rotation, mesh.Scale}), color});
+			}
 		});
+	AddMeshes(lines, meshes);
 	return out;
 }
 

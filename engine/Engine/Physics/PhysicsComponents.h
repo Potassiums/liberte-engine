@@ -21,8 +21,14 @@ enum class ColliderShape : uint8_t
 	Capsule,
 	Polygon,
 	Tiles,
+	Convex,
+	Mesh,
 };
 void Describe(EnumBuilder<ColliderShape>& type);
+inline bool IsOfMeshes(ColliderShape shape)
+{
+	return shape == ColliderShape::Convex || shape == ColliderShape::Mesh;
+}
 
 // Makes an entity solid. It belongs to the Body on it or, if there is none, to that of the nearest entity above it, so
 // a body can be made up of several. Without any it is a part of the world that others bump into.
@@ -34,6 +40,7 @@ struct Collider
 	float Radius = 0.5f;
 	float Height = 2;
 	std::vector<vec2> Points;
+	AssetId Mesh;
 	float Friction = 0.5f;
 	float Bounce = 0;
 	bool IsTrigger = false;

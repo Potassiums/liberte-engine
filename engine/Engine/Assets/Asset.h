@@ -12,6 +12,8 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <string_view>
+#include <unordered_map>
 #include <vector>
 
 namespace Engine
@@ -87,6 +89,21 @@ public:
 	}
 	// For a kind that is only known while running: the data is of the type that belongs to it.
 	virtual Result<std::shared_ptr<const void>> Load(AssetId id, std::string_view kind) = 0;
+
+	// What somebody has worked out from assets and wants to find again for as long as this is there, such as the hulls
+	// around meshes. There is one of each type, T::s_KeptName, which is made from this when it is first asked for and
+	// has to see by itself what of it is old. Not for plugins: their code may be gone before it.
+	template <class T>
+	T& Kept()
+	{
+		std::shared_ptr<void>& kept = m_Kept[T::s_KeptName];
+		if (!kept)
+			kept = std::make_shared<T>(*this);
+		return *static_cast<T*>(kept.get());
+	}
+
+private:
+	std::unordered_map<std::string_view, std::shared_ptr<void>> m_Kept;
 };
 
 struct ProvidedAsset
