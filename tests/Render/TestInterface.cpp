@@ -1,5 +1,6 @@
 // What the editor's window is made of, drawn into a texture.
 #include "Editor/CountedAssets.h"
+#include "Editor/WalkingGraph.h"
 #include "Editor/Window/InterfaceRenderer.h"
 #include "Editor/Window/Widgets.h"
 #include "Editor/WindowFixture.h"
@@ -265,6 +266,82 @@ TEST_CASE("The Shader Editor")
 	stage.FinishShaders();
 	const Image image = stage.Picture();
 	CHECK(Tests::CheckAgainstReference("ShaderEditor", image) == "");
+	CHECK(stage.Card->ErrorCount() == 0);
+}
+
+TEST_CASE("The Timeline: the keys of a clip, its curves and the character in that pose")
+{
+	WindowStage stage({1600, 1200});
+	stage.MakeProject();
+	const std::string source = PathToUtf8(PathFromUtf8(TESTS_FOLDER) / "Assets/Mannequin/Mannequin.glb");
+	const Json imported =
+		stage.Run("Asset.Import", WriteJson(Json::MakeObject({{"Files", Json::MakeArray({source})}})));
+	const Json& file = imported.Find("Assets")->AsArray().at(0);
+	std::string walk;
+	for (const Json& part : file.Find("Parts")->AsArray())
+		if (part.Find("Name")->AsString() == "Walk")
+			walk = part.Find("Asset")->AsString();
+	const std::string figure =
+		stage.Run("Model.Place", R"({"Model": ")" + file.Find("Asset")->AsString() + "\"}").Find("Entity")->AsString();
+	const std::string own =
+		stage.Run("Asset.Create", R"({"Path": "Stroll.animation", "From": ")" + walk + "\"}").Find("Asset")->AsString();
+	stage.Run("Animation.RemoveKeys", R"({"Animation": ")" + own + R"(", "Joint": "Head"})");
+	stage.Run("Animation.SetKeys", R"({"Animation": ")" + own + R"(", "Keys": [
+		["Head", "Rotation.X", 0, 0, "Curve"], ["Head", "Rotation.X", 0.5, 24, "Curve"], ["Head", "Rotation.X", 1, 0],
+		["Head", "Rotation.Y", 0, -30, "Linear"], ["Head", "Rotation.Y", 0.25, 30, "Constant"],
+		["Head", "Rotation.Y", 0.75, 0], ["Head", "Position.Y", 0.5, 0.1]]})");
+	stage.Run("Selection.Set", R"({"Entities": [")" + figure + "\"]}");
+	stage.Click("Animation");
+	stage.Rest();
+	stage.Click("clip Stroll");
+	stage.Rest();
+	stage.MoveTo(stage.PlaceOf("joint Hips"));
+	ImGui::GetIO().AddMouseWheelEvent(0, -3); // Down to the head.
+	stage.Rest();
+	stage.Click("joint Head");
+	stage.Rest();
+	stage.Click("mark Head 15");
+	stage.Shared().LastRemark = {};
+	stage.Rest();
+	const Image image = stage.Picture();
+	CHECK(Tests::CheckAgainstReference("Timeline", image) == "");
+	CHECK(stage.Card->ErrorCount() == 0);
+}
+
+TEST_CASE("The Animation Graph and the State Machine, while the character goes from walking to running")
+{
+	WindowStage stage({1600, 1200});
+	stage.MakeProject();
+	const WalkingGraph hero = PlaceWalkingFigure(stage);
+	stage.Click("Animation");
+	stage.Rest();
+	const auto picture = [&](const char* name)
+	{
+		stage.Shared().LastRemark = {};
+		stage.MoveTo(stage.PlaceOf("character picture"));
+		const Image image = stage.Picture();
+		CHECK(Tests::CheckAgainstReference(name, image) == "");
+	};
+	stage.ClickTab("Animation Graph");
+	stage.Rest();
+	stage.DoubleClick("##Speed");
+	stage.Press(ImGuiMod_Ctrl | ImGuiKey_A);
+	stage.Type("2.1");
+	stage.Press(ImGuiKey_Enter);
+	stage.Click("node One Shot");
+	for (int i = 0; i < 30; i++)
+		stage.Step();
+	picture("AnimationGraph");
+
+	stage.ClickTab("State Machine");
+	stage.Rest();
+	stage.Click("arrow Stand > Move");
+	picture("StateMachine");
+
+	stage.DoubleClick("Move"); // Its nodes: two clips along a line.
+	stage.Rest();
+	stage.Click("node Blend 1D");
+	picture("AnimationGraphBlend");
 	CHECK(stage.Card->ErrorCount() == 0);
 }
 

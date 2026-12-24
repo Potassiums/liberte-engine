@@ -250,13 +250,6 @@ void DrawPoint(ImDrawList* list, ImVec2 at, bool isHot, const std::string& name,
 	NamePlace(at, name.c_str());
 }
 
-std::string Sentence(std::string text)
-{
-	if (!text.empty())
-		text[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(text[0])));
-	return text;
-}
-
 // --- the pen ---
 
 bool Pen::End(Drawing& drawing, const Rules& rules)

@@ -114,6 +114,14 @@ TEST_CASE("A star in a pattern stands for any text")
 	CHECK_FALSE(MatchesPattern("", "a"));
 }
 
+TEST_CASE("Names are the same whatever their case")
+{
+	CHECK(IsSameName("Speed", "sPEED"));
+	CHECK(IsSameName("", ""));
+	CHECK_FALSE(IsSameName("Speed", "Speeds"));
+	CHECK_FALSE(IsSameName("[", "{"));
+}
+
 TEST_CASE("A path that leads out of its folder is refused")
 {
 	const Tests::TemporaryFolder folder;

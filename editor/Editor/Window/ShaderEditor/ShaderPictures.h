@@ -73,8 +73,6 @@ private:
 	static constexpr uint32_t s_PlaceSize = 256, s_PlacesAcross = 8;
 
 	bool Prepare(Workspace& workspace);
-	bool PrepareTarget(
-		nvrhi::IDevice* device, uvec2 size, nvrhi::TextureHandle& texture, nvrhi::FramebufferHandle& target);
 	void DrawPreview(Workspace& workspace, nvrhi::ICommandList* commands);
 	void DrawNodes(Workspace& workspace, nvrhi::ICommandList* commands);
 	void PutUpWall(const RenderCamera& eye, float farAway);

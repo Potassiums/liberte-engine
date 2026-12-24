@@ -3,6 +3,7 @@
 // renderer and the game can each have a player of their own.
 #include "Engine/Animation/Animation.h"
 #include "Engine/Animation/Animator.h"
+#include "Engine/Animation/GraphPlayer.h"
 #include "Engine/Assets/AssetDatabase.h"
 #include "Engine/World/Entity.h"
 
@@ -74,7 +75,10 @@ private:
 	const BoundClip& GetClip(AssetId clip, AssetId skeleton);
 	Mix MixOf(const Animator& animator, const Motion& motion);
 	float FirstPhase(const Animator& animator, const Motion& motion);
+	std::shared_ptr<const GraphProgram> GetGraph(AssetId id); // Null: it cannot be read.
+	void AdvanceGraph(Animator& animator, float seconds, uint64_t step);
 	void FindLayers(const Animator& animator);
+	void FindLayersOfGraph(const Animator& animator);
 	Placement PlaceOfJoint(const SkeletonJoint& joint, size_t number) const; // Relative to its parent.
 	mat4 PlaceInModel(const Skeleton& skeleton, int joint) const;            // Only moves those that lead there.
 
@@ -82,6 +86,9 @@ private:
 	uint64_t m_Revision = 0;
 	std::unordered_map<AssetId, std::shared_ptr<const Skeleton>> m_Skeletons;
 	std::unordered_map<ClipKey, BoundClip, HashKey> m_Clips;
+	std::unordered_map<AssetId, std::shared_ptr<const GraphProgram>> m_Graphs;
+	GraphPlayer m_GraphPlayer;
+	GraphPlay m_BeforeTheGame;
 	std::unordered_set<std::string> m_Said;
 	std::vector<Layer> m_Layers; // Of the animator that is being looked at. Kept for its memory.
 };

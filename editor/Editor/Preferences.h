@@ -39,10 +39,11 @@ enum class WindowPage : uint8_t // What lies below the viewport.
 {
 	General, // The Content Browser, the Output Log and the History.
 	Shader,
+	Animation,
 };
 void Describe(EnumBuilder<WindowPage>& type);
 
-struct CanvasSettings // Of the canvas that the nodes of a shader lie on.
+struct CanvasSettings // Of every canvas with nodes or states on it.
 {
 	bool Grid = true;
 	bool Snap = false;
@@ -52,6 +53,23 @@ struct CanvasSettings // Of the canvas that the nodes of a shader lie on.
 	bool Code = false;
 };
 void Describe(StructBuilder<CanvasSettings>& type);
+
+struct TimelineSettings
+{
+	bool Clips = true; // The list of them at the left.
+	bool Side = true;  // The character and the numbers of the joint at the right.
+	bool Snap = true;
+	float Keys = 150; // How high the keys above the curves are, in points.
+};
+void Describe(StructBuilder<TimelineSettings>& type);
+
+struct GraphSettings // Of the Animation Graph and the State Machine.
+{
+	bool GraphSide = true; // The character and what can be set of the part that is chosen.
+	bool StatesSide = true;
+	bool Parameters = true; // They are unfolded.
+};
+void Describe(StructBuilder<GraphSettings>& type);
 
 struct WindowPlace // Of the editor's window, in the units of the screen.
 {
@@ -103,6 +121,8 @@ struct Preferences
 	float NamesWidth = 0.4f; // The share that the names of properties take of their panel.
 	WindowPage Page = WindowPage::General;
 	CanvasSettings Canvas;
+	TimelineSettings Timeline;
+	GraphSettings Graph;
 	WindowPlace Window;
 	std::string Layout;                 // Where the panels are, as Dear ImGui writes it. Empty: as they come.
 	std::vector<KnownProject> Projects; // The one that was open last first.

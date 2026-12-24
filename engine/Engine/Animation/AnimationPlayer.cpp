@@ -1,5 +1,6 @@
 #include "Engine/Animation/AnimationPlayer.h"
 
+#include "Engine/Animation/MotionEvents.h"
 #include "Engine/Core/Log.h"
 #include "Engine/World/Transform.h"
 #include "Engine/World/World.h"
@@ -13,7 +14,6 @@ namespace Engine
 
 // Of motions that are faded into each other. When more are asked for within one fade, the oldest is let go.
 static constexpr size_t s_MostTracks = 4;
-static constexpr size_t s_MostEvents = 32; // That are remembered.
 
 void AnimationPlayer::DropWhatChanged()
 {
@@ -22,6 +22,7 @@ void AnimationPlayer::DropWhatChanged()
 	m_Revision = m_Assets.Revision();
 	m_Skeletons.clear();
 	m_Clips.clear();
+	m_Graphs.clear();
 	m_Said.clear();
 }
 
@@ -102,28 +103,11 @@ float AnimationPlayer::FirstPhase(const Animator& animator, const Motion& motion
 	return motion.Loops ? phase - std::floor(phase) : std::min(phase, 1.0f);
 }
 
-// Those from the one phase to the other. The later one belongs to what comes next, unless the clip ends there.
-static void Fire(Animator& animator, const std::string& motion, const Animation& clip, float from, float to, bool loops,
-	uint64_t step)
-{
-	if (clip.Events.empty() || !(to > from) || clip.Seconds <= 0)
-		return;
-	const int rounds = loops ? std::min(static_cast<int>(std::min(to, 1e6f)), 100) : 0;
-	for (int round = 0; round <= rounds; round++)
-		for (const AnimationEvent& event : clip.Events)
-		{
-			const float at = static_cast<float>(round) + event.Seconds / clip.Seconds;
-			if ((at >= from && at < to) || (!loops && at == 1 && to == 1))
-				animator.Events.push_back({event.Name, motion, step});
-		}
-	const auto isOld = [&](const MotionEvent& event) { return event.Step != step; };
-	while (animator.Events.size() > s_MostEvents && isOld(animator.Events.front()))
-		animator.Events.erase(animator.Events.begin());
-}
-
 void AnimationPlayer::Advance(Animator& animator, float seconds, uint64_t step)
 {
 	DropWhatChanged();
+	if (animator.Graph)
+		return AdvanceGraph(animator, seconds, step);
 	const Motion* asked = animator.Find(animator.Playing);
 	if (!asked)
 	{
@@ -161,7 +145,7 @@ void AnimationPlayer::Advance(Animator& animator, float seconds, uint64_t step)
 		const float to = motion.Loops ? track.Phase + go : std::min(track.Phase + go, 1.0f);
 		const BoundClip* heaviest = mix.Share > 0.5f ? mix.Second : mix.First;
 		if (i + 1 == tracks.size() && heaviest && heaviest->Clip)
-			Fire(animator, motion.Name, *heaviest->Clip, track.Phase, to, motion.Loops, step);
+			TellEvents(animator, motion.Name, *heaviest->Clip, track.Phase, to, motion.Loops, step);
 		track.Phase = motion.Loops ? to - std::floor(to) : to;
 		track.Faded = animator.FadeSeconds > 0 ? std::min(track.Faded + seconds / animator.FadeSeconds, 1.0f) : 1.0f;
 	}
@@ -173,9 +157,78 @@ void AnimationPlayer::Advance(Animator& animator, float seconds, uint64_t step)
 		animator.Playing = std::string(asked->Next);
 }
 
+std::shared_ptr<const GraphProgram> AnimationPlayer::GetGraph(AssetId id)
+{
+	const auto [found, isNew] = m_Graphs.try_emplace(id);
+	if (isNew)
+	{
+		if (const auto graph = m_Assets.Load<AnimationGraph>(id))
+		{
+			auto program = std::make_shared<GraphProgram>(*graph);
+			for (GraphProgram::Node& node : program->Nodes)
+				if (const AssetEntry* clip = node.Clip ? m_Assets.Find(node.Clip) : nullptr)
+					node.ClipName = clip->Name;
+			found->second = std::move(program);
+		}
+		else
+			SayOnce(graph.GetError().Describe());
+	}
+	return found->second;
+}
+
+void AnimationPlayer::AdvanceGraph(Animator& animator, float seconds, uint64_t step)
+{
+	animator.Tracks.clear();
+	const std::shared_ptr<const GraphProgram> program = GetGraph(animator.Graph);
+	if (!program)
+	{
+		animator.InGraph = {};
+		return;
+	}
+	const auto findClip = [&](AssetId clip) { return GetClip(clip, animator.Skeleton).Clip.get(); };
+	if (!animator.InGraph.HasBegun)
+	{
+		// All of them are read when it begins: later the game would stand still for that.
+		for (const GraphProgram::Node& node : program->Nodes)
+			if (node.Clip)
+				findClip(node.Clip);
+		const AssetEntry* entry = m_Assets.Find(animator.Graph);
+		const std::string name = entry ? entry->Name : animator.Graph.ToText();
+		for (const GraphProblem& problem : ProblemsOf(*program->Source))
+			SayOnce(std::format("In the animation graph '{}', {}: {}", name, problem.Id, problem.Message));
+		for (const AnimatorParameter& each : animator.Parameters)
+			if (!program->Source->FindParameter(each.Name))
+				SayOnce(std::format("An Animator sets '{}', but its animation graph '{}' has no parameter of that name",
+					each.Name, name));
+	}
+	m_GraphPlayer.Advance(*program, animator, seconds, step, findClip);
+}
+
+void AnimationPlayer::FindLayersOfGraph(const Animator& animator)
+{
+	const GraphPlay* play = &animator.InGraph;
+	if (!play->HasBegun)
+	{
+		m_BeforeTheGame = {};
+		play = &m_BeforeTheGame;
+		if (const std::shared_ptr<const GraphProgram> program = GetGraph(animator.Graph))
+			m_GraphPlayer.Begin(*program, animator, m_BeforeTheGame,
+				[&](AssetId clip) { return GetClip(clip, animator.Skeleton).Clip.get(); });
+	}
+	for (const GraphClipPlay& each : play->Clips)
+	{
+		const BoundClip* clip = each.Clip ? &GetClip(each.Clip, animator.Skeleton) : nullptr;
+		m_Layers.push_back({clip && clip->Clip ? clip : nullptr, each.Seconds, each.Weight});
+	}
+	if (m_Layers.empty())
+		m_Layers.push_back({nullptr, 0, 1});
+}
+
 void AnimationPlayer::FindLayers(const Animator& animator)
 {
 	m_Layers.clear();
+	if (animator.Graph)
+		return FindLayersOfGraph(animator);
 	const auto add = [&](const MotionTrack& track, float weight)
 	{
 		const Motion* motion = animator.Find(track.Name);

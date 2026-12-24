@@ -1,7 +1,9 @@
 #pragma once
 // The components that move characters. What a character does is all in its Animator: whoever names another motion in
 // Playing gets it faded in, be it a script, the editor or a file.
+#include "Engine/Animation/GraphPlay.h"
 #include "Engine/Core/Id.h"
+#include "Engine/Core/Text.h"
 #include "Engine/Reflect/Type.h"
 
 #include <string>
@@ -46,6 +48,14 @@ struct MotionEvent // That a clip told.
 	uint64_t Step = 0; // Of the simulation.
 };
 
+struct AnimatorParameter // One of its graph's that is something else than the graph says.
+{
+	std::string Name; // Whatever the case.
+	float Value = 0;  // Of a switch or a trigger 1 for on.
+};
+void Describe(StructBuilder<AnimatorParameter>& type);
+
+// Does one of its Motions, or all that a Graph says. With a Graph its motions, Playing and FadeSeconds do not count.
 struct Animator
 {
 	AssetId Skeleton;
@@ -54,14 +64,30 @@ struct Animator
 	float FadeSeconds = 0.2f;
 	float Speed = 1;
 	float Start = 0;
+	AssetId Graph;
+	std::vector<AnimatorParameter> Parameters;
 
 	// --- how it stands while a game is played; not saved ---
 	std::vector<MotionTrack> Tracks; // The newest last. Empty: it has not begun.
 	std::vector<MotionEvent> Events; // The latest ones, the newest last.
+	GraphPlay InGraph;
 
 	const Motion* Find(std::string_view name) const; // Null: there is none.
 	// From its beginning, also when it is the one that is being played already.
 	void Play(std::string_view name);
+	// Of its graph. What is no parameter there does nothing, and the log says so.
+	void Set(std::string_view parameter, float value)
+	{
+		for (AnimatorParameter& each : Parameters)
+			if (IsSameName(each.Name, parameter))
+			{
+				each.Value = value;
+				return;
+			}
+		Parameters.push_back({std::string(parameter), value});
+	}
+	void Set(std::string_view parameter, bool isOn) { Set(parameter, isOn ? 1.0f : 0.0f); }
+	void Fire(std::string_view trigger) { Set(trigger, true); } // On for one step.
 };
 void Describe(StructBuilder<Animator>& type);
 

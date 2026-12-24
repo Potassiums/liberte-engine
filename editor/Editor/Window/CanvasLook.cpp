@@ -160,10 +160,11 @@ bool AreCrossing(std::span<const ImVec2> line, std::span<const ImVec2> other)
 	return false;
 }
 
-void DrawWire(ImDrawList* list, std::span<const ImVec2> line, ImU32 from, ImU32 to, float unit, bool isBright)
+void DrawWire(
+	ImDrawList* list, std::span<const ImVec2> line, ImU32 from, ImU32 to, float unit, bool isBright, float points)
 {
 	constexpr ImU32 shade = IM_COL32(8, 8, 9, 170);
-	const float width = std::max(1.5f, 2.6f * unit);
+	const float width = std::max(1.5f, points * unit);
 	const auto lit = [&](ImU32 color) { return isBright ? Mixed(color, s_Colors.Bright, 0.45f) : color; };
 	DrawStrip(list, line, shade, shade, width + std::max(1.5f, 2.2f * unit));
 	DrawStrip(list, line, lit(from), lit(to), width);

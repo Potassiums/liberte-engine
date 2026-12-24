@@ -133,6 +133,7 @@ constexpr AssetLook s_AssetLooks[] = {
 	{"Texture", Icon::Texture, IM_COL32(194, 95, 92, 255)},
 	{"Skeleton", Icon::Person, IM_COL32(161, 127, 99, 255)},
 	{"Animation", Icon::Animation, IM_COL32(201, 138, 75, 255)},
+	{"AnimationGraph", Icon::States, IM_COL32(196, 118, 150, 255)},
 	{"Sound", Icon::Sound, IM_COL32(201, 176, 85, 255)},
 	{"Script", Icon::Script, IM_COL32(147, 174, 88, 255)},
 	{"Scene", Icon::World, IM_COL32(140, 121, 206, 255)},

@@ -34,9 +34,10 @@ To use the editor yourself: `editor --mcp` (`README.md`). For a quick look, pipe
   `Engine/Plugin` (what loads them: read `docs/PLUGIN.md`). `Core` without log, `Math` and `Reflect` are `engine_base`, a
   library that plugins link too, so it must keep no state
 - `editor/`: `editor_core`, a library with everything (`Editor/Session.h`, `Editor/Commands`, `Editor/View` (the camera,
-  picking and the gizmo's logic), `Editor/Modelling` (the geometry behind modelling), `Editor/ShaderGraph` (compiles shaders
-  and keeps them), `Editor/Window` (all that the user sees: read `docs/WINDOW.md`), `Editor/Automation`, `Editor/PluginApi`,
-  `Editor/Plugin`), `editor`, the program, and `Resources`: the pictures and starters that lie beside it
+  picking and the gizmo's logic), `Editor/Modelling` (the geometry behind modelling), `Editor/Animation` (what is done to clips
+  and graphs while they are edited), `Editor/ShaderGraph` (compiles shaders and keeps them), `Editor/Window` (all that the
+  user sees: read `docs/WINDOW.md`), `Editor/Automation`, `Editor/PluginApi`, `Editor/Plugin`), `editor`, the program, and
+  `Resources`: the pictures and starters that lie beside it
 - `runtime/`: plays an exported project, links `engine`, contains no editor code
 - `tests/`: `Unit` and `Editor` (no graphics card), `Programs` (starts the real editor; Windows only), `Render` (needs a card),
   `Plugins` (built for the tests), `Assets` (what they draw), `References` (accepted pictures), `Output` (not in git)
@@ -55,7 +56,7 @@ To use the editor yourself: `editor --mcp` (`README.md`). For a quick look, pipe
 - **Something that is drawn**: the last part of `docs/RENDERER.md`.
 - **A project setting**: a field of `ProjectSettings` (`Engine/Game/Project.h`). `Project.Set` and its schema follow.
 - **Something in the editor's window** (an action, a panel, a page): `docs/WINDOW.md`. **A tool of the Modelling Mode**:
-  `docs/MODELLING.md`. **A node of the Shader Editor**: `docs/SHADERS.md`.
+  `docs/MODELLING.md`. **A node of the Shader Editor**: `docs/SHADERS.md`. **One of an Animation Graph**: `docs/ANIMATION.md`.
 - **Something that happens in a game**: a `System` in `MakeEngineSystems`. It gets the length of the step and never asks the clock.
 - **Something plugins can use**: a header in the list of `cmake/PluginApi.cmake`, or a function of an interface in
   `Engine/PluginApi` or `Editor/PluginApi`, and a use of it in `tests/Plugins/Example`. Raise the numbers in `PluginStamp.h`

@@ -30,6 +30,8 @@ float TextWidth(std::string_view text);
 bool TextIn(ImDrawList* list, ImVec2 low, ImVec2 high, std::string_view text, ImU32 color, float alignment = 0);
 // Whether all of these words are in the text, whatever their case. "color" is in "Colour" as well.
 bool HasWords(std::string_view text, std::string_view words);
+void DrawIconIn(ImDrawList* list, Icon icon, ImVec2 low, ImVec2 high, float size, ImU32 color); // In the middle.
+void DrawWell(ImDrawList* list, ImVec2 low, ImVec2 high, bool isHovered);                       // Behind a field.
 // For an empty panel, in its middle.
 void EmptyNote(Icon icon, const char* text, const char* more = nullptr);
 // What hovering over the last item tells.
@@ -70,6 +72,8 @@ bool Pill(const char* id, Icon icon, std::string_view text, const PillLook& look
 
 // --- fields ---
 
+std::string Sentence(std::string text); // As the messages of errors begin small.
+
 bool SearchField(const char* id, const char* hint, std::string& text, float width);
 
 struct NumberLook
@@ -91,6 +95,15 @@ bool ReadNumber(std::string_view text, const NumberLook& look, double& value);
 
 bool CheckBox(const char* id, bool& isOn, bool isMixed = false);
 bool ChoiceField(const char* id, int& index, std::span<const std::string> choices, float width, bool isMixed = false);
+struct ListLook
+{
+	Icon Look = Icon::None;
+	ImU32 IconColor = 0;    // 0: that of a quiet one.
+	std::string_view Title; // What it is that is chosen, at the left.
+	bool IsFaint = false;   // Nothing is chosen.
+};
+// Says what is chosen; whoever draws it opens the list to choose from.
+bool ListField(const char* id, std::string_view text, const ListLook& look, float width);
 Edit ColorField(const char* id, vec4& color, bool hasOpacity, float width, bool isMixed = false); // Linear.
 Edit TextField(const char* id, std::string& text, float width, bool isMixed = false);
 

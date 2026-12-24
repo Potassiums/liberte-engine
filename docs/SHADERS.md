@@ -60,8 +60,8 @@ the bottom of the canvas; a click there goes to the node.
 All of it is in `Editor/Window/ShaderEditor`. `ShaderDesk` holds a copy of the nodes that the mouse changes; `Commit` finds
 the difference and has the commands below do it, all of one gesture as one step of the history. `ShaderPictures` draws the
 preview and the pictures of nodes, only when there is something new to see. It has a renderer of its own, because the light
-of a sky is worked out once for each renderer. `CanvasLook` has what the Animation page may use as well: paper, wires,
-minimap.
+of a sky is worked out once for each renderer. What a canvas with nodes does by itself is `NodeCanvas`, which the Animation
+Graph has as well (`WINDOW.md`).
 
 ## Commands
 

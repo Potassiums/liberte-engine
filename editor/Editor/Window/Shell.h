@@ -2,6 +2,7 @@
 // The whole of the editor's window: the title row with the menus, the toolbar, the panels, the status bar and the
 // questions that are asked in front of all of it. It draws one picture after the other with Dear ImGui and knows
 // neither the window nor the graphics card, so a test can use it with a made-up mouse.
+#include "Editor/Window/Animation/AnimationPage.h"
 #include "Editor/Window/Pages.h"
 #include "Editor/Window/Panel.h"
 #include "Editor/Window/Start/CardShelf.h"
@@ -81,6 +82,7 @@ private:
 	std::string NameOfScene() const;
 
 	Workspace m_Workspace;
+	AnimationPage m_Animation{m_Workspace};
 	std::array<std::unique_ptr<Panel>, s_PanelCount> m_Panels;
 	ViewportPanel* m_Viewport = nullptr;
 	ShaderPanel* m_Shaders = nullptr;

@@ -73,7 +73,6 @@ inline constexpr ImU32 s_DrawnInk = IM_COL32(98, 172, 255, 255), s_NextInk = IM_
 
 // Over the picture. `name`: for tests.
 void DrawPoint(ImDrawList* list, ImVec2 at, bool isHot, const std::string& name, bool isLesser = false);
-std::string Sentence(std::string text); // As the messages of errors begin small.
 
 struct Drawing // A line of points on a sheet.
 {

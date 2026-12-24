@@ -1,13 +1,14 @@
 #include "Editor/Commands/AnimationCommands.h"
 
+#include "Editor/Animation/ClipDoc.h"
 #include "Editor/Commands/Answers.h"
 #include "Editor/Session.h"
 #include "Engine/Animation/AnimationCurves.h"
+#include "Engine/Animation/AnimationGraph.h"
 #include "Engine/Animation/AnimationPlayer.h"
 #include "Engine/Core/Text.h"
 
 #include <algorithm>
-#include <array>
 #include <format>
 
 namespace Engine::Editor
@@ -65,6 +66,36 @@ void Describe(StructBuilder<SetKeysArguments>& type)
 	type.Field("Keys", &SetKeysArguments::Keys, {.IsRequired = true});
 }
 
+struct CurveToSet
+{
+	std::string Joint;
+	std::string Curve;
+	Engine::Curve Keys;
+};
+void Describe(StructBuilder<CurveToSet>& type)
+{
+	type.Name("CurveToSet");
+	type.Field("Joint", &CurveToSet::Joint, {.IsRequired = true});
+	type.Field("Curve", &CurveToSet::Curve, {.Note = "As for Animation.SetKeys: Rotation.X", .IsRequired = true});
+	type.Field("Keys", &CurveToSet::Keys,
+		{.Note = "All it is to have, by time. A row is [Seconds, Value, Way, In, Out, InSeconds, InValue, OutSeconds, "
+				 "OutValue], of which only the first two are needed. None: the joint is not moved this way any more. "
+				 "Those after the end are kept but not played",
+			.IsRequired = true});
+}
+
+struct SetCurvesArguments
+{
+	AssetId Animation;
+	std::vector<CurveToSet> Curves;
+};
+void Describe(StructBuilder<SetCurvesArguments>& type)
+{
+	type.Name("SetCurvesArguments");
+	type.Field("Animation", &SetCurvesArguments::Animation, {.IsRequired = true, .AssetKind = Animation::s_AssetKind});
+	type.Field("Curves", &SetCurvesArguments::Curves, {.IsRequired = true});
+}
+
 struct RemoveKeysArguments
 {
 	AssetId Animation;
@@ -97,24 +128,6 @@ void Describe(StructBuilder<AnimatorArguments>& type)
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-
-struct CurveName
-{
-	const char* Text;
-	CurvesXyz JointCurves::* Part;
-	int Axis;
-};
-constexpr std::array<CurveName, 9> s_Curves{{
-	{"Position.X", &JointCurves::Position, 0},
-	{"Position.Y", &JointCurves::Position, 1},
-	{"Position.Z", &JointCurves::Position, 2},
-	{"Rotation.X", &JointCurves::Rotation, 0},
-	{"Rotation.Y", &JointCurves::Rotation, 1},
-	{"Rotation.Z", &JointCurves::Rotation, 2},
-	{"Scale.X", &JointCurves::Scale, 0},
-	{"Scale.Y", &JointCurves::Scale, 1},
-	{"Scale.Z", &JointCurves::Scale, 2},
-}};
 
 Result<Json> ReadAnimation(AssetDatabase& assets, const ReadArguments& arguments)
 {
@@ -175,17 +188,26 @@ Result<JointCurves*> CurvesOf(AnimationCurves& curves, const std::string& joint,
 						: " The animation has no Skeleton that could name others than its own")};
 }
 
+Result<int> FindChannel(const std::string& curve)
+{
+	if (const std::optional<int> channel = ChannelOfCurve(curve))
+		return *channel;
+	return Error{
+		std::format("there is no curve '{}'. There are Position, Rotation and Scale, each with .X, .Y and .Z", curve)};
+}
+
+Result<void> CheckWay(int channel, std::optional<KeyWay> way)
+{
+	if (way == KeyWay::Turn && PartOf(channel) != JointPart::Rotation)
+		return Error{std::format("{} cannot go on by Turn, only a Rotation can", CurveOfChannel(channel))};
+	return {};
+}
+
 Result<void> SetOne(AnimationCurves& curves, const KeyToSet& key, AssetDatabase& assets)
 {
-	const auto curve = std::ranges::find(s_Curves, key.Curve, &CurveName::Text);
-	if (curve == s_Curves.end())
-		return Error{std::format("there is no curve '{}'. There are Position, Rotation and Scale, each with .X, .Y "
-								 "and .Z",
-			key.Curve)};
-	if (key.Seconds > curves.Seconds + SameKeySeconds)
-		return Error{std::format("a key at {} s would come after the end of the animation at {} s. Asset.Set changes "
-								 "its Seconds",
-			key.Seconds, curves.Seconds)};
+	const Result<int> channel = FindChannel(key.Curve);
+	if (!channel)
+		return channel.GetError();
 	std::optional<KeyWay> way;
 	if (!key.Way.empty())
 	{
@@ -194,13 +216,44 @@ Result<void> SetOne(AnimationCurves& curves, const KeyToSet& key, AssetDatabase&
 			return read.GetError();
 		way = *read;
 	}
-	if (way == KeyWay::Turn && curve->Part != &JointCurves::Rotation)
-		return Error{std::format("{} cannot go on by Turn, only a Rotation can", key.Curve)};
+	if (const Result<void> good = CheckWay(*channel, way); !good)
+		return good;
+	if (key.Seconds > curves.Seconds + SameKeySeconds)
+		return Error{std::format("a key at {} s would come after the end of the animation at {} s. Asset.Set changes "
+								 "its Seconds",
+			key.Seconds, curves.Seconds)};
 	const Result<JointCurves*> joint = CurvesOf(curves, key.Joint, assets);
 	if (!joint)
 		return joint.GetError();
-	SetKey((*joint)->*curve->Part, curve->Axis, key.Seconds, key.Value, way);
+	SetKey(PartOf(**joint, PartOf(*channel)), *channel % 3, key.Seconds, key.Value, way);
 	return {};
+}
+
+Result<void> SetWhole(AnimationCurves& curves, const CurveToSet& set, AssetDatabase& assets)
+{
+	const Result<int> channel = FindChannel(set.Curve);
+	if (!channel)
+		return channel.GetError();
+	for (size_t i = 0; i < set.Keys.size(); i++)
+	{
+		const CurveKey& key = set.Keys[i];
+		if (const Result<void> good = CheckWay(*channel, key.Way); !good)
+			return Error{std::format("Keys[{}]: {}", i, good.GetError().Message)};
+		if (i > 0 && key.Seconds - set.Keys[i - 1].Seconds < SameKeySeconds)
+			return Error{std::format("Keys[{}] at {} s has to come after the one before it, by {} s at least", i,
+				key.Seconds, SameKeySeconds)};
+	}
+	const Result<JointCurves*> joint = CurvesOf(curves, set.Joint, assets);
+	if (!joint)
+		return joint.GetError();
+	PartOf(**joint, PartOf(*channel))[*channel % 3] = set.Keys;
+	return {};
+}
+
+void DropStill(AnimationCurves& curves) // Joints without a key.
+{
+	std::erase_if(curves.Joints, [](const JointCurves& joint)
+		{ return joint.Position.IsEmpty() && joint.Rotation.IsEmpty() && joint.Scale.IsEmpty(); });
 }
 
 Result<Json> SetKeys(EditContext& edit, const SetKeysArguments& arguments)
@@ -217,20 +270,34 @@ Result<Json> SetKeys(EditContext& edit, const SetKeysArguments& arguments)
 		}));
 }
 
+Result<Json> SetCurves(EditContext& edit, const SetCurvesArguments& arguments)
+{
+	return EmptyOr(edit.ChangeAsset(arguments.Animation, Animation::s_AssetKind,
+		[&](const Type&, void* content) -> Result<void>
+		{
+			AnimationCurves& curves = *static_cast<AnimationCurves*>(content);
+			for (size_t i = 0; i < arguments.Curves.size(); i++)
+				if (const Result<void> good = SetWhole(curves, arguments.Curves[i], edit.Assets()); !good)
+					return Error{std::format("Curves[{}]: {}", i, good.GetError().Message)};
+			DropStill(curves);
+			return {};
+		}));
+}
+
 Result<Json> TakeKeys(EditContext& edit, const RemoveKeysArguments& arguments)
 {
 	size_t removed = 0;
 	const Result<void> good = edit.ChangeAsset(arguments.Animation, Animation::s_AssetKind,
 		[&](const Type&, void* content) -> Result<void>
 		{
-			std::vector<JointCurves>& joints = static_cast<AnimationCurves*>(content)->Joints;
-			for (JointCurves& joint : joints)
+			AnimationCurves& curves = *static_cast<AnimationCurves*>(content);
+			for (JointCurves& joint : curves.Joints)
 				if (MatchesPattern(joint.Joint, arguments.Joint))
-					for (const CurveName& curve : s_Curves)
-						if (MatchesPattern(curve.Text, arguments.Curve))
-							removed += RemoveKeys((joint.*curve.Part)[curve.Axis], arguments.From, arguments.To);
-			std::erase_if(joints, [](const JointCurves& joint)
-				{ return joint.Position.IsEmpty() && joint.Rotation.IsEmpty() && joint.Scale.IsEmpty(); });
+					for (int channel = 0; channel < s_ChannelCount; channel++)
+						if (MatchesPattern(CurveOfChannel(channel), arguments.Curve))
+							removed +=
+								RemoveKeys(PartOf(joint, PartOf(channel))[channel % 3], arguments.From, arguments.To);
+			DropStill(curves);
 			return {};
 		});
 	if (!good)
@@ -239,6 +306,36 @@ Result<Json> TakeKeys(EditContext& edit, const RemoveKeysArguments& arguments)
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
+
+// How an animation graph stands: the states its machines are in, and what is to be seen because of that.
+Json DescribeGraph(const Animator& animator, const AnimationGraph& graph)
+{
+	const GraphPlay& play = animator.InGraph;
+	Json parameters = Json::MakeObject(), states = Json::MakeArray(), clips = Json::MakeArray();
+	for (const GraphParameter& parameter : graph.Parameters)
+	{
+		float value = parameter.Start;
+		for (const AnimatorParameter& set : animator.Parameters)
+			if (IsSameName(set.Name, parameter.Name))
+				value = set.Value;
+		parameters.Set(parameter.Name, parameter.Kind == ParameterKind::Number ? Json(value) : Json(value > 0.5f));
+	}
+	for (const GraphMachinePlay& machine : play.Machines)
+	{
+		const GraphNodePlay* node = play.Find(machine.Node);
+		if (!node || node->Weight <= 0)
+			continue; // Nothing of it is to be seen.
+		for (const GraphStay& stay : machine.Stays)
+			if (const GraphState* state = graph.FindState(stay.State))
+				states.Append(Json::MakeObject({{"Machine", machine.Node}, {"State", state->Name}, {"Id", state->Id},
+					{"Transition", stay.Transition}, {"Seconds", stay.Seconds}, {"Share", stay.Share}}));
+	}
+	for (const GraphClipPlay& clip : play.Clips)
+		clips.Append(
+			Json::MakeObject({{"Clip", ToJson(clip.Clip)}, {"Seconds", clip.Seconds}, {"Weight", clip.Weight}}));
+	return Json::MakeObject(
+		{{"Parameters", std::move(parameters)}, {"States", std::move(states)}, {"Clips", std::move(clips)}});
+}
 
 Result<Json> ReadAnimator(Session& session, const AnimatorArguments& arguments)
 {
@@ -274,9 +371,18 @@ Result<Json> ReadAnimator(Session& session, const AnimatorArguments& arguments)
 					{"Position", ToJson(place.Position)}, {"Degrees", ToJson(ToEulerDegrees(place.Rotation))}}));
 			}
 	}
-	session.Assets().CloseFiles();
-	return Json::MakeObject({{"Playing", animator->Playing}, {"Tracks", std::move(tracks)},
+	Json out = Json::MakeObject({{"Playing", animator->Playing}, {"Tracks", std::move(tracks)},
 		{"Events", std::move(events)}, {"Joints", std::move(joints)}});
+	if (animator->Graph)
+	{
+		const Result<std::shared_ptr<const AnimationGraph>> graph =
+			session.Assets().Load<AnimationGraph>(animator->Graph);
+		if (!graph)
+			return graph.GetError();
+		out.Set("Graph", DescribeGraph(*animator, **graph));
+	}
+	session.Assets().CloseFiles();
+	return out;
 }
 
 } // namespace
@@ -292,10 +398,18 @@ void AddAnimationCommands(CommandRegistry& commands, Session& session)
 		[&](const ReadArguments& arguments) { return ReadAnimation(session.Assets(), arguments); });
 	commands.AddEdit<SetKeysArguments>(
 		{"Animation.SetKeys", "Set keys",
-			"Gives keys of an animation new values, or adds them. A joint that had none gets curves. Whole curves with "
-			"their handles, the length and the Events are set by Asset.Set, as in {\"Seconds\": 2, \"Events\": "
-			"[{\"Seconds\": 0.4, \"Name\": \"Step\"}]}."},
+			"Gives keys of an animation new values, or adds them. A joint that had none gets curves. "
+			"Animation.SetCurves "
+			"sets whole curves with their handles; the length and the Events are set by Asset.Set, as in {\"Seconds\": "
+			"2, \"Events\": [{\"Seconds\": 0.4, \"Name\": \"Step\"}]}."},
 		SetKeys);
+	commands.AddEdit<SetCurvesArguments>(
+		{"Animation.SetCurves", "Set curves",
+			"Puts whole curves in place of those an animation has: what moving, scaling, thinning out or bending many "
+			"keys comes to. Animation.Read gives them in the same rows. Curves that are not named stay as they are. "
+			"Rotations turn evenly the shortest way with \"Turn\", for which X, Y and Z need their keys at the same "
+			"times."},
+		SetCurves);
 	commands.AddEdit<RemoveKeysArguments>(
 		{"Animation.RemoveKeys", "Remove keys",
 			"Takes keys out of an animation. A joint without any is moved by it no longer. Removed says how many it "
@@ -306,7 +420,9 @@ void AddAnimationCommands(CommandRegistry& commands, Session& session)
 			"What a character does at the moment: Tracks, the motions that are being played, the newest last, with the "
 			"time each is at and how far it is Faded in (0 to 1); and Events, the latest that its clips told, with the "
 			"step of the game. Both are empty until the game is played. Render.Screenshot with Seconds shows it "
-			"without playing."},
+			"without playing. One that plays an animation graph has no Tracks but Graph: its Parameters as they are "
+			"now, the States its machines are in, the newest last, with how much of each is to be seen, and the Clips "
+			"that come of it."},
 		[&](const AnimatorArguments& arguments) { return ReadAnimator(session, arguments); });
 }
 

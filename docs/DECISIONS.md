@@ -272,8 +272,9 @@ means "as it stands", and the three angles of most joints stay far from where su
 the shortest way round, as glTF does, so an imported clip looks the same after it was made editable.
 
 **47. What a character does is all in its Animator**: a list of motions and the name of the one that is playing. A script,
-an agent and the inspector do the same thing, set `Playing`, and fading follows by itself. Rejected for now: a graph of
-states with conditions. It can be built on this when a game needs one; `Next` covers what follows by itself.
+an agent and the inspector do the same thing, set `Playing`, and fading follows by itself. `Next` covers what follows by
+itself. A graph of states with conditions was rejected at first and came later, as another way to fill the same component
+(98).
 
 **48. Vertices are moved once in a picture, by a compute shader**, and then drawn like any others by every pass: shadows,
 depth, surfaces. Moving them in each vertex shader would do the same work up to a dozen times and need every shader twice.
@@ -501,3 +502,69 @@ are left alone, because then they want to see both.
 **95. The preview has a renderer of its own**, for the light of a sky is worked out once in each: with one for both, the
 scene's and the preview's would be made anew in every picture. It loads only what the preview shows. It is lit by a room made
 of numbers, so that no picture has to be shipped and the same material always looks the same there, whatever the scene is.
+
+## The page Animation
+
+**96. The Timeline works on a copy and sends whole curves.** While keys are dragged only its copy changes, and the character
+beside it stands as the copy says. When the mouse is let go, the curves that became others are sent by one command,
+`Animation.SetCurves`. The file is written once for each step, and an agent can do the same. Rejected: `SetKeys` and
+`RemoveKeys` for each key, of which a box full of keys would need hundreds, and which cannot say that handles moved.
+
+**97. The Timeline shows its own picture of the character**, not the one in the viewport. The scene stays as it is while a clip
+is looked at, a character can be shown that stands in no scene, and a game can go on beside it.
+
+**98. A character with a graph is still an Animator.** `Graph` names an asset, and with it `Motions`, `Playing` and
+`FadeSeconds` do not count. So everything that asks an Animator how a character stands, the renderer, what hangs on joints,
+the Timeline, asks as before, and one component more could not contradict the other. An Animator without a graph takes the
+path it always took: one question is asked more, and nothing it does or costs is different. "New from this character" makes
+a graph that does what the motions did, so nobody has to begin from nothing.
+
+**99. A game speaks to a graph by its parameters only**: numbers, switches and triggers, kept with the Animator by name.
+Whoever plays does not have to know which states there are, and the states can be changed without the game's code. A trigger
+goes off by itself after one step, whether something waited for it or not. Remembering it until it is used, as Unity does,
+leaves jumps behind that happen seconds later.
+
+**100. Conditions are formulas of a small language of their own**, not Lua and not C++. A formula can be checked while it is
+typed, with the place of a mistake; it has no state and always ends; and it is quick enough to be asked in each step of each
+character. It is written as Lua writes it, so that nobody has to learn a second way when scripts come.
+
+**101. A graph is flat**: all nodes, states and transitions lie in one list each, with Ids that are used once in the whole
+graph, and each names what it belongs to. A command, a wire or a message names anything by one number, however deep it is.
+Nested files would have needed paths for that.
+
+**102. A state that is entered while it still fades out stands still in what fades.** Its clips can only be at one place, and
+that belongs to the state as it is now. Playing it twice would need two of everything in it, for a fifth of a second that
+nobody looks at closely. Nothing jumps, and that is what one sees.
+
+**103. The Animation Graph and the State Machine share one open graph and one character.** Whoever looks at a state in one
+sees its nodes in the other, both show the same moment, and a parameter that is tried out moves both. Two that can be set
+apart would need two characters, and one would always wonder which of them is meant.
+
+**104. What is tried out is no step of the history.** The values in the box Parameters belong to the character of the panels
+alone, which stands in no scene; "Make This the Start Value" is the step. While a game is played the panels show the
+character of the game, a value there goes to the game, and the graph cannot be edited, as nothing can then.
+
+**105. Priorities are asked from the lowest number up**, as Unreal does and as lists are read: 0 comes before 1. Of the same
+number the state's own transitions come before those from any state.
+
+**106. States are made and joined by the mouse alone.** An arrow comes out of a state's edge, its middle moves it. Let go in the
+open it makes the state it leads to, both in one step, for that is what one wanted. The head of an arrow can be led elsewhere,
+and Entry's arrow says where the machine begins, so that no setting has to be looked for.
+
+**107. A clip that is let go on a state is what the state plays**, if there is one clip in it or none. Where a graph has been
+built inside, a clip would destroy something nobody sees from there: then it becomes a state of its own beside it. The
+outline under the pointer says which of the two it will be.
+
+**108. A node that leads nowhere is no mistake.** It has no effect, and the panels do not count it among what does not work: it
+is how somebody puts a thing aside while they try another.
+
+**109. The canvas is one for all**: `Canvas` for what lies on paper, `NodeCanvas` for nodes with sockets and wires. The Shader
+Editor and both panels stand on them, so picking, dragging, copying and the keys are the same everywhere. A panel says what
+lies there and what becomes of it. Rejected: a library for node editors, which would have been one more to keep, and whose
+looks and keys are its own.
+
+**110. The panel that was seen last is in front again** when its page comes back. The three of the page Animation lie in one
+place, and Dear ImGui by itself would show the first of them each time.
+
+**111. There are no nodes for layers and for clips that are added on top.** The brief asks for neither. They need a mask of
+joints and clips that are kept as differences, which is a step of its own (`ANIMATION.md`, "Limits").

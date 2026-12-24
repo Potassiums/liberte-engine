@@ -3,8 +3,8 @@
 // that runs ahead of the asset while something is dragged. Whatever was done to it, Commit finds out what became
 // different and has the commands of the session do the same to the asset.
 #include "Editor/ShaderGraph/NodeShape.h"
+#include "Editor/Window/NodeCanvas.h"
 #include "Editor/Window/ShaderEditor/HeldMesh.h"
-#include "Editor/Window/Workspace.h"
 #include "Engine/ShaderGraph/ShaderNodes.h"
 
 #include <unordered_map>
@@ -12,25 +12,11 @@
 namespace Engine::Editor::Ui
 {
 
-struct NodeEnd // Where a wire ends, or the body of a node.
-{
-	uint32_t Node = 0;            // 0: nowhere.
-	std::optional<size_t> Socket; // None: the node itself.
-	bool IsOutput = false;
-	bool operator==(const NodeEnd&) const = default;
-	explicit operator bool() const { return Node != 0; }
-};
-
 class ShaderDesk
 {
 public:
-	struct View // Of one shader, kept while others are shown.
+	struct View : CanvasView // Of one shader, kept while others are shown.
 	{
-		ImVec2 Corner{}; // Of the paper, in the upper left corner of the canvas.
-		float Zoom = 1;
-		bool IsFramed = false;
-		std::vector<uint32_t> Picked;
-		uint32_t Active = 0;         // The one of them that was clicked last.
 		std::vector<uint32_t> Order; // The last one lies on top.
 	};
 
@@ -61,12 +47,6 @@ public:
 
 	ShaderGraph Graph;
 	View& Now() { return m_Views[m_Shader]; }
-	bool IsPicked(uint32_t node) { return std::ranges::find(Now().Picked, node) != Now().Picked.end(); }
-	// 0: none. `isMore`: beside those that are picked, or no longer.
-	void Pick(uint32_t node, bool isMore = false);
-	void PickAll();
-	void PickOthers();
-	void PickAlong(bool isForward); // All that the wires lead to, or come from.
 	void Raise(uint32_t node);
 	const ShaderSocket& SocketOf(const NodeEnd& end) const;
 	// Whether this can be done to anything that is picked: the Output cannot be copied, muted or taken away.

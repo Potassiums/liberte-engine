@@ -1,6 +1,7 @@
 #include "Engine/Animation/Animator.h"
 
 #include "Engine/Animation/Animation.h"
+#include "Engine/Animation/AnimationGraph.h"
 #include "Engine/World/ComponentRegistry.h"
 
 #include <algorithm>
@@ -32,6 +33,13 @@ void Describe(StructBuilder<Motion>& type)
 		{.Note = "The motion that follows when one that doesn't loop has ended. Empty: it stays as it ended"});
 }
 
+void Describe(StructBuilder<AnimatorParameter>& type)
+{
+	type.Name("AnimatorParameter").Note("As in [\"Speed\", 1.4]").Row();
+	type.Field("Name", &AnimatorParameter::Name, {.Note = "Of a parameter of the graph", .IsRequired = true});
+	type.Field("Value", &AnimatorParameter::Value, {.Note = "Of a switch or a trigger 1 for on and 0 for off"});
+}
+
 void Describe(StructBuilder<Animator>& type)
 {
 	type.Name("Animator").Note("Moves the joints of a skeleton. The meshes below it that are bound to joints follow");
@@ -48,6 +56,13 @@ void Describe(StructBuilder<Animator>& type)
 				 "played it stands like that",
 			.Unit = "s",
 			.Min = 0});
+	type.Field("Graph", &Animator::Graph,
+		{.Note =
+				"Says what it does by its parameters, in place of Motions, Playing and FadeSeconds. Empty: those count",
+			.AssetKind = AnimationGraph::s_AssetKind});
+	type.Field("Parameters", &Animator::Parameters,
+		{.Note = "Those of its Graph that are something else than the graph says. Meant to be changed while the game "
+				 "is played"});
 }
 
 const Motion* Animator::Find(std::string_view name) const

@@ -1,6 +1,7 @@
 #include "Engine/Assets/AssetDatabase.h"
 
 #include "Engine/Animation/AnimationCurves.h"
+#include "Engine/Animation/AnimationGraph.h"
 #include "Engine/Assets/BuiltIn.h"
 #include "Engine/Assets/Gltf.h"
 #include "Engine/Assets/Material.h"
@@ -47,6 +48,7 @@ AssetDatabase::AssetDatabase()
 	AddImporter(MakeMaterialImporter());
 	AddImporter(MakePictureImporter());
 	AddImporter(MakeAnimationImporter());
+	AddImporter(MakeAnimationGraphImporter());
 	AddImporter(MakeShaderGraphImporter());
 	ListBuiltIn();
 }

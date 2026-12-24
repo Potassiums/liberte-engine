@@ -2,9 +2,9 @@
 
 **Milestones 0, Foundations, 1, Core, 2, Automation, 3, Renderer, 3A, skeletal animation, and 3B, the atmosphere: done on
 Windows.** Linux and macOS are postponed. Of milestone 4, the editor, the interface for plugins is done, and of the window
-viewport, Outliner, Details, Lighting, Content Browser, log, history, playing in it, the Modelling Mode and the Shader Editor.
-Of milestone 4A, 2D, everything is done that needs no brushes. Of milestone 5, gameplay, physics is done but for meshes and
-joints.
+viewport, Outliner, Details, Lighting, Content Browser, log, history, playing in it, the Modelling Mode, the Shader Editor and
+the Animation page. Of milestone 4A, 2D, everything is done that needs no brushes. Of milestone 5, gameplay, physics is done
+but for meshes and joints.
 
 ## What works
 
@@ -34,7 +34,7 @@ out for want of a graphics card.
 **Automation**
 - The editor runs without a window: `--headless` for JSON-RPC, `--mcp` as an MCP server, `--mcp --attach` for one that is running
   (`README.md` says how).
-- 107 commands: projects and their settings, plugins, scenes, entities, components, assets, files, sheets, tile maps,
+- 119 commands: projects and their settings, plugins, scenes, entities, components, assets, files, sheets, tile maps,
   colliders, meshes, animations, shaders, the atmosphere, history, playing, physics, screenshots, log. Each tells its
   arguments as a JSON Schema. The parity test asks for every one of them over the wire.
 - A game is played in a copy of the scene, in real time or by an exact number of steps, with keys, sticks and pointer injected.
@@ -65,7 +65,18 @@ Measured in release: 50,000 entities are saved in 0.3 s and loaded in 0.6 s; one
 - Motions loop, fade into each other, follow each other, and are blended by a number (walking to running). Clips tell events
   at their time. Things hang on joints: lamps, cameras, other models.
 - Clips are assets. One from a model can be made into a file of its own, whose keys can be read, set and removed, by an agent
-  as later by the Animation page.
+  as by the Timeline.
+- The Timeline, the first panel of the page Animation: playing, keys, curves with handles, auto key, moving a joint by its
+  numbers, copying to other joints, few keys out of many, and the character in that pose beside it. Everything is a step of the
+  history, a drag as a whole. 10 tests click and type through it, and one new reference picture was looked at before it was
+  accepted. **Nobody has used it with a real mouse yet.**
+- Animation Graphs: an asset with nodes, blends by one number or two, and states with transitions and conditions, that any
+  number of characters play in a game and in the viewport. A game sets its parameters. Characters without one are as before.
+- The Animation Graph and the State Machine, the other two panels of the page, on the canvas the Shader Editor has too: the
+  graph is built with the mouse while a character plays it at the side, with parameters to try it out and what is played
+  shown at nodes, states and arrows. 20 tests build graphs and machines in them; three new reference pictures were looked at
+  before they were accepted. **Nobody has used them with a real mouse yet.**
+- An agent makes the same graphs with ten commands, and is told what does not work yet.
 - `Render.Screenshot` shows a character at any time from now, without playing.
 - A hundred characters of 60 joints take 0.7 ms of processor time, for a picture and a step of the game together.
 - Three new reference pictures were looked at before they were accepted. A mesh that is moved by a joint looks exactly like
@@ -184,9 +195,9 @@ Measured in release: 50,000 entities are saved in 0.3 s and loaded in 0.6 s; one
 Of the brief's list for the automation interface, these come with what they are about: scripts and their errors (5), sounds
 and other assets (5), export (6).
 
-- **Of the window**: the Animation page, wireframe, a game in a window of its own, small pictures of assets, brushes for tile
-  maps, and what plugins can add to it. None of these has a button until it works. A game cannot say itself yet whether it
-  wants the pointer: it is held when the game asks how far the mouse moves.
+- **Of the window**: wireframe, a game in a window of its own, small pictures of assets, brushes for tile maps, and what
+  plugins can add to it. None of these has a button until it works. A game cannot say itself yet whether it wants the
+  pointer: it is held when the game asks how far the mouse moves.
 - **Of modelling**: imported meshes cannot be changed. The brief does not ask for it; an editable copy of one would be a small
   command.
 - **Of shaders**: groups of nodes, frames, nodes and kinds of materials from plugins, moving vertices, anything the engine's
@@ -199,8 +210,7 @@ and other assets (5), export (6).
 - **The tests that start the editor as a program** run on Windows only: `Tests::ChildProcess` is not written for other
   systems.
 - **Of animation**: layers for a part of the body, clips that are added on top, inverse kinematics, morph targets. The brief
-  asks for none of them; `ANIMATION.md` lists them as limits. The Animation page itself is the editor's (4), and Lua's way to
-  an `Animator` comes with Lua (5).
+  asks for none of them; `ANIMATION.md` lists them as limits. Lua's way to an `Animator` comes with Lua (5).
 - **Of the atmosphere**: thick clouds, shafts of light, fog in hollows. The brief asks for none of them; `ATMOSPHERE.md` lists
   them as limits. Lua's way to it comes with Lua (5), its place in the feature test project and in exported games with those
   (5, 6).
@@ -214,7 +224,7 @@ and other assets (5), export (6).
 
 ## Next
 
-1. The rest of milestone 4: the Animation page and what plugins can add to the window.
+1. The rest of milestone 4: what plugins can add to the window, and what is listed above.
 2. The rest of 4A: painting tiles and cutting sheets in that window.
 3. The rest of milestone 5, gameplay: Lua, sound, prefabs, the interface inside a game, and of physics colliders from meshes and
    joints.
@@ -237,8 +247,6 @@ their artwork and the logo may be in the public repository.
   seconds (`UnitTests.Programs`, "An MCP server ends when another program has its editor quit"). It had already taken itself off
   the list of running editors, so it hung at the very end of the process. 1,180 more runs of that test ended as they should; the
   cause is not known.
-- An `.animation` file is written anew at every change of a key. The Animation page should send one when the mouse is let go,
-  not for each movement.
 - 100,000 sprites take the processor 5.5 ms where 2 were the aim (`2D.md`).
 - With more than some 20,000 objects in view the processor takes longer than the graphics card (`RENDERER.md`).
 - macOS: DXC has no official build there and is not in Homebrew, so shaders need the one from the Vulkan SDK (`ENGINE_DXC`).

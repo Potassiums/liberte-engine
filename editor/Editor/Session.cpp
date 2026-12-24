@@ -1,6 +1,7 @@
 #include "Editor/Session.h"
 
 #include "Editor/Commands/AnimationCommands.h"
+#include "Editor/Commands/AnimationGraphCommands.h"
 #include "Editor/Commands/Answers.h"
 #include "Editor/Commands/AssetCommands.h"
 #include "Editor/Commands/AtmosphereCommands.h"
@@ -19,8 +20,11 @@
 #include "Editor/Commands/SpriteCommands.h"
 #include "Editor/Commands/ViewCommands.h"
 #include "Editor/Desktop.h"
+#include "Engine/Animation/AnimationGraph.h"
+#include "Engine/Animation/Animator.h"
 #include "Engine/Core/File.h"
 #include "Engine/Core/Log.h"
+#include "Engine/Core/Text.h"
 #include "Engine/Platform/Folders.h"
 #include "Engine/Reflect/Value.h"
 #include "Engine/World/Scene.h"
@@ -51,6 +55,7 @@ Session::Session(ComponentRegistry& components, std::vector<System> systems, Plu
 	AddAssetCommands(m_Commands, *this);
 	AddFileCommands(m_Commands, *this);
 	AddAnimationCommands(m_Commands, *this);
+	AddAnimationGraphCommands(m_Commands, *this);
 	AddShaderCommands(m_Commands, *this);
 	AddAtmosphereCommands(m_Commands, *this);
 	AddSpriteCommands(m_Commands, *this);
@@ -721,6 +726,31 @@ Result<void> Session::MovePointer(vec2 to)
 	std::vector<InputEvent> events;
 	AppendPointerEvents(m_Game->Input().Pointer(), to, events);
 	return SendInput(events);
+}
+
+Result<void> Session::SetGameParameter(EntityId id, const std::string& name, float value)
+{
+	if (const Result<void> good = CheckPlaying(); !good)
+		return good;
+	const Entity entity = m_Game->Content().Find(id);
+	if (entity == Entity::None)
+		return Error{std::format("there is no entity with the id {} in the game", id.ToText())};
+	Animator* animator = m_Game->Content().TryGet<Animator>(entity);
+	if (!animator || !animator->Graph)
+		return Error{std::format("\"{}\" has no Animator with a Graph", m_Game->Content().NameOf(entity))};
+	const Result<std::shared_ptr<const AnimationGraph>> graph = m_Assets.Load<AnimationGraph>(animator->Graph);
+	if (!graph)
+		return graph.GetError();
+	if (!(*graph)->FindParameter(name))
+	{
+		std::vector<std::string> known;
+		for (const GraphParameter& parameter : (*graph)->Parameters)
+			known.push_back(parameter.Name);
+		return Error{std::format("its graph has no parameter '{}'.{}{}", name, Suggest(name, known),
+			known.empty() ? "" : " It has " + JoinWords(known))};
+	}
+	animator->Set(name, value);
+	return {};
 }
 
 void Session::Advance(double seconds)

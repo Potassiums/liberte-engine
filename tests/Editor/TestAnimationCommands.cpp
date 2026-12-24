@@ -1,4 +1,4 @@
-#include "Editor/SessionFixture.h"
+#include "Editor/FigureFixture.h"
 #include "Engine/Animation/AnimationCurves.h"
 #include "Engine/Animation/Animator.h"
 #include "Engine/Core/File.h"
@@ -8,47 +8,6 @@
 
 using namespace Engine;
 using namespace Engine::Editor;
-
-namespace
-{
-
-// A project with the figure of the tests.
-struct FigureFixture : SessionFixture
-{
-	FigureFixture()
-	{
-		Editor = std::make_unique<Session>(Components, MakeEngineSystems());
-		Run("Project.Create", WriteJson(Json::MakeObject({{"Folder", PathToUtf8(Folder / "Game")}})));
-		const std::string source = PathToUtf8(PathFromUtf8(TESTS_FOLDER) / "Assets/Mannequin/Mannequin.glb");
-		const Json imported = Run("Asset.Import", WriteJson(Json::MakeObject({{"Files", Json::MakeArray({source})}})));
-		const Json& file = imported.Find("Assets")->AsArray().at(0);
-		Model = file.Find("Asset")->AsString();
-		for (const Json& part : file.Find("Parts")->AsArray())
-			Parts[part.Find("Kind")->AsString() + " " + part.Find("Name")->AsString()] = part.Find("Asset")->AsString();
-	}
-	std::string MakeClip(std::string_view path, const std::string& from)
-	{
-		const Json arguments = Json::MakeObject({{"Path", path}, {"From", from}});
-		return Run("Asset.Create", WriteJson(arguments)).Find("Asset")->AsString();
-	}
-	Json Read(const std::string& asset)
-	{
-		return Run("Asset.Read", With(R"({"Assets": [$1]})", {asset})).Find("Assets")->AsArray().at(0);
-	}
-	// What there is of one joint in an animation, in the way of its file.
-	std::string Joint(const std::string& animation, const char* joint)
-	{
-		const Json read = Run("Animation.Read", With(R"({"Animation": $1, "Joint": $2})", {animation, joint}));
-		const Json::Array& joints = read.Find("Joints")->AsArray();
-		return joints.empty() ? "none" : WriteJson(joints[0], JsonStyle::Compact);
-	}
-
-	Tests::TemporaryFolder Folder;
-	std::string Model;
-	std::map<std::string, std::string> Parts; // "Animation Walk"
-};
-
-} // namespace
 
 TEST_SUITE_BEGIN("AnimationCommands");
 
@@ -121,6 +80,41 @@ TEST_CASE_FIXTURE(FigureFixture, "A clip of a model becomes a file whose keys ar
 	const Json removed = Run("Animation.RemoveKeys",
 		With(R"({"Animation": $1, "Joint": "Head", "Curve": "Rotation.*", "From": 0.505, "To": 0.52})", {walk}));
 	CHECK_EQ(removed.Find("Removed")->AsInteger(), 3);
+}
+
+TEST_CASE_FIXTURE(FigureFixture, "Whole curves are put in place of others, with their handles")
+{
+	const std::string walk = MakeClip("Walk.animation", Parts.at("Animation Walk"));
+	const std::string before = Joint(walk, "Head"), neck = Joint(walk, "Neck");
+	Run("Animation.SetCurves", With(R"({"Animation": $1, "Curves": [
+		{"Joint": "Head", "Curve": "Rotation.X", "Keys": [[0, 0, "Curve", "Flat", "Free", 0, 0, 0.1, 5], [1, 30]]},
+		{"Joint": "Head", "Curve": "Rotation.Y", "Keys": []}]})",
+								   {walk}));
+	const Json head = *ReadJson(Joint(walk, "Head"));
+	CHECK_EQ(WriteJson(*head.Find("Rotation")->Find("X"), JsonStyle::Compact),
+		R"([[0,0,"Curve","Flat","Free",0,0,0.1,5],[1,30]])");
+	CHECK(head.Find("Rotation")->Find("Y")->AsArray().empty());
+	CHECK_FALSE(head.Find("Rotation")->Find("Z")->AsArray().empty()); // It was not named.
+	CHECK_EQ(Joint(walk, "Neck"), neck);
+	Run("Edit.Undo");
+	CHECK_EQ(Joint(walk, "Head"), before);
+
+	const auto failure = [&](const char* curve)
+	{
+		return FailureOf(
+			"Animation.SetCurves", With(std::format(R"({{"Animation": $1, "Curves": [{}]}})", curve), {walk}));
+	};
+	CHECK_NE(
+		failure(R"({"Joint": "Head", "Curve": "Bend.X", "Keys": []})").find("Curves[0]: there is no curve 'Bend.X'"),
+		std::string::npos);
+	CHECK_NE(failure(R"({"Joint": "Head", "Curve": "Rotation.X", "Keys": [[0.5, 1], [0.2, 1]]})")
+				 .find("Keys[1] at 0.2 s has to come after the one before it"),
+		std::string::npos);
+	CHECK_NE(failure(R"({"Joint": "Head", "Curve": "Position.X", "Keys": [[0.5, 1, "Turn"]]})").find("only a Rotation"),
+		std::string::npos);
+	CHECK_NE(failure(R"({"Joint": "Tail", "Curve": "Position.X", "Keys": [[0.5, 1]]})").find("no joint 'Tail'"),
+		std::string::npos);
+	CHECK_EQ(Joint(walk, "Head"), before);
 }
 
 TEST_CASE_FIXTURE(FigureFixture, "A clip is made from nothing")

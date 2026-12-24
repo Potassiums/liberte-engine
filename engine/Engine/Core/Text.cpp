@@ -116,6 +116,12 @@ bool MatchesPattern(std::string_view text, std::string_view pattern)
 	return pattern.find_first_not_of('*', in) == std::string_view::npos;
 }
 
+bool IsSameName(std::string_view one, std::string_view other)
+{
+	const auto lower = [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; };
+	return std::ranges::equal(one, other, {}, lower, lower);
+}
+
 std::string JoinWords(std::span<const std::string> words, std::string_view last)
 {
 	std::string out;

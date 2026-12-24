@@ -21,7 +21,10 @@ All of it is in `editor/Editor/Window`, namespace `Engine::Editor::Ui`.
 | `SettingRows` | The same look for values that belong to no component: the settings of a tool |
 | `BrowserPanel`, `LogPanels` | Content Browser; Output Log and History |
 | `Pages` | The buttons at the left end of the status bar: what lies below the viewport |
-| `ShaderEditor/` | The Shader Editor (`SHADERS.md`). `CanvasLook` draws its paper, wires and minimap, for other canvases too |
+| `Canvas`, `NodeCanvas` | Paper on which things lie: moving and zooming it, picking, dragging, copying, keys. The second one has nodes with sockets and wires. `CanvasLook` draws paper, wires and minimap |
+| `ShaderEditor/` | The Shader Editor (`SHADERS.md`), on a `NodeCanvas` |
+| `Animation/` | The page Animation (`ANIMATION.md`): Timeline, Animation Graph on a `NodeCanvas`, State Machine on a `Canvas`. `AnimationDesk` and `GraphDesk` are what they share, `CharacterPictures` draws the character for them |
+| `OwnPicture` | A picture a panel draws for itself with a renderer of its own, and the room that lights it |
 | `Widgets`, `Icons`, `Theme` | Buttons, fields, pills and speech bubbles; icons as outlines; colours and fonts |
 | `Interface`, `InterfaceRenderer` | Dear ImGui with these settings, and its picture through NVRHI |
 | `WindowPainter` | Puts an interface into a window of the desktop, for `EditorWindow` and `ProjectsWindow` |
@@ -56,13 +59,14 @@ A new starter: a folder in `editor/Resources/Starters` with a `Scenes/Main.scene
 
 ## Pages
 
-General (Content Browser, Output Log, History) and the Shader Editor share the place below the viewport, half of the height
-for the nodes. Each has a dock of its own there, and the panels of the page that is not shown are left out, so each page
-comes back as it was left. A panel that the user has put elsewhere belongs to no page and stays. `Show` turns to the page of
-a panel by itself. A layout from before there were pages gets the new place added.
+General (Content Browser, Output Log, History), the Shader Editor and Animation share the place below the viewport, half of the
+height for the nodes and the curves. Each has a dock of its own there, and the panels of the page that is not shown are left
+out, so each page comes back as it was left, with the panel in front that was seen last. A panel that the user has put
+elsewhere belongs to no page and stays. `Show` turns to the page of a panel by itself. A layout from before there were pages
+gets the new place added.
 
 A new page: a `WindowPage` (`Preferences.h`), a line in `s_Pages`, its panels in `PageOf`, and a place in
-`Shell::DefaultLayout` and `Pages::MakePlace`.
+`Shell::DefaultLayout`. `Pages::MakePlaces` gives it one in layouts that are older than it.
 
 ## When it draws
 
@@ -89,6 +93,8 @@ above it, like menus and hints, is `Unzoomed`.
 
 - **An action**: an `ActionId`, an entry in `Shell::AddActions` and a line in a menu. `Can` says when it is possible.
 - **A panel**: a `Panel`, a `PanelId`, its name and icon in `s_PanelTexts`, and a place in `Shell::DefaultLayout`.
+- **Something with nodes**: a panel that is a `NodeCanvas`. It says which nodes and wires there are (`Gather`), draws one node
+  and does what the canvas asks for (`Join`, `Separate`, `Remove`, `Commit`). `GraphPanel` is the pattern.
 - **A component**: nothing. Its section in Details follows from its description. `ComponentSections` has what a few of them get
   besides.
 - **A tool that makes shapes**: `MODELLING.md`.
@@ -99,7 +105,8 @@ above it, like menus and hints, is `Unzoomed`.
 
 - `WindowFixture` is the whole interface with a mouse and a keyboard that a test moves: `Click("Outliner/Crate")`,
   `Press(ImGuiMod_Ctrl | ImGuiKey_S)`. It needs neither a window nor a card, and has a clipboard of its own, for the other
-  one belongs to whoever works on the computer. `UnitTests`, suites `Window` and `ShaderEditor`.
+  one belongs to whoever works on the computer. `UnitTests`, suites `Window`, `ModellingMode`, `ShaderEditor`, `Timeline`,
+  `GraphPanels` and `StatesPanel`.
 - `RenderTests`, suite `Interface`, draws it into a texture and compares; suite `EditorWindow` makes the real window, which is
   never shown, and starts the whole program with `--hidden`.
 - The start: `UnitTests`, suite `Start`, for the splash screen and for the menu with a made-up mouse; `RenderTests`, suite

@@ -10,12 +10,16 @@ does; the meshes below it follow its joints.
 | `Skeleton` | `Animation/Skeleton.h` | The joints by name, each with its parent and how it rests. An asset, part of a model's file |
 | `Animation` | `Animation/Animation.h` | A clip as it is played: for each joint its position, rotation and scale over time, and events. An asset |
 | `AnimationCurves` | `Animation/AnimationCurves.h` | A clip as it is edited: a curve with keys and handles for each number of a joint. The file `.animation`; baked into an `Animation` when it is loaded |
-| `Animator` | `Animation/Animator.h` | The component: skeleton, motions, which one is `Playing` |
+| `Animator` | `Animation/Animator.h` | The component: skeleton, motions, which one is `Playing`, or a `Graph` with its `Parameters` |
+| `AnimationGraph` | `Animation/AnimationGraph.h` | What a character does, as nodes and states. The file `.animationgraph` |
+| `GraphNodes` | `Animation/GraphNodes.h` | The table of the kinds of nodes: what goes into each and what can be set |
+| `Formula` | `Animation/Formula.h` | The conditions of transitions and the Expression node |
+| `GraphPlayer` | `Animation/GraphPlayer.h` | Goes through a graph step by step; what comes of it lies in `Animator::InGraph` (`GraphPlay.h`) |
 | `JointAttachment` | the same | The component that hangs an entity on a joint: a sword in a hand |
 | `AnimationPlayer` | `Animation/AnimationPlayer.h` | Moves animators on, and says where joints are |
 | `Skin.hlsl` | `Render/Shaders` | Moves the vertices on the graphics card (`RENDERER.md`, step 3) |
 
-`Asset.Place` makes the whole of it from a glTF file: an Animator with a motion for each clip, the first one playing.
+`Model.Place` makes the whole of it from a glTF file: an Animator with a motion for each clip, the first one playing.
 
 ## Playing
 
@@ -25,16 +29,71 @@ does; the meshes below it follow its joints.
 - **Fading**: whoever sets `Playing` gets that motion faded in over `FadeSeconds`, whatever is being played. Up to four
   motions are in one fade. `Next` follows by itself when a motion that does not loop has ended.
 - **Events** are told once, in the step in which the clip gets to them: by the newest motion only, and of mixed clips by the
-  heavier one. An animator remembers the latest 32 with the number of their step, for whoever looks.
+  heavier one. An animator remembers the latest 32 with the number of their step, for whoever looks. A system that comes
+  after "Animation" finds those of its own step in `Animator::Events`, where `Step` is the context's `Step`: a footstep is
+  heard in the step in which the foot comes down.
 - All of it moves in the steps of the game, so the same game played twice stands the same. How a character stands follows
   from its Animator and the assets alone: the renderer asks a player of its own, also in a scene that is not played.
 - What cannot be read, or fits nothing, leaves the character as it rests. The log says so once.
 
+## Graphs
+
+An Animator with a `Graph` plays that in place of its motions. The graph is an asset, so many characters can share one; each
+has its own `Parameters`, and those are all a game sets:
+
+```cpp
+animator.Set("Speed", 3.5f);
+animator.Set("OnGround", true);
+animator.Fire("Jump"); // On for one step.
+```
+
+A pose goes from node to node until it reaches the **Output**. Numbers go along wires as well.
+
+| Node | |
+|---|---|
+| Clip | One clip, round and round or once. `Offset` is where in its round it begins |
+| Blend 1D | Clips at places on a line, mixed by where `Position` is |
+| Blend 2D | The same on a plane. The places are joined to triangles; inside of one its three corners count |
+| State Machine | Is in one of its states at a time. A state is a graph of its own, in which there can be machines again |
+| Switch | One pose or another, with a fade |
+| One Shot | Something played once over what goes on, when its trigger goes on |
+| Sequence | Poses one after the other, in turn or at random |
+| Speed | Makes what comes in faster or slower |
+| Parameter, Expression | Numbers for all of these |
+
+- **Transitions** wait for a condition, or for the state to be finished, which can mean that they begin so early that the fade
+  is over when the clip ends. In each step a machine takes one at most: of those that can be taken the one with the lowest
+  `Priority`, and at the same priority those of the state itself before those from any state. Up to four states are in one
+  fade.
+- **Formulas** know the parameters, `+ - * / % ^`, `== ~= < <= > >=`, `and or not`, `if ... then ... else ...` and
+  functions such as `clamp` and `sin` (in degrees). In a condition `time` is the seconds since the state was entered. Numbers
+  and switches are kept apart, so that `Speed and OnGround` is a mistake that is told, with its place. What comes to no
+  number, as 1 / 0 does, is 0.
+- **Clips in a blend** go through their round together, as the mixed clips of a motion do. `Phase` set to `Free` lets each run
+  on its own.
+- A clip begins anew when it comes in after it was not to be seen. A state with `StartsAgain` off goes on where it was left.
+- **Events** are told by what the character does now: by the newest state and the heaviest clip of a blend. `Motion` of the
+  event is the name of the state.
+- Which pose comes next at random follows from the Animator's `Start` alone: the same game goes the same way, and a crowd whose
+  Starts differ does not move alike.
+- A graph that is changed while it is played goes on where it was, as far as its nodes and states are still there.
+- `CheckAnimationGraph` refuses what makes no sense, as a wire in a circle. `ProblemsOf` lists what does not work yet, as a node
+  without a clip or a condition with a mistake in it. The rest of the graph plays nevertheless.
+
+An agent makes a graph with `AnimationGraph.Create`, `Add`, `Connect`, `Set`, `SetParameters`, `Remove`, `Disconnect` and
+`Arrange`; `AnimationGraph.Kinds` lists the nodes with their inputs and choices, and `AnimationGraph.Read` tells the problems.
+A state with a `Clip` in `Add` gets the node that plays it as well. An Animator plays the graph once its `Graph` names it:
+`Component.Set`. In a game `Play.SetParameter` does what the game's code would, and `Animator.Read` says which states and clips
+are played, for how long and with which share.
+
+**A new kind of node** needs a value of `GraphNodeKind`, a row in the table of `GraphNodes.cpp` and a case in
+`GraphPlayer::RunGraph`. The commands, the menus and the canvas follow from the table.
+
 ## Editing
 
 A clip that is part of a model's file cannot be changed. `Asset.Create` with `From` makes an `.animation` out of it, which
-can. `Animation.Read`, `Animation.SetKeys` and `Animation.RemoveKeys` work on keys, `Asset.Set` on everything else in the
-file; each is a step that can be undone.
+can. `Animation.Read`, `Animation.SetKeys` and `Animation.RemoveKeys` work on keys, `Animation.SetCurves` on whole curves,
+`Asset.Set` on everything else in the file; each is a step that can be undone.
 
 - Positions are in metres from the joint above. Rotations are in degrees from how the joint rests, in its own axes, in the
   engine's order (Z, then X, then Y).
@@ -42,12 +101,78 @@ file; each is a step that can be undone.
   all three angles together the shortest way round. Clips from glTF come as `Turn`, so that they look exactly as before.
 - Curves are baked at 60 places a second, straight pieces and jumps at their keys.
 
+## The Timeline
+
+A panel of the page Animation (the buttons at the lower left of the window, or Shift+F12). It shows the character that is
+selected, or a model from the project, and one clip: those the character plays, then all others that fit it.
+
+- A clip with a lock belongs to its model's file. It can be played and looked at; `Make Editable` makes a file of the project
+  out of it, and the character plays that one from then on.
+- At the top: the frame, the range that is played, loop, speed, and the red button for auto key. Without auto key, a number
+  or a joint that is changed is orange and held by no key until `I` sets one; Ctrl+Z lets go of it.
+- The rows below have the keys of the chosen joints, the curves below that the same with their values. Keys are chosen by a
+  click, with Shift for more, or by a box. They are dragged, or moved with `G` and scaled with `S` until a click, and a
+  number can be typed meanwhile. X and Y, or Shift with the mouse, keep to the frames or to the values.
+- At the right the character in this pose. A click on a joint chooses it. Below are its numbers, each with a mark: full where
+  a key is, hollow where the curve only passes.
+
+| | |
+|---|---|
+| Space, Left and Right, Shift with them | Play, one frame, the ends of the range |
+| Up, Down | The next key, the one before |
+| I, K | A key for what moves already; a menu of what gets one |
+| G, S, Shift+D | Move, scale, copy the chosen keys |
+| T, V | How it goes on from a key; the handles |
+| A, Alt+A, Del, Ctrl+C, Ctrl+V | All, none, delete, copy, paste |
+| Home, F | Everything into view; the chosen keys |
+| Wheel, with Ctrl, with Shift, middle button | Nearer, sideways, up and down, both |
+
+`Thin Out` makes few keys out of the many that a recorded clip has, as close to it as one says.
+
+In the code, `ClipDoc` (`Editor/Animation`) is a clip while it is edited, without a window: choosing, moving, copying, handles
+and thinning. `AnimationDesk` holds one that runs ahead of the asset while something is dragged; when the mouse is let go, the
+curves that became others go through `Animation.SetCurves` in one step.
+
+## The Animation Graph and the State Machine
+
+The two other panels of the page. Both show one graph: that of the character that is selected, or the one that was clicked last
+in the Content Browser. Without one, **New Graph** makes it, and **New from What It Does** makes one with a state for each
+motion of the character. The first shows nodes, the second the states of a machine; a double click leads from one into the
+other, Backspace and the path at the top left lead back out.
+
+The character at the side plays the graph all the time. The box **Parameters** says what they are now: whatever is set there
+tries the graph out and changes nothing. *Make This the Start Value* does. The panels show what comes of it: how much of each
+node and state is seen, how long the machine has been in it, which transition is under way and whether its condition holds.
+Space halts it, Right goes on by one step, Shift+Left begins anew. While a game is played they show the character of the game,
+and nothing can be edited.
+
+| | |
+|---|---|
+| Add | Shift+A or a right click in the open; type to search. Double-click in the State Machine. A clip can be dragged in, a parameter as well |
+| Nodes | Wires, picking, moving, copying, folding and cutting go as in the Shader Editor (`SHADERS.md`) |
+| Blends | The poses lie on a line or a plane in the node, where they are dragged. The point among them is where the character is now. At the side are their numbers |
+| Transitions | Drag from the edge of a state to another. Into the open: a new state with it. The head of an arrow can be led elsewhere, Entry's arrow says where it begins |
+| Conditions | At the side, typed or put together from the menu beside them. A parameter that is let go on an arrow is asked for as well |
+| A clip on a state | The state plays it, if there is one clip in it or none. Else it becomes a state of its own |
+| Try | *Go to This State Now* and *Take It Now* in the menus, and the button beside the name at the side |
+| M | A transition is off, or on again |
+
+What does not work yet is told at the bottom, with a click that leads there, and at the node or the arrow itself.
+
+In the code, `GraphDesk` holds a copy of the graph that runs ahead of the asset, and the character that plays it. `Commit` finds
+out what became different and has the commands of `AnimationGraph` do the same, all of a gesture as one step of the history.
+`GraphFrame` is what both panels have around the canvas: header, path, parameters, character. The canvas is
+`Canvas` (`WINDOW.md`), with nodes in `GraphPanel` and with states in `StatesPanel`. `StateArrows` works out where the arrows
+run, and `GraphCopy` takes parts out of a graph and puts them into another; neither needs a window.
+
 ## Limits
 
 | | |
 |---|---|
 | Joints that move a vertex | 4, the heaviest. More in a file are left out, and the rest made up to a whole |
-| Fades | 4 motions at once; the oldest is let go |
+| Fades | 4 motions at once; the oldest is let go. 4 states at once; the two oldest become one |
+| Poses in a blend | 16 |
+| Machines in states of machines | 8 deep |
 | Skeletons | A clip plays on any whose joints have the same names. Different proportions are not evened out |
 | Movement | Clips move the joints, not the entity. A clip that walks away does so inside its entity |
 
@@ -74,7 +199,9 @@ So they cost 0.7 ms of processor time. The goal was 2 ms.
 
 ## Tests
 
-- *Unit*: `Animation` (files, curves, baking) and `Animator` (loops, fades, mixtures, events, what hangs on joints).
-- *Editor*: `AnimationCommands`.
+- *Unit*: `Animation` (files, curves, baking) and `Animator` (loops, fades, mixtures, events, what hangs on joints); `Formula`,
+  `AnimationGraph` (what is refused, what is told, removing, renaming) and `GraphPlayer` (every kind of node, transitions, fades).
+- *Editor*: `AnimationCommands`, `AnimationGraphCommands`; `ClipDoc`, what is done to keys; `GraphParts`, copies and arrows;
+  `Timeline`, `GraphPanels` and `StatesPanel`, the panels, with a made-up mouse.
 - *Drawn*: `Characters`. The character is `tests/Assets/Mannequin`, 60 joints and four clips, made by
-  `tools/MakeMannequin.py`. One test needs no picture: a mesh moved by a joint looks exactly like one moved by its entity.
+  `tools/MakeMannequin.py`. The page itself is in suite `Interface`. One test needs no picture: a mesh moved by a joint looks exactly like one moved by its entity.

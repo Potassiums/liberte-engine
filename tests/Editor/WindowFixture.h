@@ -14,8 +14,10 @@ namespace Engine::Editor
 
 struct WindowFixture : SessionFixture
 {
-	explicit WindowFixture(bool hasCard = false, ImVec2 size = {1600, 900}, float scale = 1)
-		: Size(size),
+	explicit WindowFixture(
+		bool hasCard = false, ImVec2 size = {1600, 900}, float scale = 1, std::vector<System> systems = {MakeMover()})
+		: SessionFixture(std::move(systems)),
+		  Size(size),
 		  Scale(scale),
 		  Window(std::make_unique<Ui::Shell>(*Editor)),
 		  Book(Interface.NameItems())

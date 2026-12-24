@@ -1,0 +1,702 @@
+// The Animation Graph and the State Machine, as somebody uses them with a mouse and a keyboard. Nothing is drawn: that
+// is in tests/Render.
+#include "Editor/WalkingGraph.h"
+#include "Engine/Animation/Animator.h"
+#include "Engine/Animation/GraphNodes.h"
+
+#include <doctest/doctest.h>
+
+#include <algorithm>
+
+using namespace Engine;
+using namespace Engine::Editor;
+
+namespace
+{
+
+struct PanelFixture : WindowFixture
+{
+	WalkingGraph Hero;
+
+	explicit PanelFixture(const char* panel = "Animation Graph", bool hasGraph = true)
+		: WindowFixture(false, {1600, 1300}, 1, MakeEngineSystems()) // Characters move in its games.
+	{
+		MakeProject();
+		if (hasGraph)
+			Hero = PlaceWalkingFigure(*this);
+		else
+			PlaceMannequin(*this, Hero);
+		Click("Animation");
+		Rest();
+		ClickTab(panel);
+		Rest();
+	}
+
+	AnimationGraph Graph() { return **Editor->Assets().Load<AnimationGraph>(*AssetId::Parse(Hero.Graph)); }
+	const GraphNode* FindKind(const AnimationGraph& graph, GraphNodeKind kind, uint32_t state = 0) const
+	{
+		const auto found = std::ranges::find_if(
+			graph.Nodes, [&](const GraphNode& node) { return node.Kind == kind && node.State == state; });
+		return found == graph.Nodes.end() ? nullptr : &*found;
+	}
+	const GraphState* FindState(const AnimationGraph& graph, std::string_view name) const
+	{
+		const auto found = std::ranges::find(graph.States, name, &GraphState::Name);
+		return found == graph.States.end() ? nullptr : &*found;
+	}
+	size_t Steps() const { return Editor->GetHistory().Position(); }
+	std::string LastStep() const { return Editor->GetHistory().Steps()[Steps() - 1].Label; }
+	void Undo()
+	{
+		Run("Edit.Undo");
+		Rest();
+	}
+	void TypeInto(std::string_view field, const char* text)
+	{
+		DoubleClick(field);
+		Press(ImGuiMod_Ctrl | ImGuiKey_A);
+		Type(text);
+		Press(ImGuiKey_Enter);
+		Rest();
+	}
+	// A free place on the canvas, by shares of it: away from what lies on it at the left and in the lower right corner.
+	ImVec2 OnCanvas(float x, float y) const
+	{
+		const ImRect place = Item("canvas").Place;
+		return {place.Min.x + place.GetWidth() * x, place.Min.y + place.GetHeight() * y};
+	}
+	std::string Said() { return Shared().LastRemark.Text; }
+};
+
+struct StatesFixture : PanelFixture
+{
+	StatesFixture()
+		: PanelFixture("State Machine")
+	{
+	}
+	size_t CountOut(uint32_t from)
+	{
+		const AnimationGraph graph = Graph();
+		return size_t(std::ranges::count(graph.Transitions, from, &GraphTransition::From));
+	}
+};
+
+} // namespace
+
+TEST_SUITE_BEGIN("GraphPanels");
+
+TEST_CASE_FIXTURE(PanelFixture, "The Animation Graph shows what the selected character plays")
+{
+	CHECK(Ui::IsSeen(Ui::PanelId::AnimationGraph));
+	CHECK(Has("Hero###graph"));
+	CHECK(Has("node Moves"));
+	CHECK(Has("node One Shot"));
+	CHECK(Has("parameter Speed"));
+	CHECK(Has("out Moves"));
+	CHECK(Has("in One Shot.Pose"));
+
+	// The nodes of a state are one step in, and Backspace leads out again.
+	DoubleClick("node Moves");
+	Rest();
+	CHECK(Ui::IsSeen(Ui::PanelId::StateMachine));
+	CHECK(Has("Move"));
+	DoubleClick("Move");
+	Rest();
+	CHECK(Ui::IsSeen(Ui::PanelId::AnimationGraph));
+	CHECK(Has("node Blend 1D"));
+	CHECK_FALSE(Has("node Moves"));
+	MoveTo(OnCanvas(0.6f, 0.9f));
+	Press(ImGuiKey_Backspace);
+	Rest();
+	CHECK(Ui::IsSeen(Ui::PanelId::StateMachine));
+	Press(ImGuiKey_Backspace);
+	Rest();
+	CHECK(Has("node Moves"));
+
+	// A graph that is clicked in the Content Browser is opened, too.
+	Click("General");
+	Rest();
+	DoubleClick("Hero");
+	Rest();
+	CHECK(Ui::IsSeen(Ui::PanelId::AnimationGraph));
+}
+
+TEST_CASE_FIXTURE(PanelFixture, "Nodes are added by a menu, by words and out of what is dragged")
+{
+	const size_t before = Steps(), nodes = Graph().Nodes.size();
+	MoveTo(OnCanvas(0.6f, 0.9f));
+	Press(ImGuiMod_Shift | ImGuiKey_A);
+	Rest();
+	Click("Switch");
+	Rest();
+	CHECK_EQ(Steps(), before + 1);
+	CHECK_EQ(LastStep(), "Add Switch");
+	CHECK(FindKind(Graph(), GraphNodeKind::Switch));
+
+	MoveTo(OnCanvas(0.6f, 0.9f));
+	Press(ImGuiMod_Shift | ImGuiKey_A);
+	Rest();
+	Type("run");
+	Rest();
+	Press(ImGuiKey_Enter);
+	Rest();
+	CHECK_EQ(LastStep(), "Add Run");
+	REQUIRE_EQ(Graph().Nodes.size(), nodes + 2);
+	CHECK_EQ(Graph().Nodes.back().Clip.ToText(), Hero.Clips["Run"]);
+
+	// A parameter becomes a node, or goes into the input that it is dropped on.
+	Drag(PlaceOf("parameter Speed"), OnCanvas(0.7f, 0.92f));
+	Rest();
+	CHECK_EQ(LastStep(), "Add Speed");
+	CHECK_EQ(Graph().Nodes.back().Parameter, "Speed");
+	Drag(PlaceOf("parameter Wave"), PlaceOf("in Switch.Switch"));
+	Rest();
+	const AnimationGraph graph = Graph();
+	const GraphWire* wire = graph.WireInto(FindKind(graph, GraphNodeKind::Switch)->Id, "Switch");
+	REQUIRE(wire);
+	CHECK_EQ(graph.Find(wire->From)->Parameter, "Wave");
+
+	for (size_t now = Steps(); now > before; now--)
+		Undo();
+	CHECK_EQ(Graph().Nodes.size(), nodes);
+}
+
+TEST_CASE_FIXTURE(PanelFixture, "Wires are drawn, taken off and left in the open")
+{
+	const auto wire = [&](const char* input) { return Graph().WireInto(13, input) != nullptr; };
+	REQUIRE(wire("Once"));
+	const size_t before = Steps();
+	Drag(PlaceOf("in One Shot.Once"), OnCanvas(0.6f, 0.92f)); // Taken off, and let go.
+	Rest();
+	CHECK_FALSE(wire("Once"));
+	CHECK_EQ(Steps(), before + 1);
+	Drag(PlaceOf("out Idle"), PlaceOf("in One Shot.Once"));
+	Rest();
+	CHECK(wire("Once"));
+	CHECK_EQ(Steps(), before + 2);
+
+	// A pose does not go where a number belongs.
+	Drag(PlaceOf("out Moves"), PlaceOf("in One Shot.Trigger"));
+	Rest();
+	CHECK_EQ(Graph().WireInto(13, "Trigger")->From, 15);
+
+	// Let go in the open, it asks what is to go there.
+	Undo();
+	Drag(PlaceOf("in One Shot.Once"), OnCanvas(0.55f, 0.92f));
+	Rest();
+	Press(ImGuiKey_Escape);
+	Rest();
+	Undo();
+	CHECK(wire("Once"));
+}
+
+TEST_CASE_FIXTURE(PanelFixture, "What is framed does not lie below the parameters")
+{
+	const auto isBeside = [&](const std::string& what) { return Item(what).Place.Min.x > Item("##Speed").Place.Max.x; };
+	CHECK(isBeside("node Moves")); // As it was opened,
+	MoveTo(OnCanvas(0.6f, 0.9f));
+	Press(ImGuiKey_Home);
+	Rest();
+	CHECK(isBeside("node Moves")); // and later.
+	CHECK(isBeside("node Nod"));
+}
+
+TEST_CASE_FIXTURE(PanelFixture, "Escape closes the menu of nodes, or first clears what is searched for")
+{
+	const auto open = [&]
+	{
+		MoveTo(OnCanvas(0.6f, 0.9f));
+		Press(ImGuiMod_Shift | ImGuiKey_A);
+		Rest();
+		REQUIRE(Has("Expression"));
+	};
+	open();
+	Press(ImGuiKey_Escape);
+	Rest();
+	CHECK_FALSE(Has("Expression"));
+	open();
+	Type("Exp");
+	Rest();
+	Press(ImGuiKey_Escape);
+	Rest();
+	CHECK(Has("Expression"));
+	Press(ImGuiKey_Escape);
+	Rest();
+	CHECK_FALSE(Has("Expression"));
+}
+
+TEST_CASE_FIXTURE(PanelFixture, "Nodes are moved, copied, folded and deleted, each in one step")
+{
+	const size_t before = Steps();
+	const vec2 was = Graph().Find(14)->Position;
+	const ImVec2 at = PlaceOf("node Idle");
+	MoveTo(at);
+	Button(true);
+	MoveTo({at.x + 40, at.y + 30});
+	MoveTo({at.x + 80, at.y + 60});
+	CHECK_EQ(Graph().Find(14)->Position, was); // Not before the button is let go.
+	Button(false);
+	Rest();
+	CHECK_NE(Graph().Find(14)->Position, was);
+	CHECK_EQ(Steps(), before + 1);
+
+	const size_t nodes = Graph().Nodes.size();
+	Press(ImGuiMod_Ctrl | ImGuiKey_C);
+	MoveTo(OnCanvas(0.6f, 0.9f));
+	Press(ImGuiMod_Ctrl | ImGuiKey_V);
+	Rest();
+	CHECK_EQ(Graph().Nodes.size(), nodes + 1);
+	CHECK_EQ(Graph().Nodes.back().Clip.ToText(), Hero.Clips["Idle"]);
+	Press(ImGuiKey_H);
+	Rest();
+	CHECK(Graph().Nodes.back().IsFolded);
+	Press(ImGuiKey_Delete);
+	Rest();
+	CHECK_EQ(Graph().Nodes.size(), nodes);
+	CHECK_EQ(Steps(), before + 4);
+
+	// The Output stays, whatever is chosen.
+	Press(ImGuiMod_Ctrl | ImGuiKey_A);
+	Press(ImGuiKey_Delete);
+	Rest();
+	const AnimationGraph rest = Graph();
+	REQUIRE(FindKind(rest, GraphNodeKind::Output));
+	CHECK_FALSE(rest.Find(10));
+	CHECK(rest.States.empty());
+	Undo();
+	CHECK_EQ(Graph().States.size(), 3);
+	CHECK(Has("node Moves"));
+}
+
+TEST_CASE_FIXTURE(PanelFixture, "The poses of a blend are moved along its line")
+{
+	DoubleClick("node Moves");
+	Rest();
+	DoubleClick("Move");
+	Rest();
+	const auto points = [&] { return Graph().Find(40)->Points; };
+	REQUIRE_EQ(points().size(), 2);
+	const size_t before = Steps();
+	const ImVec2 at = PlaceOf("point Blend 1D.2"), first = PlaceOf("point Blend 1D.1");
+	Drag(at, {at.x - (at.x - first.x) / 2, at.y});
+	Rest();
+	CHECK_EQ(Steps(), before + 1);
+	CHECK_LT(points()[1].x, 3.0f);
+	CHECK_GT(points()[1].x, 1.4f);
+	Undo();
+	CHECK_EQ(points()[1].x, 3.2f);
+
+	// A click on the line tries out how it is there: that is the parameter that goes into it, and no step.
+	TypeInto("##Speed", "2");
+	CHECK_EQ(Steps(), before);
+	Click("node Blend 1D");
+	Rest();
+	Click("New Input");
+	Rest();
+	CHECK_EQ(points().size(), 3);
+	MoveTo(PlaceOf("remove input 1"));
+	ImGui::GetIO().AddMouseWheelEvent(0, -10); // Down to the last one.
+	Rest();
+	Click("remove input 3");
+	Rest();
+	CHECK_EQ(points().size(), 2);
+	CHECK(Graph().WireInto(40, "2"));
+}
+
+TEST_CASE_FIXTURE(PanelFixture, "Parameters are made, renamed and deleted in their box")
+{
+	const auto names = [&]
+	{
+		std::string all;
+		for (const GraphParameter& parameter : Graph().Parameters)
+			all += parameter.Name + " ";
+		return all;
+	};
+	REQUIRE_EQ(names(), "Speed Wave Nod ");
+	Click("##new parameter");
+	Rest();
+	Click("Switch");
+	Rest();
+	Press(ImGuiMod_Ctrl | ImGuiKey_A);
+	Type("Aiming");
+	Press(ImGuiKey_Enter);
+	Rest();
+	CHECK_EQ(names(), "Speed Wave Nod Aiming ");
+
+	// What names it goes along with its name.
+	DoubleClick("parameter Speed");
+	Rest();
+	Press(ImGuiMod_Ctrl | ImGuiKey_A);
+	Type("Pace");
+	Press(ImGuiKey_Enter);
+	Rest();
+	CHECK_EQ(names(), "Pace Wave Nod Aiming ");
+	CHECK_EQ(Graph().FindTransition(30)->Condition, "Pace > 0.1");
+	CHECK_EQ(Graph().Find(43)->Parameter, "Pace");
+	Undo();
+	CHECK_EQ(Graph().FindTransition(30)->Condition, "Speed > 0.1");
+
+	Click("parameter Aiming", 1);
+	Rest();
+	Click("Delete");
+	Rest();
+	CHECK_EQ(names(), "Speed Wave Nod ");
+
+	// Trying out changes nothing of the project, until one wants to begin there.
+	const size_t before = Steps();
+	TypeInto("##Speed", "2.5");
+	CHECK_EQ(Steps(), before);
+	Click("parameter Speed", 1);
+	Rest();
+	Click("Make This the Start Value");
+	Rest();
+	CHECK_EQ(Graph().FindParameter("Speed")->Start, 2.5f);
+}
+
+TEST_CASE("Without a graph one is made, also out of what the character does")
+{
+	PanelFixture page("Animation Graph", false);
+	CHECK(page.Has("New Graph"));
+	page.Run("Component.Set", page.With(R"({"Entities": [$1], "Component": "Animator", "Values": {"Motions": [
+		{"Name": "Idle", "Clips": [{"Clip": $2}]}, {"Name": "Walk", "Clips": [{"Clip": $3}]}]}})",
+								  {page.Hero.Figure, page.Hero.Clips["Idle"], page.Hero.Clips["Walk"]}));
+	page.Rest();
+	REQUIRE(page.Has("New from What It Does"));
+	const size_t before = page.Steps();
+	page.Click("New from What It Does");
+	page.Rest();
+	const auto played = [&]
+	{
+		const World& world = page.Editor->Scene();
+		return world.TryGet<Animator>(world.Find(*EntityId::Parse(page.Hero.Figure)))->Graph;
+	};
+	const AssetId first = played();
+	REQUIRE(first);
+	const AnimationGraph graph = **page.Editor->Assets().Load<AnimationGraph>(first);
+	CHECK_EQ(graph.States.size(), 2);
+	CHECK(page.Has("out Motions"));
+	CHECK_LE(page.Steps(), before + 2);
+
+	// Another one is chosen by its name, and given to the character.
+	page.Click("Mannequin Graph###graph");
+	page.Rest();
+	page.Click("New Graph");
+	page.Rest();
+	CHECK(page.Has("Mannequin Graph 2###graph"));
+	CHECK(played());
+	CHECK_NE(played(), first);
+}
+
+TEST_CASE_FIXTURE(PanelFixture, "While a game is played it shows the game's character and changes nothing")
+{
+	Run("Play.Start", R"({"Paused": true})");
+	Rest();
+	const size_t before = Steps();
+	ClickAt(OnCanvas(0.6f, 0.9f));
+	Press(ImGuiMod_Shift | ImGuiKey_A);
+	Rest();
+	CHECK_FALSE(Has("Switch"));
+	Click("node Idle");
+	Press(ImGuiKey_Delete);
+	Rest();
+	CHECK_EQ(Steps(), before);
+	CHECK(Graph().Find(14));
+
+	// Its parameters are those of the game.
+	TypeInto("##Speed", "3");
+	Run("Play.Step", R"({"Frames": 30})");
+	Rest();
+	const Json read = Run("Animator.Read", With(R"({"Entity": $1})", {Hero.Figure}));
+	CHECK_EQ(read.Find("Graph")->Find("Parameters")->Find("Speed")->AsReal(), 3);
+	ClickTab("State Machine");
+	Rest();
+	CHECK(Has("share of Move"));
+	CHECK_FALSE(Has("share of Stand"));
+	Run("Play.Stop");
+	Rest();
+	CHECK(Has("Move"));
+}
+
+TEST_CASE_FIXTURE(PanelFixture, "A game that ends while something is typed takes its character along")
+{
+	Run("Play.Start", R"({"Paused": true})");
+	Rest();
+	DoubleClick("##Speed");
+	Type("2");
+	MoveTo(PlaceOf("Outliner/Mannequin"));
+	Run("Play.Stop");
+	Button(true); // The Outliner takes it before the panel is drawn, and that waits for the number then.
+	Button(false);
+	Rest();
+	CHECK(Has("node One Shot"));
+	CHECK_FALSE(Has("share of Move"));
+}
+
+TEST_CASE_FIXTURE(PanelFixture, "The two panels work at every size")
+{
+	for (const char* panel : {"Animation Graph", "State Machine"})
+	{
+		ClickTab(panel);
+		for (const ImVec2 size : {ImVec2(900, 600), ImVec2(640, 420), ImVec2(2560, 1440), ImVec2(400, 300)})
+		{
+			Size = size;
+			Rest();
+		}
+		Size = {1600, 1300};
+		Rest();
+	}
+	CHECK(Has("Stand"));
+}
+
+TEST_SUITE_END();
+
+TEST_SUITE_BEGIN("StatesPanel");
+
+TEST_CASE_FIXTURE(StatesFixture, "The State Machine shows the states and goes through them")
+{
+	for (const char* name : {"Entry", "Any state", "Stand", "Move", "Greet", "arrow Stand > Move", "arrow Move > Stand",
+			 "arrow Any state > Greet", "arrow Greet > Stand"})
+	{
+		INFO(name);
+		CHECK(Has(name));
+	}
+	CHECK(Has("share of Stand"));
+	CHECK_FALSE(Has("share of Move"));
+	TypeInto("##Speed", "2");
+	CHECK(Has("share of Move"));
+	for (int i = 0; i < 20; i++)
+		Step();
+	CHECK_FALSE(Has("share of Stand"));
+	Click("Wave"); // The trigger's button.
+	Rest();
+	CHECK(Has("share of Greet"));
+	const size_t before = Steps();
+	Click("Stand", 1);
+	Rest();
+	Click("Go to This State Now");
+	for (int i = 0; i < 20; i++)
+		Step();
+	CHECK_FALSE(Has("share of Greet"));
+	CHECK_EQ(Steps(), before);
+}
+
+TEST_CASE_FIXTURE(StatesFixture, "A double click makes a state, and its name is typed at once")
+{
+	const size_t before = Steps();
+	const ImVec2 at = OnCanvas(0.55f, 0.92f);
+	ClickAt(at);
+	ClickAt(at);
+	Rest();
+	CHECK_EQ(LastStep(), "New state");
+	REQUIRE(Has("##state name"));
+	Press(ImGuiMod_Ctrl | ImGuiKey_A);
+	Type("Fall");
+	Press(ImGuiKey_Enter);
+	Rest();
+	CHECK_EQ(Steps(), before + 2);
+	const AnimationGraph graph = Graph();
+	REQUIRE(FindState(graph, "Fall"));
+	CHECK_FALSE(Has("##state name"));
+	CHECK(Has("Fall"));
+	CHECK(graph.OutputOf(FindState(graph, "Fall")->Id)); // It has nodes of its own.
+
+	// A name that is taken is made another one, and that is said.
+	Click("Fall");
+	Press(ImGuiKey_F2);
+	Rest();
+	Press(ImGuiMod_Ctrl | ImGuiKey_A);
+	Type("Stand");
+	Press(ImGuiKey_Enter);
+	Rest();
+	CHECK_FALSE(FindState(Graph(), "Fall"));
+	CHECK_EQ(Graph().States.size(), 4);
+	CHECK_NE(Said().find("There is a state Stand already"), std::string::npos);
+	CHECK_EQ(Graph().FindState(20)->Name, "Stand");
+}
+
+TEST_CASE_FIXTURE(StatesFixture, "Arrows are drawn from edge to state, and given a condition at the side")
+{
+	const size_t before = Steps(), out = CountOut(22);
+	Drag(PlaceOf("edge of Greet"), PlaceOf("Move"));
+	Rest();
+	CHECK_EQ(Steps(), before + 1);
+	REQUIRE_EQ(CountOut(22), out + 1);
+	CHECK(Has("arrow Greet > Move"));
+	const uint32_t made = Graph().Transitions.back().Id;
+	CHECK(Graph().Transitions.back().Condition.empty());
+
+	// It is chosen at once.
+	DoubleClick("condition");
+	Type("Speed > 1 and time > 0.5");
+	Press(ImGuiKey_Enter);
+	Rest();
+	CHECK_EQ(Graph().FindTransition(made)->Condition, "Speed > 1 and time > 0.5");
+	TypeInto("##transition length", "0.5");
+	CHECK_EQ(Graph().FindTransition(made)->Seconds, 0.5f);
+	TypeInto("##priority", "3");
+	CHECK_EQ(Graph().FindTransition(made)->Priority, 3);
+	Click("Linear");
+	Rest();
+	CHECK_EQ(Graph().FindTransition(made)->Curve, TransitionCurve::Linear);
+	Click("The End");
+	Rest();
+	CHECK_EQ(Graph().FindTransition(made)->Wait, TransitionWait::Finished);
+	Click("transition off");
+	Rest();
+	CHECK(Graph().FindTransition(made)->IsOff);
+	CHECK_EQ(Steps(), before + 7);
+
+	// A half that was typed is wrong, and stays so that it can be put right.
+	Click("arrow Stand > Move");
+	Rest();
+	DoubleClick("condition");
+	Press(ImGuiMod_Ctrl | ImGuiKey_A);
+	Type("Speed >");
+	Press(ImGuiKey_Enter);
+	Rest();
+	CHECK_EQ(Graph().FindTransition(30)->Condition, "Speed >");
+	CHECK(Has("graph problem"));
+}
+
+TEST_CASE_FIXTURE(StatesFixture, "An arrow into the open makes the state it leads to")
+{
+	const size_t before = Steps();
+	Drag(PlaceOf("edge of Move"), OnCanvas(0.55f, 0.92f));
+	Rest();
+	CHECK_EQ(Steps(), before + 1); // Both in one.
+	const AnimationGraph graph = Graph();
+	REQUIRE_EQ(graph.States.size(), 4);
+	CHECK_EQ(graph.Transitions.back().From, 21);
+	CHECK_EQ(graph.Transitions.back().To, graph.States.back().Id);
+	CHECK(Has("##state name"));
+	Press(ImGuiKey_Escape);
+	Rest();
+	Undo();
+	CHECK_EQ(Graph().States.size(), 3);
+}
+
+TEST_CASE_FIXTURE(StatesFixture, "Entry says where it begins, and arrows are led elsewhere")
+{
+	CHECK_EQ(Graph().Find(10)->First, 20);
+	Drag(PlaceOf("edge of Entry"), PlaceOf("Move"));
+	Rest();
+	CHECK_EQ(Graph().Find(10)->First, 21);
+	CHECK_EQ(LastStep(), "Begin in Move");
+
+	const size_t before = Steps();
+	Drag(PlaceOf("head of Any state > Greet"), PlaceOf("Move"));
+	Rest();
+	CHECK_EQ(Graph().FindTransition(32)->To, 21);
+	CHECK_EQ(Graph().FindTransition(32)->Condition, "Wave");
+	CHECK_EQ(Steps(), before + 1);
+
+	Drag(PlaceOf("edge of Move"), PlaceOf("Entry"));
+	Rest();
+	CHECK_EQ(Said(), "Nothing leads to Entry");
+	CHECK_EQ(Steps(), before + 1);
+}
+
+TEST_CASE_FIXTURE(StatesFixture, "The menus of states and arrows")
+{
+	Click("Greet", 1);
+	Rest();
+	Click("Begin Here");
+	Rest();
+	CHECK_EQ(Graph().Find(10)->First, 22);
+
+	Click("arrow Stand > Move", 1);
+	Rest();
+	Click("Turn It Round");
+	Rest();
+	CHECK_EQ(Graph().FindTransition(30)->From, 21);
+	CHECK_EQ(Graph().FindTransition(30)->To, 20);
+	Undo();
+	Click("arrow Stand > Move");
+	Press(ImGuiKey_M);
+	Rest();
+	CHECK(Graph().FindTransition(30)->IsOff);
+	Press(ImGuiKey_M);
+	Rest();
+	CHECK_FALSE(Graph().FindTransition(30)->IsOff);
+	Press(ImGuiKey_Delete);
+	Rest();
+	CHECK_FALSE(Graph().FindTransition(30));
+
+	// A state goes with all that leads to it.
+	Click("Greet");
+	Press(ImGuiKey_Delete);
+	Rest();
+	CHECK_FALSE(Graph().FindState(22));
+	CHECK_FALSE(Graph().FindTransition(32));
+	Undo();
+	CHECK(Graph().FindState(22));
+	CHECK(Graph().FindTransition(32));
+}
+
+TEST_CASE_FIXTURE(StatesFixture, "States are copied, and moved in one step")
+{
+	Click("Stand");
+	Press(ImGuiMod_Shift | ImGuiKey_D);
+	MoveTo(OnCanvas(0.5f, 0.85f));
+	MoveTo(OnCanvas(0.55f, 0.92f));
+	const size_t before = Steps();
+	ClickAt(OnCanvas(0.55f, 0.92f));
+	Rest();
+	CHECK_EQ(Steps(), before + 1);
+	CHECK_EQ(LastStep(), "Duplicate state");
+	const AnimationGraph graph = Graph();
+	REQUIRE_EQ(graph.States.size(), 4);
+	const GraphNode* clip = FindKind(graph, GraphNodeKind::Clip, graph.States.back().Id);
+	REQUIRE(clip); // With what is in it.
+	CHECK_EQ(clip->Clip.ToText(), Hero.Clips["Idle"]);
+
+	const vec2 was = Graph().FindState(22)->Position;
+	const ImVec2 at = PlaceOf("Greet");
+	Drag(at, {at.x + 60, at.y + 40});
+	Rest();
+	CHECK_NE(Graph().FindState(22)->Position, was);
+	CHECK_EQ(Steps(), before + 2);
+
+	Press(ImGuiMod_Ctrl | ImGuiKey_C);
+	Press(ImGuiMod_Ctrl | ImGuiKey_V);
+	Rest();
+	CHECK_EQ(Graph().States.size(), 5);
+}
+
+TEST_CASE_FIXTURE(StatesFixture, "Clips and parameters are dropped where they belong")
+{
+	// Onto an arrow: into its condition.
+	Drag(PlaceOf("parameter Wave"), PlaceOf("arrow Stand > Move"));
+	Rest();
+	CHECK_EQ(Graph().FindTransition(30)->Condition, "Speed > 0.1 and Wave");
+	const size_t before = Steps();
+	Drag(PlaceOf("parameter Wave"), PlaceOf("arrow Stand > Move")); // It asks for that already.
+	Rest();
+	CHECK_EQ(Steps(), before);
+	Drag(PlaceOf("parameter Speed"), PlaceOf("condition")); // The same at the side: it was chosen by the drop.
+	Rest();
+	CHECK_EQ(Graph().FindTransition(30)->Condition, "Speed > 0.1 and Wave and Speed > 0");
+
+	// A clip comes out of the menu, onto a state that has one or into a new one.
+	Click("Stand");
+	Rest();
+	Click("state's clip");
+	Rest();
+	Click("Run###clip " + Hero.Clips["Run"]);
+	Rest();
+	{
+		const AnimationGraph now = Graph();
+		CHECK_EQ(FindKind(now, GraphNodeKind::Clip, 20)->Clip.ToText(), Hero.Clips["Run"]);
+	}
+	ClickAt(OnCanvas(0.55f, 0.92f), 1);
+	Rest();
+	Click("New State from a Clip...");
+	Rest();
+	Click("Walk###clip " + Hero.Clips["Walk"]);
+	Rest();
+	const AnimationGraph graph = Graph();
+	REQUIRE(FindState(graph, "Walk"));
+	CHECK_EQ(FindKind(graph, GraphNodeKind::Clip, FindState(graph, "Walk")->Id)->Clip.ToText(), Hero.Clips["Walk"]);
+}
+
+TEST_SUITE_END();

@@ -38,7 +38,9 @@ float DistanceTo(std::span<const ImVec2> line, ImVec2 point);
 // How far from `low` a line comes into the box. Below 0: it does not.
 float EntersBox(std::span<const ImVec2> line, ImVec2 low, ImVec2 high);
 bool AreCrossing(std::span<const ImVec2> line, std::span<const ImVec2> other);
-void DrawWire(ImDrawList* list, std::span<const ImVec2> line, ImU32 from, ImU32 to, float unit, bool isBright);
+// `points`: how thick it is at 100 %.
+void DrawWire(ImDrawList* list, std::span<const ImVec2> line, ImU32 from, ImU32 to, float unit, bool isBright,
+	float points = 2.6f);
 
 void DrawSocket(ImDrawList* list, ImVec2 at, float radius, float unit, ImU32 color, bool isHot);
 void DrawNodePlate(ImDrawList* list, ImVec2 low, ImVec2 high, float title, float unit, ImU32 tint, bool isFolded);

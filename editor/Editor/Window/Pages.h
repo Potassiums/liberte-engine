@@ -1,7 +1,8 @@
 #pragma once
 // The buttons at the left end of the status bar: what lies below the viewport is the General page with the Content
-// Browser, or the Shader Editor. Each page has a place of its own among the docked panels, so that it comes back as it
-// was, and those of the other one are left out. What somebody has put elsewhere is no part of this and stays.
+// Browser, the Shader Editor, or the Animation page. Each page has a place of its own among the docked panels, so that
+// it comes back as it was, and those of the others are left out. What somebody has put elsewhere is no part of this and
+// stays.
 #include "Editor/Window/Workspace.h"
 
 namespace Engine::Editor::Ui
@@ -10,7 +11,7 @@ namespace Engine::Editor::Ui
 class Pages
 {
 public:
-	static constexpr float ShareOfNodes = 0.5f; // Of the height, for the Shader Editor.
+	static constexpr float ShareOfNodes = 0.5f; // Of the height, for the pages that work on one thing.
 
 	explicit Pages(Workspace& workspace)
 		: m_Workspace(workspace)
@@ -27,10 +28,10 @@ public:
 	std::vector<PanelId> TakeReturned() { return std::exchange(m_Returned, {}); }
 
 private:
-	void MakePlace(); // For the Shader Editor, in a layout from before there was one.
+	void MakePlaces(); // For panels that a layout does not know yet, because it is older than they are.
 
 	Workspace& m_Workspace;
-	std::array<std::optional<PanelId>, 2> m_InFront; // Of each page, when it was left.
+	std::array<std::optional<PanelId>, 3> m_InFront; // Of each page, when it was left.
 	std::vector<PanelId> m_Returned;
 };
 
