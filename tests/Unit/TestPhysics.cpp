@@ -1,130 +1,24 @@
-#include "Engine/Assets/AssetDatabase.h"
 #include "Engine/Assets/Texture.h"
 #include "Engine/Core/Image.h"
 #include "Engine/Core/Log.h"
-#include "Engine/Game/EngineTypes.h"
 #include "Engine/Game/Project.h"
 #include "Engine/Math/Outline.h"
-#include "Engine/Physics/PhysicsWorld.h"
 #include "Engine/Physics/SolidTiles.h"
 #include "Engine/Reflect/Value.h"
-#include "Engine/Render/SpriteComponents.h"
 #include "Engine/Render/SpriteShape.h"
-#include "Engine/World/Transform.h"
-#include "Engine/World/World.h"
+#include "PhysicsFixture.h"
 #include "TemporaryFolder.h"
 
 #include <doctest/doctest.h>
 
 #include <array>
-#include <chrono>
 #include <cmath>
-#include <functional>
 #include <limits>
 #include <random>
 
 using namespace Engine;
 
 TEST_SUITE_BEGIN("Physics");
-
-namespace
-{
-
-struct Physical
-{
-	Physical()
-		: Content(Registry)
-	{
-	}
-	Entity Make(const std::string& name, const vec3& at, const Collider& collider, Entity parent = Entity::None)
-	{
-		const Entity entity = Content.Create(name, parent);
-		Content.Add(entity, Transform{at});
-		Content.Add(entity, collider);
-		return entity;
-	}
-	Entity MakeBody(const std::string& name, const vec3& at, const Collider& collider, const Body& body = {})
-	{
-		const Entity entity = Make(name, at, collider);
-		Content.Add(entity, body);
-		return entity;
-	}
-	Entity MakeFigure(const vec3& at, const Character& character = {},
-		const Collider& collider = {.Shape = ColliderShape::Capsule, .Radius = 0.3f, .Height = 1.6f})
-	{
-		const Entity entity = Make("Figure", at, collider);
-		Content.Add(entity, character);
-		return entity;
-	}
-	// 40 m wide, with its upper side at 0.
-	Entity MakeFloor() { return Make("Floor", vec3(0, -0.5f, 0), {.Size = {40, 1, 40}}); }
-	void MakeFlat(vec3 gravity = {0, -10, 0})
-	{
-		Content.Add(Content.Create("Physics"), PhysicsRules{.Gravity = gravity, .IsFlat = true});
-	}
-	Entity MakeTiles(const std::vector<std::string>& rows, vec2 at = vec2(0)) // The last row is the lowest.
-	{
-		TileMap map;
-		for (size_t y = 0; y < rows.size(); y++)
-			for (size_t x = 0; x < rows[y].size(); x++)
-				if (rows[y][x] != ' ')
-					map.Put({static_cast<int>(x), static_cast<int>(rows.size() - 1 - y)}, rows[y][x] - '0');
-		const Entity entity = Make("Tiles", vec3(at, 0), {.Shape = ColliderShape::Tiles});
-		Content.Add(entity, std::move(map));
-		return entity;
-	}
-
-	PhysicsWorld& Get()
-	{
-		if (!Physics)
-			Physics = std::make_unique<PhysicsWorld>(Content, Assets, Layers);
-		return *Physics;
-	}
-	void Step(int count = 1)
-	{
-		for (int i = 0; i < count; i++)
-			Get().Step(1.0f / 60);
-	}
-	void Walk(Entity figure, float speed, int count)
-	{
-		for (int i = 0; i < count; i++)
-		{
-			Content.TryGet<Character>(figure)->Velocity.x = speed;
-			Step();
-		}
-	}
-	vec3 At(Entity entity) const { return Content.TryGet<Transform>(entity)->Position; }
-	Body& BodyOf(Entity entity) { return *Content.TryGet<Body>(entity); }
-	Character& Of(Entity entity) { return *Content.TryGet<Character>(entity); }
-	// "Begins Coin (trigger); "
-	std::string TouchesOf(Entity entity)
-	{
-		std::string out;
-		Get().EachTouch(entity,
-			[&](const Touch& touch)
-			{
-				const char* phases[] = {"Begins", "Stays", "Ends"};
-				out += std::format("{} {}{}; ", phases[static_cast<int>(touch.Phase)],
-					Content.IsAlive(touch.Other) ? Content.NameOf(touch.Other) : "nothing",
-					touch.IsTrigger ? " (trigger)" : "");
-			});
-		return out;
-	}
-
-	struct Types : ComponentRegistry
-	{
-		Types() { AddEngineComponents(*this); }
-	} Registry;
-	AssetDatabase Assets;
-	std::vector<CollisionLayer> Layers;
-	World Content;
-	std::unique_ptr<PhysicsWorld> Physics; // After the world: it goes first.
-};
-
-const Collider s_Ball{.Shape = ColliderShape::Sphere};
-const Collider s_Box;
-
-} // namespace
 
 TEST_CASE_FIXTURE(Physical, "What falls falls as on the earth, and comes to rest on the ground")
 {
@@ -470,6 +364,34 @@ TEST_CASE("What makes no sense in layers and shapes is refused with the reason")
 	CHECK_EQ(collider(R"({"Shape": "Polygon", "Points": [[0, 0], [1, 1], [2, 2]]})"),
 		"Collider: the Polygon has no area: its points lie on one line");
 	CHECK_FALSE(collider(R"({"Shape": "Polygon", "Points": [[0, 2], [1, -1], [-1, 1], [1, 1], [-1, -1]]})").empty());
+}
+
+TEST_CASE_FIXTURE(Physical, "What is below a mirrored parent is drawn where it is, also while it turns")
+{
+	// Mirrored twice it is as it was, but its axes point elsewhere.
+	const vec3 sizes[] = {{-1, 1, 1}, {1, -2, 1}, {-1, -1, 1}, {-1, -1, -1}};
+	for (int i = 0; i < 4; i++)
+	{
+		INFO(i);
+		const Entity outer = Content.Create("Outer");
+		Content.Add(outer, Transform{.Position = {i * 20, 5, 0}, .Scale = sizes[i]});
+		const Entity inner = Content.Create("Inner", outer);
+		Content.Add(inner, Transform{.Rotation = glm::angleAxis(0.3f, vec3(0, 1, 0)), .Scale = {1, 1, -1}});
+		const Entity bar = Content.Create("Bar", inner);
+		Content.Add(bar, Transform());
+		Content.Add(bar, Collider{.Size = {4, 0.2f, 0.4f}});
+		Content.Add(bar, Body{.GravityScale = 0, .Damping = 0, .AngularDamping = 0, .AngularVelocity = {0, 45, 0}});
+		const auto along = [&] { return glm::normalize(vec3(WorldMatrix(Content, bar)[0])); };
+		const vec3 before = along();
+		Step(60);
+		CHECK_LT(glm::distance(along(), glm::angleAxis(glm::radians(45.0f), vec3(0, 1, 0)) * before), 0.02f);
+		// It is met where its end is drawn.
+		const vec3 middle(WorldMatrix(Content, bar)[3]);
+		const vec3 end = middle + along() * 1.9f;
+		const vec3 other = middle + vec3(-along().z, 0, along().x) * 1.9f;
+		CHECK(Get().CastRay(end + vec3(0, 3, 0), {0, -1, 0}, 5));
+		CHECK_FALSE(Get().CastRay(other + vec3(0, 3, 0), {0, -1, 0}, 5));
+	}
 }
 
 TEST_CASE_FIXTURE(Physical, "Platforms carry from above and let through from below")
@@ -1196,27 +1118,13 @@ TEST_CASE("The same game is the same to the last bit")
 	CHECK(play() == play());
 }
 
-// Measured by hand: TestStarter UnitTests --test-case="What physics costs" --no-skip
+// Measured by hand: TestStarter UnitTests --test-case="What * cost*" --no-skip
 TEST_CASE("What physics costs" * doctest::skip())
 {
-	using Clock = std::chrono::steady_clock;
-	const auto measure = [](const std::string& what, int count, const std::function<void()>& run)
-	{
-		std::vector<double> times;
-		for (int i = 0; i < count; i++)
-		{
-			const Clock::time_point start = Clock::now();
-			run();
-			times.push_back(std::chrono::duration<double, std::milli>(Clock::now() - start).count());
-		}
-		const size_t slowest = std::ranges::max_element(times) - times.begin();
-		std::ranges::sort(times);
-		MESSAGE(what, ": ", times[times.size() / 2], " ms, at most ", times.back(), " ms, in run ", slowest);
-	};
 	{
 		Physical game;
 		game.MakeBody("Ball", vec3(0), s_Ball);
-		measure("The first body", 20,
+		Measure("The first body", 20,
 			[&]
 			{
 				game.Physics.reset();
@@ -1228,9 +1136,9 @@ TEST_CASE("What physics costs" * doctest::skip())
 		for (int i = 0; i < 10000; i++)
 			game.Make("Still", {i % 100 * 2, 0, i / 100 * 2}, s_Box);
 		const Entity figure = game.MakeFigure({5, 2, 5});
-		measure("10,000 still ones, to make them", 1, [&] { game.Get(); });
-		measure("and a figure that walks over them, a step", 200, [&] { game.Walk(figure, 3, 1); });
-		measure("and a bullet that comes and goes in each step", 200,
+		Measure("10,000 still ones, to make them", 1, [&] { game.Get(); });
+		Measure("and a figure that walks over them, a step", 200, [&] { game.Walk(figure, 3, 1); });
+		Measure("and a bullet that comes and goes in each step", 200,
 			[&]
 			{
 				const Entity bullet = game.MakeBody("Bullet", {5, 5, 5}, s_Ball);
@@ -1249,7 +1157,7 @@ TEST_CASE("What physics costs" * doctest::skip())
 				isFlat ? vec3(i % 30 - 15 + 0.01f * (i % 7), 1 + i / 30 * 1.1f, 0)
 					   : vec3(i % 10 + 0.01f * (i % 7), 1 + i / 100 * 1.1f, i / 10 % 10),
 				i % 2 ? s_Ball : s_Box);
-		measure(isFlat ? "1000 that fall on a heap in the plane, a step" : "1000 that fall on a heap, a step", 180,
+		Measure(isFlat ? "1000 that fall on a heap in the plane, a step" : "1000 that fall on a heap, a step", 180,
 			[&] { game.Step(); });
 	}
 	{
@@ -1260,10 +1168,10 @@ TEST_CASE("What physics costs" * doctest::skip())
 			rows[i * 7919 % 200][i * 104729 % 2000] = ' ';
 		const Entity tiles = game.MakeTiles(rows);
 		game.MakeBody("Ball", {5, 205, 0}, s_Ball);
-		measure("A map of 400,000 cells with holes", 1, [&] { game.Get(); });
-		measure("a step beside it", 100, [&] { game.Step(); });
+		Measure("A map of 400,000 cells with holes", 1, [&] { game.Get(); });
+		Measure("a step beside it", 100, [&] { game.Step(); });
 		int x = 0;
-		measure("a step in which one of its tiles changes", 100,
+		Measure("a step in which one of its tiles changes", 100,
 			[&]
 			{
 				game.Content.TryGet<TileMap>(tiles)->Put({x++, 5}, Tile::Nothing);

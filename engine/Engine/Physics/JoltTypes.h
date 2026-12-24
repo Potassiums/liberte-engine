@@ -11,6 +11,9 @@
 namespace Engine
 {
 
+// Jolt keeps a list of its types, once for the whole program. Before anything is made of any of them.
+void PrepareJolt();
+
 inline JPH::Vec3 ToJolt(const vec3& vector)
 {
 	return {vector.x, vector.y, vector.z};

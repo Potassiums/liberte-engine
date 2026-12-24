@@ -39,6 +39,8 @@ public:
 	{
 	}
 
+	AssetDatabase& Assets() { return m_Assets; }
+
 	// The box around it in the world. Empty: its mesh cannot be read or has nothing in it.
 	// The box is along the axes of the world, or of whatever `toSpace` leads to from there.
 	Bounds BoundsOf(const RenderScene& scene, const RenderThing& thing, const mat4& toSpace = mat4(1.0f));

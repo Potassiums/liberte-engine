@@ -17,6 +17,7 @@ struct PhysicsCounts
 	uint32_t Things = 0; // Bodies, characters and what is solid without being either.
 	uint32_t Awake = 0;  // Bodies that move.
 	uint32_t Touches = 0;
+	uint32_t Joints = 0; // Those that hold something.
 };
 
 struct FoundRules
@@ -44,6 +45,7 @@ public:
 	std::vector<Entity> Overlap(
 		const Collider& shape, const vec3& at, const quat& rotation, const PhysicsFilter& filter = {}) const override;
 	std::span<const Touch> Touches() const override;
+	std::span<const JointBreak> Breaks() const override;
 
 private:
 	class Bodies;

@@ -158,6 +158,10 @@ private:
 				!step.Physics.CastRay(touch.Position, {0, 1, 0}, 3, {.Except = touch.Other}))
 				body->Push({0, 4 * body->Mass, 0});
 		}
+		// What tears itself off goes on its way at once.
+		for (const JointBreak& broken : step.Physics.Breaks())
+			if (Body* body = step.World.TryGet<Body>(broken.Joint); body && step.World.TryGet<Buoy>(broken.Joint))
+				body->GravityScale = -1;
 		// One that is flat turns round with every wave, and one with a map leaves a tile on it for every second.
 		step.World.Each<Buoy, SpriteRenderer>([&](Entity, const Buoy&, SpriteRenderer& sprite)
 			{ sprite.IsFlippedX = std::cos(s_Circle * time / usual) < 0; });

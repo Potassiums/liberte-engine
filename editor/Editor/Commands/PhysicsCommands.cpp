@@ -3,7 +3,9 @@
 #include "Editor/Commands/Answers.h"
 #include "Editor/Session.h"
 #include "Engine/Math/Outline.h"
+#include "Engine/Physics/JointShape.h"
 #include "Engine/Physics/PhysicsWorld.h"
+#include "Engine/Physics/SolidShape.h"
 
 #include <algorithm>
 #include <cmath>
@@ -79,6 +81,8 @@ enum class FitShape : uint8_t
 	Sphere,
 	Capsule,
 	Polygon,
+	Convex,
+	Mesh,
 };
 void Describe(EnumBuilder<FitShape>& type)
 {
@@ -88,18 +92,29 @@ void Describe(EnumBuilder<FitShape>& type)
 		"and a Box for everything else");
 	type.Value("Box", FitShape::Box).Value("Sphere", FitShape::Sphere).Value("Capsule", FitShape::Capsule);
 	type.Value("Polygon", FitShape::Polygon, "Around what is not empty in a sprite's picture, with up to 8 corners");
+	type.Value("Convex", FitShape::Convex,
+		"The hull around its meshes, without their dents and holes: for things that fall and are neither a box nor "
+		"round. Costs more than a Box, Sphere or Capsule, so take one of those where it is near enough");
+	type.Value("Mesh", FitShape::Mesh,
+		"The triangles of its meshes as they are: for what stays where it is, such as rooms, landscapes and whole "
+		"levels. Cannot fall");
 }
 
 struct FitArguments
 {
 	std::vector<EntityId> Entities;
 	FitShape Shape = FitShape::Automatic;
+	bool EachPart = false;
 };
 void Describe(StructBuilder<FitArguments>& type)
 {
 	type.Name("FitArguments");
 	type.Field("Entities", &FitArguments::Entities, {.IsRequired = true});
 	type.Field("Shape", &FitArguments::Shape);
+	type.Field("EachPart", &FitArguments::EachPart,
+		{.Note =
+				"True: instead of one Collider for the whole each entity below that shows something gets its own. So a "
+				"table keeps the room between its legs, also when one Body above all of them lets it fall"});
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -204,15 +219,26 @@ Result<Json> ReadPhysics(Session& session, const ReadArguments& arguments)
 	if (!arguments.Entity)
 	{
 		const PhysicsCounts counts = asked.Physics().Counts();
-		return Json::MakeObject({{"Things", counts.Things}, {"Awake", counts.Awake}, {"Touches", counts.Touches}});
+		Json breaks = Json::MakeArray();
+		for (const JointBreak& broken : asked.Physics().Breaks())
+		{
+			Json one = asked.Name(broken.Joint);
+			one.Set("Position", ToJson(broken.Position));
+			one.Set("Force", broken.Force);
+			one.Set("Torque", broken.Torque);
+			breaks.Append(std::move(one));
+		}
+		return Json::MakeObject({{"Things", counts.Things}, {"Awake", counts.Awake}, {"Touches", counts.Touches},
+			{"Joints", counts.Joints}, {"Breaks", std::move(breaks)}});
 	}
 	const Entity entity = world.Find(arguments.Entity);
 	if (entity == Entity::None)
 		return Error{std::format("there is no entity with the id {}", arguments.Entity.ToText())};
 	const Body* body = world.TryGet<Body>(entity);
 	const Character* character = world.TryGet<Character>(entity);
-	if (!body && !character && !world.Has<Collider>(entity))
-		return Error{std::format("\"{}\" has no Body, no Character and no Collider", world.NameOf(entity))};
+	const Joint* joint = world.TryGet<Joint>(entity);
+	if (!body && !character && !joint && !world.Has<Collider>(entity))
+		return Error{std::format("\"{}\" has no Body, no Character, no Collider and no Joint", world.NameOf(entity))};
 	Json out = Json::MakeObject();
 	if (character)
 	{
@@ -230,6 +256,19 @@ Result<Json> ReadPhysics(Session& session, const ReadArguments& arguments)
 		out.Set("Velocity", ToJson(body->Velocity));
 		out.Set("AngularVelocity", ToJson(body->AngularVelocity));
 		out.Set("IsAsleep", body->IsAsleep);
+	}
+	if (joint)
+	{
+		Json held = Json::MakeObject({{"IsBroken", joint->IsBroken}, {"Travel", joint->Travel}, {"Force", joint->Force},
+			{"Torque", joint->Torque}});
+		if (const Result<JointEnds> ends = FindEnds(world, entity, *joint); !ends)
+			held.Set("Problem", ends.GetError().Message);
+		else
+		{
+			held.Set("Holds", asked.Name(ends->Own));
+			held.Set("To", ends->Other == Entity::None ? Json("the world") : asked.Name(ends->Other));
+		}
+		out.Set("Joint", std::move(held));
 	}
 	Json touches = Json::MakeArray();
 	asked.Physics().EachTouch(entity,
@@ -258,17 +297,25 @@ struct Extent
 	bool HasMesh = false;
 };
 
-Result<Extent> ExtentOf(Session& session, const World& world, const RenderScene& scene, Entity entity)
+// It, and all below it that is not solid in a way of its own. Parents come first.
+std::vector<Entity> OwnOf(const World& world, Entity entity)
+{
+	std::vector<Entity> out{entity};
+	for (size_t i = 0; i < out.size(); i++)
+		for (const Entity below : world.ChildrenOf(out[i]))
+			if (!world.Has<Collider>(below) && !world.Has<Body>(below) && !world.Has<Character>(below))
+				out.push_back(below);
+	return out;
+}
+
+Result<Extent> ExtentOf(
+	Session& session, const World& world, const RenderScene& scene, Entity entity, const std::vector<Entity>& parts)
 {
 	const mat4 toWorld = WorldMatrix(world, entity, session.Animations());
 	if (std::abs(glm::determinant(glm::mat3(toWorld))) < 1e-12f)
 		return Error{std::format("\"{}\" is scaled to nothing", world.NameOf(entity))};
 	const mat4 toEntity = glm::inverse(toWorld);
-	std::unordered_set<Entity> own{entity};
-	for (const Entity below : world.InOrder(entity)) // Parents first.
-		if (own.contains(world.ParentOf(below)) && !world.Has<Collider>(below) && !world.Has<Body>(below) &&
-			!world.Has<Character>(below))
-			own.insert(below);
+	const std::unordered_set<Entity> own(parts.begin(), parts.end());
 
 	Extent extent;
 	SceneShapes& shapes = session.Shapes();
@@ -316,6 +363,10 @@ ColliderShape ShapeFor(const World& world, Entity entity, const Collider* before
 		return ColliderShape::Capsule;
 	case FitShape::Polygon:
 		return ColliderShape::Polygon;
+	case FitShape::Convex:
+		return ColliderShape::Convex;
+	case FitShape::Mesh:
+		return ColliderShape::Mesh;
 	case FitShape::Automatic:
 		break;
 	}
@@ -344,14 +395,15 @@ void RoundAll(Collider& collider)
 		point = {Rounded(point.x), Rounded(point.y)};
 }
 
-Result<Collider> Fit(Session& session, const World& world, const RenderScene& scene, Entity entity, FitShape wanted)
+Result<Collider> Fit(Session& session, const World& world, const RenderScene& scene, Entity entity,
+	const std::vector<Entity>& parts, FitShape wanted)
 {
 	const Collider* before = world.TryGet<Collider>(entity);
 	Collider collider = before ? *before : Collider();
 	collider.Shape = ShapeFor(world, entity, before, wanted);
-	if (collider.Shape == ColliderShape::Tiles)
+	if (collider.Shape == ColliderShape::Tiles || IsOfMeshes(collider.Shape))
 		return collider; // They are as large as they are.
-	const Result<Extent> extent = ExtentOf(session, world, scene, entity);
+	const Result<Extent> extent = ExtentOf(session, world, scene, entity, parts);
 	if (!extent)
 		return extent.GetError();
 
@@ -384,6 +436,8 @@ Result<Collider> Fit(Session& session, const World& world, const RenderScene& sc
 		collider.Points = OutlineAround(extent->Edges, s_FittedPoints);
 		break;
 	case ColliderShape::Tiles:
+	case ColliderShape::Convex:
+	case ColliderShape::Mesh:
 		break;
 	}
 	RoundAll(collider);
@@ -393,28 +447,103 @@ Result<Collider> Fit(Session& session, const World& world, const RenderScene& sc
 	return collider;
 }
 
+// What comes of a Convex or a Mesh, once all are there. It is worked out here already and kept, so a game that is
+// played does not wait for it.
+Result<Json> TellOfMeshes(Session& session, const World& world, Entity entity, const Collider& collider)
+{
+	const auto failure = [&](const std::string& what)
+	{ return Error{std::format("\"{}\" cannot be made solid like this: {}", world.NameOf(entity), what)}; };
+	if (collider.Shape == ColliderShape::Mesh)
+		for (Entity at = entity; at != Entity::None && !world.Has<Character>(at); at = world.ParentOf(at))
+			if (const Body* body = world.TryGet<Body>(at))
+			{
+				if (body->Kind == BodyKind::Dynamic)
+					return failure(
+						std::format("the Body of \"{}\" is Dynamic, and the triangles of a Mesh cannot fall. "
+									"Take Convex, with EachPart if it has dents that count, or make the "
+									"Body Kinematic or Static",
+							world.NameOf(at)));
+				break;
+			}
+	std::vector<MeshSource> sources;
+	MeshFinder(world).Find(entity, collider, sources);
+	const ShownMeshes shown{session.Assets().Kept<SolidMeshes>(), sources};
+	const Result<SolidShape> solid =
+		Measure(collider, WorldMatrix(world, entity, session.Animations()), FindRules(world).Rules.IsFlat, &shown);
+	if (!solid)
+		return failure(solid.GetError().Message);
+	size_t corners = solid->Points.size(), triangles = 0;
+	Json remarks = Json::MakeArray();
+	for (const PlacedMesh& mesh : solid->Meshes)
+	{
+		corners += mesh.Solid->Points.size();
+		triangles += mesh.Solid->Triangles.size();
+		if (!mesh.Solid->Remark.empty())
+			remarks.Append(mesh.Solid->Remark);
+	}
+	Json out = collider.Shape == ColliderShape::Convex ? Json::MakeObject({{"Corners", corners}})
+													   : Json::MakeObject({{"Triangles", triangles}});
+	if (!remarks.AsArray().empty())
+		out.Set("Remarks", std::move(remarks));
+	return out;
+}
+
 Result<Json> FitAll(Session& session, EditContext& edit, const FitArguments& arguments)
 {
 	std::vector<std::pair<Entity, Collider>> fitted;
 	{
-		const RenderScene scene = GatherScene(edit.Scene(), session.Animations());
+		const World& world = edit.Scene();
+		const RenderScene scene = GatherScene(world, session.Animations());
+		std::unordered_set<Entity> showing;
+		for (const RenderThing& thing : scene.Things)
+			showing.insert(thing.Source);
+		for (const RenderFlat& flat : scene.Flats)
+			showing.insert(flat.Source);
+		const auto fit = [&](Entity entity, const std::vector<Entity>& parts) -> Result<void>
+		{
+			Result<Collider> collider = Fit(session, world, scene, entity, parts, arguments.Shape);
+			session.Assets().CloseFiles();
+			if (!collider)
+				return collider.GetError();
+			fitted.emplace_back(entity, collider.Take());
+			return {};
+		};
 		for (const EntityId id : arguments.Entities)
 		{
 			const Result<Entity> entity = edit.Find(id);
 			if (!entity)
 				return entity.GetError();
-			Result<Collider> collider = Fit(session, edit.Scene(), scene, *entity, arguments.Shape);
-			session.Assets().CloseFiles();
-			if (!collider)
-				return collider.GetError();
-			fitted.emplace_back(*entity, collider.Take());
+			const std::vector<Entity> own = OwnOf(world, *entity);
+			if (!arguments.EachPart)
+			{
+				if (const Result<void> good = fit(*entity, own); !good)
+					return good.GetError();
+				continue;
+			}
+			const size_t before = fitted.size();
+			for (const Entity part : own)
+				if (showing.contains(part))
+					if (const Result<void> good = fit(part, {part}); !good)
+						return good.GetError();
+			if (fitted.size() == before)
+				return Error{std::format("\"{}\" has no part that shows anything", world.NameOf(*entity))};
 		}
 	}
+	for (const auto& [entity, collider] : fitted)
+		edit.SetComponent(entity, collider);
 	Json out = Json::MakeArray();
 	for (const auto& [entity, collider] : fitted)
 	{
-		edit.SetComponent(entity, collider);
-		out.Append(Json::MakeObject({{"Entity", edit.Scene().IdOf(entity).ToText()}, {"Collider", ToJson(collider)}}));
+		Json one = Json::MakeObject({{"Entity", edit.Scene().IdOf(entity).ToText()}, {"Collider", ToJson(collider)}});
+		if (IsOfMeshes(collider.Shape))
+		{
+			Result<Json> told = TellOfMeshes(session, edit.Scene(), entity, collider);
+			session.Assets().CloseFiles();
+			if (!told)
+				return told.GetError();
+			one.Set("Solid", told.Take());
+		}
+		out.Append(std::move(one));
 	}
 	return Json::MakeObject({{"Entities", std::move(out)}});
 }
@@ -427,7 +556,9 @@ void AddPhysicsCommands(CommandRegistry& commands, Session& session)
 		{"Collider.Fit", "Fit collider",
 			"Makes entities solid: gives each a Collider as large as what it shows with all that is below it, or makes "
 			"the one it has that large. What of a sprite is empty does not count. For it to fall it needs a Body as "
-			"well. Render.Screenshot with Colliders shows them."},
+			"well. Things of a simple form do best with a Box, Sphere or Capsule. A model of many parts that stays in "
+			"its place becomes solid as a whole with the Shape Mesh on its topmost entity; to fall it takes Convex. "
+			"Render.Screenshot with Colliders shows them."},
 		[&](EditContext& edit, const FitArguments& arguments) { return FitAll(session, edit, arguments); });
 	commands.AddQuery<RayArguments>(
 		{"Physics.CastRay", "Cast a ray",
@@ -443,7 +574,9 @@ void AddPhysicsCommands(CommandRegistry& commands, Session& session)
 	commands.AddQuery<ReadArguments>(
 		{"Physics.Read", "Read physics",
 			"What a body or a character in the game does: how fast it is, whether it is asleep or on the ground, and "
-			"what it touched in the last step. A Normal points from the other thing towards it."},
+			"what it touched in the last step. A Normal points from the other thing towards it. Of a Joint how far it "
+			"has gone, whom it holds with how much force, and why it holds nothing if it does not. Without an Entity: "
+			"how much there is altogether, and which joints broke in the last step."},
 		[&](const ReadArguments& arguments) { return ReadPhysics(session, arguments); });
 }
 

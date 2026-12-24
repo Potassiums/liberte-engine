@@ -29,7 +29,7 @@ To use the editor yourself: `editor --mcp` (`README.md`). For a quick look, pipe
   nodes: read `docs/SHADERS.md`), `Engine/Render` (device, swapchain, and
   the renderer with its `Shaders`: read `docs/RENDERER.md`; sprites and tile maps: read `docs/2D.md`), `Engine/Modelling` (meshes
   and lines that are made in the editor: read `docs/MODELLING.md`),
-  `Engine/Physics` (what is solid and what moves: read `docs/PHYSICS.md`; Jolt is used nowhere else),
+  `Engine/Physics` (what is solid, what moves and what holds together: read `docs/PHYSICS.md`; Jolt is used nowhere else),
   `Engine/Audio` (sounds, where they are, and what comes out: read `docs/AUDIO.md`; miniaudio is used nowhere else),
   `Engine/Game` (projects, and the simulation that plays them), `Engine/PluginApi` (what plugins see of all this) and
   `Engine/Plugin` (what loads them: read `docs/PLUGIN.md`). `Core` without log, `Math` and `Reflect` are `engine_base`, a
@@ -48,7 +48,8 @@ To use the editor yourself: `editor --mcp` (`README.md`). For a quick look, pipe
 ## How to add
 
 - **A component**: a struct with a `Describe(StructBuilder<T>&)` beside it (`Engine/World/Transform.h` is the pattern), and one
-  `registry.Add<T>()`. When a later change makes old files unreadable: raise `Version` and add an `Upgrade`.
+  `registry.Add<T>()`. When a later change makes old files unreadable: raise `Version` and add an `Upgrade`. A field that counts
+  only while another is set to something says so with `GoesWith`.
 - **A command**: a struct of arguments with its `Describe`, a function that works through `EditContext`, one `AddEdit`,
   `AddAction` or, if it changes nothing, `AddQuery` (`Editor/Commands/EntityCommands.cpp`). Undo, menu, JSON-RPC method and MCP
   tool follow from that. Its notes are all an agent gets to read: say there what it cannot guess.

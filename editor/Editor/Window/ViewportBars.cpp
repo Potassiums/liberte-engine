@@ -165,7 +165,8 @@ void ViewportPanel::DrawOverlaysMenu(Workspace& workspace)
 		};
 		workspace.Actions.MenuItem(ActionId::Handles);
 		item("Grid", Icon::Grid, shown.Grid, "On the ground, where Y is 0");
-		item("Colliders", Icon::Region, shown.Colliders, "Green for what is solid, yellow for triggers");
+		item("Colliders", Icon::Region, shown.Colliders,
+			"Green for what is solid, yellow for triggers, blue for joints");
 		ImGui::Separator();
 		MenuHeading("In the Viewport");
 		item("Navigation Gizmo", Icon::Perspective, shown.NavigationGizmo, "The six sides to look from");

@@ -4,6 +4,7 @@
 #include <Jolt/Physics/Collision/Shape/CapsuleShape.h>
 #include <Jolt/Physics/Collision/Shape/ConvexHullShape.h>
 #include <Jolt/Physics/Collision/Shape/RotatedTranslatedShape.h>
+#include <Jolt/Physics/Collision/Shape/ScaledShape.h>
 #include <Jolt/Physics/Collision/Shape/SphereShape.h>
 #include <Jolt/Physics/Collision/Shape/StaticCompoundShape.h>
 
@@ -43,11 +44,33 @@ Result<JPH::Ref<JPH::ConvexShape>> MakeHull(std::span<const vec2> points, float 
 	return JPH::Ref<JPH::ConvexShape>(static_cast<JPH::ConvexShape*>(made.Get().GetPtr()));
 }
 
+PlacedShape MakeMeshes(std::span<const PlacedMesh> meshes, const ShapeOrder& order)
+{
+	std::vector<PlacedShape> all;
+	for (const PlacedMesh& mesh : meshes)
+	{
+		const SolidMesh& solid = *mesh.Solid;
+		const vec3 scale = mesh.Scale * solid.Unit;
+		PlacedShape placed{
+			solid.Shape.get(), mesh.Position + mesh.Rotation * (mesh.Scale * solid.Origin), mesh.Rotation};
+		// The only one needs a shape of its own around it in any case, which tells whose it is.
+		if (meshes.size() == 1 || scale != vec3(1))
+			placed.Shape = new JPH::ScaledShape(solid.Shape.get(), ToJolt(scale));
+		all.push_back(placed);
+	}
+	PlacedShape out = all.size() == 1 ? all[0] : PlacedShape{Join(all)};
+	for (const PlacedMesh& mesh : meshes)
+		if (order.Remark && order.Remark->empty())
+			*order.Remark = mesh.Solid->Remark;
+	const_cast<JPH::Shape&>(*out.Shape).SetUserData(order.UserData); // It was made just now, and nobody else has it.
+	return out;
+}
+
 } // namespace
 
 Result<PlacedShape> MakeShape(const Collider& collider, const ShapeOrder& order)
 {
-	const Result<SolidShape> measured = Measure(collider, order.Place, order.IsFlat);
+	const Result<SolidShape> measured = Measure(collider, order.Place, order.IsFlat, order.Meshes);
 	if (!measured)
 		return measured.GetError();
 	const SolidShape& solid = *measured;
@@ -76,6 +99,9 @@ Result<PlacedShape> MakeShape(const Collider& collider, const ShapeOrder& order)
 		shape = hull.Take();
 		break;
 	}
+	case ColliderShape::Convex:
+	case ColliderShape::Mesh:
+		return MakeMeshes(solid.Meshes, order);
 	}
 	PlacedShape out{nullptr, solid.Position, solid.Rotation};
 	out.Shape = Finish(shape, collider, order.UserData);
@@ -106,6 +132,26 @@ JPH::RefConst<JPH::Shape> Join(std::span<const PlacedShape> shapes)
 	const JPH::Shape::ShapeResult made = all.Create();
 	assert(made.IsValid());
 	return made.Get();
+}
+
+uint64_t UserDataAt(const JPH::Shape& whole, const JPH::SubShapeID& at)
+{
+	if (const uint64_t own = whole.GetSubShapeUserData(at))
+		return own;
+	const JPH::Shape* shape = &whole;
+	JPH::SubShapeID rest = at;
+	while (shape->GetUserData() == 0)
+		if (shape->GetType() == JPH::EShapeType::Compound)
+		{
+			const auto& compound = static_cast<const JPH::CompoundShape&>(*shape);
+			const JPH::SubShapeID here = rest;
+			shape = compound.GetSubShape(compound.GetSubShapeIndexFromID(here, rest)).mShape;
+		}
+		else if (shape->GetType() == JPH::EShapeType::Decorated)
+			shape = static_cast<const JPH::DecoratedShape&>(*shape).GetInnerShape();
+		else
+			break;
+	return shape->GetUserData();
 }
 
 bool TilesShape::IsOld(const TileMap& map, vec2 cellSize) const

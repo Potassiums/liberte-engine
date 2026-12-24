@@ -248,6 +248,10 @@ namespace
 
 struct McpFixture : SessionFixture
 {
+	explicit McpFixture(std::vector<System> systems = {MakeMover()})
+		: SessionFixture(std::move(systems))
+	{
+	}
 	Json Ask(const std::string& method, const std::string& parameters = "{}")
 	{
 		return *ReadJson(
@@ -330,6 +334,147 @@ TEST_CASE_FIXTURE(McpFixture, "An agent gets to read what was wrong")
 	CHECK_FALSE(Mcp.IsOver());
 	Ask("tools/call", R"({"name":"Editor_Quit","arguments":{}})");
 	CHECK(Mcp.IsOver());
+}
+
+namespace
+{
+
+struct WorkshopFixture : McpFixture // Where games have physics.
+{
+	WorkshopFixture()
+		: McpFixture(MakeEngineSystems())
+	{
+	}
+};
+
+} // namespace
+
+TEST_CASE_FIXTURE(
+	WorkshopFixture, "An agent builds a door, a chain, a bridge, a lift and a car, and plays them step by step")
+{
+	const auto call = [&](const std::string& tool, const std::string& arguments = "{}")
+	{
+		const Json answer = Ask("tools/call", R"({"name":")" + tool + R"(","arguments":)" + arguments + "}");
+		const Json* result = answer.Find("result");
+		REQUIRE(result);
+		const std::string& text = result->Find("content")->AsArray()[0].Find("text")->AsString();
+		REQUIRE_MESSAGE(!(result->Find("isError") && result->Find("isError")->AsBool()), text);
+		return *ReadJson(text);
+	};
+	// $1 and $2 are ids of what was made before.
+	const auto make = [&](const std::string& name, std::string components, const std::vector<std::string>& ids = {},
+						  const std::string& parent = "")
+	{
+		for (size_t i = 0; i < ids.size(); i++)
+		{
+			const std::string mark = "$" + std::to_string(i + 1);
+			for (size_t at = components.find(mark); at != std::string::npos; at = components.find(mark))
+				components.replace(at, mark.size(), '"' + ids[i] + '"');
+		}
+		const Json made = call("Entity_Create", R"({"Name":")" + name + R"(",)" +
+													(parent.empty() ? "" : R"("Parent":")" + parent + R"(",)") +
+													R"("Components":)" + components + "}");
+		return made.Find("Entity")->AsString();
+	};
+	const auto read = [&](const std::string& id) { return call("Physics_Read", R"({"Entity":")" + id + R"("})"); };
+	const auto placeOf = [&](const std::string& id)
+	{
+		const Json answer = call("Entity_Read", R"({"Entities":[")" + id + R"("]})");
+		const auto& place =
+			answer.Find("Entities")->AsArray()[0].Find("Components")->Find("Transform")->Find("Position")->AsArray();
+		return vec3(place[0].AsReal(), place[1].AsReal(), place[2].AsReal());
+	};
+	const auto travelOf = [&](const std::string& id) { return read(id).Find("Joint")->Find("Travel")->AsReal(); };
+
+	make("Ground", R"({"Transform":{"Position":[0,-0.5,0]},"Collider":{"Size":[200,1,200],"Friction":1}})");
+
+	const std::string frame = make("Frame", R"({"Transform":{"Position":[-0.6,1,0]},"Collider":{"Size":[0.2,2,0.2]}})");
+	const std::string door = make("Door", R"({"Transform":{"Position":[0,1.02,0]},"Collider":{"Size":[1,2,0.05]},
+		"Body":{"Mass":20},"Joint":{"Kind":"Hinge","Other":$1,"Position":[-0.5,0,0],"HasLimits":true,"Least":-90,
+		"Most":90}})",
+		{frame});
+	make("Ball", R"({"Transform":{"Position":[0.3,1,3]},"Collider":{"Shape":"Sphere","Radius":0.2},
+		"Body":{"Mass":10,"Velocity":[0,0,-12],"GravityScale":0}})");
+
+	std::string link;
+	std::vector<std::string> links;
+	for (int i = 0; i < 5; i++)
+		links.push_back(link = make("Link",
+							std::format(R"({{"Transform":{{"Position":[10,{},0]}},
+			"Collider":{{"Shape":"Capsule","Radius":0.05,"Height":0.3}},"Body":{{"AngularDamping":0.5}},
+			"Joint":{{"Kind":"Ball","Position":[0,0.15,0]{}}}}})",
+								5 - 0.3 * i, i ? R"(,"Other":$1)" : ""),
+							{link}));
+
+	const std::string shore = make("Shore", R"({"Transform":{"Position":[19,3,0]},"Collider":{"Size":[1,0.2,2]}})");
+	const std::string far =
+		make("Far shore", R"({"Transform":{"Position":[23.759,3,0]},"Collider":{"Size":[1,0.2,2]}})");
+	std::vector<std::string> planks;
+	for (int i = 0; i < 4; i++) // They hang through: two go down, two go up.
+		planks.push_back(make("Plank",
+			std::format(R"({{"Transform":{{"Position":[{},{},0],"Rotation":[0,0,{}]}},
+			"Collider":{{"Size":[0.94,0.1,2]}},"Body":{{"Mass":5,"AngularDamping":1}},
+			"Joint":{{"Other":$1,"Position":[-0.5,0,0],"Axis":[0,0,1],"BreakForce":3000}}}})",
+				19.97 + 0.9397 * i, i % 3 ? 2.487 : 2.829, i < 2 ? -20 : 20),
+			{i ? planks.back() : shore}));
+	// It is held at its other end too, by an entity below it.
+	make("End", R"({"Transform":{"Position":[0.5,0,0]},"Joint":{"Other":$1,"Axis":[0,0,1],"BreakForce":3000}})", {far},
+		planks.back());
+	const std::string anvil = make("Anvil", R"({"Transform":{"Position":[21.38,6,0]},"Collider":{"Size":[0.8,0.8,0.8]},
+		"Body":{"Mass":900}})");
+
+	const std::string lift = make("Lift", R"({"Transform":{"Position":[30,0.1,0]},"Collider":{"Size":[2,0.2,2]},
+		"Body":{"Mass":100},"Joint":{"Kind":"Slider","HasLimits":true,"Most":4,"Motor":"Target","Target":3,"Speed":2,
+		"Strength":3000}})");
+
+	const std::string car = make("Car", R"({"Transform":{"Position":[50,0.8,0]},"Collider":{"Size":[1.4,0.5,3.4]},
+		"Body":{"Mass":600}})");
+	for (const auto& [x, z] : {std::pair(-0.95, -1.2), {0.95, -1.2}, {-0.95, 1.2}, {0.95, 1.2}})
+		make("Wheel",
+			std::format(R"({{"Transform":{{"Position":[{},0.4,{}]}},
+			"Collider":{{"Shape":"Sphere","Radius":0.4,"Friction":1.5}},"Body":{{"Mass":20}},
+			"Joint":{{"Other":$1,"Axis":[1,0,0],"Motor":"Speed","Speed":-400,"Strength":200}}}})",
+				50 + x, z),
+			{car});
+
+	const std::string before = Text();
+	const auto play = [&]
+	{
+		call("Play_Start", R"({"Paused":true})");
+		CHECK_EQ(call("Physics_Read").Find("Joints")->AsInteger(), 16);
+		std::string log;
+		for (int i = 0; i < 24; i++)
+		{
+			call("Play_Step", R"({"Frames":10})");
+			if (i == 3) // The anvil is still on its way.
+				CHECK_EQ(call("Physics_Read").Find("Joints")->AsInteger(), 16);
+			for (const std::string& id : {door, links.back(), anvil, lift, car})
+				log += WriteJson(read(id), JsonStyle::Compact);
+		}
+		return log;
+	};
+	const std::string first = play();
+	CHECK_LT(std::abs(travelOf(door)), 93);
+	CHECK_GT(std::abs(travelOf(door)), 60); // The ball has opened it.
+	const Json hinge = *read(door).Find("Joint");
+	CHECK_EQ(hinge.Find("Holds")->Find("Entity")->AsString(), door);
+	CHECK_EQ(hinge.Find("To")->Find("Name")->AsString(), "Frame");
+	CHECK_FALSE(hinge.Find("IsBroken")->AsBool());
+	CHECK_LT(glm::distance(placeOf(links.back()), vec3(10, 3.8f, 0)), 0.02f);
+	CHECK_EQ(read(links[0]).Find("Joint")->Find("To")->AsString(), "the world");
+	CHECK_LT(placeOf(anvil).y, 1); // Through the bridge, onto the ground.
+	CHECK_LT(call("Physics_Read").Find("Joints")->AsInteger(), 16);
+	CHECK_EQ(placeOf(lift).y, doctest::Approx(3.1).epsilon(0.01));
+	CHECK_LT(placeOf(car).z, -6);
+	CHECK_LT(std::abs(placeOf(car).x - 50), 0.5);
+	call("Play_Stop");
+	CHECK_EQ(Text(), before);
+	CHECK_EQ(play(), first);
+	call("Play_Stop");
+
+	// Whoever joins what cannot be joined gets to read why.
+	const std::string loose = make("Loose", R"({"Joint":{}})");
+	CHECK_NE(read(loose).Find("Joint")->Find("Problem"), nullptr);
 }
 
 TEST_CASE("The program's options")

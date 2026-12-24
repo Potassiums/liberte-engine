@@ -67,9 +67,18 @@ struct FieldOptions
 	bool IsColor = false;            // Of a vector: linear red, green, blue (and opacity).
 	bool IsRequired = false;         // It has no default that makes sense: reading a value without it is an error.
 	std::string_view AssetKind = {}; // Of an asset: "Mesh". Any other is wrong here.
+	// For which values of fields above it this one counts: "Kind: Hinge, Slider; HasLimits: true". They are enums or
+	// true and false. Otherwise it keeps what is in it, and the inspector leaves it out.
+	std::string_view GoesWith = {};
 };
 // Where an asset of every kind is right.
 inline constexpr std::string_view AnyAssetKind = "Any";
+
+struct FieldCondition
+{
+	std::string Field;
+	std::vector<std::string> Values; // One of them.
+};
 
 struct Field
 {
@@ -83,6 +92,7 @@ struct Field
 	bool IsColor = false;
 	bool IsRequired = false;
 	std::string AssetKind;
+	std::vector<FieldCondition> GoesWith; // All of them have to be met.
 };
 
 struct EnumValue
@@ -148,6 +158,9 @@ constexpr uint64_t HashTypeName()
 	return HashText(__PRETTY_FUNCTION__);
 #endif
 }
+
+// Of what FieldOptions::GoesWith says.
+std::vector<FieldCondition> ReadConditions(std::string_view text);
 
 } // namespace Detail
 
@@ -222,9 +235,9 @@ private:
 	StructBuilder& Add(std::string_view name, const T& sample, const V& part, const FieldOptions& options)
 	{
 		const size_t offset = reinterpret_cast<const char*>(&part) - reinterpret_cast<const char*>(&sample);
-		m_Type.Fields.push_back(
-			{std::string(name), &TypeOf<V>(), offset, std::string(options.Note), std::string(options.Unit), options.Min,
-				options.Max, options.IsColor, options.IsRequired, std::string(options.AssetKind)});
+		m_Type.Fields.push_back({std::string(name), &TypeOf<V>(), offset, std::string(options.Note),
+			std::string(options.Unit), options.Min, options.Max, options.IsColor, options.IsRequired,
+			std::string(options.AssetKind), Detail::ReadConditions(options.GoesWith)});
 		return *this;
 	}
 

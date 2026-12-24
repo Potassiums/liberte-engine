@@ -22,7 +22,7 @@ nothing of the tools with it.
 ## What a mesh is
 
 An entity with an `EditableMesh` and a `MeshRenderer` whose `Mesh` is empty shows it. Everything else works as with an imported
-one: materials, shadows, picking, a `Collider` that is fitted to it.
+one: materials, shadows, picking, a `Collider` that is fitted to it or made of it (`PHYSICS.md`).
 
 Each triangle has a `Group`, the face it is part of. Faces are what is painted, gets its texture anew and has its borders drawn.
 Triangles with the same `Smooth` number are shaded as one round surface; 0 is flat.

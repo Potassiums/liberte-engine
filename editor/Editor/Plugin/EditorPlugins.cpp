@@ -28,7 +28,7 @@ public:
 		return m_Edit.Create(name, m_Scene.CheckedOrNone(parent), index);
 	}
 	void Delete(Entity entity) override { m_Edit.Delete(m_Scene.Checked(entity)); }
-	Entity Duplicate(Entity entity) override { return m_Edit.Duplicate(m_Scene.Checked(entity)); }
+	Entity Duplicate(Entity entity) override { return m_Edit.Duplicate({m_Scene.Checked(entity)}).front(); }
 	Result<void> Rename(Entity entity, const std::string& name) override
 	{
 		return m_Edit.Rename(m_Scene.Checked(entity), name);

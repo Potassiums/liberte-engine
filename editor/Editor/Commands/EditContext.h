@@ -59,9 +59,9 @@ public:
 	void SetMesh(Entity entity, EditMesh mesh);
 	// For a value that comes from a plugin: it is checked as one from a file would be.
 	Result<void> SetComponent(Entity entity, const ComponentType& type, const void* value);
-	// Copies it and everything below it, right after it among its siblings. References between the copied entities
-	// lead to the copies.
-	Entity Duplicate(Entity entity);
+	// Copies each with everything below it, right after it among its siblings, and returns the copies. References
+	// between all that is copied lead to the copies. None of them may be below another one.
+	std::vector<Entity> Duplicate(const std::vector<Entity>& entities);
 
 	// `values` as for SetFields.
 	Result<void> SetProject(const Json& values);

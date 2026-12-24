@@ -144,6 +144,107 @@ TEST_CASE_FIXTURE(PhysicsFixture, "A collider is fitted to meshes, also to those
 	CHECK_EQ(FailureOf("Collider.Fit", With(R"({"Entities": [$1]})", {ball})), "\"Ball\" is scaled to nothing");
 }
 
+TEST_CASE_FIXTURE(PhysicsFixture, "A model becomes solid as a whole or part by part, by its meshes")
+{
+	const auto mesh = [&](const char* shape, const std::string& place)
+	{
+		return With(R"({"MeshRenderer": {"Mesh": $1}, "Transform": {"Position": )" + place + "}}",
+			{BuiltInMesh(shape).ToText()});
+	};
+	const auto fit = [&](const std::string& id, const std::string& more)
+	{ return Run("Collider.Fit", With(R"({"Entities": [$1], )" + more + "}", {id})); };
+	const std::string table = Make("Table", R"({"Transform": {}})");
+	const std::string top = Make("Top", mesh("Cube", "[0, 2, 0]"), With("$1", {table}));
+	const std::string leg = Make("Leg", mesh("Cylinder", "[0, 1, 0]"), With("$1", {table}));
+	const std::string before = Text();
+
+	Json answer = fit(table, R"("Shape": "Mesh")");
+	CHECK_EQ(Get<Collider>(table).Shape, ColliderShape::Mesh);
+	const Json& whole = answer.Find("Entities")->AsArray()[0];
+	CHECK_GT(whole.Find("Solid")->Find("Triangles")->AsInteger(), 12);
+	CHECK_EQ(whole.Find("Solid")->Find("Remarks"), nullptr);
+	CHECK_FALSE(Editor->Scene().Has<Collider>(Find(top)));
+	const Json down = Run("Physics.CastRay", R"({"From": [0.4, 9, 0.4], "To": [0.4, 0, 0.4]})");
+	CHECK_EQ(down.Find("Distance")->AsReal(), doctest::Approx(6.5));
+	Run("Edit.Undo");
+	CHECK_EQ(Text(), before);
+
+	answer = fit(table, R"("Shape": "Convex", "EachPart": true)");
+	REQUIRE_EQ(answer.Find("Entities")->AsArray().size(), 2);
+	CHECK_EQ(answer.Find("Entities")->AsArray()[0].Find("Solid")->Find("Corners")->AsInteger(), 8);
+	CHECK_FALSE(Editor->Scene().Has<Collider>(Find(table)));
+	CHECK_EQ(Get<Collider>(top).Shape, ColliderShape::Convex);
+	CHECK_EQ(Get<Collider>(leg).Shape, ColliderShape::Convex);
+	Run("Edit.Undo");
+	CHECK_EQ(Text(), before);
+	// The same with simple shapes, each as large as its part.
+	fit(table, R"("Shape": "Box", "EachPart": true)");
+	CheckNear(Get<Collider>(top).Size, vec3(1));
+	CheckNear(Get<Collider>(top).Center, vec3(0));
+	Run("Edit.Undo");
+
+	// What cannot be is refused, and nothing has changed then.
+	const std::string ground = Make("Ground", mesh("Plane", "[0, 0, 0]"));
+	const std::string named = Text();
+	const auto refusal = [&](const std::string& id, const char* shape)
+	{ return FailureOf("Collider.Fit", With(R"({"Entities": [$1], "Shape": ")" + std::string(shape) + "\"}", {id})); };
+	CHECK_EQ(refusal(ground, "Convex"),
+		"\"Ground\" cannot be made solid like this: its mesh is flat, and there is no hull around what has no "
+		"thickness. Take a Mesh or a Box");
+	const std::string bare = Make("Bare", R"({"Transform": {}})");
+	CHECK_EQ(refusal(bare, "Mesh"),
+		"\"Bare\" cannot be made solid like this: its Collider is made from a mesh, but it shows none. Name one in its "
+		"Mesh, or take another Shape");
+	CHECK_EQ(FailureOf("Collider.Fit", With(R"({"Entities": [$1], "EachPart": true})", {bare})),
+		"\"Bare\" has no part that shows anything");
+	Run("Edit.Undo");
+	CHECK_EQ(Text(), named);
+	Run("Component.Add", With(R"({"Entities": [$1], "Component": "Body"})", {table}));
+	CHECK_EQ(refusal(table, "Mesh"),
+		"\"Table\" cannot be made solid like this: the Body of \"Table\" is Dynamic, and the triangles of a Mesh "
+		"cannot "
+		"fall. Take Convex, with EachPart if it has dents that count, or make the Body Kinematic or Static");
+	CHECK_FALSE(Editor->Scene().Has<Collider>(Find(table)));
+}
+
+TEST_CASE_FIXTURE(PhysicsFixture, "Copies of what is joined are joined to each other")
+{
+	const std::string frame = Make("Frame", R"({"Transform": {}, "Collider": {}})");
+	const std::string door =
+		Make("Door", With(R"({"Transform": {}, "Collider": {}, "Body": {}, "Joint": {"Other": $1}})", {frame}));
+	const std::string before = Text();
+	const Json copies = Run("Entity.Duplicate", With(R"({"Entities": [$1, $2]})", {door, frame}));
+	const std::string newFrame = copies.Find("Entities")->AsArray()[0].AsString(); // In the scene's order.
+	const std::string newDoor = copies.Find("Entities")->AsArray()[1].AsString();
+	CHECK_EQ(Get<Joint>(newDoor).Other.ToText(), newFrame);
+	CHECK_EQ(Get<Joint>(door).Other.ToText(), frame);
+	Run("Edit.Undo");
+	CHECK_EQ(Text(), before);
+	// The copy of the door alone hangs at the same frame.
+	const Json copy = Run("Entity.Duplicate", With(R"({"Entities": [$1]})", {door}));
+	CHECK_EQ(Get<Joint>(copy.Find("Entities")->AsArray()[0].AsString()).Other.ToText(), frame);
+}
+
+TEST_CASE_FIXTURE(PhysicsFixture, "What a joint holds can be read, and why it holds nothing")
+{
+	const std::string frame = Make("Frame", R"({"Transform": {}, "Collider": {}})");
+	const std::string door =
+		Make("Door", With(R"({"Transform": {}, "Collider": {}, "Joint": {"Other": $1}})", {frame}));
+	const auto read = [&] { return *Run("Physics.Read", With(R"({"Entity": $1})", {door})).Find("Joint"); };
+	CHECK_EQ(read().Find("Problem")->AsString(),
+		"its Joint holds nothing, because neither it nor anything above it has a Body");
+	Run("Component.Add", With(R"({"Entities": [$1], "Component": "Body"})", {door}));
+	const Json good = read();
+	CHECK_EQ(good.Find("Problem"), nullptr);
+	CHECK_EQ(good.Find("Holds")->Find("Entity")->AsString(), door);
+	CHECK_EQ(good.Find("To")->Find("Entity")->AsString(), frame);
+	CHECK_EQ(Run("Physics.Read").Find("Joints")->AsInteger(), 1);
+	CHECK_EQ(FailureOf("Component.Set", With(R"({"Entities": [$1], "Component": "Joint",
+		"Values": {"HasLimits": true, "Least": 20, "Most": 90}})",
+											{door})),
+		"Joint: Least has to be 0 or below and Most 0 or above, because 0 is how the two stand when the game begins");
+}
+
 TEST_CASE_FIXTURE(PhysicsFixture, "The scene is asked what is solid, and then the game")
 {
 	Run("Project.Set", R"({"Values": {"CollisionLayers": [{"Name": "Ground"}, {"Name": "Loot"}]}})");
@@ -218,7 +319,7 @@ TEST_CASE_FIXTURE(PhysicsFixture, "The scene is asked what is solid, and then th
 	Run("Play.Stop");
 	const std::string other = Create("Other");
 	CHECK_EQ(FailureOf("Physics.Read", With(R"({"Entity": $1})", {other})),
-		"\"Other\" has no Body, no Character and no Collider");
+		"\"Other\" has no Body, no Character, no Collider and no Joint");
 }
 
 // What is drawn must be what one bumps into: a thin plate just beside the lines meets nothing, and a little farther in
@@ -278,7 +379,9 @@ TEST_CASE("The lines around colliders lie where things are solid")
 			 Collider{.Shape = ColliderShape::Tiles, .Size = {1, 1, 0.5f}},
 			 Collider{.Shape = ColliderShape::Sphere, .Center = centre, .Radius = 0.7f},
 			 Collider{.Shape = ColliderShape::Capsule, .Center = centre, .Radius = 0.3f, .Height = 2},
-			 Collider{.Shape = ColliderShape::Capsule, .Center = centre, .Radius = 0.8f, .Height = 0.5f}})
+			 Collider{.Shape = ColliderShape::Capsule, .Center = centre, .Radius = 0.8f, .Height = 0.5f},
+			 Collider{.Shape = ColliderShape::Convex, .Mesh = BuiltInMesh("Cone")},
+			 Collider{.Shape = ColliderShape::Mesh, .Mesh = BuiltInMesh("Cone")}})
 	{
 		const std::string shape = ToJson(collider).Find("Shape")->AsString();
 		CAPTURE(shape);
@@ -290,6 +393,87 @@ TEST_CASE("The lines around colliders lie where things are solid")
 		// Three circles around a ball reach farthest only while it stands straight.
 		check(collider, {at, isRound ? quat(1, 0, 0, 0) : FromEulerDegrees({20, 50, 35}), stretched}, false, tiles);
 	}
+}
+
+// A joint is shown before anybody plays. Where its line, its arc or its bars end is where the thing gets to in a game,
+// and there they still are when it has got there.
+TEST_CASE("The lines of a joint end where it ends")
+{
+	Log::SetEcho(false);
+	ComponentRegistry registry;
+	AddEngineComponents(registry);
+	AssetDatabase assets;
+	SceneShapes shapes(assets);
+	AnimationPlayer animations(assets);
+	const auto check = [&](const Joint& joint, const Transform& parent, bool isFlat, float share)
+	{
+		World world(registry);
+		const Entity house = world.Create("House"), door = world.Create("Door", house);
+		world.Add(house, parent);
+		world.Add(door, Transform{.Position = {0.5f, 0, 0}});
+		world.Add(door, Collider{.Size = {1, 2, 0.1f}});
+		world.Add(door, Body{.GravityScale = 0});
+		world.Add(door, joint);
+		if (isFlat)
+			world.Add(world.Create("Physics"), PhysicsRules{.IsFlat = true});
+		const vec3 at(WorldMatrix(world, door) * vec4(joint.Position, 1));
+		// How near the lines come to a part of the way from the joint to the middle of the door.
+		const auto distance = [&](const std::vector<RenderLine>& lines)
+		{
+			const vec3 end = glm::mix(at, vec3(WorldMatrix(world, door)[3]), share);
+			float nearest = 1000;
+			for (const RenderLine& line : lines)
+				if (vec3(line.Color) == vec3(JointColor))
+					nearest = std::min({nearest, glm::distance(line.From, end), glm::distance(line.To, end)});
+			return nearest;
+		};
+		const std::vector<RenderLine> before = LinesOfColliders(world, shapes, animations);
+		PhysicsWorld physics(world, assets, {});
+		for (int i = 0; i < 240; i++)
+			physics.Step(1.0f / 60);
+		CHECK_GT(glm::distance(at, vec3(WorldMatrix(world, door)[3])), 0.4f);
+		CHECK_LT(distance(before), 0.03f);
+		CHECK_LT(distance(LinesOfColliders(world, shapes, animations)), 0.03f);
+	};
+	const Transform places[] = {{}, {.Position = {3, 2, 1}, .Rotation = FromEulerDegrees({20, 50, 0})},
+		{.Position = {3, 2, 1}, .Scale = {-1, 1, 1}}};
+	for (const float speed : {90.0f, -90.0f})
+		for (const Transform& place : places)
+		{
+			CAPTURE(speed);
+			CAPTURE(place.Scale.x);
+			Joint hinge{.Position = {-0.5f, 0, 0},
+				.HasLimits = true,
+				.Least = -40,
+				.Most = 110,
+				.Motor = JointMotor::Speed,
+				.Speed = speed};
+			check(hinge, place, false, 0.9f);
+			hinge.Axis = {0, 0, 1};
+			check(hinge, place, false, 0.9f);
+			check(hinge, {.Rotation = FromEulerDegrees({0, 0, 30})}, true, 0.9f);
+			const Joint slider{.Kind = JointKind::Slider,
+				.Position = {-0.5f, 0, 0},
+				.Axis = {1, 0, 0},
+				.HasLimits = true,
+				.Least = -2,
+				.Most = 3,
+				.Motor = JointMotor::Speed,
+				.Speed = speed / 60};
+			World world(registry);
+			const Entity crate = world.Create("Crate");
+			world.Add(crate, place);
+			world.Add(crate, Collider());
+			world.Add(crate, Body{.GravityScale = 0});
+			world.Add(crate, slider);
+			const std::vector<RenderLine> lines = LinesOfColliders(world, shapes, animations);
+			PhysicsWorld physics(world, assets, {});
+			for (int i = 0; i < 240; i++)
+				physics.Step(1.0f / 60);
+			const vec3 end(WorldMatrix(world, crate) * vec4(slider.Position, 1));
+			CHECK(std::ranges::any_of(lines, [&](const RenderLine& line)
+				{ return glm::distance(line.From, end) < 0.03f || glm::distance(line.To, end) < 0.03f; }));
+		}
 }
 
 TEST_SUITE_END();

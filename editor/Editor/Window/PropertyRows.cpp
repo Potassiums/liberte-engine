@@ -28,6 +28,12 @@ const void* FieldIn(const void* value, const Field& field)
 	return static_cast<const char*>(value) + field.Offset;
 }
 
+// What counts in none of them, as they are set, is not offered.
+bool CountsInAny(const Type& type, const Field& field, const std::vector<const void*>& values)
+{
+	return std::ranges::any_of(values, [&](const void* value) { return Counts(type, field, value); });
+}
+
 // A struct is found as well by what is in it.
 bool IsFoundBy(const Field& field, std::string_view words)
 {
@@ -85,6 +91,8 @@ size_t PropertyRows::CountChanged(const PropertySource& source)
 	return static_cast<size_t>(std::ranges::count_if(source.What->Fields,
 		[&](const Field& field)
 		{
+			if (!CountsInAny(*source.What, field, source.Values))
+				return false;
 			return std::ranges::any_of(source.Values, [&](const void* value)
 				{ return !AreEqual(*field.ValueType, FieldIn(value, field), FieldIn(source.Standard, field)); });
 		}));
@@ -175,7 +183,7 @@ size_t PropertyRows::Draw(Workspace& workspace, const PropertySource& source, co
 	size_t listed = 0;
 	for (const Field& field : source.What->Fields)
 	{
-		if (!isAllFound && !IsFoundBy(field, filter.Words))
+		if (!CountsInAny(*source.What, field, source.Values) || (!isAllFound && !IsFoundBy(field, filter.Words)))
 			continue;
 		Row row{.Path = field.Name,
 			.Name = WordsOf(field.Name),
@@ -284,6 +292,8 @@ void PropertyRows::DrawRow(const Row& row)
 	{
 		for (const Field& field : row.ValueType->Fields)
 		{
+			if (!CountsInAny(*row.ValueType, field, row.Values))
+				continue;
 			Row inner{.Path = row.Path + "." + field.Name,
 				.Name = WordsOf(field.Name),
 				.ValueType = field.ValueType,
