@@ -356,7 +356,7 @@ void PhysicsJoints::WakeGroups()
 		Steady();
 		SetSprings();
 	}
-	std::ranges::fill(m_IsAwake, false);
+	std::fill(m_IsAwake.begin(), m_IsAwake.end(), false);
 	for (const std::unique_ptr<Link>& link : m_Links)
 		if (link->Held && (link->Solids[0]->IsActive() || link->Solids[1]->IsActive()))
 			m_IsAwake[link->Group] = true;

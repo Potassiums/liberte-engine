@@ -282,8 +282,11 @@ AnimationChannel<T> BakePart(const CurvesXyz& curves, vec3 otherwise, Convert&& 
 				needsPieces = needsPieces ||
 							  (static_cast<size_t>(key) + 1 < curve.size() && way != KeyWay::Constant && !isStraight);
 			}
-		if (std::is_same_v<T, quat> && IsTurn(curves, keys, from, to))
-			needsPieces = false;
+		if constexpr (std::is_same_v<T, quat>)
+		{
+			if (IsTurn(curves, keys, from, to))
+				needsPieces = false;
+		}
 		const int pieces = needsPieces ? std::max(static_cast<int>(std::ceil((to - from) / s_PieceSeconds)), 1) : 1;
 		for (int piece = 0; piece < pieces; piece++)
 		{
