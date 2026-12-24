@@ -77,7 +77,7 @@ automation, in the feature test project, exported.
 |---|---|---|
 | **3A**, right after the renderer | Skeletal animation | A skinned glTF character plays, loops, cross-fades and blends clips by a parameter; events fire at their time; clips are assets with keys that can be edited (the Animation page needs that); a hundred characters of 60 joints cost under 2 ms of processor time; reference pictures at fixed times. It comes this early because the editor's Animation page and the first plugin wait for it |
 | **3B**, after 3A | Atmosphere | A sky from a place, a date and a time: sun, moon with its phase, stars, clouds high up and haze, which light the scene as a picture of a sky does now, change while running without a jump, and dim what is far away. Reference pictures at fixed times of a day; under 1 ms on the development machine (43) |
-| **4A**, after the editor | 2D, a wish of the user's (59) | Sprites from pictures and sheets, animated ones, tile maps and several layers are drawn in the right order, sharp to the pixel if wanted, and edited in a flat view: placing, cutting sheets, painting tiles. A new project can be a flat one. 100,000 sprites in under 2 ms on the development machine. What moves and collides in it comes with gameplay (5), the proof is Tetris and a small platformer (7) |
+| **4A**, beside the editor | 2D, a wish of the user's (59) | Sprites from pictures and sheets, animated ones, tile maps and several layers are drawn in the right order, sharp to the pixel if wanted, and edited in a flat view: placing, cutting sheets, painting tiles. A new project can be a flat one. 100,000 sprites in under 2 ms on the development machine (63 says how far that was met). On the user's word it was begun before the editor's window; the tools in that window come with it. What moves and collides in it comes with gameplay (5), the proof is Tetris and a small platformer (7) |
 | **5A**, after gameplay | Particles | Emitters simulated on the graphics card: bursts, rates, curves over life, forces, sprite sheets, collision with depth, soft edges. The same seed gives the same picture. 100,000 particles in under 2 ms on the development machine |
 | 6, 7 | *Export and proof as in the brief* | From here on both proof games are rebuilt and replayed as tests, so nothing later can break them unnoticed |
 | **8** | Terrain | A height field up to 4096 x 4096 with levels of detail without cracks, four painted layers, collision through Jolt; sculpting and painting are commands |
@@ -339,3 +339,18 @@ plane.
   a second engine with a second set of components for the same things.
 - Rejected: a scene of its own kind for 2D with places in pixels. Every component, tool and command would exist twice. A picture
   says how many of its pixels are a metre instead.
+
+**62. How a picture is cut belongs to the picture**, to its import settings, not to a file of its own. A picture is cut in one way,
+and whoever imports it once can use its frames everywhere. Rejected: an asset for each sheet, one more thing to make, name and
+lose for every picture; and frames as assets of their own, thousands of ids for one map. The price: a frame is known by its
+number, so putting a new one into the middle of a sheet moves the others. New ones go to the end.
+
+**63. What covers what is one rule for everything flat** (`2D.md`): layer, then distance, then height where that is asked for, then
+the outliner. Each step breaks the ties of the one before, so the order never depends on chance and does not flicker. The same
+code sorts for the picture and for a click, and a test compares the two. Everything is drawn in one list from the back to
+the front, whatever its texture, so many sheets need no more draw calls than one. The aim of 2 ms for 100,000 sprites is met
+by the card (0.9 ms) and missed by the processor (5.5 ms), which does it on one thread. More threads come when the engine
+gets them, at the latest with the finish (12).
+
+**64. The history keeps the cells of a map that changed, not the map.** A component is otherwise kept as a whole, before and after.
+For a map of a million tiles each touch of the brush would then cost megabytes and be slow. A stroke is one step.

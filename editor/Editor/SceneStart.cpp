@@ -12,8 +12,7 @@ void Describe(EnumBuilder<SceneStart>& type)
 	type.Value("Empty", SceneStart::Empty);
 	type.Value("Flat", SceneStart::Flat,
 		"For a 2D game: a Camera without perspective that looks straight at the plane of X and Y and sees 10 m of it "
-		"from "
-		"top to bottom, one colour behind it, and no effects, so that pictures keep their exact colours");
+		"from top to bottom, one colour behind it, and no effects, so that pictures keep their exact colours");
 }
 
 void Begin(World& world, SceneStart start)

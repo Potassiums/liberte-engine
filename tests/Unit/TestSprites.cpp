@@ -163,7 +163,7 @@ TEST_CASE("Cells of a map lie anywhere, and the same map is the same file")
 
 TEST_CASE("What covers what is sorted the same for few and for many")
 {
-	// By the rule itself, in the words of docs/RENDERER.md.
+	// By the rule itself, in the words of docs/2D.md.
 	const auto isBelow = [](const CoverPlace& a, const CoverPlace& b)
 	{
 		if (a.Layer != b.Layer)

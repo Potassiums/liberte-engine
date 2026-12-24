@@ -2,7 +2,8 @@
 
 **Milestones 0, Foundations, 1, Core, 2, Automation, 3, Renderer, 3A, skeletal animation, and 3B, the atmosphere: done on
 Windows.** Linux and macOS are postponed. Milestone 4, the editor, has begun: the interface for plugins is done, and
-what the window will stand on: the selection, the view and the gizmo. The window itself is next.
+what the window will stand on: the selection, the view and the gizmo. The window itself waits for the user's word. Of milestone
+4A, 2D, everything is done that needs no window.
 
 ## What works
 
@@ -32,9 +33,9 @@ out for want of a graphics card.
 **Automation**
 - The editor runs without a window: `--headless` for JSON-RPC, `--mcp` as an MCP server, `--mcp --attach` for one that is running
   (`README.md` says how).
-- 67 commands: projects and their settings, plugins, scenes, entities, components, assets, animations, the atmosphere, history,
-  playing, screenshots, log. Each tells its arguments as a JSON Schema. The parity test asks for every one of them over the
-  wire.
+- 74 commands: projects and their settings, plugins, scenes, entities, components, assets, sheets, tile maps, animations, the
+  atmosphere, history, playing, screenshots, log. Each tells its arguments as a JSON Schema. The parity test asks for every one
+  of them over the wire.
 - A game is played in a copy of the scene, in real time or by an exact number of steps, with keys, sticks and pointer
   injected. Its entities and input actions can be read at any moment. Characters play their clips in it; scripts and physics
   come with milestone 5.
@@ -95,6 +96,20 @@ Measured in release: 50,000 entities are saved in 0.3 s and loaded in 0.6 s; one
   drawn yet.
 - The renderer draws lines around what is selected, weaker where something hides it, and a grid on the ground.
 
+**2D** (`2D.md` says how it works, what its limits are and how fast it is)
+- Sprites from pictures and sheets, with pivots, flips, windows whose borders keep their size, light on them or from them.
+  Sheets are cut evenly, by hand, or by what is empty between the figures.
+- Clips of a sheet are played in a game, loop and follow each other. Water and torches move in a map by themselves.
+- Tile maps without edges, written and read by an agent as rows of letters, painted, filled and flooded. A stroke is one step of
+  the history.
+- One rule says what covers what, for sprites, tiles and transparent meshes. A click finds what is seen there.
+- Pixel art stays sharp, without seams or colours of neighbours; a camera can keep to whole pixels.
+- A new project or scene can begin flat. Tried through MCP with the real editor: a board of blocks, from the picture file to the
+  saved scene.
+- One new reference picture was looked at before it was accepted.
+- A map of 1000 x 1000 tiles costs 0.1 ms. **100,000 single sprites take 0.9 ms on the card, but 5.5 ms on the processor; the
+  aim was 2 ms.**
+
 ## What is missing from milestones 0 to 3B
 
 Of the brief's list for the automation interface, these come with what they are about: scripts and their errors (5), sounds
@@ -112,6 +127,8 @@ and other assets (5), export (6). "With the editor window open" comes with the w
 - **Of the atmosphere**: thick clouds, shafts of light, fog in hollows. The brief asks for none of them; `ATMOSPHERE.md` lists
   them as limits. Lua's way to it comes with Lua (5), its place in the feature test project and in exported games with those
   (5, 6).
+- **Of 2D**: brushes and the cutting of sheets by hand in the window (4), what moves and collides (5), the two proof games (7).
+  Normal maps on sprites and shadows from them are limits, not plans.
 - **Pictures between two steps of a game.** Things are drawn where the last step of 1/60 s left them. Moving them on smoothly
   for faster screens comes with the editor's viewport (4), where it can be seen.
 - UndefinedBehaviorSanitizer: MSVC has none. It waits for Linux.
@@ -123,7 +140,7 @@ and other assets (5), export (6). "With the editor window open" comes with the w
 1. The rest of milestone 4: the editor's window with viewport and gizmo, outliner, inspector, Content Browser, log and history, and
    playing in it; then its larger parts (Create menu, modelling, Shader Editor, Animation page), the start screen and what
    plugins can add to all of that.
-2. 4A: 2D, drawing and editing (`DECISIONS.md`, 59).
+2. The rest of 4A: painting tiles and cutting sheets in that window.
 3. Milestone 5, gameplay, 2D physics included.
 
 ## Questions for the user
@@ -140,6 +157,7 @@ ships with the font Inter (SIL Open Font License), from milestone 4. On 23 Decem
 
 - An `.animation` file is written anew at every change of a key. The Animation page should send one when the mouse is let go,
   not for each movement.
+- 100,000 sprites take the processor 5.5 ms where 2 were the aim (`2D.md`).
 - With more than some 20,000 objects in view the processor takes longer than the graphics card (`RENDERER.md`).
 - macOS: DXC has no official build there and is not in Homebrew, so shaders need the one from the Vulkan SDK (`ENGINE_DXC`).
   Without it nothing can be configured, so CI leaves macOS out unless it is started by hand. Whether NVRHI runs on
