@@ -382,3 +382,32 @@ Rejected: a body for each tile; shapes set for each cell of a map.
 game would sooner or later disagree about scale, thickness or a tilted box, and nobody could see why a figure is stuck. For the
 same reason the queries of the editor, when nothing is played, make the bodies from a copy of the scene and ask those, instead
 of having rules of their own.
+
+## The editor's window
+
+**70. The window is Dear ImGui, drawn by a renderer of our own** (the user agreed on 23 December 2026). The brief names the library;
+its Vulkan backend would be a second user of Vulkan beside NVRHI, against the rule that only two classes call it. Ours is 230
+lines. The library makes the look of nothing: buttons, fields, menus and icons are drawn by `Widgets`, after the editor that the
+user already had and liked.
+
+**71. The interface knows neither window nor card.** It reads a mouse and keys that may be made up, and leaves a list of
+triangles. So nearly all of it is tested by clicking, on machines without a card too, and nothing appears on anybody's screen.
+`ItemBook` finds things by the name that is on them, through the hooks that the library has for its own test engine. Rejected:
+that engine itself, whose licence asks larger companies for money.
+
+**72. Only what works is shown.** There is no button for the Shader Editor, the Animation page, Modelling Mode, wireframe or a game
+in a window of its own until there is something behind it. A button that does nothing teaches people not to trust the others.
+
+**73. It draws when there may be something new**, not as often as the screen can (`WINDOW.md`). An editor stands open all day beside
+other programs, on laptops too.
+
+**74. Deleting means the Recycle Bin.** The history is for scenes; bringing back a deleted model of 200 MB is not its work. Where a
+file cannot go there, it is not deleted at all. Moving and renaming are no steps of the history either, but nothing breaks by
+them, because assets are known by their ids.
+
+**75. While a game is played the pointer is held only if the game asks how far the mouse moves** (an action bound to `MouseX` or
+`MouseY`). Such a game turns the view with it, and the pointer would run into the edge of the screen; all others need to see it. A
+switch for it in the game itself can come with Lua (5).
+
+**76. Without an option the program opens the window**, and there it answers other programs as well. `--mcp` and `--headless` go on
+without one. `--hidden` is for tests.

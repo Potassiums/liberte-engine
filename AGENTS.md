@@ -32,7 +32,8 @@ To use the editor yourself: `editor --mcp` (`README.md`). For a quick look, pipe
   `Engine/Plugin` (what loads them: read `docs/PLUGIN.md`). `Core` without log, `Math` and `Reflect` are `engine_base`, a
   library that plugins link too, so it must keep no state
 - `editor/`: `editor_core`, a library with everything (`Editor/Session.h`, `Editor/Commands`, `Editor/View` (the camera, picking
-  and the gizmo's logic), `Editor/Automation`, `Editor/PluginApi`, `Editor/Plugin`), and `editor`, the program
+  and the gizmo's logic), `Editor/Window` (all that the user sees: read `docs/WINDOW.md`), `Editor/Automation`,
+  `Editor/PluginApi`, `Editor/Plugin`), and `editor`, the program
 - `runtime/`: plays an exported project, links `engine`, contains no editor code
 - `tests/`: `Unit` and `Editor` (no graphics card), `Programs` (starts the real editor; Windows only), `Render` (needs a card),
   `Plugins` (built for the tests), `Assets` (what they draw), `References` (accepted pictures), `Output` (not in git)
@@ -50,6 +51,7 @@ To use the editor yourself: `editor --mcp` (`README.md`). For a quick look, pipe
   an `AssetKind`; checks and messages follow.
 - **Something that is drawn**: the last part of `docs/RENDERER.md`.
 - **A project setting**: a field of `ProjectSettings` (`Engine/Game/Project.h`). `Project.Set` and its schema follow.
+- **Something in the editor's window** (an action, a panel): `docs/WINDOW.md`.
 - **Something that happens in a game**: a `System` in `MakeEngineSystems`. It gets the length of the step and never asks the clock.
 - **Something plugins can use**: a header in the list of `cmake/PluginApi.cmake`, or a function of an interface in
   `Engine/PluginApi` or `Editor/PluginApi`, and a use of it in `tests/Plugins/Example`. Raise the numbers in `PluginStamp.h`
@@ -62,7 +64,7 @@ To use the editor yourself: `editor --mcp` (`README.md`). For a quick look, pipe
 
 - No test opens a window or plays a sound: somebody is working on this computer. On Windows start test programs through `ctest` or
   `TestStarter`, never directly, because a missing DLL opens a window before `main` can prevent it. Windows of tests are made
-  with `Visible = false`.
+  with `Visible = false`, and `editor` is started with `--headless`, `--mcp` or `--hidden`: without an option it opens its window.
 - `engine` knows nothing of `editor`. Neither includes anything a plugin brings. Nothing here names a particular game.
 - Every edit goes through the command layer, from the GUI, the automation interface and plugins alike.
 - A component is registered once; serialization, inspector, Lua and automation follow from that.

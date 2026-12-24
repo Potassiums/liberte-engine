@@ -1,0 +1,67 @@
+# The editor's window
+
+What the user sees when they start `editor`. It shows a `Session` and changes it only through commands, the same ones that agents
+use, so whatever is done in it can be undone, and both can work on one scene at the same time.
+
+## Parts
+
+All of it is in `editor/Editor/Window`, namespace `Engine::Editor::Ui`.
+
+| | |
+|---|---|
+| `EditorWindow` | The window on the desktop: brings keys and mouse to the interface and to the game, puts pictures on the screen |
+| `TitleRow` | On Windows the first row of the interface is the title. Elsewhere the system's own stays |
+| `Shell` | The frame: title, menus, toolbar, status bar, where the panels are, the questions in front (`ShellQuestions.cpp`) |
+| `Workspace` | What the panels share: the session, the actions, what one wants of another |
+| `Actions` | Everything with a name, an icon and a key. Menus, buttons and the list of keys are made from it |
+| `ViewportPanel` | The scene: picture, camera, picking, gizmo (`GizmoLook`), pills (`ViewportBars`), navigation gizmo, compass |
+| `OutlinerPanel`, `DetailsPanel`, `LightingPanel` | The tree, the values of what is selected, sun and sky |
+| `PropertyRows` | A row for each field of any described type. Details, Lighting and materials are made of them |
+| `BrowserPanel`, `LogPanels` | Content Browser; Output Log and History |
+| `Widgets`, `Icons`, `Theme` | Buttons, fields, pills and speech bubbles; icons as outlines; colours and fonts |
+| `Interface`, `InterfaceRenderer` | Dear ImGui with these settings, and its picture through NVRHI |
+| `ItemBook` | Where everything is, by its name, for tests |
+
+What the user has set for themself, among it where the panels and the window are, is in `Preferences`, in the file `Editor.json` of
+the user's folder (`README.md`). It belongs to no project. An agent reads and changes it with `Preferences.Read` and `.Set`.
+
+## When it draws
+
+Not all the time: at rest it takes about 1 % of one core. After the last thing that happened (a key, the mouse, somebody's
+command) it draws on for a second, because hints appear and names fade; then twice a second, for what nobody announces. While a
+game is played or the view flies it draws every picture. Whoever draws something that moves calls `Workspace::StayAwake`.
+
+While the user moves or resizes the window the system holds the program up. `TitleRow` and the refresh callback then call
+`EditorWindow::Round`, so the game and those who ask through the automation interface go on.
+
+## Sizes and colours
+
+All sizes are written in points and go through `Pixels()`: 1 on a screen with 96 dots an inch, larger by the system's scale and by
+the user's (Ctrl and plus or minus). Colours are in `s_Colors`. They are the screen's own numbers, so the window's pictures are
+not sRGB ones: see-through greys look as they were meant only if they are mixed that way.
+
+## How to add
+
+- **An action**: an `ActionId`, an entry in `Shell::AddActions` and a line in a menu. `Can` says when it is possible.
+- **A panel**: a `Panel`, a `PanelId`, its name and icon in `s_PanelTexts`, and a place in `Shell::DefaultLayout`.
+- **A component**: nothing. Its section in Details follows from its description. `ComponentSections` has what a few of them get
+  besides.
+- **A change**: `workspace.Run("Some.Command", …)`. It tells the user what went wrong. A value that is dragged gets
+  `workspace.DragKey()` as its `MergeKey`, so that the whole drag is one step.
+
+## Tests
+
+- `WindowFixture` is the whole interface with a mouse and a keyboard that a test moves: `Click("Outliner/Crate")`,
+  `Press(ImGuiMod_Ctrl | ImGuiKey_S)`. It needs neither a window nor a card. `UnitTests`, suite `Window`.
+- `RenderTests`, suite `Interface`, draws it into a texture and compares; suite `EditorWindow` makes the real window, which is
+  never shown, and starts the whole program with `--hidden`.
+- The editor without an option opens its window. No test may start it like that.
+
+## Limits
+
+- The user has one viewport. Panels can be moved, put beside others and closed, but not dragged out of the window.
+- Assets have an icon of their kind, not yet a small picture of themselves.
+- The questions for files and folders are the system's on Windows. Elsewhere paths are typed or files dropped onto the window,
+  and the title is the system's. **Neither Linux nor macOS has been built with the window.**
+- Hidden windows and one on a desktop that is not shown were tried by programs. Moving, snapping and flying with a real mouse is
+  for the user to try.

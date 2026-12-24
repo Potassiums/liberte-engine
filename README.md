@@ -37,11 +37,17 @@ ctest --preset macos-debug
 
 Put `release` in place of `debug` for the optimized build. The programs are in `build/<preset>/bin/`.
 
+## Use it
+
+Start `build/windows/bin/Debug/editor.exe`, or the faster one in `Release` if you built that. It asks for a project, or makes
+one. F1 shows all keys; the right mouse button in the picture looks around, and W A S D fly while it is held. What you set is
+kept in `Editor.json` in `%LOCALAPPDATA%/liberte-engine`.
+
 ## Use it from an agent or a program
 
-The editor has no window yet, but everything it can do, other programs can have it do. It is an MCP server when it is started
-with `--mcp`. For Claude Code, put this into a file `.mcp.json` in the folder you work in; other MCP clients take the same
-command and arguments:
+Everything the editor can do, other programs can have it do, with its window or without one. It is an MCP server when it is
+started with `--mcp`. For Claude Code, put this into a file `.mcp.json` in the folder you work in; other MCP clients take the
+same command and arguments:
 
 ```json
 {
@@ -58,7 +64,7 @@ Then ask, for example: "Make a project in C:/Games/Hall, import this glTF model,
 it."
 
 `"--project", "<folder>"` opens a project at once, `"--plugins", "<folder>"` finds plugins there. `"--attach"` uses an editor
-that is running already.
+that is running already, so that you see in its window what the agent does.
 
 Without MCP, `editor --headless` prints one line with its address and the token of this run, and answers JSON-RPC 2.0:
 
