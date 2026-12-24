@@ -4,6 +4,7 @@
 #include "Editor/Commands/Answers.h"
 #include "Editor/Session.h"
 #include "Engine/Animation/AnimationCurves.h"
+#include "Engine/Animation/AnimationGraph.h"
 #include "Engine/Animation/AnimationPlayer.h"
 #include "Engine/Core/Text.h"
 
@@ -306,6 +307,36 @@ Result<Json> TakeKeys(EditContext& edit, const RemoveKeysArguments& arguments)
 
 // ---------------------------------------------------------------------------------------------------------------------
 
+// How an animation graph stands: the states its machines are in, and what is to be seen because of that.
+Json DescribeGraph(const Animator& animator, const AnimationGraph& graph)
+{
+	const GraphPlay& play = animator.InGraph;
+	Json parameters = Json::MakeObject(), states = Json::MakeArray(), clips = Json::MakeArray();
+	for (const GraphParameter& parameter : graph.Parameters)
+	{
+		float value = parameter.Start;
+		for (const AnimatorParameter& set : animator.Parameters)
+			if (IsSameName(set.Name, parameter.Name))
+				value = set.Value;
+		parameters.Set(parameter.Name, parameter.Kind == ParameterKind::Number ? Json(value) : Json(value > 0.5f));
+	}
+	for (const GraphMachinePlay& machine : play.Machines)
+	{
+		const GraphNodePlay* node = play.Find(machine.Node);
+		if (!node || node->Weight <= 0)
+			continue; // Nothing of it is to be seen.
+		for (const GraphStay& stay : machine.Stays)
+			if (const GraphState* state = graph.FindState(stay.State))
+				states.Append(Json::MakeObject({{"Machine", machine.Node}, {"State", state->Name}, {"Id", state->Id},
+					{"Transition", stay.Transition}, {"Seconds", stay.Seconds}, {"Share", stay.Share}}));
+	}
+	for (const GraphClipPlay& clip : play.Clips)
+		clips.Append(
+			Json::MakeObject({{"Clip", ToJson(clip.Clip)}, {"Seconds", clip.Seconds}, {"Weight", clip.Weight}}));
+	return Json::MakeObject(
+		{{"Parameters", std::move(parameters)}, {"States", std::move(states)}, {"Clips", std::move(clips)}});
+}
+
 Result<Json> ReadAnimator(Session& session, const AnimatorArguments& arguments)
 {
 	const World& world = session.Shown();
@@ -340,9 +371,18 @@ Result<Json> ReadAnimator(Session& session, const AnimatorArguments& arguments)
 					{"Position", ToJson(place.Position)}, {"Degrees", ToJson(ToEulerDegrees(place.Rotation))}}));
 			}
 	}
-	session.Assets().CloseFiles();
-	return Json::MakeObject({{"Playing", animator->Playing}, {"Tracks", std::move(tracks)},
+	Json out = Json::MakeObject({{"Playing", animator->Playing}, {"Tracks", std::move(tracks)},
 		{"Events", std::move(events)}, {"Joints", std::move(joints)}});
+	if (animator->Graph)
+	{
+		const Result<std::shared_ptr<const AnimationGraph>> graph =
+			session.Assets().Load<AnimationGraph>(animator->Graph);
+		if (!graph)
+			return graph.GetError();
+		out.Set("Graph", DescribeGraph(*animator, **graph));
+	}
+	session.Assets().CloseFiles();
+	return out;
 }
 
 } // namespace
@@ -380,7 +420,9 @@ void AddAnimationCommands(CommandRegistry& commands, Session& session)
 			"What a character does at the moment: Tracks, the motions that are being played, the newest last, with the "
 			"time each is at and how far it is Faded in (0 to 1); and Events, the latest that its clips told, with the "
 			"step of the game. Both are empty until the game is played. Render.Screenshot with Seconds shows it "
-			"without playing."},
+			"without playing. One that plays an animation graph has no Tracks but Graph: its Parameters as they are "
+			"now, the States its machines are in, the newest last, with how much of each is to be seen, and the Clips "
+			"that come of it."},
 		[&](const AnimatorArguments& arguments) { return ReadAnimator(session, arguments); });
 }
 

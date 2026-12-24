@@ -78,6 +78,12 @@ A pose goes from node to node until it reaches the **Output**. Numbers go along 
 - `CheckAnimationGraph` refuses what makes no sense, as a wire in a circle. `ProblemsOf` lists what does not work yet, as a node
   without a clip or a condition with a mistake in it. The rest of the graph plays nevertheless.
 
+An agent makes a graph with `AnimationGraph.Create`, `Add`, `Connect`, `Set`, `SetParameters`, `Remove`, `Disconnect` and
+`Arrange`; `AnimationGraph.Kinds` lists the nodes with their inputs and choices, and `AnimationGraph.Read` tells the problems.
+A state with a `Clip` in `Add` gets the node that plays it as well. An Animator plays the graph once its `Graph` names it:
+`Component.Set`. In a game `Play.SetParameter` does what the game's code would, and `Animator.Read` says which states and clips
+are played, for how long and with which share.
+
 **A new kind of node** needs a value of `GraphNodeKind`, a row in the table of `GraphNodes.cpp` and a case in
 `GraphPlayer::RunGraph`. The commands and the canvas follow from the table.
 
@@ -161,6 +167,6 @@ So they cost 0.7 ms of processor time. The goal was 2 ms.
 
 - *Unit*: `Animation` (files, curves, baking) and `Animator` (loops, fades, mixtures, events, what hangs on joints); `Formula`,
   `AnimationGraph` (what is refused, what is told, removing, renaming) and `GraphPlayer` (every kind of node, transitions, fades).
-- *Editor*: `AnimationCommands`; `ClipDoc`, what is done to keys; `Timeline`, the panel, with a made-up mouse.
+- *Editor*: `AnimationCommands`, `AnimationGraphCommands`; `ClipDoc`, what is done to keys; `Timeline`, the panel, with a made-up mouse.
 - *Drawn*: `Characters`. The character is `tests/Assets/Mannequin`, 60 joints and four clips, made by
   `tools/MakeMannequin.py`. The page itself is in suite `Interface`. One test needs no picture: a mesh moved by a joint looks exactly like one moved by its entity.

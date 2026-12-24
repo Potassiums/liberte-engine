@@ -3,6 +3,8 @@
 #include "Editor/Commands/Answers.h"
 #include "Editor/Session.h"
 
+#include <format>
+
 namespace Engine::Editor
 {
 
@@ -65,6 +67,21 @@ void Describe(StructBuilder<PointerArguments>& type)
 		{.Note = "From the upper left corner of the picture", .Unit = "pixels", .IsRequired = true});
 }
 
+struct ParameterArguments
+{
+	EntityId Entity;
+	std::string Name;
+	Json Value;
+};
+void Describe(StructBuilder<ParameterArguments>& type)
+{
+	type.Name("ParameterArguments");
+	type.Field("Entity", &ParameterArguments::Entity, {.IsRequired = true});
+	type.Field("Name", &ParameterArguments::Name, {.Note = "Of a parameter of its graph", .IsRequired = true});
+	type.Field("Value", &ParameterArguments::Value,
+		{.Note = "A number, or true and false. A trigger that is set to true is on for one step", .IsRequired = true});
+}
+
 Result<Json> ReadGame(const Session& session)
 {
 	const Simulation* game = session.Game();
@@ -125,6 +142,19 @@ void AddPlayCommands(CommandRegistry& commands, Session& session)
 	commands.AddAction<PointerArguments>(
 		{"Play.MovePointer", "Move the pointer", "Moves the mouse pointer to a place."},
 		[&](const PointerArguments& arguments) { return EmptyOr(session.MovePointer(arguments.Position)); });
+	commands.AddAction<ParameterArguments>(
+		{"Play.SetParameter", "Set an animation parameter",
+			"Sets a parameter of the animation graph that a character in the game plays, as the game's own code would. "
+			"The next step sees it. Animator.Read tells what came of it."},
+		[&](const ParameterArguments& arguments) -> Result<Json>
+		{
+			if (!arguments.Value.IsBool() && !arguments.Value.IsNumber())
+				return Error{
+					std::format("Value has to be a number, true or false, not {}", arguments.Value.DescribeValue())};
+			const float value = arguments.Value.IsBool() ? float(arguments.Value.AsBool())
+														 : static_cast<float>(arguments.Value.AsReal());
+			return EmptyOr(session.SetGameParameter(arguments.Entity, arguments.Name, value));
+		});
 	commands.AddQuery<NoArguments>(
 		{"Play.Read", "State of the game",
 			"Whether a game is played or paused, how many steps it has taken, and what the project's input actions "

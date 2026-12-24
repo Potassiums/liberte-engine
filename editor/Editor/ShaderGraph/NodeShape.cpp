@@ -1,11 +1,10 @@
 #include "Editor/ShaderGraph/NodeShape.h"
 
+#include "Editor/Nodes/Columns.h"
 #include "Engine/ShaderGraph/ShaderNodes.h"
 
 #include <algorithm>
-#include <cmath>
 #include <map>
-#include <optional>
 
 namespace Engine::Editor
 {
@@ -76,115 +75,25 @@ NodeShape ShapeOf(const ShaderGraph& graph, const ShaderNode& node)
 	return shape;
 }
 
-namespace
-{
-
-struct Arranger
-{
-	static constexpr float s_BetweenColumns = 64, s_BetweenNodes = 26;
-
-	ShaderGraph& Graph;
-	std::vector<uint32_t> Ids;
-	std::map<uint32_t, int> Columns; // 0 is the last one.
-	std::map<uint32_t, NodeShape> Shapes;
-
-	bool Has(uint32_t id) const { return std::ranges::find(Ids, id) != Ids.end(); }
-
-	// One more than that of the farthest that it leads to. What leads nowhere stands left of the Output, not beside it.
-	int ColumnOf(uint32_t id)
-	{
-		if (const auto known = Columns.find(id); known != Columns.end())
-			return known->second;
-		const uint32_t output = Graph.Output().Id;
-		int column = id != output && Has(output) ? 1 : 0;
-		for (const ShaderWire& wire : Graph.Wires)
-			if (wire.From == id && Has(wire.To))
-				column = std::max(column, ColumnOf(wire.To) + 1);
-		return Columns[id] = column;
-	}
-
-	// Where its wires would run level, if any lead on.
-	std::optional<float> WantedY(uint32_t id)
-	{
-		const ShaderNodeInfo& info = InfoOf(Graph.Find(id)->Kind);
-		float sum = 0;
-		int count = 0;
-		for (const ShaderWire& wire : Graph.Wires)
-		{
-			if (wire.From != id || !Has(wire.To))
-				continue;
-			const ShaderNode& to = *Graph.Find(wire.To);
-			sum += to.Position.y + Shapes[wire.To].YOfInput(*InfoOf(to.Kind).FindInput(wire.Input)) -
-				   Shapes[id].YOfOutput(*info.FindOutput(wire.Output));
-			count++;
-		}
-		return count ? std::optional(sum / static_cast<float>(count)) : std::nullopt;
-	}
-
-	// Each where it wants to be, pushed down by the one above it, and then all of them back up by as much as that was
-	// on average. Returns how wide the column is.
-	float PlaceColumn(int column, float right)
-	{
-		struct Place
-		{
-			ShaderNode* Node;
-			std::optional<float> Wanted;
-			float Y = 0;
-		};
-		std::vector<Place> places;
-		float width = 0;
-		for (const uint32_t id : Ids)
-			if (Columns[id] == column)
-			{
-				places.push_back({Graph.Find(id), WantedY(id)});
-				width = std::max(width, Shapes[id].Size.x);
-			}
-		std::ranges::stable_sort(places, {}, [](const Place& place) { return place.Wanted.value_or(1e6f); });
-		std::optional<float> below;
-		float pushed = 0;
-		int count = 0;
-		for (Place& place : places)
-		{
-			place.Y = std::max(place.Wanted.value_or(below.value_or(0)), below.value_or(-1e9f));
-			if (place.Wanted)
-			{
-				pushed += place.Y - *place.Wanted;
-				count++;
-			}
-			below = place.Y + Shapes[place.Node->Id].Size.y + s_BetweenNodes;
-		}
-		const float back = count ? pushed / static_cast<float>(count) : 0;
-		for (const Place& place : places)
-			place.Node->Position = vec2(right - Shapes[place.Node->Id].Size.x, std::round(place.Y - back));
-		return width;
-	}
-};
-
-} // namespace
-
 void ArrangeNodes(ShaderGraph& graph, std::span<const uint32_t> ids)
 {
-	Arranger arranger{graph, {ids.begin(), ids.end()}, {}, {}};
-	if (ids.empty())
-		for (const ShaderNode& node : graph.Nodes)
-			arranger.Ids.push_back(node.Id);
-	int columns = 0;
-	for (const uint32_t id : arranger.Ids)
-	{
-		columns = std::max(columns, arranger.ColumnOf(id) + 1);
-		arranger.Shapes[id] = ShapeOf(graph, *graph.Find(id));
-	}
-	const auto last = std::ranges::find_if(arranger.Ids, [&](uint32_t id) { return arranger.Columns[id] == 0; });
-	if (last == arranger.Ids.end())
-		return;
-	const uint32_t still = *last;
-	const vec2 before = graph.Find(still)->Position;
-	float right = 0;
-	for (int column = 0; column < columns; column++)
-		right -= arranger.PlaceColumn(column, right) + Arranger::s_BetweenColumns;
-	const vec2 moved = before - graph.Find(still)->Position;
-	for (const uint32_t id : arranger.Ids)
-		graph.Find(id)->Position += moved;
+	std::map<uint32_t, NodeShape> shapes;
+	std::vector<ColumnNode> nodes;
+	for (const ShaderNode& node : graph.Nodes)
+		if (ids.empty() || std::ranges::find(ids, node.Id) != ids.end())
+		{
+			const NodeShape& shape = shapes[node.Id] = ShapeOf(graph, node);
+			nodes.push_back({node.Id, shape.Size, node.Position, node.Kind == ShaderNodeKind::Output});
+		}
+	std::vector<ColumnWire> wires;
+	for (const ShaderWire& wire : graph.Wires)
+		if (shapes.contains(wire.From) && shapes.contains(wire.To))
+			wires.push_back({wire.From, wire.To,
+				shapes[wire.From].YOfOutput(*InfoOf(graph.Find(wire.From)->Kind).FindOutput(wire.Output)),
+				shapes[wire.To].YOfInput(*InfoOf(graph.Find(wire.To)->Kind).FindInput(wire.Input))});
+	ArrangeInColumns(nodes, wires);
+	for (const ColumnNode& node : nodes)
+		graph.Find(node.Id)->Position = node.Position;
 }
 
 } // namespace Engine::Editor

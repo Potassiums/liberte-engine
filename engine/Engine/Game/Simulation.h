@@ -48,6 +48,7 @@ public:
 	double SecondsToNextStep() const { return m_StepSeconds - m_Left; }
 
 	const World& Content() const { return *m_Content; }
+	World& Content() { return *m_Content; } // What is changed between two steps, the next one sees.
 	const InputReader& Input() const { return m_Input; }
 	const PhysicsWorld& Physics() const { return m_Physics; }
 	uint64_t StepCount() const { return m_StepCount; }
