@@ -40,6 +40,7 @@ constexpr PanelText s_PanelTexts[s_PanelCount] = {
 	{"Output Log", Icon::Log, ActionId::Log},
 	{"History", Icon::History, ActionId::History},
 	{"Shader Editor", Icon::Nodes, ActionId::ShaderEditor},
+	{"Timeline", Icon::Animation, ActionId::Timeline},
 };
 
 } // namespace
@@ -118,6 +119,7 @@ Shell::Shell(Session& session)
 	auto shaders = std::make_unique<ShaderPanel>(m_Workspace);
 	m_Shaders = shaders.get();
 	put(PanelId::ShaderEditor, std::move(shaders));
+	put(PanelId::Timeline, m_Animation.MakeTimeline());
 	AddActions();
 	AddPanelActions();
 }
@@ -131,6 +133,7 @@ void Shell::DrawPictures(nvrhi::ICommandList* commands)
 {
 	m_Viewport->DrawPicture(m_Workspace, commands);
 	m_Shaders->DrawPictures(commands);
+	m_Animation.DrawPictures(commands);
 	if (!m_Pictures)
 	{
 		m_Pictures = std::make_unique<CardShelf>(commands->getDevice());
@@ -226,13 +229,14 @@ void Shell::AddActions()
 		.Run =
 			[&]
 		{
-			// A tool in use has steps of its own.
-			if (tools.Undo())
+			// A tool in use has steps of its own, and so has a pose without a key.
+			if (tools.Undo() || m_Animation.Undo())
 				return;
 			if (const auto step = shared.Run("Edit.Undo"))
 				shared.Say("Undone: " + step->Find("Label")->AsString());
 		},
-		.Can = [&] { return shared.IsEditing() && (tools.CanUndo() || session.GetHistory().CanUndo()); }};
+		.Can = [&]
+		{ return shared.IsEditing() && (tools.CanUndo() || m_Animation.CanUndo() || session.GetHistory().CanUndo()); }};
 	all[ActionId::Redo] = {.Name = "Redo",
 		.Look = Icon::Redo,
 		.Keys = ImGuiMod_Ctrl | ImGuiKey_Y,
@@ -498,6 +502,7 @@ void Shell::AddPanelActions()
 	panel(PanelId::Log, 0, "What the editor and the game say");
 	panel(PanelId::History, 0, "What was done, to go back to");
 	panel(PanelId::ShaderEditor, ImGuiMod_Shift | ImGuiKey_F3, "Materials made of nodes");
+	panel(PanelId::Timeline, ImGuiMod_Shift | ImGuiKey_F12, "The keys and curves of an animation");
 
 	const auto resize = [this](float times)
 	{
@@ -664,6 +669,7 @@ void Shell::DefaultLayout(ImGuiID space, ImVec2 size)
 	dock(PanelId::Log, bottom);
 	dock(PanelId::History, bottom);
 	dock(PanelId::ShaderEditor, nodes);
+	dock(PanelId::Timeline, nodes);
 	m_Workspace.Settings().Page = WindowPage::General;
 	ImGui::DockBuilderFinish(space);
 	// Each new window takes the front of its place, so once they are there the first ones are brought back.
@@ -737,7 +743,7 @@ void Shell::DrawPanels()
 			ImGui::SetNextWindowClass(&alone);
 		}
 		ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
-		const bool hasOwnMouse = isViewport || static_cast<PanelId>(i) == PanelId::ShaderEditor;
+		const bool hasOwnMouse = isViewport || static_cast<PanelId>(i) >= PanelId::ShaderEditor;
 		const ImGuiWindowFlags flags = hasOwnMouse ? ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse |
 														 ImGuiWindowFlags_NoNavInputs
 												   : ImGuiWindowFlags_None;

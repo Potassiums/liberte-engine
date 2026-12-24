@@ -268,6 +268,45 @@ TEST_CASE("The Shader Editor")
 	CHECK(stage.Card->ErrorCount() == 0);
 }
 
+TEST_CASE("The Timeline: the keys of a clip, its curves and the character in that pose")
+{
+	WindowStage stage({1600, 1200});
+	stage.MakeProject();
+	const std::string source = PathToUtf8(PathFromUtf8(TESTS_FOLDER) / "Assets/Mannequin/Mannequin.glb");
+	const Json imported =
+		stage.Run("Asset.Import", WriteJson(Json::MakeObject({{"Files", Json::MakeArray({source})}})));
+	const Json& file = imported.Find("Assets")->AsArray().at(0);
+	std::string walk;
+	for (const Json& part : file.Find("Parts")->AsArray())
+		if (part.Find("Name")->AsString() == "Walk")
+			walk = part.Find("Asset")->AsString();
+	const std::string figure =
+		stage.Run("Model.Place", R"({"Model": ")" + file.Find("Asset")->AsString() + "\"}").Find("Entity")->AsString();
+	const std::string own =
+		stage.Run("Asset.Create", R"({"Path": "Stroll.animation", "From": ")" + walk + "\"}").Find("Asset")->AsString();
+	stage.Run("Animation.RemoveKeys", R"({"Animation": ")" + own + R"(", "Joint": "Head"})");
+	stage.Run("Animation.SetKeys", R"({"Animation": ")" + own + R"(", "Keys": [
+		["Head", "Rotation.X", 0, 0, "Curve"], ["Head", "Rotation.X", 0.5, 24, "Curve"], ["Head", "Rotation.X", 1, 0],
+		["Head", "Rotation.Y", 0, -30, "Linear"], ["Head", "Rotation.Y", 0.25, 30, "Constant"],
+		["Head", "Rotation.Y", 0.75, 0], ["Head", "Position.Y", 0.5, 0.1]]})");
+	stage.Run("Selection.Set", R"({"Entities": [")" + figure + "\"]}");
+	stage.Click("Animation");
+	stage.Rest();
+	stage.Click("clip Stroll");
+	stage.Rest();
+	stage.MoveTo(stage.PlaceOf("joint Hips"));
+	ImGui::GetIO().AddMouseWheelEvent(0, -3); // Down to the head.
+	stage.Rest();
+	stage.Click("joint Head");
+	stage.Rest();
+	stage.Click("mark Head 15");
+	stage.Shared().LastRemark = {};
+	stage.Rest();
+	const Image image = stage.Picture();
+	CHECK(Tests::CheckAgainstReference("Timeline", image) == "");
+	CHECK(stage.Card->ErrorCount() == 0);
+}
+
 TEST_CASE("An error is shown at its node, in the code and on the body")
 {
 	WindowStage stage({1600, 1300});

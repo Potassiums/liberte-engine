@@ -58,6 +58,7 @@ enum class ActionId : uint8_t
 	Log,
 	History,
 	ShaderEditor,
+	Timeline,
 	Larger,
 	Smaller,
 	PlainSize,

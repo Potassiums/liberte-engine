@@ -33,14 +33,46 @@ does; the meshes below it follow its joints.
 ## Editing
 
 A clip that is part of a model's file cannot be changed. `Asset.Create` with `From` makes an `.animation` out of it, which
-can. `Animation.Read`, `Animation.SetKeys` and `Animation.RemoveKeys` work on keys, `Asset.Set` on everything else in the
-file; each is a step that can be undone.
+can. `Animation.Read`, `Animation.SetKeys` and `Animation.RemoveKeys` work on keys, `Animation.SetCurves` on whole curves,
+`Asset.Set` on everything else in the file; each is a step that can be undone.
 
 - Positions are in metres from the joint above. Rotations are in degrees from how the joint rests, in its own axes, in the
   engine's order (Z, then X, then Y).
 - `Way` says how a curve goes on from a key: `Linear`, `Constant`, `Curve` (Bézier with the handles) or `Turn`, which takes
   all three angles together the shortest way round. Clips from glTF come as `Turn`, so that they look exactly as before.
 - Curves are baked at 60 places a second, straight pieces and jumps at their keys.
+
+## The Timeline
+
+A panel of the page Animation (the buttons at the lower left of the window, or Shift+F12). It shows the character that is
+selected, or a model from the project, and one clip: those the character plays, then all others that fit it.
+
+- A clip with a lock belongs to its model's file. It can be played and looked at; `Make Editable` makes a file of the project
+  out of it, and the character plays that one from then on.
+- At the top: the frame, the range that is played, loop, speed, and the red button for auto key. Without auto key, a number
+  or a joint that is changed is orange and held by no key until `I` sets one; Ctrl+Z lets go of it.
+- The rows below have the keys of the chosen joints, the curves below that the same with their values. Keys are chosen by a
+  click, with Shift for more, or by a box. They are dragged, or moved with `G` and scaled with `S` until a click, and a
+  number can be typed meanwhile. X and Y, or Shift with the mouse, keep to the frames or to the values.
+- At the right the character in this pose. A click on a joint chooses it. Below are its numbers, each with a mark: full where
+  a key is, hollow where the curve only passes.
+
+| | |
+|---|---|
+| Space, Left and Right, Shift with them | Play, one frame, the ends of the range |
+| Up, Down | The next key, the one before |
+| I, K | A key for what moves already; a menu of what gets one |
+| G, S, Shift+D | Move, scale, copy the chosen keys |
+| T, V | How it goes on from a key; the handles |
+| A, Alt+A, Del, Ctrl+C, Ctrl+V | All, none, delete, copy, paste |
+| Home, F | Everything into view; the chosen keys |
+| Wheel, with Ctrl, with Shift, middle button | Nearer, sideways, up and down, both |
+
+`Thin Out` makes few keys out of the many that a recorded clip has, as close to it as one says.
+
+In the code, `ClipDoc` (`Editor/Animation`) is a clip while it is edited, without a window: choosing, moving, copying, handles
+and thinning. `AnimationDesk` holds one that runs ahead of the asset while something is dragged; when the mouse is let go, the
+curves that became others go through `Animation.SetCurves` in one step.
 
 ## Limits
 
@@ -75,6 +107,6 @@ So they cost 0.7 ms of processor time. The goal was 2 ms.
 ## Tests
 
 - *Unit*: `Animation` (files, curves, baking) and `Animator` (loops, fades, mixtures, events, what hangs on joints).
-- *Editor*: `AnimationCommands`.
+- *Editor*: `AnimationCommands`; `ClipDoc`, what is done to keys; `Timeline`, the panel, with a made-up mouse.
 - *Drawn*: `Characters`. The character is `tests/Assets/Mannequin`, 60 joints and four clips, made by
-  `tools/MakeMannequin.py`. One test needs no picture: a mesh moved by a joint looks exactly like one moved by its entity.
+  `tools/MakeMannequin.py`. The page itself is in suite `Interface`. One test needs no picture: a mesh moved by a joint looks exactly like one moved by its entity.

@@ -501,3 +501,13 @@ are left alone, because then they want to see both.
 **95. The preview has a renderer of its own**, for the light of a sky is worked out once in each: with one for both, the
 scene's and the preview's would be made anew in every picture. It loads only what the preview shows. It is lit by a room made
 of numbers, so that no picture has to be shipped and the same material always looks the same there, whatever the scene is.
+
+## The page Animation
+
+**96. The Timeline works on a copy and sends whole curves.** While keys are dragged only its copy changes, and the character
+beside it stands as the copy says. When the mouse is let go, the curves that became others are sent by one command,
+`Animation.SetCurves`. The file is written once for each step, and an agent can do the same. Rejected: `SetKeys` and
+`RemoveKeys` for each key, of which a box full of keys would need hundreds, and which cannot say that handles moved.
+
+**97. The Timeline shows its own picture of the character**, not the one in the viewport. The scene stays as it is while a clip
+is looked at, a character can be shown that stands in no scene, and a game can go on beside it.

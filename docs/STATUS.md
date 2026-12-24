@@ -34,7 +34,7 @@ out for want of a graphics card.
 **Automation**
 - The editor runs without a window: `--headless` for JSON-RPC, `--mcp` as an MCP server, `--mcp --attach` for one that is running
   (`README.md` says how).
-- 107 commands: projects and their settings, plugins, scenes, entities, components, assets, files, sheets, tile maps,
+- 108 commands: projects and their settings, plugins, scenes, entities, components, assets, files, sheets, tile maps,
   colliders, meshes, animations, shaders, the atmosphere, history, playing, physics, screenshots, log. Each tells its
   arguments as a JSON Schema. The parity test asks for every one of them over the wire.
 - A game is played in a copy of the scene, in real time or by an exact number of steps, with keys, sticks and pointer injected.
@@ -65,7 +65,11 @@ Measured in release: 50,000 entities are saved in 0.3 s and loaded in 0.6 s; one
 - Motions loop, fade into each other, follow each other, and are blended by a number (walking to running). Clips tell events
   at their time. Things hang on joints: lamps, cameras, other models.
 - Clips are assets. One from a model can be made into a file of its own, whose keys can be read, set and removed, by an agent
-  as later by the Animation page.
+  as by the Timeline.
+- The Timeline, the first panel of the page Animation: playing, keys, curves with handles, auto key, moving a joint by its
+  numbers, copying to other joints, few keys out of many, and the character in that pose beside it. Everything is a step of the
+  history, a drag as a whole. 10 tests click and type through it, and one new reference picture was looked at before it was
+  accepted. **Nobody has used it with a real mouse yet.**
 - `Render.Screenshot` shows a character at any time from now, without playing.
 - A hundred characters of 60 joints take 0.7 ms of processor time, for a picture and a step of the game together.
 - Three new reference pictures were looked at before they were accepted. A mesh that is moved by a joint looks exactly like
@@ -237,8 +241,6 @@ their artwork and the logo may be in the public repository.
   seconds (`UnitTests.Programs`, "An MCP server ends when another program has its editor quit"). It had already taken itself off
   the list of running editors, so it hung at the very end of the process. 1,180 more runs of that test ended as they should; the
   cause is not known.
-- An `.animation` file is written anew at every change of a key. The Animation page should send one when the mouse is let go,
-  not for each movement.
 - 100,000 sprites take the processor 5.5 ms where 2 were the aim (`2D.md`).
 - With more than some 20,000 objects in view the processor takes longer than the graphics card (`RENDERER.md`).
 - macOS: DXC has no official build there and is not in Homebrew, so shaders need the one from the Vulkan SDK (`ENGINE_DXC`).

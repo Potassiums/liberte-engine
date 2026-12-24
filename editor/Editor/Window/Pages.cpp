@@ -23,6 +23,7 @@ struct PageText
 constexpr PageText s_Pages[] = {
 	{WindowPage::General, "General", Icon::Browser, "The project's files, the log and the history"},
 	{WindowPage::Shader, "Shader Editor", Icon::Nodes, "Materials made of nodes"},
+	{WindowPage::Animation, "Animation", Icon::Animation, "The clips of characters, with their keys and curves"},
 };
 
 std::optional<WindowPage> PageOf(PanelId panel)
@@ -35,6 +36,8 @@ std::optional<WindowPage> PageOf(PanelId panel)
 		return WindowPage::General;
 	case PanelId::ShaderEditor:
 		return WindowPage::Shader;
+	case PanelId::Timeline:
+		return WindowPage::Animation;
 	default:
 		return {};
 	}
@@ -103,7 +106,7 @@ void Pages::TurnTo(WindowPage page)
 
 void Pages::Update()
 {
-	MakePlace();
+	MakePlaces();
 	const WindowPage now = m_Workspace.Settings().Page;
 	if (m_Workspace.ToFront && IsAway(*m_Workspace.ToFront))
 	{
@@ -120,17 +123,31 @@ void Pages::Update()
 	}
 }
 
-void Pages::MakePlace()
+void Pages::MakePlaces()
 {
-	const std::string name = PanelName(TextOf(PanelId::ShaderEditor).Name);
-	if (WindowOf(PanelId::ShaderEditor) || ImGui::FindWindowSettingsByID(ImHashStr(name.c_str())))
-		return;
-	const ImGuiDockNode* view = PlaceOf(PanelId::Viewport);
-	if (!view || view->Windows.empty()) // It is not there itself yet.
-		return;
-	ImGuiID below = 0;
-	ImGui::DockBuilderSplitNode(view->ID, ImGuiDir_Down, ShareOfNodes, &below, nullptr);
-	ImGui::DockBuilderDockWindow(name.c_str(), below);
+	for (size_t i = 0; i < s_PanelCount; i++)
+	{
+		const PanelId panel = static_cast<PanelId>(i);
+		const std::optional<WindowPage> page = PageOf(panel);
+		const std::string name = PanelName(TextOf(panel).Name);
+		if (!page || page == WindowPage::General || WindowOf(panel) ||
+			ImGui::FindWindowSettingsByID(ImHashStr(name.c_str())))
+			continue;
+		// Where another one lies that needs as much room, or else in the lower half of the viewport.
+		ImGuiID below = 0;
+		for (size_t j = 0; j < s_PanelCount && !below; j++)
+			if (const PanelId other = static_cast<PanelId>(j);
+				PageOf(other).value_or(WindowPage::General) != WindowPage::General && IsBelowViewport(other))
+				below = PlaceOf(other)->ID;
+		if (!below)
+		{
+			const ImGuiDockNode* view = PlaceOf(PanelId::Viewport);
+			if (!view || view->Windows.empty()) // It is not there itself yet.
+				return;
+			ImGui::DockBuilderSplitNode(view->ID, ImGuiDir_Down, ShareOfNodes, &below, nullptr);
+		}
+		ImGui::DockBuilderDockWindow(name.c_str(), below);
+	}
 }
 
 void Pages::DrawButtons(float& left, float top, float height)
