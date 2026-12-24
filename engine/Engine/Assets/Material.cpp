@@ -29,6 +29,10 @@ void Describe(StructBuilder<Material>& type)
 	type.Field("CutoutLevel", &Material::CutoutLevel, share);
 	type.Field("IsTwoSided", &Material::IsTwoSided, {.Note = "Whether it is seen from behind as well"});
 	type.Field("IsUnlit", &Material::IsUnlit, {.Note = "Shows its colour as it is, whatever the light"});
+	type.Field("Shader", &Material::Shader,
+		{.Note = "Nodes that say what the surface is like, in place of all colours, textures and numbers below. Null: "
+				 "none. A MaterialValues node gives them the ones of this material",
+			.AssetKind = "Shader"});
 	type.Field("Color", &Material::Color,
 		{.Note = "Linear, with the opacity last. Multiplied with the texture", .Min = 0, .Max = 1, .IsColor = true});
 	type.Field("ColorTexture", &Material::ColorTexture, texture("Colour, and opacity in its alpha"));

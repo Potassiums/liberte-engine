@@ -233,6 +233,7 @@ Result<void> Session::CheckNoPluginIsRunning(std::string_view before) const
 void Session::Poll()
 {
 	m_Plugins->Poll();
+	m_Shaders.Poll();
 	if (m_RunDepth == 0)
 		static_cast<void>(SyncPlugins()); // What went wrong is in the log.
 }
@@ -744,6 +745,7 @@ Result<SceneRenderer*> Session::Renderer()
 	if (!renderer)
 		return renderer.GetError();
 	m_Renderer = renderer.Take();
+	m_Renderer->TakeShadersFrom(m_Shaders);
 	return m_Renderer.get();
 }
 

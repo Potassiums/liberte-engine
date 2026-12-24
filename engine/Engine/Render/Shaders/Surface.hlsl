@@ -1,5 +1,5 @@
 // Draws things with their materials and all light.
-#include "Lighting.hlsli"
+#include "ShownSurface.hlsli"
 
 struct Drawn
 {
@@ -62,12 +62,7 @@ Surface GetSurface(MaterialData material, Drawn input, bool isFront)
 		surface.Metalness *= values.x;
 		surface.Roughness *= values.y;
 	}
-	// Where the normal changes a lot from one pixel to the next, highlights would flicker: the surface counts as rougher
-	// there (Tokuyoshi and Kaplanyan 2019).
-	const float3 acrossX = ddx(surface.Normal), acrossY = ddy(surface.Normal);
-	const float spread = min(0.25 * (dot(acrossX, acrossX) + dot(acrossY, acrossY)) * 2, 0.18);
-	const float alpha = Square(max(surface.Roughness, 0.045));
-	surface.Roughness = sqrt(sqrt(saturate(alpha * alpha + spread)));
+	surface.Roughness = RoughnessAcrossPixel(surface);
 
 	surface.Occlusion = 1;
 	if (material.OcclusionTexture != NoTexture)
@@ -84,30 +79,7 @@ Surface GetSurface(MaterialData material, Drawn input, bool isFront)
 float4 SurfacePixel(Drawn input, bool isFront : SV_IsFrontFace) : SV_Target
 {
 	const MaterialData material = g_Materials[input.Material];
-	const Surface surface = GetSurface(material, input, isFront);
-	const bool isTransparent = material.Flags & MaterialIsTransparent;
-	const float occlusion =
-		isTransparent ? 1.0 : 1 - g_Frame.Occlusion * (1 - g_Occlusion.Load(int3(input.Position.xy, 0)));
-	const float exposure = g_Exposure[0].Used;
-
-	float3 light;
-	if (material.Flags & MaterialIsMissing)
-		light = select((uint(input.Position.x) / 8 + uint(input.Position.y) / 8) % 2 == 0, float3(1, 0, 1),
-			float3(0.02, 0, 0.02));
-	else if (g_Frame.Show == ShowOcclusion)
-		light = min(occlusion, surface.Occlusion);
-	else if (g_Frame.Show == ShowNormals)
-		light = surface.Normal * 0.5 + 0.5;
-	else if (material.Flags & MaterialIsUnlit)
-		light = surface.Color + surface.Emission;
-	else
-		light = Shade(surface, input.World, input.Position.xy, occlusion) * exposure;
-	if (g_Frame.Show == 0)
-		light = SeeThroughAir(light, input.World, input.Position.xy, exposure);
-	// Whatever a scene may contain, one pixel must not spread through the whole picture as "not a number".
-	light = clamp(light, 0, 60000);
-	const float opacity = isTransparent ? saturate(surface.Opacity) : 1.0;
-	return float4(light * opacity, opacity);
+	return ShowSurface(GetSurface(material, input, isFront), material, input.World, input.Position.xy);
 }
 
 // --- the sky behind everything ---

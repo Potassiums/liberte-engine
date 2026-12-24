@@ -6,6 +6,7 @@
 #include "Engine/Assets/Material.h"
 #include "Engine/Assets/Mesh.h"
 #include "Engine/Assets/Texture.h"
+#include "Engine/Render/GraphShaders.h"
 #include "Engine/Render/Mips.h"
 #include "Engine/Render/Passes.h"
 #include "Engine/Render/Shaders/SharedTypes.hlsli"
@@ -36,6 +37,7 @@ struct MaterialOnCard
 	uint32_t Index = 0; // In the buffer of materials.
 	MaterialMode Mode = MaterialMode::Opaque;
 	bool IsTwoSided = false;
+	const GraphOnCard* Shader = nullptr; // Null: it has none, or none that can be drawn with yet.
 };
 
 struct SheetOnCard // A texture as sprites and tiles use it.
@@ -76,6 +78,8 @@ public:
 	};
 	FrameOnCard GetFrame(AssetId id, const SheetOnCard& sheet, int number);
 
+	GraphShaders& Shaders() { return m_Shaders; }
+	const GraphShaders& Shaders() const { return m_Shaders; }
 	nvrhi::IBuffer* Materials() const { return m_Materials.Get(); }
 	nvrhi::IBuffer* Frames() const { return m_Frames.Get(); }
 	nvrhi::IBindingLayout* TextureLayout() const { return m_TextureLayout; }
@@ -107,6 +111,7 @@ private:
 	uint32_t GetTexture(AssetId id, TextureUse use, bool& hasFailed);
 	nvrhi::TextureHandle Upload(const Texture& texture, TextureUse use, const std::string& name);
 	uint32_t AddMaterial(const Material& material);
+	MaterialOnCard AddWithShader(const Material& material);
 
 	nvrhi::IDevice* m_Device;
 	AssetDatabase& m_Assets;
@@ -121,6 +126,7 @@ private:
 	std::vector<Shaders::MaterialData> m_MaterialData;
 	GrowingBuffer m_Materials{"Materials", sizeof(Shaders::MaterialData)};
 	bool m_MaterialsChanged = false;
+	GraphShaders m_Shaders;
 	std::unordered_map<AssetId, SheetOnCard> m_Sheets;
 	std::vector<Shaders::FrameData> m_FrameData;
 	GrowingBuffer m_Frames{"Frames", sizeof(Shaders::FrameData)};

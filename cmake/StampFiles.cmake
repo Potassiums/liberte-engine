@@ -1,0 +1,30 @@
+# StampFiles(target name file...): makes "Stamps/<name>.h" with Stamps::s_<name>, a number that is another one whenever
+# something in the files is. How their lines end does not count, so it is the same on Windows and Linux.
+function(StampFiles target name)
+	set(files)
+	foreach(file ${ARGN})
+		get_filename_component(file ${file} ABSOLUTE)
+		list(APPEND files ${file})
+	endforeach()
+	set(header ${CMAKE_CURRENT_BINARY_DIR}/Stamps/Stamps/${name}.h)
+	list(JOIN files "|" joined)
+	add_custom_command(OUTPUT ${header}
+		COMMAND ${CMAKE_COMMAND} "-DFILES=${joined}" -DNAME=${name} -DHEADER=${header} -P ${CMAKE_CURRENT_FUNCTION_LIST_FILE}
+		DEPENDS ${files} ${CMAKE_CURRENT_FUNCTION_LIST_FILE} VERBATIM)
+	target_sources(${target} PRIVATE ${header})
+	target_include_directories(${target} PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/Stamps)
+endfunction()
+
+if(CMAKE_SCRIPT_MODE_FILE STREQUAL CMAKE_CURRENT_LIST_FILE)
+	string(REPLACE "|" ";" files "${FILES}")
+	set(all)
+	foreach(file ${files})
+		file(READ ${file} text)
+		string(REPLACE "\r" "" text "${text}")
+		string(SHA256 hash "${text}")
+		string(APPEND all ${hash})
+	endforeach()
+	string(SHA256 hash "${all}")
+	string(SUBSTRING ${hash} 0 16 hash)
+	file(WRITE ${HEADER} "#pragma once\n#include <cstdint>\n\nnamespace Stamps\n{\ninline constexpr uint64_t s_${NAME} = 0x${hash};\n}\n")
+endif()

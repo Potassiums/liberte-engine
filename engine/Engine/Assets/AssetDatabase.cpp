@@ -7,6 +7,7 @@
 #include "Engine/Assets/Texture.h"
 #include "Engine/Core/File.h"
 #include "Engine/Core/Log.h"
+#include "Engine/ShaderGraph/ShaderGraph.h"
 
 #include <algorithm>
 #include <chrono>
@@ -46,6 +47,7 @@ AssetDatabase::AssetDatabase()
 	AddImporter(MakeMaterialImporter());
 	AddImporter(MakePictureImporter());
 	AddImporter(MakeAnimationImporter());
+	AddImporter(MakeShaderGraphImporter());
 	ListBuiltIn();
 }
 

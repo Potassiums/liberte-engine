@@ -87,8 +87,8 @@ struct FrameConstants
 	uint Show;
 	float AirPerMetre; // How much of the reach of the haze's volume a metre is. 0: there is no haze.
 	float Seconds;	   // That this view has been drawn for.
+	float Clock;	   // Seconds of the game. Shaders made of nodes move by it.
 	uint Unused0;
-	uint Unused1;
 };
 
 static const uint AirVolumeSize = 32;	  // Pixels across, down and into the distance.
@@ -158,9 +158,9 @@ struct Instance
 	float4 WorldRow1;
 	float4 WorldRow2;
 	uint Material;
-	uint Outline; // 0: none. 1: selected. 2: the main one of what is selected.
-	uint Unused1;
-	uint Unused2;
+	uint Outline;	 // 0: none. 1: selected. 2: the main one of what is selected.
+	uint FirstValue; // Of its shader made of nodes, in the buffer of their values.
+	uint Unused0;
 };
 
 struct MaterialData
@@ -237,6 +237,8 @@ struct ClusterRange
 struct ShadowPush
 {
 	float4x4 ClipFromWorld;
+	float3 Eye; // The camera's, and as FrameConstants.Clock: for shaders made of nodes.
+	float Clock;
 };
 
 struct OcclusionPush

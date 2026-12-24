@@ -20,6 +20,12 @@ AddShader(engine ${shaders}/Surface.hlsl vs SurfaceVertex)
 AddShader(engine ${shaders}/Surface.hlsl ps SurfacePixel)
 AddShader(engine ${shaders}/Surface.hlsl vs SkyVertex)
 AddShader(engine ${shaders}/Surface.hlsl ps SkyPixel)
+# What a shader made of nodes is compiled with. One that was compiled with something else has to be compiled again.
+StampFiles(engine GraphShaders ${shaders}/Common.hlsli ${shaders}/SharedTypes.hlsli ${shaders}/Scene.hlsli
+	${shaders}/Surface.hlsli ${shaders}/Lighting.hlsli ${shaders}/ShownSurface.hlsli ${shaders}/Graph.hlsli
+	${shaders}/Graph.hlsl)
+AddShader(engine ${shaders}/GraphVertex.hlsl vs CameraVertex)
+AddShader(engine ${shaders}/GraphVertex.hlsl vs ShadowVertex)
 AddShader(engine ${shaders}/Sprite.hlsl vs SpriteVertex)
 AddShader(engine ${shaders}/Sprite.hlsl ps SpritePixel)
 AddShader(engine ${shaders}/Sprite.hlsl ps SpriteMaskPixel)

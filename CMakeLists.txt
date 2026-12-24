@@ -22,6 +22,7 @@ include(cmake/BuildOptions.cmake)
 include(cmake/Dependencies.cmake)
 include(cmake/Shaders.cmake)
 include(cmake/EmbedFile.cmake)
+include(cmake/StampFiles.cmake)
 include(cmake/EngineBase.cmake)
 include(cmake/PluginApi.cmake)
 

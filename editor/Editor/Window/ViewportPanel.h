@@ -72,6 +72,7 @@ private:
 	ImVec2 SizeOfTools() const;
 
 	ViewportPicture m_Picture;
+	double m_Clock = 0; // Of shaders, as long as nothing is played.
 	NavigationGizmo m_Navigation;
 	ViewPicture m_Seen; // The eye it is drawn from now, and its size.
 	ImVec2 m_Low, m_High;

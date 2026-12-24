@@ -11,6 +11,8 @@ namespace Engine
 // elsewhere, so that a test leaves the user's own alone.
 std::filesystem::path UserFolder();
 
+std::filesystem::path ProgramFolder(); // Where the program that is running lies.
+
 // The program's arguments as UTF-8, without its name. main's own are in the system's old character set on Windows.
 std::vector<std::string> ReadArguments(int argc, char** argv);
 

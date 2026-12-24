@@ -22,6 +22,7 @@ struct Material
 	float CutoutLevel = 0.5f;
 	bool IsTwoSided = false;
 	bool IsUnlit = false;
+	AssetId Shader;
 
 	vec4 Color{1.0f};
 	AssetId ColorTexture;

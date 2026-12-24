@@ -44,7 +44,8 @@ int16_t PackUnit(float value)
 
 RenderAssets::RenderAssets(nvrhi::IDevice* device, AssetDatabase& assets)
 	: m_Device(device),
-	  m_Assets(assets)
+	  m_Assets(assets),
+	  m_Shaders(device, assets)
 {
 	m_TextureLayout = device->createBindlessLayout(nvrhi::BindlessLayoutDesc()
 			.setVisibility(nvrhi::ShaderType::AllGraphics)
@@ -76,7 +77,7 @@ void RenderAssets::Complain(AssetId id, const Error& error)
 bool RenderAssets::Begin(nvrhi::ICommandList* commands)
 {
 	m_Commands = commands;
-	if (m_Revision == m_Assets.Revision())
+	if (m_Revision == m_Assets.Revision() && !m_Shaders.HasNews())
 		return false;
 	DropWhatChanged();
 	m_Revision = m_Assets.Revision();
@@ -110,6 +111,7 @@ void RenderAssets::DropWhatChanged()
 	// Materials are small: they are all made anew, with the places their textures have now.
 	m_MaterialsOnCard.clear();
 	m_MaterialData.clear();
+	m_Shaders.Begin();
 	m_MaterialsChanged = true;
 	m_Sheets.clear();
 	m_FrameData.clear();
@@ -127,6 +129,7 @@ void RenderAssets::End()
 	if (m_MaterialsChanged)
 		m_Materials.Write(m_Device, m_Commands, m_MaterialData.data(), m_MaterialData.size());
 	m_MaterialsChanged = false;
+	m_Shaders.Write(m_Commands);
 	m_Assets.CloseFiles();
 	m_Commands = nullptr;
 }
@@ -303,6 +306,22 @@ uint32_t RenderAssets::AddMaterial(const Material& material)
 	return static_cast<uint32_t>(m_MaterialData.size()) - 1;
 }
 
+MaterialOnCard RenderAssets::AddWithShader(const Material& material)
+{
+	const GraphShaders::Answer shader = m_Shaders.Get(material.Shader,
+		[this](AssetId image, TextureUse use, bool& hasFailed) { return GetTexture(image, use, hasFailed); });
+	Material used = material;
+	if (shader.Shader) // What it says in place of these would load them for nothing.
+		used.ColorTexture = used.MetalRoughTexture = used.NormalTexture = used.OcclusionTexture = used.EmissionTexture =
+			AssetId();
+	const MaterialOnCard out{AddMaterial(used), material.Mode, material.IsTwoSided, shader.Shader};
+	if (!shader.Problem.empty())
+		Complain(material.Shader, {shader.Problem});
+	if (!shader.Problem.empty() || shader.HasFailedImage)
+		m_MaterialData.back().Flags |= Shaders::MaterialIsMissing;
+	return out;
+}
+
 MaterialOnCard RenderAssets::GetMaterial(AssetId id)
 {
 	static const AssetId defaultId = PartId(s_BuiltInFile, Material::s_AssetKind, "Default");
@@ -312,7 +331,9 @@ MaterialOnCard RenderAssets::GetMaterial(AssetId id)
 		return found->second;
 	const Result<std::shared_ptr<const Material>> material = m_Assets.Load<Material>(id);
 	MaterialOnCard out;
-	if (material)
+	if (material && (*material)->Shader)
+		out = AddWithShader(**material);
+	else if (material)
 		out = {AddMaterial(**material), (*material)->Mode, (*material)->IsTwoSided};
 	else
 	{

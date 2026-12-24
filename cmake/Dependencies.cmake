@@ -86,7 +86,7 @@ target_include_directories(entt_headers SYSTEM INTERFACE ${entt_SOURCE_DIR}/src)
 add_library(doctest_headers INTERFACE)
 target_include_directories(doctest_headers SYSTEM INTERFACE ${doctest_SOURCE_DIR})
 
-# --- the shader compiler: a program that runs while building, never shipped with a game ---
+# --- the shader compiler: runs while building and in the editor, never shipped with a game ---
 set(ENGINE_DXC "" CACHE FILEPATH "A DXC with SPIR-V support to use instead of the pinned one")
 if(ENGINE_DXC)
 	set(DXC_EXECUTABLE ${ENGINE_DXC})
@@ -111,3 +111,13 @@ else()
 	find_program(DXC_EXECUTABLE dxc REQUIRED)
 endif()
 message(STATUS "DXC: ${DXC_EXECUTABLE}")
+# The same as a library, for the editor: it compiles shaders that are made in it.
+get_filename_component(dxcFolder ${DXC_EXECUTABLE} DIRECTORY)
+find_file(DXC_LIBRARY NAMES dxcompiler.dll libdxcompiler.so libdxcompiler.dylib
+	PATHS ${dxcFolder} ${dxcFolder}/../lib NO_DEFAULT_PATH)
+find_path(DXC_INCLUDE_FOLDER dxcapi.h
+	PATHS ${dxcFolder}/../../inc ${dxcFolder}/../include ${dxcFolder}/../include/dxc NO_DEFAULT_PATH)
+if(NOT DXC_LIBRARY OR NOT DXC_INCLUDE_FOLDER)
+	message(STATUS "There is no library of DXC beside it, so the editor will not be able to compile shaders")
+	set(DXC_LIBRARY)
+endif()

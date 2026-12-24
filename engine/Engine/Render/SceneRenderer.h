@@ -48,6 +48,8 @@ struct RenderView
 	RenderCamera Eye;
 	// Since the last picture, by which AutoExposure adapts. Infinite: at once.
 	float Seconds = std::numeric_limits<float>::infinity();
+	// The game's own time, by which shaders made of nodes move.
+	double Clock = 0;
 	RenderShow Show = RenderShow::Picture;
 	RenderOverlay Overlay;
 	bool Dither = true; // Noise too weak to see that hides the steps between a screen's shades.
@@ -64,11 +66,13 @@ struct RenderStatistics
 	uint32_t Lamps = 0;
 	uint32_t LampShadowMaps = 0;
 	uint32_t LampsWithoutTheirShadow = 0; // There were too many: they shine through walls.
+	bool HasMotion = false;               // Something looks different when the clock goes on.
 	std::vector<PassTimer::Pass> Passes;  // On the card, a few pictures ago.
 };
 
 // What has to be kept from one picture of a view to the next. One for each viewport.
 class ViewBuffers;
+class CompiledShaders;
 
 class SceneRenderer
 {
@@ -82,6 +86,8 @@ public:
 	// Over the whole of the target, which has one picture and may be of any size.
 	void Render(nvrhi::ICommandList* commands, nvrhi::IFramebuffer* target, const RenderScene& scene,
 		const RenderView& view, ViewBuffers& buffers);
+	// Shaders made of nodes are taken from there, and not only from what was compiled before.
+	void TakeShadersFrom(CompiledShaders& compiled);
 	const RenderStatistics& Statistics() const { return m_Statistics; } // Of the last picture.
 
 	// A single picture, for a file. Waits for the card.

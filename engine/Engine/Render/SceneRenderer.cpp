@@ -35,6 +35,8 @@
 #include "Shaders/FinishEdgePixel.h"
 #include "Shaders/FinishScreenMain.h"
 #include "Shaders/FinishTonePixel.h"
+#include "Shaders/GraphVertexCameraVertex.h"
+#include "Shaders/GraphVertexShadowVertex.h"
 #include "Shaders/OcclusionBlurMain.h"
 #include "Shaders/OcclusionDistanceMain.h"
 #include "Shaders/OcclusionOcclusionMain.h"
@@ -187,6 +189,7 @@ struct DrawItem // A part of a mesh somewhere in the scene.
 	const MeshOnCard* Mesh = nullptr;
 	uint32_t Part = 0;
 	uint32_t Instance = 0;
+	const GraphOnCard* Shader = nullptr; // Null: the engine's own.
 	MaterialMode Mode = MaterialMode::Opaque;
 	bool IsTwoSided = false;
 	bool IsMirrored = false;
@@ -234,6 +237,7 @@ struct PipelineKey
 	bool IsCutout = false;
 	bool IsTwoSided = false;
 	bool IsMirrored = false;
+	uint32_t Shader = 0; // GraphOnCard::Number.
 	auto operator<=>(const PipelineKey&) const = default;
 };
 
@@ -331,7 +335,8 @@ struct SceneRenderer::Parts
 	FlatPainter Flats;
 
 	nvrhi::ShaderHandle ShadowVertex, ShadowCutoutVertex, ShadowCutoutPixel, PrepassVertex, PrepassPixel,
-		PrepassCutoutPixel, SurfaceVertex, SurfacePixel, SkyVertex, SkyPixel, AtmospherePixel, MaskVertex, MaskPixel;
+		PrepassCutoutPixel, SurfaceVertex, SurfacePixel, SkyVertex, SkyPixel, AtmospherePixel, MaskVertex, MaskPixel,
+		GraphCameraVertex, GraphShadowVertex;
 	nvrhi::InputLayoutHandle PositionInput, CutoutInput, DepthInput, FullInput;
 	nvrhi::BindingLayoutHandle SceneLayout, ShadowLayout, LightingLayout, MaskLayout;
 	std::map<PipelineKey, nvrhi::GraphicsPipelineHandle> Pipelines;
@@ -367,7 +372,9 @@ struct SceneRenderer::Parts
 	void MakeShadowMaps(
 		nvrhi::TextureHandle& texture, std::vector<nvrhi::FramebufferHandle>& targets, uint32_t size, uint32_t slices);
 	nvrhi::BindingSetDesc SceneResources(bool isShadow) const;
-	nvrhi::IGraphicsPipeline* Pipeline(const PipelineKey& key, nvrhi::IFramebuffer* target);
+	nvrhi::IGraphicsPipeline* Pipeline(
+		const PipelineKey& key, nvrhi::IFramebuffer* target, const GraphOnCard* shader = nullptr);
+	void UseGraph(nvrhi::GraphicsPipelineDesc& desc, DrawPass pass, const GraphOnCard& shader) const;
 	// Fills Items, Places and Skins.
 	void Gather(const RenderScene& scene, const RenderOverlay& overlay, const RenderCamera& eye, float aspect);
 	// Which joints of the skeleton those of the mesh are; -1: it has none of that name.
@@ -415,6 +422,8 @@ Result<void> SceneRenderer::Parts::Create()
 			 {AtmospherePixel, pixel, {"AtmospherePixel", s_AtmosphereSkyAtmospherePixel}},
 			 {MaskVertex, vertex, {"MaskVertex", s_OverlayMaskVertex}},
 			 {MaskPixel, pixel, {"MaskPixel", s_OverlayMaskPixel}},
+			 {GraphCameraVertex, vertex, {"CameraVertex", s_GraphVertexCameraVertex}},
+			 {GraphShadowVertex, vertex, {"ShadowVertex", s_GraphVertexShadowVertex}},
 		 })
 	{
 		shader.Handle = MakeShader(Device, shader.Stage, shader.Code);
@@ -478,9 +487,11 @@ Result<void> SceneRenderer::Parts::Create()
 	};
 	using Item = nvrhi::BindingLayoutItem;
 	SceneLayout = layout({Item::VolatileConstantBuffer(0), Item::StructuredBuffer_SRV(0), Item::StructuredBuffer_SRV(1),
-		Item::StructuredBuffer_SRV(2), Item::Sampler(0).setSize(Shaders::SamplerCount)});
+		Item::StructuredBuffer_SRV(2), Item::StructuredBuffer_SRV(24),
+		Item::Sampler(0).setSize(Shaders::SamplerCount)});
 	ShadowLayout = layout({Item::PushConstants(0, sizeof(Shaders::ShadowPush)), Item::StructuredBuffer_SRV(0),
-		Item::StructuredBuffer_SRV(1), Item::StructuredBuffer_SRV(2), Item::Sampler(0).setSize(Shaders::SamplerCount)});
+		Item::StructuredBuffer_SRV(1), Item::StructuredBuffer_SRV(2), Item::StructuredBuffer_SRV(24),
+		Item::Sampler(0).setSize(Shaders::SamplerCount)});
 	LightingLayout =
 		layout({Item::StructuredBuffer_SRV(3), Item::StructuredBuffer_SRV(4), Item::StructuredBuffer_SRV(5),
 			Item::StructuredBuffer_SRV(6), Item::Texture_SRV(7), Item::Texture_SRV(8), Item::Texture_SRV(9),
@@ -527,12 +538,26 @@ nvrhi::BindingSetDesc SceneRenderer::Parts::SceneResources(bool isShadow) const
 	desc.addItem(BindingSetItem::StructuredBuffer_SRV(0, Instances.Get()));
 	desc.addItem(BindingSetItem::StructuredBuffer_SRV(1, Drawn.Get()));
 	desc.addItem(BindingSetItem::StructuredBuffer_SRV(2, Assets.Materials()));
+	desc.addItem(BindingSetItem::StructuredBuffer_SRV(24, Assets.Shaders().Values()));
 	for (uint32_t i = 0; i < Shaders::SamplerCount; i++)
 		desc.addItem(BindingSetItem::Sampler(0, Assets.Samplers()[i]).setArrayElement(i));
 	return desc;
 }
 
-nvrhi::IGraphicsPipeline* SceneRenderer::Parts::Pipeline(const PipelineKey& key, nvrhi::IFramebuffer* target)
+// In place of the engine's own shaders. What they are given stays the same.
+void SceneRenderer::Parts::UseGraph(nvrhi::GraphicsPipelineDesc& desc, DrawPass pass, const GraphOnCard& shader) const
+{
+	const bool isShadow = pass == DrawPass::SunShadow || pass == DrawPass::LampShadow;
+	const ShaderStage stage = isShadow                    ? ShaderStage::Shadow
+							  : pass == DrawPass::Prepass ? ShaderStage::Prepass
+							  : pass == DrawPass::Mask    ? ShaderStage::Mask
+														  : ShaderStage::Surface;
+	desc.setVertexShader(isShadow ? GraphShadowVertex : GraphCameraVertex).setInputLayout(FullInput);
+	desc.setPixelShader(shader.Stages[static_cast<size_t>(stage)]);
+}
+
+nvrhi::IGraphicsPipeline* SceneRenderer::Parts::Pipeline(
+	const PipelineKey& key, nvrhi::IFramebuffer* target, const GraphOnCard* shader)
 {
 	nvrhi::GraphicsPipelineHandle& pipeline = Pipelines[key];
 	if (pipeline)
@@ -579,6 +604,8 @@ nvrhi::IGraphicsPipeline* SceneRenderer::Parts::Pipeline(const PipelineKey& key,
 		desc.addBindingLayout(SceneLayout).addBindingLayout(Assets.TextureLayout()).addBindingLayout(LightingLayout);
 		break;
 	}
+	if (shader)
+		UseGraph(desc, key.Pass, *shader);
 	return pipeline = Device->createGraphicsPipeline(desc, target->getFramebufferInfo());
 }
 
@@ -624,6 +651,7 @@ void SceneRenderer::Parts::Gather(
 			item.Mesh = &mesh;
 			item.Part = part;
 			item.Instance = static_cast<uint32_t>(Places.size());
+			item.Shader = material.Shader;
 			item.Mode = material.Mode;
 			item.IsTwoSided = material.IsTwoSided;
 			item.IsMirrored = turned < 0;
@@ -631,12 +659,14 @@ void SceneRenderer::Parts::Gather(
 			item.Outline = outline == outlined.end() ? uint8_t(0) : outline->second;
 			item.CastsShadows = thing.Renderer->CastsShadows && material.Mode != MaterialMode::Transparent;
 			item.Order = uint64_t(item.Mode) << 62 | uint64_t(item.IsTwoSided) << 61 | uint64_t(item.IsMirrored) << 60 |
-						 uint64_t(mesh.Number) << 28 | part;
+						 uint64_t(item.Shader ? item.Shader->Number & 0xfff : 0) << 48 | uint64_t(mesh.Number) << 16 |
+						 (part & 0xffff);
 			item.Skin = isSkin ? static_cast<int>(Skins.size()) - 1 : -1;
 			item.Box = isSkin ? moved : Transformed(mesh.Parts[part].Box, world);
 			Order.push_back({item.Order, item.Instance});
 			Unsorted.push_back(item);
-			Places.push_back({rows[0], rows[1], rows[2], material.Index, item.Outline, 0, 0});
+			Places.push_back({rows[0], rows[1], rows[2], material.Index, item.Outline,
+				item.Shader ? item.Shader->FirstValue : 0, 0});
 		}
 	}
 	std::ranges::sort(Order); // Not the items themselves, which are large.
@@ -754,6 +784,11 @@ Result<std::unique_ptr<SceneRenderer>> SceneRenderer::Create(GraphicsDevice& dev
 	return renderer;
 }
 
+void SceneRenderer::TakeShadersFrom(CompiledShaders& compiled)
+{
+	m_Parts->Assets.Shaders().TakeFrom(compiled);
+}
+
 std::shared_ptr<ViewBuffers> SceneRenderer::MakeBuffers() const
 {
 	return std::make_shared<ViewBuffers>();
@@ -785,6 +820,9 @@ void SceneRenderer::Render(nvrhi::ICommandList* commands, nvrhi::IFramebuffer* t
 
 	if (parts.Assets.Begin(commands))
 	{
+		const std::vector<uint32_t> dropped = parts.Assets.Shaders().TakeDropped();
+		std::erase_if(parts.Pipelines,
+			[&](const auto& pipeline) { return std::ranges::find(dropped, pipeline.first.Shader) != dropped.end(); });
 		parts.SkinSets.clear();
 		parts.Bindings.clear();
 	}
@@ -918,7 +956,10 @@ void SceneRenderer::Render(nvrhi::ICommandList* commands, nvrhi::IFramebuffer* t
 				continue;
 			if (item.Skin >= 0)
 				parts.Skins[static_cast<size_t>(item.Skin)].IsSeen = true;
-			if (batches.empty() || batches.back().Item->Order != item.Order || item.Skin >= 0)
+			// The order alone has no room for every number.
+			const DrawItem* last = batches.empty() ? nullptr : batches.back().Item;
+			if (!last || last->Order != item.Order || last->Shader != item.Shader || last->Part != item.Part ||
+				item.Skin >= 0)
 				batches.push_back({&item, static_cast<uint32_t>(drawn.size()), 0});
 			batches.back().Count++;
 			drawn.push_back(item.Instance);
@@ -986,6 +1027,8 @@ void SceneRenderer::Render(nvrhi::ICommandList* commands, nvrhi::IFramebuffer* t
 		static_cast<uint32_t>(std::ranges::count(parts.Skins, true, [](const Skin& skin) { return skin.IsSeen; }));
 	m_Statistics.Lamps = static_cast<uint32_t>(lamps.size());
 	m_Statistics.LampShadowMaps = static_cast<uint32_t>(maps.size() - s_CascadeCount);
+	m_Statistics.HasMotion =
+		std::ranges::any_of(items, [](const DrawItem& item) { return item.Shader && item.Shader->HasMotion; });
 
 	// --- to the card ---
 
@@ -1018,6 +1061,7 @@ void SceneRenderer::Render(nvrhi::ICommandList* commands, nvrhi::IFramebuffer* t
 	frame.Show = static_cast<uint32_t>(view.Show);
 	frame.AirPerMetre = day && isPicture ? scene.Air->Distance * 0.001f / Shaders::AirVolumeReach : 0;
 	frame.Seconds = static_cast<float>(buffers.Seconds);
+	frame.Clock = static_cast<float>(view.Clock);
 	commands->writeBuffer(parts.Frame, &frame, sizeof(frame));
 
 	std::vector<Shaders::ShadowView> shadowViews;
@@ -1059,11 +1103,13 @@ void SceneRenderer::Render(nvrhi::ICommandList* commands, nvrhi::IFramebuffer* t
 			const DrawItem& item = *batch.Item;
 			const bool isShaded =
 				pass == DrawPass::Surface || pass == DrawPass::Transparent || pass == DrawPass::TransparentBack;
-			nvrhi::IGraphicsPipeline* pipeline = parts.Pipeline(
-				pass == DrawPass::Mask ? PipelineKey{pass}
-									   : PipelineKey{pass, !isShaded && item.Mode == MaterialMode::Cutout,
-											 item.IsTwoSided, item.IsMirrored},
-				into);
+			// Of a depth nodes only say something where it has holes.
+			const GraphOnCard* shader = isShaded || item.Mode == MaterialMode::Cutout ? item.Shader : nullptr;
+			PipelineKey key{pass};
+			if (pass != DrawPass::Mask)
+				key = {pass, !isShaded && item.Mode == MaterialMode::Cutout, item.IsTwoSided, item.IsMirrored};
+			key.Shader = shader ? shader->Number : 0;
+			nvrhi::IGraphicsPipeline* pipeline = parts.Pipeline(key, into, shader);
 			const bool isSkin = item.Skin >= 0;
 			if (pipeline != lastPipeline || item.Mesh != lastMesh || isSkin != wasSkin)
 			{
@@ -1126,7 +1172,7 @@ void SceneRenderer::Render(nvrhi::ICommandList* commands, nvrhi::IFramebuffer* t
 		nvrhi::IFramebuffer* into = (isSun ? parts.SunTargets : parts.LampTargets)[slice];
 		commands->clearDepthStencilTexture(
 			isSun ? parts.SunShadows : parts.LampShadows, TextureSubresourceSet(0, 1, slice, 1), true, 1, false, 0);
-		const Shaders::ShadowPush push{maps[map].ClipFromWorld};
+		const Shaders::ShadowPush push{maps[map].ClipFromWorld, eye.Position, frame.Clock};
 		draw(isSun ? DrawPass::SunShadow : DrawPass::LampShadow, into, shadowBatches[map], &push);
 	};
 	buffers.Timer.Begin(commands, "SunShadows");

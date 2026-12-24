@@ -6,6 +6,7 @@
 #include "Editor/Plugin/EditorPlugins.h"
 #include "Editor/Preferences.h"
 #include "Editor/SceneStart.h"
+#include "Editor/ShaderGraph/ShaderMaker.h"
 #include "Editor/View/SceneShapes.h"
 #include "Editor/View/ViewCamera.h"
 #include "Engine/Game/Simulation.h"
@@ -72,7 +73,7 @@ public:
 	const World& Shown() const { return m_Game ? m_Game->Content() : *m_World; }
 	// To be called again and again with the time that has passed; the game runs on unless it is paused.
 	void Advance(double seconds);
-	// To be called again and again as well: goes on with what plugins do on other threads.
+	// To be called again and again as well: goes on with what plugins do on other threads, and with shaders.
 	void Poll();
 
 	// --- what the user looks at, which is neither part of the scene nor a step of the history ---
@@ -89,6 +90,7 @@ public:
 	// What the user sees of the world that is shown.
 	void GatherShown(RenderScene& scene);
 	SceneShapes& Shapes() { return m_Shapes; }
+	ShaderMaker& Shaders() { return m_Shaders; }
 	// For looking at how characters stand. The renderer and the game have others.
 	AnimationPlayer& Animations() { return m_Animations; }
 
@@ -191,6 +193,7 @@ private:
 	mutable std::pair<uint64_t, uint64_t> m_UnsavedFor{~0ull, ~0ull}; // The states between which they were changed.
 	ViewCamera m_View;
 	SceneShapes m_Shapes{m_Assets};
+	ShaderMaker m_Shaders{m_Assets}; // Before the renderer, which asks it.
 	AnimationPlayer m_Animations{m_Assets};
 
 	std::unique_ptr<Simulation> m_Game;

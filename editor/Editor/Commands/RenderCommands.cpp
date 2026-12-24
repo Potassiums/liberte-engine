@@ -115,6 +115,7 @@ Result<Json> TakeScreenshot(Session& session, const ScreenshotArguments& argumen
 	const Result<SceneRenderer*> renderer = session.Renderer();
 	if (!renderer)
 		return renderer.GetError();
+	session.Shaders().Finish(); // Nobody wants a picture of what is only there for the time being.
 	std::unique_ptr<World> later;
 	if (arguments.Seconds > 0)
 	{
@@ -140,7 +141,8 @@ Result<Json> TakeScreenshot(Session& session, const ScreenshotArguments& argumen
 	const Result<RenderCamera> camera = ChooseCamera(session, world, arguments, scene);
 	if (!camera)
 		return camera.GetError();
-	RenderView view{.Eye = *camera, .Show = arguments.Show, .Dither = false};
+	const double clock = (session.Game() ? session.Game()->Seconds() : 0) + static_cast<double>(arguments.Seconds);
+	RenderView view{.Eye = *camera, .Clock = clock, .Show = arguments.Show, .Dither = false};
 	if (arguments.Colliders)
 		view.Overlay.Lines = LinesOfColliders(world, session.Shapes(), session.Animations());
 	const Result<Image> image = (*renderer)->Picture(scene, view, uvec2(arguments.Width, arguments.Height));

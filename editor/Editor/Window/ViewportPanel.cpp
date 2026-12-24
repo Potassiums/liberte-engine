@@ -545,8 +545,14 @@ void ViewportPanel::Draw(Workspace& workspace)
 		workspace.Frame.HasCard ? m_Picture.Prepare(workspace.Edited, uvec2(room.x, room.y)) : ImTextureID_Invalid;
 	if (picture != ImTextureID_Invalid)
 	{
+		if (m_Picture.LastCost().Statistics.HasMotion) // Shaders move while a scene is made as well.
+		{
+			m_Clock += static_cast<double>(ImGui::GetIO().DeltaTime);
+			workspace.StayAwake();
+		}
 		m_Picture.View = {.Eye = m_Seen.Eye,
 			.Seconds = workspace.IsPlaying() ? ImGui::GetIO().DeltaTime : std::numeric_limits<float>::infinity(),
+			.Clock = workspace.IsPlaying() ? workspace.Edited.Game()->Seconds() : m_Clock,
 			.Show = m_Show,
 			.Overlay = OverlayOf(workspace)};
 		list->AddImage(ImTextureRef(picture), m_Low, m_High);

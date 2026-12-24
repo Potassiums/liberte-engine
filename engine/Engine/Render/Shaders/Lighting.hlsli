@@ -1,6 +1,7 @@
 #pragma once
 // Light that falls on a surface: suns and lamps with their shadows, and what comes from the sky.
 #include "Scene.hlsli"
+#include "Surface.hlsli"
 
 // The numbers go on where Scene.hlsli ends: NVRHI wants none twice in a pipeline, whatever the space.
 StructuredBuffer<LightData> g_Lights : register(t3, space2); // First the suns.
@@ -19,18 +20,6 @@ Texture3D<float4> g_AirLight : register(t15, space2); // What the haze before th
 Texture3D<float4> g_AirLeft : register(t16, space2);  // and how much comes through it.
 SamplerComparisonState g_ShadowSampler : register(s18, space2);
 SamplerState g_Smooth : register(s19, space2);
-
-struct Surface
-{
-	float3 Color;
-	float Opacity;
-	float3 Normal;
-	float3 FlatNormal; // Of the triangle, without the normal map.
-	float Metalness;
-	float Roughness;
-	float Occlusion;
-	float3 Emission;
-};
 
 // 32 points spread evenly over a disk.
 static const float2 DiskPoints[32] = {
