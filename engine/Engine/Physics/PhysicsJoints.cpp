@@ -31,6 +31,11 @@ constexpr float s_ThereMoved = 0.001f;  // In metres.
 // Decision 147 has what was measured.
 constexpr uint32_t s_VelocityRounds = 24;
 constexpr uint32_t s_PlaceRounds = 12;
+// A small ball that is held by long arms on both sides is far easier to turn than to move. The rounds then only spin
+// it, and a chain of such balls tears for good. So what is held by several joints resists being turned at least like
+// this part of its mass would, as far from its middle as it is held. For boxes and balls that are held within
+// themselves it is more anyway: 1/3 and 2/5. Decision 150 has what was measured.
+constexpr float s_LeastTurning = 0.2f;
 
 // What decides how two bodies stand to each other: with another one of these it is another joint.
 bool IsSameJoint(const Joint& a, const Joint& b)
@@ -48,6 +53,11 @@ bool HasSameMotor(const Joint& a, const Joint& b)
 	return a.Motor == b.Motor && a.Speed == b.Speed && a.Target == b.Target && a.Strength == b.Strength;
 }
 
+// A point that is seen from the place of a body, seen from its middle.
+JPH::Vec3 FromMiddle(const JPH::Body& solid, const vec3& at)
+{
+	return ToJolt(at) - (solid.GetShape() ? solid.GetShape()->GetCenterOfMass() : JPH::Vec3::sZero());
+}
 // How much a body resists being turned around an axis that goes through a point, both seen from its middle: the
 // inverse, so that 0 is one that nothing turns.
 float InverseInertia(const JPH::Body& solid, JPH::Vec3 point, JPH::Vec3 axis)
@@ -150,8 +160,9 @@ void PhysicsJoints::Release(Link& link)
 	link.Pair = 0;
 }
 
-void PhysicsJoints::LetGo(const JPH::Body& solid)
+void PhysicsJoints::LetGo(JPH::Body& solid)
 {
+	m_Steadied.erase(&solid);
 	const auto [first, last] = m_ByBody.equal_range(&solid);
 	std::vector<Link*> links;
 	for (auto at = first; at != last; ++at)
@@ -280,12 +291,71 @@ void PhysicsJoints::FindGroups()
 	m_HasGroups = true;
 }
 
+void PhysicsJoints::Steady()
+{
+	for (const auto& [solid, inverse] : m_Steadied)
+		solid->GetMotionPropertiesUnchecked()->SetInverseInertia(
+			inverse, solid->GetMotionPropertiesUnchecked()->GetInertiaRotation());
+	m_Steadied.clear();
+	for (auto first = m_ByBody.begin(), last = first; first != m_ByBody.end(); first = last)
+	{
+		JPH::Body& solid = *first->first;
+		last = m_ByBody.equal_range(&solid).second;
+		if (!solid.IsDynamic() || std::next(first) == last) // What hangs alone swings as heavy as it is.
+			continue;
+		JPH::MotionProperties& motion = *solid.GetMotionPropertiesUnchecked();
+		const JPH::Quat turned = motion.GetInertiaRotation();
+		const JPH::Vec3 before = motion.GetInverseInertiaDiagonal();
+		JPH::Vec3 inverse = before; // 0 where it cannot turn.
+		for (auto at = first; at != last; ++at)
+		{
+			const Link& link = *at->second;
+			const JPH::Vec3 point =
+				turned.Conjugated() * FromMiddle(solid, link.Solids[1] == &solid ? link.Own.At : link.Other.At);
+			for (int axis = 0; axis < 3; axis++)
+			{
+				const float away = point.LengthSq() - point[axis] * point[axis];
+				if (inverse[axis] * s_LeastTurning * away > motion.GetInverseMass())
+					inverse.SetComponent(axis, motion.GetInverseMass() / (s_LeastTurning * away));
+			}
+		}
+		if (inverse == before)
+			continue;
+		motion.SetInverseInertia(inverse, turned);
+		m_Steadied.emplace(&solid, before);
+	}
+}
+
+// Jolt would take what turns around its own middle for the frequency of a hinge. A flap at its edge is four times as
+// slow to turn, and would hang down far.
+void PhysicsJoints::SetSprings()
+{
+	for (const std::unique_ptr<Link>& link : m_Links)
+	{
+		if (!link->Held || link->Shape.Kind != JointKind::Hinge || !link->Shape.HasLimits ||
+			!(link->Made.Frequency > 0))
+			continue;
+		const auto inverseOf = [](const JPH::Body& solid, const Frame& frame)
+		{ return InverseInertia(solid, FromMiddle(solid, frame.At), ToJolt(frame.Axis)); };
+		const float inverse = inverseOf(*link->Solids[0], link->Other) + inverseOf(*link->Solids[1], link->Own);
+		const float swing = 2 * s_HalfTurn * link->Made.Frequency;
+		if (inverse > 0)
+			static_cast<JPH::HingeConstraint&>(*link->Held)
+				.SetLimitsSpringSettings(JPH::SpringSettings(JPH::ESpringMode::StiffnessAndDamping,
+					swing * swing / inverse, 2 * link->Made.Damping * swing / inverse));
+	}
+}
+
 // Jolt wakes only whom a joint holds directly, so waking goes through a chain by one link in each step. A joint between
 // two that sleep holds nothing in that step, and all that is awake below it falls. So they wake together.
 void PhysicsJoints::WakeGroups()
 {
 	if (!m_HasGroups)
+	{
 		FindGroups();
+		Steady();
+		SetSprings();
+	}
 	std::ranges::fill(m_IsAwake, false);
 	for (const std::unique_ptr<Link>& link : m_Links)
 		if (link->Held && (link->Solids[0]->IsActive() || link->Solids[1]->IsActive()))
@@ -347,9 +417,7 @@ void PhysicsJoints::Hold(Link& link, const Joint& joint, uint32_t order)
 {
 	JPH::Body& other = *link.Solids[0];
 	JPH::Body& own = *link.Solids[1];
-	const auto pointOf = [](const JPH::Body& solid, const Frame& frame)
-	{ return ToJolt(frame.At) - (solid.GetShape() ? solid.GetShape()->GetCenterOfMass() : JPH::Vec3::sZero()); };
-	const JPH::Vec3 otherAt = pointOf(other, link.Other), ownAt = pointOf(own, link.Own);
+	const JPH::Vec3 otherAt = FromMiddle(other, link.Other.At), ownAt = FromMiddle(own, link.Own.At);
 	const JPH::Vec3 otherAxis = ToJolt(link.Other.Axis), ownAxis = ToJolt(link.Own.Axis);
 	const JPH::Vec3 otherNormal = ToJolt(link.Other.Normal), ownNormal = ToJolt(link.Own.Normal);
 	const JPH::SpringSettings spring(JPH::ESpringMode::FrequencyAndDamping, joint.Frequency, joint.Damping);
@@ -389,13 +457,7 @@ void PhysicsJoints::Hold(Link& link, const Joint& joint, uint32_t order)
 		{
 			settings.mLimitsMin = shape.Least;
 			settings.mLimitsMax = shape.Most;
-			// Jolt would take what turns around its own middle for its frequency. A flap at its edge is four times as
-			// slow to turn, and would hang down far.
-			const float inverse = InverseInertia(other, otherAt, otherAxis) + InverseInertia(own, ownAt, ownAxis);
-			const float swing = 2 * s_HalfTurn * joint.Frequency;
-			if (joint.Frequency > 0 && inverse > 0)
-				settings.mLimitsSpringSettings = JPH::SpringSettings(JPH::ESpringMode::StiffnessAndDamping,
-					swing * swing / inverse, 2 * joint.Damping * swing / inverse);
+			settings.mLimitsSpringSettings = spring; // Until SetSprings.
 		}
 		make(settings);
 		break;

@@ -43,8 +43,8 @@ public:
 	PhysicsJoints& operator=(const PhysicsJoints&) = delete;
 
 	uint32_t CountHeld() const;
-	void Gather();                      // Something was added, taken away or put below something else.
-	void LetGo(const JPH::Body& solid); // Before it goes. What held it does so again when it is back.
+	void Gather();                // Something was added, taken away or put below something else.
+	void LetGo(JPH::Body& solid); // Before it goes. What held it does so again when it is back.
 	// Between the bodies' own changes and Jolt's step.
 	void Update(JPH::PhysicsSystem& system, bool isFlat, float seconds);
 	// After it. `part`: how long the parts were in which Jolt did it.
@@ -84,14 +84,18 @@ private:
 	void Hold(Link& link, const Joint& joint, uint32_t order);
 	void Drive(Link& link, const Joint& joint, float seconds);
 	static void Wake(JPH::PhysicsSystem& system, const Link& link);
+	// When another joint holds or lets go.
 	void FindGroups();
+	void Steady();
+	void SetSprings();
 	void WakeGroups();
 
 	World& m_World;
 	Host& m_Host;
 	JPH::PhysicsSystem* m_System = nullptr;
 	std::vector<std::unique_ptr<Link>> m_Links; // In the order in which the world has them.
-	std::unordered_multimap<const JPH::Body*, Link*> m_ByBody;
+	std::unordered_multimap<JPH::Body*, Link*> m_ByBody;
+	std::unordered_map<JPH::Body*, JPH::Vec3> m_Steadied; // How easy they are to turn by themselves.
 	JPH::Ref<Pairs> m_Pairs;
 	std::vector<JointBreak> m_Breaks;
 	bool m_HasGroups = false;    // Until another joint holds or lets go.

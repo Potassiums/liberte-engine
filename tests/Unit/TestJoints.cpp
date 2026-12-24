@@ -231,6 +231,57 @@ TEST_CASE_FIXTURE(Joined, "What hangs together wakes together")
 
 // Light links can hold what is heavy only roughly. A rope beside them, from the weight to where all of it hangs, does
 // it for them.
+TEST_CASE_FIXTURE(Joined, "A chain that is let go from level stays whole, also one of small balls with long arms")
+{
+	Collider link{.Shape = ColliderShape::Sphere, .Radius = 0.05f}; // It weighs next to nothing to turn.
+	SUBCASE("small balls") {}
+	SUBCASE("rods")
+	{
+		link = {.Size = {0.3f, 0.1f, 0.1f}};
+	}
+	std::vector<Entity> links;
+	for (int i = 0; i < 30; i++)
+	{
+		const Entity one = MakeBody("Link", {0.3f * i, 0, 0}, link);
+		Hold(one, {.Kind = JointKind::Ball, .Position = {-0.15f, 0, 0}}, links.empty() ? Entity::None : links.back());
+		links.push_back(one);
+	}
+	float longest = 0;
+	for (int i = 0; i < 600; i++)
+	{
+		Step();
+		longest = std::max(longest, LengthOf(links));
+	}
+	CHECK_LT(longest, 8.7f * 1.07f);                       // docs/PHYSICS.md says how much a chain stretches.
+	CHECK_LT(glm::distance(At(links[0]), vec3(0)), 0.35f); // Its hook is 0.15 m from there.
+	CHECK_LT(LengthOf(links), 8.7f * 1.05f);
+}
+
+TEST_CASE_FIXTURE(Joined, "What one joint holds swings as heavy as it is, also after it held something else")
+{
+	const Collider small{.Shape = ColliderShape::Sphere, .Radius = 0.1f};
+	const Body still{.GravityScale = 0, .Damping = 0, .AngularDamping = 0};
+	const Entity lamp = MakeBody("Lamp", {2, 0, 0}, small, still);
+	Hold(lamp, {.Kind = JointKind::Hinge, .Position = {-2, 0, 0}, .Axis = {0, 0, 1}});
+	const Entity other = MakeBody("Other", {2, 0, 5}, small, still);
+	Hold(other, {.Kind = JointKind::Hinge, .Position = {-2, 0, 0}, .Axis = {0, 0, 1}});
+	const Entity below = MakeBody("Below", {6, 0, 5}, small, still);
+	Hold(below, {.Kind = JointKind::Ball, .Position = {-2, 0, 0}}, other);
+	Step(2);
+	Content.Destroy(below);
+	Step();
+	BodyOf(lamp).GravityScale = BodyOf(other).GravityScale = 1;
+	float fastest = 0;
+	for (int i = 0; i < 80; i++)
+	{
+		Step();
+		CHECK_LT(glm::distance(At(lamp) + vec3(0, 0, 5), At(other)), 1e-4f);
+		fastest = std::max(fastest, glm::length(BodyOf(lamp).Velocity));
+	}
+	// What it falls by turns into going and turning: v² (1 + 2/5 r² / l²) = 2 g l.
+	CHECK_EQ(fastest, doctest::Approx(std::sqrt(2 * 9.81 * 2 / (1 + 0.4 / 400))).epsilon(0.03));
+}
+
 TEST_CASE_FIXTURE(Joined, "A chain with a rope beside it holds a heavy weight")
 {
 	std::vector<Entity> links = MakeChain(30, 50);
@@ -721,18 +772,19 @@ TEST_CASE("What joints cost" * doctest::skip())
 	for (const bool isBall : {true, false})
 	{
 		Joined game;
-		Entity last = Entity::None;
+		std::vector<Entity> links;
 		for (int i = 0; i < 100; i++)
 		{
-			const Entity link = game.MakeBody("Link", {0.3f * i, 0, 0},
-				{.Shape = ColliderShape::Capsule, .Center = {0.15f, 0, 0}, .Radius = 0.05f, .Height = 0.1f});
-			game.Hold(link, {.Kind = isBall ? JointKind::Ball : JointKind::Hinge, .Axis = {0, 0, 1}}, last);
-			last = link;
+			const Entity link = game.MakeBody("Link", {0.3f * i, 0, 0}, {.Size = {0.3f, 0.1f, 0.1f}});
+			game.Hold(link,
+				{.Kind = isBall ? JointKind::Ball : JointKind::Hinge, .Position = {-0.15f, 0, 0}, .Axis = {0, 0, 1}},
+				links.empty() ? Entity::None : links.back());
+			links.push_back(link);
 		}
 		game.Get();
 		Measure(
 			isBall ? "A chain of 100 links that swings, a step" : "The same with hinges", 600, [&] { game.Step(); });
-		MESSAGE("it is ", glm::length(game.At(last)), " m long, of 29.7");
+		MESSAGE("it is ", game.LengthOf(links), " m long, of 29.7");
 	}
 	{
 		Joined game;
