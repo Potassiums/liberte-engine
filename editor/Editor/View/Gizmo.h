@@ -136,7 +136,8 @@ public:
 	GizmoPart Part() const { return m_Part; }
 	const GizmoStand& Began() const { return m_Stand; }
 	const GizmoChange& Change() const { return m_Change; }
-	GizmoPlace Place() const; // Where the handles are now.
+	float GrabbedAngle() const { return m_GrabbedAngle; } // Where on the ring; see GizmoStand::RingAt.
+	GizmoPlace Place() const;                             // Where the handles are now.
 	// Where the things are now.
 	std::vector<GizmoThing> Things() const;
 
@@ -151,10 +152,11 @@ private:
 	vec2 m_Pointer{0.0f};
 	vec3 m_Normal{0.0f};  // Of the plane it is pulled in.
 	vec3 m_Grabbed{0.0f}; // Where on it, or in x how far along the axis.
-	float m_Angle = 0;    // Of the pointer on the ring at last.
-	float m_Turned = 0;   // Radians since the beginning, on and on past a whole turn.
-	vec2 m_Along{0.0f};   // The way on the screen that turns, for a ring that is seen from its edge.
-	float m_Reach = 0;    // How many points of it are one radian. 0: the angle counts.
+	float m_GrabbedAngle = 0;
+	float m_Angle = 0;  // Of the pointer on the ring at last.
+	float m_Turned = 0; // Radians since the beginning, on and on past a whole turn.
+	vec2 m_Along{0.0f}; // The way on the screen that turns, for a ring that is seen from its edge.
+	float m_Reach = 0;  // How many points of it are one radian. 0: the angle counts.
 	GizmoChange m_Change;
 };
 

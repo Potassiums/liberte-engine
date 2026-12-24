@@ -1,0 +1,97 @@
+#pragma once
+// Rows with the names and values of a described struct, to look at and to change: of a component, on one or on many
+// entities at once, or of an asset. What a row looks like follows from the type of its value alone.
+#include "Editor/Window/Widgets.h"
+#include "Editor/Window/Workspace.h"
+#include "Engine/Reflect/Value.h"
+
+#include <functional>
+#include <span>
+#include <unordered_map>
+#include <unordered_set>
+
+namespace Engine::Editor::Ui
+{
+
+struct PropertyChange
+{
+	std::optional<size_t> Thing;      // None: all of them.
+	Json Values = Json::MakeObject(); // By the paths of the fields. Empty if only a drag has ended.
+	bool IsDone = false;
+};
+
+struct PropertySource
+{
+	std::string Name; // "Transform": what is unfolded or being dragged in it is kept apart from that of others by this.
+	const Type* What = nullptr;
+	std::vector<const void*> Values; // One for each of the things, the main one's last. Good while they are drawn.
+	const void* Standard = nullptr;
+	std::function<void(const PropertyChange& change)> Set;
+};
+
+class PropertyRows
+{
+public:
+	struct Filter
+	{
+		std::string Words;
+		bool HasOnlyChanged = false;
+	};
+
+	// Returns how many of its fields are listed. With `isShown` false they are only counted.
+	size_t Draw(Workspace& workspace, const PropertySource& source, const Filter& filter, bool isShown = true);
+	// After all are drawn: only now what was done in them is carried out, because that may move what is drawn.
+	void CarryOut();
+	void Later(std::function<void()> run) { m_Later.push_back(std::move(run)); }
+
+	static size_t CountChanged(const PropertySource& source);
+
+private:
+	struct Row
+	{
+		std::string Path; // "Keys[2].Time"
+		std::string Name; // As it is shown.
+		const Type* ValueType = nullptr;
+		const Field* About = nullptr; // Its limits and its note; of an element of a list those of the list.
+		std::vector<const void*> Values;
+		const void* Standard = nullptr; // Null: it has none, as an element of a list.
+		int Depth = 0;
+		bool IsElement = false;
+	};
+
+	void DrawRow(const Row& row);
+	void DrawValue(const Row& row, float width);
+	void DrawNumbers(const Row& row, float width, int count);
+	void DrawRotation(const Row& row, float width);
+	void DrawEntity(const Row& row, float width);
+	void DrawAsset(const Row& row, float width);
+	void DrawListHead(const Row& row, float width);
+	void DrawRowMenu(const Row& row);
+	bool BeginPicker(const char* id, bool isPressed, float width);
+
+	void Hold(const Row& row);
+	void Put(const Row& row, const std::string& path, Json value, const Edit& edit);
+	void Replace(const Row& row, Json value)
+	{
+		Put(row, row.Path, std::move(value), {.IsChanged = true, .IsDone = true});
+	}
+	void EditList(const Row& list, const std::function<void(Json::Array&)>& edit); // Of each thing.
+	static ptrdiff_t IndexOf(const Row& element);
+	Row ListAround(const Row& element) const;
+	static bool IsMixed(const Row& row);
+	static bool IsChanged(const Row& row);
+
+	// Only while something is drawn.
+	Workspace* m_Workspace = nullptr;
+	const PropertySource* m_Source = nullptr;
+	Filter m_Filter;
+
+	std::unordered_set<std::string> m_Unfolded;
+	std::string m_HeldPath; // What is being dragged, and what it was in each of the things before.
+	std::vector<Json> m_Held;
+	std::unordered_map<std::string, std::vector<vec3>> m_Degrees; // The angles shown last: a rotation has many.
+	std::string m_PickerWords;
+	std::vector<std::function<void()>> m_Later;
+};
+
+} // namespace Engine::Editor::Ui

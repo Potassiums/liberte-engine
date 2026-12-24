@@ -392,7 +392,9 @@ std::optional<GizmoDrag> GizmoDrag::Begin(
 			const vec2 along = a && b ? *b - *a : vec2(1, 0);
 			drag.m_Along = glm::length(along) > 0 ? glm::normalize(along) : vec2(1, 0);
 			drag.m_Reach = stand.Length * GizmoStand::Ring;
+			drag.m_Angle = front;
 		}
+		drag.m_GrabbedAngle = drag.m_Angle;
 	}
 	else if (part != GizmoPart::All && !isSquare)
 	{

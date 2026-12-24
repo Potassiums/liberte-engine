@@ -59,6 +59,8 @@ public:
 	Result<AnyValue> ReadValues(AssetId file) const;
 	Result<void> WriteValues(AssetId file, const AnyValue& values); // To the disk at once.
 
+	// The small file beside one that is an asset, or would be one.
+	static std::filesystem::path LabelOf(std::filesystem::path path);
 	// Where a file with this path from the project's folder lies, if it may lie there and would be found.
 	Result<std::filesystem::path> PlaceOf(const std::string& path) const;
 	// A new file of a kind that is made in the editor. `path` begins at the project's folder.

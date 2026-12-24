@@ -2,7 +2,9 @@
 
 #include "Editor/Automation/AutomationServer.h"
 #include "Editor/Automation/McpServer.h"
+#include "Editor/Desktop.h"
 #include "Editor/Session.h"
+#include "Editor/Window/EditorWindow.h"
 #include "Engine/Core/File.h"
 #include "Engine/Core/Log.h"
 #include "Engine/Core/Product.h"
@@ -24,38 +26,63 @@ namespace Engine::Editor
 namespace
 {
 
-constexpr const char* s_Help = "usage: editor --headless | --mcp [--attach] [--project <folder>] [--plugins <folder>]\n"
-							   "              [--port <number>]\n"
-							   "\n"
-							   "  --headless          runs without a window; other programs use it through JSON-RPC.\n"
-							   "                      Its first line of output says where, and which token to give\n"
-							   "  --mcp               the same, and is an MCP server on its standard input and output\n"
-							   "  --mcp --attach      an MCP server for the editor that is running already\n"
-							   "  --project <folder>  opens a project\n"
-							   "  --plugins <folder>  looks for plugins there as well. May be given more than once\n"
-							   "  --port <number>     listens on this port instead of any that is free\n"
-							   "  --version           says which version this is\n"
-							   "\n"
-							   "The editor's window does not exist yet (docs/STATUS.md).\n";
+constexpr const char* s_Help =
+	"usage: editor [--headless | --mcp [--attach]] [--project <folder>]\n"
+	"              [--plugins <folder>] [--port <number>]\n"
+	"\n"
+	"Opens the editor's window. Other programs can use it at the same time (--mcp --attach).\n"
+	"\n"
+	"  --headless          runs without a window; other programs use it through JSON-RPC.\n"
+	"                      Its first line of output says where, and which token to give\n"
+	"  --mcp               the same, and is an MCP server on its standard input and output\n"
+	"  --mcp --attach      an MCP server for the editor that is running already\n"
+	"  --project <folder>  opens a project\n"
+	"  --plugins <folder>  looks for plugins there as well. May be given more than once\n"
+	"  --port <number>     listens on this port instead of any that is free\n"
+	"  --hidden            the window is made, but never shown. For tests\n"
+	"  --version           says which version this is\n";
 
-using Clock = std::chrono::steady_clock;
+// What the editor does again and again, with a window and without one: answers others and keeps the game going.
+class Routine
+{
+public:
+	Routine(Session& session, AutomationServer& server)
+		: m_Session(session),
+		  m_Server(server)
+	{
+	}
+
+	// Waits so long at most for somebody who asks something, and returns whether somebody did.
+	bool Do(double mostSeconds)
+	{
+		const bool wasRunning = IsRunning();
+		const bool wasAsked = m_Server.Poll(std::chrono::milliseconds(static_cast<int>(std::ceil(mostSeconds * 1000))));
+		const Clock::time_point now = Clock::now();
+		// The time before it was started or resumed is not the game's.
+		if (wasRunning)
+			m_Session.Advance(std::chrono::duration<double>(now - m_Last).count());
+		m_Last = now;
+		m_Session.Poll();
+		return wasAsked;
+	}
+	bool IsRunning() const { return m_Session.Game() && !m_Session.IsPaused(); }
+
+private:
+	using Clock = std::chrono::steady_clock;
+
+	Session& m_Session;
+	AutomationServer& m_Server;
+	Clock::time_point m_Last = Clock::now();
+};
 
 // Until somebody has it quit.
 void RunLoop(Session& session, AutomationServer& server)
 {
-	Clock::time_point last = Clock::now();
+	Routine routine(session, server);
 	while (!session.WantsToQuit())
 	{
-		const bool wasRunning = session.Game() && !session.IsPaused();
 		const double most = session.Plugins().HasTasks() ? 0.05 : 1.0;
-		const double seconds = wasRunning ? std::clamp(session.Game()->SecondsToNextStep(), 0.0, 0.1) : most;
-		server.Poll(std::chrono::milliseconds(static_cast<int>(std::ceil(seconds * 1000))));
-		const Clock::time_point now = Clock::now();
-		// The time before it was started or resumed is not the game's.
-		if (wasRunning)
-			session.Advance(std::chrono::duration<double>(now - last).count());
-		last = now;
-		session.Poll();
+		routine.Do(routine.IsRunning() ? std::clamp(session.Game()->SecondsToNextStep(), 0.0, 0.1) : most);
 	}
 }
 
@@ -63,6 +90,47 @@ int Fail(const Error& error)
 {
 	std::fprintf(stderr, "%s\n", error.Describe().c_str());
 	return 1;
+}
+
+int RunWindow(const ProgramOptions& options, Session& session)
+{
+	const auto fail = [&](const Error& error)
+	{
+		if (!options.IsHidden)
+			TellInFront(ProductName, std::format("The editor cannot start.\n\n{}", error.Describe()));
+		return Fail(error);
+	};
+	if (!options.IsHidden)
+		LeaveOwnConsole();
+	session.LoadPreferencesFrom(UserFolder() / "Editor.json");
+	const Result<std::unique_ptr<Ui::EditorWindow>> window = Ui::EditorWindow::Open(session, !options.IsHidden);
+	if (!window)
+		return fail(window.GetError());
+	if (options.Project.empty())
+		(*window)->Contents().BeginWithProjects();
+	else if (const Result<std::vector<Error>> opened = session.OpenProject(PathFromUtf8(options.Project)); !opened)
+	{
+		(*window)->Contents().Shared().Say(opened.GetError().Describe(), LogLevel::Error);
+		(*window)->Contents().BeginWithProjects();
+	}
+	const Result<std::unique_ptr<AutomationServer>> server = AutomationServer::Start(session, options.Port);
+	if (!server)
+		return fail(server.GetError());
+	const Result<std::unique_ptr<RunningEditor>> announced = RunningEditor::Announce(**server);
+	if (!announced)
+		Log::Warning("Automation", "Others will not find this editor. {}", announced.GetError().Describe());
+	Routine routine(session, **server);
+	(*window)->Run(
+		[&]
+		{
+			// Who asks one thing often asks the next at once, and is not to wait for the screen each time.
+			const auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(8);
+			const bool wasAsked = routine.Do(0);
+			for (bool goesOn = wasAsked; goesOn && !session.WantsToQuit() && std::chrono::steady_clock::now() < end;)
+				goesOn = routine.Do(0.002);
+			return wasAsked;
+		});
+	return 0;
 }
 
 int RunEditor(const ProgramOptions& options)
@@ -74,6 +142,8 @@ int RunEditor(const ProgramOptions& options)
 		plugins.Places.push_back(std::filesystem::absolute(PathFromUtf8(folder)));
 	plugins.Places.push_back(plugins.User / s_PluginsFolder);
 	Session session(components, MakeEngineSystems(), std::move(plugins));
+	if (options.Mode == ProgramMode::Window)
+		return RunWindow(options, session);
 	if (!options.Project.empty())
 	{
 		const Result<std::vector<Error>> opened = session.OpenProject(PathFromUtf8(options.Project));
@@ -157,6 +227,8 @@ Result<ProgramOptions> ReadOptions(const std::vector<std::string>& arguments)
 			isMcp = true;
 		else if (argument == "--attach")
 			isAttached = true;
+		else if (argument == "--hidden")
+			options.IsHidden = true;
 		else if (argument == "--project" || argument == "--plugins" || argument == "--port")
 		{
 			if (i + 1 == arguments.size())
@@ -178,8 +250,12 @@ Result<ProgramOptions> ReadOptions(const std::vector<std::string>& arguments)
 		return Error{"--attach goes with --mcp only"};
 	if (isAttached && (isHeadless || !options.Project.empty() || !options.Plugins.empty() || options.Port != 0))
 		return Error{"--attach uses the editor that is running, so nothing else can be asked for with it"};
-	if (isMcp || isHeadless)
-		options.Mode = isAttached ? ProgramMode::Attach : isMcp ? ProgramMode::Mcp : ProgramMode::Headless;
+	if (options.IsHidden && (isMcp || isHeadless))
+		return Error{"--hidden is for the editor's window, and --mcp and --headless open none"};
+	options.Mode = isAttached   ? ProgramMode::Attach
+				   : isMcp      ? ProgramMode::Mcp
+				   : isHeadless ? ProgramMode::Headless
+								: ProgramMode::Window;
 	return options;
 }
 
@@ -197,6 +273,7 @@ int RunProgram(const ProgramOptions& options)
 		return RunAttached();
 	case ProgramMode::Headless:
 	case ProgramMode::Mcp:
+	case ProgramMode::Window:
 		return RunEditor(options);
 	}
 	return 0;

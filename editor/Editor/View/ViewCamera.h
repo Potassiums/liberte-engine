@@ -32,7 +32,8 @@ struct ViewCamera
 	void Slide(vec2 pixels, float height);
 	// Nearer to the center for positive steps, each a tenth of the way or so. Close by it pushes the center ahead.
 	void Approach(float steps);
-	void Fly(vec3 metres); // To its right, up and ahead.
+	void ApproachTo(vec3 place, float steps); // The same to any place, which stays where it is in the picture.
+	void Fly(vec3 metres);                    // To its right, up and ahead.
 	void LookAt(vec3 from, vec3 at);
 	// So that all of the box is in the picture, from the side it looks from now. `aspect`: width by height.
 	void Frame(const Bounds& bounds, float aspect);

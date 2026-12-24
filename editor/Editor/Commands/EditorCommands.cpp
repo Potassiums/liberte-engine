@@ -24,6 +24,30 @@ void Describe(StructBuilder<QuitArguments>& type)
 	type.Field("DiscardChanges", &QuitArguments::DiscardChanges, {.Note = "True: unsaved changes may be lost"});
 }
 
+struct PreferencesArguments
+{
+	Json Values;
+};
+void Describe(StructBuilder<PreferencesArguments>& type)
+{
+	type.Name("PreferencesArguments");
+	type.Field("Values", &PreferencesArguments::Values,
+		{.Note = "An object: the path of each setting to change with its new value, as in {\"Tool\": \"Move\", "
+				 "\"Snapping.MoveStep\": 0.25}",
+			.IsRequired = true});
+}
+
+Result<Json> SetPreferences(Session& session, const PreferencesArguments& arguments)
+{
+	Preferences& preferences = session.UserPreferences();
+	if (const Result<void> good = SetFields(TypeOf<Preferences>(), &preferences, arguments.Values, "Preferences");
+		!good)
+		return good.GetError();
+	if (const Result<void> good = session.SavePreferences(); !good)
+		return good.GetError();
+	return ToJson(preferences);
+}
+
 struct LogArguments
 {
 	int64_t After = 0;
@@ -112,6 +136,14 @@ void AddEditorCommands(CommandRegistry& commands, Session& session)
 			session.Quit();
 			return Json::MakeObject();
 		});
+	commands.AddQuery<NoArguments>(
+		{"Preferences.Read", "Settings of the editor",
+			"What the user has set for themself, in every project: tools, snapping, what lies over the viewport."},
+		[&](const NoArguments&) -> Result<Json> { return ToJson(session.UserPreferences()); });
+	commands.AddAction<PreferencesArguments>(
+		{"Preferences.Set", "Change settings of the editor",
+			"Changes some of them, all or none, and returns all as Preferences.Read does."},
+		[&](const PreferencesArguments& arguments) { return SetPreferences(session, arguments); });
 	commands.AddQuery<LogArguments>(
 		{"Log.Read", "Read the log",
 			"Lines of the log, the oldest first. Give After the Last of this answer to read on from there."},

@@ -13,10 +13,19 @@ namespace Engine
 class GraphicsDevice;
 class Window;
 
+struct SwapchainDesc
+{
+	bool VerticalSync = true;
+	// True: what is written into it are amounts of light, as a scene's are. False: the screen's own numbers, by which
+	// an interface is mixed.
+	bool TakesLight = true;
+};
+
 class Swapchain
 {
 public:
-	static Result<std::unique_ptr<Swapchain>> Create(GraphicsDevice& device, const Window& window, bool verticalSync);
+	static Result<std::unique_ptr<Swapchain>> Create(
+		GraphicsDevice& device, const Window& window, const SwapchainDesc& desc = {});
 	~Swapchain();
 	Swapchain(const Swapchain&) = delete;
 	Swapchain& operator=(const Swapchain&) = delete;
@@ -30,13 +39,13 @@ public:
 
 private:
 	struct Parts;
-	Swapchain(GraphicsDevice& device, const Window& window, bool verticalSync);
+	Swapchain(GraphicsDevice& device, const Window& window, const SwapchainDesc& desc);
 	Result<void> Make();
 	void Release();
 
 	GraphicsDevice& m_Device;
 	const Window& m_Window;
-	bool m_VerticalSync;
+	SwapchainDesc m_Desc;
 	std::unique_ptr<Parts> m_Parts;
 	nvrhi::Format m_Format = nvrhi::Format::UNKNOWN;
 	uvec2 m_Size{0, 0};

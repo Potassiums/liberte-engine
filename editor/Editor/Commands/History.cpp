@@ -3,7 +3,8 @@
 namespace Engine::Editor
 {
 
-void History::Add(std::string label, ChangeList changes, const std::string& mergeKey, std::vector<EntityId> selected)
+void History::Add(std::string label, ChangeList changes, const std::string& mergeKey, std::vector<EntityId> selected,
+	std::string about)
 {
 	changes.RemoveUnchanged();
 	if (changes.IsEmpty())
@@ -14,6 +15,12 @@ void History::Add(std::string label, ChangeList changes, const std::string& merg
 	{
 		m_Steps.back().Changes.Append(std::move(changes));
 		m_Steps.back().State = state;
+		m_Steps.back().Changes.RemoveUnchanged();
+		if (m_Steps.back().Changes.IsEmpty()) // Dragged there and back again: nothing was done.
+		{
+			m_Steps.pop_back();
+			m_Position--;
+		}
 		return;
 	}
 	if (m_Steps.size() == MostSteps)
@@ -22,7 +29,8 @@ void History::Add(std::string label, ChangeList changes, const std::string& merg
 		m_Steps.erase(m_Steps.begin());
 		m_Position--;
 	}
-	m_Steps.push_back({std::move(label), std::move(changes), mergeKey, state, std::move(selected), {}});
+	m_Steps.push_back(
+		{std::move(label), std::move(about), std::move(changes), mergeKey, state, std::move(selected), {}});
 	m_Position++;
 }
 

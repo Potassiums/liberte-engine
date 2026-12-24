@@ -1,0 +1,584 @@
+#include "Editor/Window/ViewportPanel.h"
+
+#include "Editor/View/ColliderLines.h"
+#include "Editor/View/HelperLines.h"
+#include "Editor/Window/Widgets.h"
+#include "Engine/Math/Color.h"
+#include "Engine/World/Transform.h"
+
+#include <algorithm>
+#include <cmath>
+#include <format>
+
+namespace Engine::Editor::Ui
+{
+
+namespace
+{
+
+constexpr float MarkerSize = 26, MarkerPlate = 0.62f; // Points; the share of it its plate reaches to.
+constexpr float GizmoLength = 108;
+constexpr float DegreesPerPixel = 0.143f; // Of the mouse.
+
+float DistanceOf(ImVec2 a, ImVec2 b)
+{
+	return std::hypot(a.x - b.x, a.y - b.y);
+}
+
+ImU32 ColorOfLamp(vec3 color)
+{
+	const float brightest = std::max({color.r, color.g, color.b, 0.0001f});
+	const vec3 shown = glm::mix(ToSrgb(color / brightest), vec3(1), 0.25f) * 255.0f;
+	return IM_COL32(int(shown.r), int(shown.g), int(shown.b), 255);
+}
+
+} // namespace
+
+// --- the eye ---
+
+bool ViewportPanel::SeesGame(const Workspace& workspace) const
+{
+	return workspace.IsPlaying() && workspace.Played == PlayMode::Viewport &&
+		   FindCamera(workspace.Edited.Shown()) != Entity::None;
+}
+
+const RenderScene& ViewportPanel::SceneNow(Workspace& workspace)
+{
+	if (std::exchange(m_IsSceneOld, false))
+		workspace.Edited.GatherShown(m_Scene);
+	return m_Scene;
+}
+
+RenderCamera ViewportPanel::EyeOf(Workspace& workspace)
+{
+	Session& session = workspace.Edited;
+	if (SeesGame(workspace))
+	{
+		const World& world = session.Shown();
+		const vec2 size(m_High.x - m_Low.x, m_High.y - m_Low.y);
+		return AlignToPixels(CameraOf(world, FindCamera(world), session.Animations()), uvec2(size));
+	}
+	// Only one without a perspective has to know how far back everything reaches.
+	const Bounds bounds = session.View().IsOrthographic ? session.Shapes().BoundsOf(SceneNow(workspace)) : Bounds();
+	return session.View().Eye(bounds);
+}
+
+void ViewportPanel::Frame(Workspace& workspace, const std::vector<EntityId>& entities)
+{
+	const vec2 size(std::max(1.0f, m_High.x - m_Low.x), std::max(1.0f, m_High.y - m_Low.y));
+	workspace.Run("View.Frame", Json::MakeObject({{"Entities", ToJson(entities)}, {"Aspect", size.x / size.y}}));
+}
+
+void ViewportPanel::LookThrough(Workspace& workspace, Entity camera)
+{
+	Session& session = workspace.Edited;
+	const RenderCamera from = CameraOf(session.Shown(), camera, session.Animations());
+	const vec3 degrees = ToEulerDegrees(from.Rotation);
+	ViewCamera& view = session.View();
+	view.IsOrthographic = from.Lens.Kind == Projection::Orthographic;
+	view.Position = from.Position;
+	view.Pitch = degrees.x;
+	view.Yaw = degrees.y;
+	if (view.IsOrthographic)
+		view.Distance = from.Lens.Height * 0.5f / std::tan(glm::radians(view.FieldOfView) * 0.5f);
+	else
+		view.FieldOfView = from.Lens.FieldOfView;
+}
+
+// --- what lies in the picture ---
+
+RenderOverlay ViewportPanel::OverlayOf(Workspace& workspace)
+{
+	RenderOverlay overlay;
+	if (SeesGame(workspace))
+		return overlay;
+	Session& session = workspace.Edited;
+	const World& world = session.Shown();
+	const ViewportOverlays& shown = workspace.Settings().Overlays;
+	overlay.HasGrid = shown.Grid;
+	overlay.OutlineWidth = std::max(1.0f, 2 * ThemeScale());
+	overlay.LineWidth = std::max(1.0f, 1.5f * ThemeScale());
+	if (shown.Colliders)
+		overlay.Lines = LinesOfColliders(world, session.Shapes(), session.Animations());
+	if (!shown.Handles)
+		return overlay;
+	const std::vector<EntityId> selected = workspace.Selected();
+	for (size_t i = 0; i < selected.size(); i++)
+	{
+		const Entity entity = world.Find(selected[i]);
+		std::vector<Entity>& outlined = i + 1 == selected.size() ? overlay.MainOutlined : overlay.Outlined;
+		const std::vector<Entity> below = world.InOrder(entity);
+		outlined.insert(outlined.end(), below.begin(), below.end());
+		AppendHelperLines(world, entity, session.Animations(), m_Seen.Size.x / m_Seen.Size.y, overlay.Lines);
+	}
+	return overlay;
+}
+
+void ViewportPanel::FindMarkers(Workspace& workspace)
+{
+	m_Markers.clear();
+	if (!workspace.Settings().Overlays.Handles || SeesGame(workspace))
+		return;
+	Session& session = workspace.Edited;
+	const World& world = session.Shown();
+	const std::vector<EntityId> selected = workspace.Selected();
+	for (const World::OutlineEntry& entry : world.Outline())
+	{
+		const Entity entity = entry.At;
+		if (!world.Has<Transform>(entity))
+			continue;
+		const DirectionalLight* sun = world.TryGet<DirectionalLight>(entity);
+		const PointLight* point = world.TryGet<PointLight>(entity);
+		const SpotLight* spot = world.TryGet<SpotLight>(entity);
+		const bool isLamp = sun || point || spot, isCamera = world.Has<Camera>(entity);
+		// Also what is nothing but a place: there is no other way to see it.
+		const bool isPlace =
+			!isLamp && !isCamera && world.ComponentsOf(entity).size() == 1 && world.ChildrenOf(entity).empty();
+		if ((!isLamp && !isCamera && !isPlace) || session.IsHidden(entity))
+			continue;
+		const std::optional<vec2> at = m_Seen.PointOf(vec3(WorldMatrix(world, entity, session.Animations())[3]));
+		if (!at || at->x < -Pixels(MarkerSize) || at->y < -Pixels(MarkerSize) ||
+			at->x > m_Seen.Size.x + Pixels(MarkerSize) || at->y > m_Seen.Size.y + Pixels(MarkerSize))
+			continue;
+		const EntityId id = world.IdOf(entity);
+		Marker marker{.Id = id,
+			.Look = IconOfEntity(world, entity),
+			.At = {at->x, at->y},
+			.Color = isLamp ? ColorOfLamp(sun     ? sun->Color
+										  : point ? point->Color
+												  : spot->Color)
+							: s_Colors.Bright,
+			.IsSelected = std::ranges::find(selected, id) != selected.end(),
+			.IsMain = !selected.empty() && selected.back() == id};
+		if (!IsCovered(marker))
+			m_Markers.push_back(marker);
+	}
+}
+
+// An icon would show from under a button only in part: then it is not shown at all.
+bool ViewportPanel::IsCovered(const Marker& marker) const
+{
+	const float reach = Pixels(MarkerSize) * MarkerPlate;
+	const auto isUnder = [&](const ImVec4& bar)
+	{
+		return bar.z > bar.x && std::hypot(marker.At.x - std::clamp(marker.At.x, bar.x, bar.z),
+									marker.At.y - std::clamp(marker.At.y, bar.y, bar.w)) < reach;
+	};
+	const ImVec2 tools = SizeOfTools();
+	const float edge = Pixels(8), top = Pixels(43);
+	return isUnder(m_LeftBar) || isUnder(m_GizmoBar) || isUnder(m_RightBar) ||
+		   isUnder({edge, top, edge + tools.x, top + tools.y}) ||
+		   (m_NavigationAt && DistanceOf(marker.At, *m_NavigationAt) < Pixels(NavigationGizmo::Radius) + reach) ||
+		   (m_CompassAt && DistanceOf(marker.At, *m_CompassAt) < Pixels(32) + reach);
+}
+
+void ViewportPanel::DrawMarkers(ImDrawList* list) const
+{
+	const float size = Pixels(MarkerSize), radius = size * MarkerPlate;
+	for (const Marker& marker : m_Markers)
+	{
+		const ImVec2 middle(std::floor(m_Low.x + marker.At.x), std::floor(m_Low.y + marker.At.y));
+		const ImU32 plate =
+			!marker.IsSelected
+				? IM_COL32(10, 10, 12, 120)
+				: Fade(marker.IsMain ? s_Colors.Selected : Mixed(s_Colors.Selected, s_Colors.Panel, 0.38f), 0.85f);
+		list->AddCircleFilled(middle, radius, plate);
+		if (marker.IsSelected)
+			list->AddCircle(middle, radius, marker.IsMain ? s_Colors.AccentHot : s_Colors.Accent, 0, Pixels(1.5f));
+		DrawIcon(list, marker.Look, {middle.x - size * 0.36f, middle.y - size * 0.36f}, size * 0.72f, marker.Color);
+	}
+}
+
+// --- the mouse ---
+
+std::optional<SurfaceHit> ViewportPanel::HitAt(Workspace& workspace, vec2 pointer)
+{
+	return workspace.Edited.Shapes().Hit(SceneNow(workspace), m_Seen.RayAt(pointer), m_Seen.Eye.Rotation);
+}
+
+ScenePlace ViewportPanel::PlaceAt(Workspace& workspace, std::optional<ImVec2> pointer)
+{
+	vec2 at = m_Seen.Size * 0.5f;
+	if (pointer && pointer->x >= m_Low.x && pointer->y >= m_Low.y && pointer->x < m_High.x && pointer->y < m_High.y)
+		at = {pointer->x - m_Low.x, pointer->y - m_Low.y};
+	const Ray ray = m_Seen.RayAt(at);
+	const vec3 ahead = m_Seen.Eye.Rotation * vec3(0, 0, -1);
+	if (std::abs(ahead.z) > 0.999f && m_Seen.Eye.Lens.Kind == Projection::Orthographic) // A flat scene, from its front.
+		return {vec3(ray.From.x, ray.From.y, 0), vec3(0)};
+	if (const std::optional<SurfaceHit> hit = HitAt(workspace, at); hit && hit->Distance < 200)
+		return {hit->Position, hit->Normal};
+	// On the ground, if that is not too far off.
+	const float down = -ray.From.y / ray.Direction.y;
+	if (std::isfinite(down) && down > 0 && down < 100)
+		return {ray.From + ray.Direction * down, vec3(0, 1, 0)};
+	const float distance = std::clamp(workspace.Edited.View().Distance, 2.0f, 20.0f);
+	return {ray.From + ray.Direction * distance, vec3(0)};
+}
+
+void ViewportPanel::MoveView(Workspace& workspace, bool isHovered)
+{
+	const ImGuiIO& io = ImGui::GetIO();
+	ViewCamera& view = workspace.Edited.View();
+	const bool mayBegin = isHovered && !m_Drag && !workspace.HasGameInput && !SeesGame(workspace);
+	if (mayBegin && ImGui::IsMouseClicked(1))
+		m_IsLooking = true;
+	if (mayBegin && ImGui::IsMouseClicked(2))
+		m_IsSliding = true;
+	if (mayBegin && ImGui::IsMouseClicked(0) && io.KeyAlt)
+		m_IsOrbiting = true;
+	const bool wasFlying = m_IsLooking;
+	m_IsLooking &= io.MouseDown[1];
+	m_IsSliding &= io.MouseDown[2];
+	m_IsOrbiting &= io.MouseDown[0];
+	workspace.IsFlying = m_IsLooking || wasFlying; // A key that ends with the button is not for the editor either.
+	const vec2 motion = workspace.Frame.Motion.value_or(vec2(io.MouseDelta.x, io.MouseDelta.y));
+	const float wheel = isHovered || m_IsLooking ? io.MouseWheel : 0;
+
+	if (m_IsLooking || m_IsSliding || m_IsOrbiting)
+	{
+		workspace.Frame.WantsPointer = true;
+		workspace.StayAwake();
+	}
+	if (m_IsOrbiting || (m_IsLooking && view.IsOrthographic)) // Without a perspective one cannot see where one stands.
+		view.Orbit(-motion * DegreesPerPixel);
+	else if (m_IsLooking)
+		view.Look(-motion * DegreesPerPixel);
+	if (m_IsSliding)
+		view.Slide(motion, m_Seen.Size.y);
+	if (m_IsLooking && !io.WantTextInput)
+	{
+		const auto isDown = [](ImGuiKey a, ImGuiKey b)
+		{ return ImGui::IsKeyDown(a) || ImGui::IsKeyDown(b) ? 1.0f : 0.0f; };
+		vec3 way(isDown(ImGuiKey_D, ImGuiKey_RightArrow) - isDown(ImGuiKey_A, ImGuiKey_LeftArrow),
+			isDown(ImGuiKey_E, ImGuiKey_PageUp) - isDown(ImGuiKey_Q, ImGuiKey_PageDown),
+			isDown(ImGuiKey_W, ImGuiKey_UpArrow) - isDown(ImGuiKey_S, ImGuiKey_DownArrow));
+		way /= std::max(1.0f, glm::length(way)); // As fast ahead and sideways at once as either alone.
+		const float metres = workspace.Settings().FlightSpeed * std::min(io.DeltaTime, 0.1f);
+		if (view.IsOrthographic)
+		{
+			view.Position += view.Rotation() * vec3(way.x, way.y, 0) * metres;
+			view.Approach(way.z * metres);
+		}
+		else
+			view.Fly(way * metres);
+	}
+	if (wheel != 0 && m_IsLooking)
+	{
+		float& speed = workspace.Settings().FlightSpeed;
+		speed = std::clamp(speed * std::pow(1.2f, wheel), Preferences::SlowestFlight, Preferences::FastestFlight);
+		workspace.SpeedChangedAt = ImGui::GetTime();
+	}
+	else if (wheel != 0 && !m_Drag && !workspace.HasGameInput && !SeesGame(workspace))
+	{
+		// Towards what the pointer is at.
+		const vec2 pointer(io.MousePos.x - m_Low.x, io.MousePos.y - m_Low.y);
+		const Ray ray = m_Seen.RayAt(pointer);
+		const std::optional<SurfaceHit> hit = HitAt(workspace, pointer);
+		const vec3 ahead = view.Ahead();
+		if (hit && hit->Distance < 300 && !view.IsOrthographic)
+			view.ApproachTo(hit->Position, wheel);
+		else if (view.IsOrthographic)
+			view.ApproachTo(ray.From + ahead * glm::dot(view.Center() - ray.From, ahead), wheel);
+		else
+			view.Approach(wheel);
+		workspace.StayAwake();
+	}
+}
+
+std::vector<GizmoThing> ViewportPanel::GizmoThings(Workspace& workspace) const
+{
+	Session& session = workspace.Edited;
+	const World& world = session.Scene();
+	const std::vector<EntityId> selected = workspace.Selected();
+	std::vector<Entity> movable;
+	for (const EntityId id : selected)
+	{
+		// What is below another one that is selected goes along with it; if that is the main one, the other stands for
+		// it.
+		Entity top = world.Find(id);
+		for (Entity above = world.ParentOf(top); above != Entity::None; above = world.ParentOf(above))
+			if (std::ranges::find(selected, world.IdOf(above)) != selected.end())
+				top = above;
+		std::erase(movable, top);
+		if (world.Has<Transform>(top))
+			movable.push_back(top);
+	}
+	std::vector<GizmoThing> things;
+	for (const Entity entity : movable)
+	{
+		const Entity parent = world.ParentOf(entity);
+		things.push_back({world.IdOf(entity), FromMatrix(WorldMatrix(world, entity, session.Animations())),
+			parent == Entity::None ? quat(1, 0, 0, 0)
+								   : FromMatrix(WorldMatrix(world, parent, session.Animations())).Rotation});
+	}
+	return things;
+}
+
+bool ViewportPanel::UseGizmo(Workspace& workspace, bool isHovered)
+{
+	const ImGuiIO& io = ImGui::GetIO();
+	const vec2 pointer(io.MousePos.x - m_Low.x, io.MousePos.y - m_Low.y);
+	if (m_Drag)
+	{
+		if (!io.MouseDown[0])
+			EndGizmo(workspace, false);
+		else if (ImGui::IsKeyPressed(ImGuiKey_Escape, false) || !workspace.IsEditing())
+			EndGizmo(workspace, true);
+		else
+			PullGizmo(workspace);
+		workspace.StayAwake();
+		return true;
+	}
+	m_Hot = GizmoPart::None;
+	m_Stand.reset();
+	const Preferences& settings = workspace.Settings();
+	if (!workspace.IsEditing() || !settings.Overlays.Handles || settings.Tool == GizmoTool::Select)
+		return false;
+	std::vector<GizmoThing> things = GizmoThings(workspace);
+	if (things.empty())
+		return false;
+	Bounds bounds;
+	if (settings.Pivot == GizmoPivot::Bounds)
+	{
+		const World& world = workspace.Edited.Scene();
+		const RenderScene& scene = SceneNow(workspace);
+		const auto isIn = [&](Entity entity)
+		{
+			return std::ranges::any_of(
+				things, [&](const GizmoThing& thing) { return world.IsInside(entity, world.Find(thing.Id)); });
+		};
+		for (const RenderThing& thing : scene.Things)
+			if (isIn(thing.Source))
+				bounds.Add(workspace.Edited.Shapes().BoundsOf(scene, thing));
+		for (const RenderFlat& flat : scene.Flats)
+			if (isIn(flat.Source))
+				bounds.Add(workspace.Edited.Shapes().BoundsOf(flat));
+	}
+	const GizmoPlace place =
+		PlaceGizmo(things, bounds, settings.Tool, settings.Axes, settings.Pivot, {}, m_Seen.Eye.Rotation);
+	m_Stand = GizmoStand::Of(settings.Tool, place, m_Seen, Pixels(GizmoLength));
+	if (!m_Stand || !isHovered || m_IsLooking || m_IsSliding || io.KeyAlt ||
+		(io.MouseDown[0] && !ImGui::IsMouseClicked(0)))
+		return false;
+	m_Hot = m_Stand->PartAt(m_Seen, pointer, ThemeScale());
+	if (m_Hot == GizmoPart::None || !ImGui::IsMouseClicked(0))
+		return m_Hot != GizmoPart::None;
+	m_BeforeDrag.clear();
+	for (const GizmoThing& thing : things)
+	{
+		const World& world = workspace.Edited.Scene();
+		m_BeforeDrag.emplace_back(thing.Id, *world.TryGet<Transform>(world.Find(thing.Id)));
+	}
+	m_Drag = GizmoDrag::Begin(*m_Stand, m_Hot, m_Seen, pointer, std::move(things));
+	m_HasPulled = false;
+	return true;
+}
+
+void ViewportPanel::PullGizmo(Workspace& workspace)
+{
+	const ImGuiIO& io = ImGui::GetIO();
+	const vec2 pointer(io.MousePos.x - m_Low.x, io.MousePos.y - m_Low.y);
+	// A hand that only wanted to click does not move anything.
+	if (!m_HasPulled && !ImGui::IsMouseDragging(0, Pixels(3)))
+		return;
+	const bool isNew = !m_HasPulled || io.MouseDelta.x != 0 || io.MouseDelta.y != 0 ||
+					   ImGui::IsKeyPressed(ImGuiMod_Ctrl) || ImGui::IsKeyReleased(ImGuiMod_Ctrl) ||
+					   ImGui::IsKeyPressed(ImGuiMod_Shift) || ImGui::IsKeyReleased(ImGuiMod_Shift);
+	if (!isNew || !m_Drag->Pull(m_Seen, {pointer, io.KeyCtrl, io.KeyShift}, workspace.Settings().Snapping))
+		return;
+	m_HasPulled = true;
+	Json entities = Json::MakeArray();
+	const GizmoTool tool = m_Drag->Began().Tool;
+	for (const GizmoThing& thing : m_Drag->Things())
+	{
+		Json place = Json::MakeObject({{"Entity", thing.Id.ToText()}, {"Position", ToJson(thing.Place.Position)}});
+		if (tool == GizmoTool::Rotate)
+			place.Set("Rotation", ToJson(thing.Place.Rotation));
+		if (tool == GizmoTool::Scale)
+			place.Set("Scale", ToJson(thing.Place.Scale));
+		entities.Append(std::move(place));
+	}
+	workspace.Run(
+		"Entity.Place", Json::MakeObject({{"Entities", std::move(entities)}}), {.MergeKey = workspace.DragKey()});
+	m_IsSceneOld = true;
+}
+
+void ViewportPanel::EndGizmo(Workspace& workspace, bool isTakenBack)
+{
+	if (isTakenBack && m_HasPulled)
+		// To the very numbers it had, so that nothing is left of it, not even a step in the history.
+		for (const auto& [id, before] : m_BeforeDrag)
+			workspace.Run("Component.Set",
+				Json::MakeObject({{"Entities", Json::MakeArray({id.ToText()})}, {"Component", "Transform"},
+					{"Values", ToJson(before)}}),
+				{.MergeKey = workspace.DragKey()});
+	workspace.EndDrag();
+	m_Drag.reset();
+	m_IsPressed = false;
+	m_IsSceneOld = true;
+}
+
+// A click selects what is seen there: an icon, else a surface, else nothing. Ctrl adds one or takes it away again,
+// Shift adds one.
+void ViewportPanel::Click(Workspace& workspace, bool isHovered, bool isFree)
+{
+	const ImGuiIO& io = ImGui::GetIO();
+	if (isHovered && isFree && ImGui::IsMouseClicked(0) && !io.KeyAlt && !m_IsLooking && !m_IsSliding)
+	{
+		m_IsPressed = true;
+		m_PressedAt = io.MousePos;
+	}
+	if (m_IsPressed && DistanceOf(io.MousePos, m_PressedAt) > Pixels(5))
+		m_IsPressed = false;
+	if (!ImGui::IsMouseReleased(0) || !std::exchange(m_IsPressed, false))
+		return;
+	const World& world = workspace.Edited.Shown();
+	const ImVec2 at(io.MousePos.x - m_Low.x, io.MousePos.y - m_Low.y);
+	EntityId hit;
+	for (const Marker& marker : m_Markers) // The last one drawn lies on top.
+		if (DistanceOf(at, marker.At) <= Pixels(MarkerSize) * MarkerPlate)
+			hit = marker.Id;
+	if (!hit)
+		if (const std::optional<SurfaceHit> surface = HitAt(workspace, {at.x, at.y}))
+			hit = world.IdOf(surface->Thing);
+	std::vector<EntityId> selected;
+	if (io.KeyCtrl || io.KeyShift)
+	{
+		if (!hit)
+			return; // Missed: no reason to lose the others.
+		selected = workspace.Selected();
+		const bool wasSelected = std::erase(selected, hit) > 0;
+		if (!wasSelected || io.KeyShift)
+			selected.push_back(hit);
+	}
+	else if (hit)
+		selected = {hit};
+	workspace.Select(std::move(selected));
+}
+
+void ViewportPanel::AcceptAsset(Workspace& workspace)
+{
+	if (!ImGui::BeginDragDropTarget())
+		return;
+	const ImGuiPayload* payload = ImGui::AcceptDragDropPayload(
+		s_AssetPayload, ImGuiDragDropFlags_AcceptBeforeDelivery | ImGuiDragDropFlags_AcceptNoDrawDefaultRect);
+	if (payload)
+	{
+		const AssetId asset = *static_cast<const AssetId*>(payload->Data);
+		const bool fits = CanPlaceAsset(workspace, asset);
+		ImGui::GetWindowDrawList()->AddRect(m_Low, m_High, fits ? s_Colors.AccentHot : s_Colors.Bad, 0, Pixels(2));
+		if (payload->IsDelivery())
+		{
+			ImGui::SetWindowFocus(); // The next keys are for the scene.
+			const ImVec2 mouse = ImGui::GetIO().MousePos;
+			const std::optional<SurfaceHit> hit = HitAt(workspace, {mouse.x - m_Low.x, mouse.y - m_Low.y});
+			if (fits)
+				PlaceAsset(workspace, asset, PlaceAt(workspace, mouse), hit ? hit->Thing : Entity::None);
+			else
+				workspace.Say(workspace.IsEditing() ? "That cannot be put into a scene"
+													: "While the game is played nothing can be put into the scene",
+					LogLevel::Warning);
+			m_IsSceneOld = true;
+		}
+	}
+	ImGui::EndDragDropTarget();
+}
+
+// --- the panel ---
+
+void ViewportPanel::Update(Workspace& workspace)
+{
+	m_IsSceneOld = true;
+	if (!workspace.IsEditing() && m_Drag)
+		EndGizmo(workspace, false);
+	SetCreationPlace([this, &workspace](std::optional<ImVec2> pointer) { return PlaceAt(workspace, pointer); });
+	if (const AssetId asset = std::exchange(workspace.AssetToPlace, {}))
+		PlaceAsset(workspace, asset, PlaceAt(workspace, {}));
+}
+
+void ViewportPanel::Draw(Workspace& workspace)
+{
+	const ImVec2 room = ImGui::GetContentRegionAvail();
+	m_Low = ImGui::GetCursorScreenPos();
+	m_High = {m_Low.x + room.x, m_Low.y + room.y};
+	if (room.x < 8 || room.y < 8)
+		return;
+	ImDrawList* list = ImGui::GetWindowDrawList();
+	ImGui::SetNextItemAllowOverlap();
+	ImGui::InvisibleButton("picture", room,
+		ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonRight | ImGuiButtonFlags_MouseButtonMiddle);
+	const bool isHovered = ImGui::IsItemHovered(), seesGame = SeesGame(workspace);
+	if (isHovered && (ImGui::IsMouseClicked(1) || ImGui::IsMouseClicked(2)))
+		ImGui::SetWindowFocus();
+	m_Seen = {EyeOf(workspace), {room.x, room.y}};
+	AcceptAsset(workspace);
+
+	// A click gives the game the keys and the mouse, and it keeps them until Esc.
+	if (workspace.IsPlaying() && workspace.Played == PlayMode::Viewport && !workspace.Edited.IsPaused() && isHovered &&
+		ImGui::IsMouseClicked(0))
+		workspace.HasGameInput = true;
+
+	const float scale = ThemeScale();
+	const ViewportOverlays& overlays = workspace.Settings().Overlays;
+	m_CompassAt.reset();
+	m_NavigationAt.reset();
+	if (overlays.Compass && !seesGame && room.x > 300 * scale && room.y > 200 * scale)
+		m_CompassAt = ImVec2(room.x - Pixels(42), room.y - Pixels(42));
+	if (overlays.NavigationGizmo && !seesGame && room.x > 300 * scale && room.y > 260 * scale)
+	{
+		const float radius = Pixels(NavigationGizmo::Radius);
+		const bool isBelowBar = m_GizmoBar.z > room.x - 2 * radius - Pixels(16);
+		m_NavigationAt =
+			ImVec2(room.x - radius - Pixels(8), radius + (isBelowBar ? m_GizmoBar.w + Pixels(8) : Pixels(40)));
+	}
+
+	const bool isOnGizmo = UseGizmo(workspace, isHovered);
+	if (!seesGame)
+		Click(workspace, isHovered, !isOnGizmo);
+	MoveView(workspace, isHovered);
+	m_Navigation.Update(workspace, seesGame || m_IsLooking || m_IsSliding || m_Drag.has_value());
+	if (m_Drag) // It stands where the things are now.
+		m_Stand = GizmoStand::Of(m_Drag->Began().Tool, m_Drag->Place(), m_Seen, Pixels(GizmoLength));
+	m_Seen.Eye = EyeOf(workspace);
+
+	const ImTextureID picture =
+		workspace.Frame.HasCard ? m_Picture.Prepare(workspace.Edited, uvec2(room.x, room.y)) : ImTextureID_Invalid;
+	if (picture != ImTextureID_Invalid)
+	{
+		m_Picture.View = {.Eye = m_Seen.Eye,
+			.Seconds = workspace.IsPlaying() ? ImGui::GetIO().DeltaTime : std::numeric_limits<float>::infinity(),
+			.Show = m_Show,
+			.Overlay = OverlayOf(workspace)};
+		list->AddImage(ImTextureRef(picture), m_Low, m_High);
+	}
+	else
+	{
+		list->AddRectFilled(m_Low, m_High, s_Colors.Well);
+		EmptyNote(Icon::Warning, "The scene cannot be drawn", m_Picture.Problem().c_str());
+	}
+
+	FindMarkers(workspace);
+	DrawMarkers(list);
+	const bool isStepped = workspace.Settings().Snapping.RotatesInSteps != ImGui::GetIO().KeyCtrl;
+	if (m_Stand)
+		DrawGizmo(list, *m_Stand, m_Seen,
+			{m_Low, m_Hot, m_Drag ? &*m_Drag : nullptr, isStepped ? workspace.Settings().Snapping.RotateStep : 0});
+
+	DrawBars(workspace);
+	if (m_NavigationAt)
+		m_Navigation.Draw(workspace, m_Seen.Eye.Rotation, {m_Low.x + m_NavigationAt->x, m_Low.y + m_NavigationAt->y});
+	if (m_CompassAt)
+		DrawCompass(workspace);
+	if (workspace.IsEditing())
+		DrawTools(workspace);
+	if (!seesGame)
+		DrawSpeed(workspace);
+	if (m_Drag && m_HasPulled)
+		DrawGizmoReading(list, *m_Drag, m_Seen, m_Low);
+	if (workspace.IsPlaying())
+		DrawPlaying(workspace);
+	else if (ImGui::IsWindowFocused())
+		list->AddRect(m_Low, m_High, Fade(s_Colors.Accent, 0.8f), 0, 1.0f);
+}
+
+} // namespace Engine::Editor::Ui

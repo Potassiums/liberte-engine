@@ -1,9 +1,9 @@
 # Status
 
 **Milestones 0, Foundations, 1, Core, 2, Automation, 3, Renderer, 3A, skeletal animation, and 3B, the atmosphere: done on
-Windows.** Linux and macOS are postponed. Milestone 4, the editor, has begun: the interface for plugins is done, and
-what the window will stand on: the selection, the view and the gizmo. The window itself waits for the user's word. Of milestone
-4A, 2D, everything is done that needs no window. Of milestone 5, gameplay, physics is done but for meshes and joints.
+Windows.** Linux and macOS are postponed. Of milestone 4, the editor, the interface for plugins is done and the first part of the
+window: viewport, Outliner, Details, Lighting, Content Browser, log, history, and playing in it. Of milestone 4A, 2D, everything
+is done that needs no brushes. Of milestone 5, gameplay, physics is done but for meshes and joints.
 
 ## What works
 
@@ -33,7 +33,7 @@ out for want of a graphics card.
 **Automation**
 - The editor runs without a window: `--headless` for JSON-RPC, `--mcp` as an MCP server, `--mcp --attach` for one that is running
   (`README.md` says how).
-- 78 commands: projects and their settings, plugins, scenes, entities, components, assets, sheets, tile maps, colliders,
+- 85 commands: projects and their settings, plugins, scenes, entities, components, assets, files, sheets, tile maps, colliders,
   animations, the atmosphere, history, playing, physics, screenshots, log. Each tells its arguments as a JSON Schema. The parity
   test asks for every one of them over the wire.
 - A game is played in a copy of the scene, in real time or by an exact number of steps, with keys, sticks and pointer injected.
@@ -87,13 +87,28 @@ Measured in release: 50,000 entities are saved in 0.3 s and loaded in 0.6 s; one
   were.
 - A plugin can be built in a repository of its own. A test does that.
 
-**What the editor's window stands on** (none of it needs the window, and there is none yet)
+**The editor's window**
+- `editor` without an option opens it. It asks for a project or makes one, and other programs can use it at the same time.
+- The viewport: flying, turning, sliding, looking through cameras; picking by a click; the gizmo to move, turn and scale, with
+  steps; a gizmo that turns the view, a compass, icons for lamps and cameras, lines for what they reach.
+- The Outliner with a search, an eye for each row, dragging, and blue dots for what is not saved. Details for every described
+  type, several entities at once, and materials. Lighting for the sun and the sky.
+- The Content Browser makes, renames, moves, copies and deletes files and folders, which go to the Recycle Bin; folders can have
+  an icon and a colour. Output Log with counts and a search. History, where a click goes back to a step.
+- Playing in the viewport, simulating, pause, single steps. Esc gives back the keys and the mouse, and a second time stops.
+- Every change goes through the commands an agent uses, so it can be undone. Unsaved work is asked about before it would be lost.
+- What the user sets for themself, and where the panels and the window were, is kept in `Editor.json` in their own folder.
+- 19 tests click and type their way through it without a window or a card; 8 more make the real one, never shown. Three new
+  reference pictures were looked at before they were accepted.
+- By hand, on a desktop that is not shown: maximised it leaves the taskbar free, comes back where it was, answers other programs
+  while it is minimised, and takes about 1 % of one core at rest. **Nobody has used it with a real mouse yet.**
+
+**What the editor's window stands on** (none of it needs the window)
 - What is selected and where the user looks at the scene from belong to the session. An agent reads and sets both, brings
   entities into the picture, asks what is at a pixel, and takes a screenshot of what the user sees.
 - Undo and redo select again what was selected then.
 - What is under the pointer is found by the triangles of the meshes, characters as they stand at the moment.
-- The gizmo as logic: which handle is under the pointer, what pulling it does, six kinds of axes, five pivots, steps. It is not
-  drawn yet.
+- The gizmo as logic: which handle is under the pointer, what pulling it does, six kinds of axes, five pivots, steps.
 - The renderer draws lines around what is selected, weaker where something hides it, and a grid on the ground.
 
 **2D** (`2D.md` says how it works, what its limits are and how fast it is)
@@ -127,7 +142,11 @@ Measured in release: 50,000 entities are saved in 0.3 s and loaded in 0.6 s; one
 ## What is missing from milestones 0 to 3B
 
 Of the brief's list for the automation interface, these come with what they are about: scripts and their errors (5), sounds
-and other assets (5), export (6). "With the editor window open" comes with the window (4).
+and other assets (5), export (6).
+
+- **Of the window**: Modelling Mode, the Shader Editor, the Animation page, wireframe, a game in a window of its own, the start
+  screen, small pictures of assets, brushes for tile maps, and what plugins can add to it. None of these has a button until it
+  works. A game cannot say itself yet whether it wants the pointer: it is held when the game asks how far the mouse moves.
 
 - **Linux** is postponed (the user, 22 December 2026). Its one CI run stopped while compiling the engine: GCC's
   `-Wmissing-field-initializers` objects to `Error{"text"}`, and warnings are errors. That may be a matter of one option in
@@ -151,9 +170,8 @@ and other assets (5), export (6). "With the editor window open" comes with the w
 
 ## Next
 
-1. The rest of milestone 4: the editor's window with viewport and gizmo, outliner, inspector, Content Browser, log and history, and
-   playing in it; then its larger parts (Create menu, modelling, Shader Editor, Animation page), the start screen and what
-   plugins can add to all of that.
+1. The rest of milestone 4: the window's larger parts (modelling, Shader Editor, Animation page), the start screen and what plugins
+   can add to all of that.
 2. The rest of 4A: painting tiles and cutting sheets in that window.
 3. The rest of milestone 5, gameplay: Lua, sound, prefabs, the interface inside a game, and of physics colliders from meshes and
    joints.
@@ -166,7 +184,8 @@ and other assets (5), export (6). "With the editor window open" comes with the w
 
 Answered on 22 December 2026: the engine is called Liberté Engine. The repository is public and Dioinecail is invited to it,
 nobody else. CI may run as long as it is free. ImGuizmo is left out (`DECISIONS.md`, 13), `stb_image` is in (22). The editor
-ships with the font Inter (SIL Open Font License), from milestone 4. On 23 December 2026: full 2D games are to be possible.
+ships with the font Inter (SIL Open Font License), from milestone 4. On 23 December 2026: full 2D games are to be possible, and
+Dear ImGui and Inter may go in now.
 
 ## Known problems
 

@@ -1,0 +1,132 @@
+#include "Editor/Preferences.h"
+
+#include "Engine/Core/File.h"
+#include "Engine/Core/Log.h"
+#include "Engine/Reflect/Value.h"
+
+#include <algorithm>
+
+namespace Engine::Editor
+{
+
+void Describe(StructBuilder<ViewportOverlays>& type)
+{
+	type.Name("ViewportOverlays");
+	type.Field("Handles", &ViewportOverlays::Handles,
+		{.Note = "The handles and outlines of what is selected, and icons for what has no surface"});
+	type.Field("Grid", &ViewportOverlays::Grid);
+	type.Field("Colliders", &ViewportOverlays::Colliders, {.Note = "Green for what is solid, yellow for triggers"});
+	type.Field("NavigationGizmo", &ViewportOverlays::NavigationGizmo);
+	type.Field("Compass", &ViewportOverlays::Compass);
+	type.Field("FrameTime", &ViewportOverlays::FrameTime);
+}
+
+void Describe(EnumBuilder<PlayMode>& type)
+{
+	type.Name("PlayMode")
+		.Value("Viewport", PlayMode::Viewport, "As the game's camera sees it, and it gets the keys and the mouse")
+		.Value("Simulate", PlayMode::Simulate, "The game goes on, but nobody plays: one flies around in it");
+}
+
+void Describe(StructBuilder<WindowPlace>& type)
+{
+	type.Name("WindowPlace");
+	type.Field("X", &WindowPlace::X);
+	type.Field("Y", &WindowPlace::Y);
+	type.Field("Width", &WindowPlace::Width, {.Min = 0});
+	type.Field("Height", &WindowPlace::Height, {.Min = 0});
+	type.Field("IsMaximized", &WindowPlace::IsMaximized);
+}
+
+void Describe(StructBuilder<FolderMark>& type)
+{
+	type.Name("FolderMark");
+	type.Field("Folder", &FolderMark::Folder, {.Note = "From the project's folder"});
+	type.Field("Icon", &FolderMark::Icon);
+	type.Field("Color", &FolderMark::Color, {.Note = "#c86432. Empty: grey"});
+}
+
+void Describe(StructBuilder<KnownProject>& type)
+{
+	type.Name("KnownProject");
+	type.Field("Folder", &KnownProject::Folder, {.Note = "Its whole path"});
+	type.Field("Name", &KnownProject::Name);
+	type.Field("LastScene", &KnownProject::LastScene, {.Note = "From its folder"});
+	type.Field("Marks", &KnownProject::Marks, {.Note = "How its folders look in the Content Browser"});
+	type.Field("Favorites", &KnownProject::Favorites, {.AssetKind = AnyAssetKind});
+	type.Field("RecentAssets", &KnownProject::RecentAssets, {.AssetKind = AnyAssetKind});
+}
+
+void Describe(StructBuilder<Preferences>& type)
+{
+	type.Name("Preferences");
+	type.Field("InterfaceSize", &Preferences::InterfaceSize,
+		{.Note = "How large the interface is, times what fits the screen", .Min = 0.5, .Max = 3});
+	type.Field("Tool", &Preferences::Tool, {.Note = "What the handles in the viewport do"});
+	type.Field("Axes", &Preferences::Axes, {.Note = "Which way they point"});
+	type.Field("Pivot", &Preferences::Pivot, {.Note = "What several things are turned and scaled around"});
+	type.Field("Snapping", &Preferences::Snapping);
+	type.Field("FlightSpeed", &Preferences::FlightSpeed,
+		{.Note = "How fast one flies through the scene",
+			.Unit = "m/s",
+			.Min = Preferences::SlowestFlight,
+			.Max = Preferences::FastestFlight});
+	type.Field("Overlays", &Preferences::Overlays);
+	type.Field("Play", &Preferences::Play);
+	type.Field("TileSize", &Preferences::TileSize,
+		{.Note = "Of the pictures in the Content Browser", .Unit = "points", .Min = 48, .Max = 256});
+	type.Field("HasTiles", &Preferences::HasTiles, {.Note = "Pictures in the Content Browser, not a list"});
+	type.Field("FoldersWidth", &Preferences::FoldersWidth,
+		{.Note = "Of the tree in the Content Browser", .Unit = "points", .Min = 80, .Max = 800});
+	type.Field("NamesWidth", &Preferences::NamesWidth,
+		{.Note = "The share that the names of properties take of their panel", .Min = 0.15, .Max = 0.8});
+	type.Field("Window", &Preferences::Window);
+	type.Field("Layout", &Preferences::Layout, {.Note = "Where the panels are. Empty: as they come"});
+	type.Field("Projects", &Preferences::Projects, {.Note = "The one that was open last first"});
+}
+
+KnownProject& Preferences::Remember(const std::filesystem::path& folder, const std::string& name)
+{
+	const std::string path = PathToUtf8(folder);
+	const auto found = std::ranges::find(Projects, path, &KnownProject::Folder);
+	KnownProject project = found == Projects.end() ? KnownProject{.Folder = path} : std::move(*found);
+	project.Name = name;
+	if (found != Projects.end())
+		Projects.erase(found);
+	Projects.insert(Projects.begin(), std::move(project));
+	if (Projects.size() > MostProjects)
+		Projects.resize(MostProjects);
+	return Projects.front();
+}
+
+Preferences LoadPreferences(const std::filesystem::path& path)
+{
+	Preferences preferences;
+	std::error_code code;
+	if (path.empty() || !std::filesystem::exists(path, code))
+		return preferences;
+	const Result<Json> json = ReadJsonFile(path);
+	if (!json)
+	{
+		Log::Warning(
+			"Editor", "Your settings could not be read, so they are as they come. {}", json.GetError().Describe());
+		return preferences;
+	}
+	if (!json->IsObject())
+		return preferences;
+	// One by one, so that a single one that is wrong, or from a newer editor, does not take the others with it.
+	const Type& type = TypeOf<Preferences>();
+	for (const Json::Member& member : json->AsObject())
+		if (const Result<void> good =
+				SetFields(type, &preferences, Json::MakeObject({{member.Name, member.Value}}), "Preferences");
+			!good)
+			Log::Warning("Editor", "One of your settings was left out: {}", good.GetError().Describe());
+	return preferences;
+}
+
+Result<void> SavePreferences(const std::filesystem::path& path, const Preferences& preferences)
+{
+	return WriteJsonFile(path, ToJson(preferences));
+}
+
+} // namespace Engine::Editor

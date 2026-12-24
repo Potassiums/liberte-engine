@@ -1,0 +1,45 @@
+#pragma once
+// The components of entities, each under a heading that folds, with what can be done to all of it at the right.
+#include "Editor/Window/PropertyRows.h"
+
+namespace Engine::Editor::Ui
+{
+
+class ComponentSections
+{
+public:
+	// One of a type that all of these entities have; the main one is the last. Returns how many of its fields are
+	// listed; with a filter that leaves none there is no heading either.
+	size_t Draw(Workspace& workspace, const std::vector<Entity>& entities, const ComponentType& type,
+		const PropertyRows::Filter& filter, const std::string& heading = {});
+	// What could not be understood of an entity.
+	void DrawKept(Workspace& workspace, Entity entity, const KeptComponent& kept);
+	void CarryOut() { m_Rows.CarryOut(); } // After all of them.
+	PropertyRows& Rows() { return m_Rows; }
+
+	// Another look for the values of the same kind: how a heading folds is remembered by this name.
+	bool BeginSection(
+		const std::string& name, const std::string& heading, Icon icon, const std::string& remark, bool hasMenu);
+
+private:
+	void DrawMenu(Workspace& workspace, const std::vector<EntityId>& ids, const ComponentType& type, const void* value,
+		const void* standard, bool isChanged);
+
+	PropertyRows m_Rows;
+	std::unordered_set<std::string> m_Folded;
+};
+
+// Which components there are to give an entity, as a menu that OpenPopup opens. Returns whether one was given.
+class ComponentMenu
+{
+public:
+	void Open();
+	void Draw(Workspace& workspace, const std::vector<EntityId>& entities, ImVec2 at);
+
+private:
+	std::string m_Words;
+	bool m_IsAsked = false;
+	int m_Row = 0;
+};
+
+} // namespace Engine::Editor::Ui

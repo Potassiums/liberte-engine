@@ -1,4 +1,5 @@
 #include "Editor/SessionFixture.h"
+#include "Editor/View/HelperLines.h"
 #include "Engine/Animation/Animator.h"
 #include "Engine/Assets/BuiltIn.h"
 #include "Engine/Core/File.h"
@@ -82,6 +83,25 @@ TEST_CASE("The view turns, slides, comes closer and flies")
 	view.LookAt({0, 0, 10}, {0, 0, 0});
 	view.Fly({1, 2, 3});
 	CheckNear(view.Position, {1, 2, 7});
+}
+
+TEST_CASE("Coming closer to a place keeps it where it is in the picture")
+{
+	for (const bool isOrthographic : {false, true})
+	{
+		ViewCamera view;
+		view.LookAt({3, 4, 5}, {-1, 0, 1});
+		view.IsOrthographic = isOrthographic;
+		const vec3 place = view.Center() + view.Rotation() * vec3(1.5f, 0.8f, 0);
+		const vec2 before = PlaceInPicture(view.Eye({}), 1.5f, place);
+		const float distance = view.Distance;
+		view.ApproachTo(place, 2);
+		CHECK_LT(view.Distance, distance);
+		CHECK_LT(glm::distance(PlaceInPicture(view.Eye({}), 1.5f, place), before), 1e-4f);
+		view.ApproachTo(place, -2);
+		CHECK_LT(glm::distance(PlaceInPicture(view.Eye({}), 1.5f, place), before), 1e-4f);
+		CHECK_LT(std::abs(view.Distance - distance), 1e-3f);
+	}
 }
 
 TEST_CASE("What is under the pointer stays there while the view slides")
@@ -192,6 +212,52 @@ TEST_CASE_FIXTURE(ViewFixture, "What is selected comes back with the steps of th
 	CHECK_EQ(Selection(), "d");
 	Run("Scene.New", R"({"DiscardChanges": true})");
 	CHECK_EQ(Selection(), "");
+}
+
+TEST_CASE_FIXTURE(ViewFixture, "What is hidden is not seen and not hit, and the scene knows nothing of it")
+{
+	const std::string group = Create("group");
+	const std::string cube = Place("Cube", R"({"Position": [0, 0, 0]})", '"' + group + '"');
+	Run("View.Set", R"({"From": [0, 0, 10], "At": [0, 0, 0]})");
+	const std::string before = Text();
+	const size_t steps = Editor->GetHistory().Steps().size();
+	const auto count = [&]
+	{
+		RenderScene scene;
+		Editor->GatherShown(scene);
+		return scene.Things.size();
+	};
+	REQUIRE_EQ(count(), 1);
+	const Json read = Run("View.Hide", With(R"({"Entities": [$1]})", {group}));
+	CHECK_EQ(WriteJson(*read.Find("Hidden"), JsonStyle::Compact), "[\"" + group + "\"]");
+	CHECK_EQ(count(), 0); // With what is below it.
+	CHECK_EQ(Text(), before);
+	CHECK_EQ(Editor->GetHistory().Steps().size(), steps);
+	Run("View.Hide", With(R"({"Entities": [$1], "IsHidden": false})", {group}));
+	CHECK_EQ(count(), 1);
+}
+
+TEST_CASE_FIXTURE(ViewFixture, "Lines show how much a camera sees and how far a lamp shines")
+{
+	AnimationPlayer animations(Editor->Assets());
+	const auto linesOf = [&](const char* components)
+	{
+		const std::string id = Run("Entity.Create", std::format(R"({{"Name": "thing", "Components": {}}})", components))
+								   .Find("Entity")
+								   ->AsString();
+		std::vector<RenderLine> lines;
+		AppendHelperLines(Editor->Scene(), Editor->Scene().Find(*EntityId::Parse(id)), animations, 1.5f, lines);
+		return lines;
+	};
+	CHECK(linesOf(R"({"Transform": {}})").empty());
+	CHECK_FALSE(linesOf(R"({"Transform": {}, "Camera": {}})").empty());
+	const std::vector<RenderLine> lamp =
+		linesOf(R"({"Transform": {"Position": [5, 0, 0]}, "PointLight": {"Range": 3}})");
+	REQUIRE_FALSE(lamp.empty());
+	for (const RenderLine& line : lamp)
+		CheckNear({glm::distance(line.From, vec3(5, 0, 0)), 0, 0}, {3, 0, 0}, 1e-3f);
+	for (const RenderLine& line : linesOf(R"({"Transform": {"Rotation": [-90, 0, 0]}, "SpotLight": {"Range": 4}})"))
+		CHECK_LT(line.To.y, 1e-3f); // Downwards.
 }
 
 TEST_CASE_FIXTURE(ViewFixture, "The view is set, read and brought before entities")

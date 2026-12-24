@@ -30,9 +30,9 @@ AutomationServer::AutomationServer(Session& session, HttpServer http)
 {
 }
 
-void AutomationServer::Poll(std::chrono::milliseconds most)
+bool AutomationServer::Poll(std::chrono::milliseconds most)
 {
-	m_Http.Poll(most, [this](const HttpMessage& request) { return Answer(request); });
+	return m_Http.Poll(most, [this](const HttpMessage& request) { return Answer(request); });
 }
 
 bool AutomationServer::IsAllowed(const HttpMessage& request) const

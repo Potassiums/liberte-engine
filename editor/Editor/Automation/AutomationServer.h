@@ -20,7 +20,8 @@ public:
 	uint16_t Port() const { return m_Http.Port(); }
 	const std::string& Token() const { return m_Token; }
 	// Does what was asked for in the meantime, on the calling thread; if there was nothing, waits so long for it.
-	void Poll(std::chrono::milliseconds most);
+	// Returns whether somebody was there.
+	bool Poll(std::chrono::milliseconds most);
 
 private:
 	AutomationServer(Session& session, HttpServer http);

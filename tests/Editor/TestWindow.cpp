@@ -1,0 +1,655 @@
+// The editor's window as somebody uses it with a mouse and a keyboard. Nothing is drawn: that is in tests/Render.
+#include "Editor/WindowFixture.h"
+#include "Engine/Assets/BuiltIn.h"
+#include "Engine/Render/Components.h"
+
+#include <doctest/doctest.h>
+
+#include <algorithm>
+
+using namespace Engine;
+using namespace Engine::Editor;
+
+namespace
+{
+
+struct UseFixture : WindowFixture
+{
+	std::string SelectedNames() const
+	{
+		std::string names;
+		for (const EntityId id : Editor->Selected())
+			names += (names.empty() ? "" : " ") + Editor->Shown().NameOf(Editor->Shown().Find(id));
+		return names;
+	}
+	static bool IsQuestionOpen() { return ImGui::GetTopMostPopupModal() != nullptr; }
+	Entity Named(std::string_view name) const
+	{
+		for (const World::OutlineEntry& entry : Editor->Shown().Outline())
+			if (Editor->Shown().NameOf(entry.At) == name)
+				return entry.At;
+		FAIL("there is no ", std::string(name));
+		return Entity::None;
+	}
+	vec3 PositionOf(std::string_view name) const { return Editor->Shown().TryGet<Transform>(Named(name))->Position; }
+	void Clear(std::string_view field) // Of what is in it, with the cursor in it.
+	{
+		Click(field);
+		Press(ImGuiMod_Ctrl | ImGuiKey_A);
+	}
+};
+
+} // namespace
+
+TEST_SUITE_BEGIN("Window");
+
+TEST_CASE_FIXTURE(SessionFixture, "Without a project the editor begins with the list of those there are")
+{
+	for (const bool isFirstTime : {true, false})
+	{
+		CAPTURE(isFirstTime); // Then the panels have to find their places first.
+		Ui::Interface interface;
+		const Ui::ItemBook& book = interface.NameItems();
+		Ui::Shell shell(*Editor);
+		shell.Shared().Frame.HasCard = false;
+		shell.BeginWithProjects();
+		for (int i = 0; i < 20; i++)
+		{
+			ImGui::GetIO().DisplaySize = {1600, 900};
+			ImGui::GetIO().DeltaTime = 1.0f / 60;
+			interface.Begin(1);
+			shell.Draw();
+			interface.End();
+			interface.SkipDrawing();
+		}
+		CHECK(book.Find("New Project..."));
+		shell.KeepLayout();
+		REQUIRE_FALSE(Editor->UserPreferences().Layout.empty());
+	}
+}
+
+TEST_CASE("Names in the code are written as people read them")
+{
+	CHECK(Ui::WordsOf("CastsShadows") == "Casts Shadows");
+	CHECK(Ui::WordsOf("IsOrthographic") == "Orthographic");
+	CHECK(Ui::WordsOf("Island") == "Island");
+	CHECK(Ui::WordsOf("UVRect") == "UV Rect");
+	CHECK(Ui::WordsOf("GroundColor") == "Ground Colour");
+	CHECK(Ui::WordsOf("") == "");
+}
+
+// --- projects, scenes and saving ---
+
+TEST_CASE_FIXTURE(UseFixture, "A project is made by typing its name")
+{
+	Shared().Actions.Run(Ui::ActionId::NewProject);
+	Rest();
+	Clear("new project/##In the folder");
+	Type(PathToUtf8(Folder / "Games").c_str());
+	Clear("new project/##Name");
+	Type("Tower: 2");
+	CHECK_FALSE(Item("new project/Create").IsEnabled); // No folder can be called that.
+	Clear("new project/##Name");
+	Type("Tower");
+	Click("An Empty 2D Scene");
+	Click("new project/Create");
+	Rest();
+	CHECK_FALSE(IsQuestionOpen());
+	REQUIRE(Editor->Project());
+	CHECK(Editor->Project()->Name == "Tower");
+	CHECK(Editor->ProjectFolder() == std::filesystem::absolute(Folder / "Games/Tower"));
+	CHECK(Tree().starts_with("Camera"));
+	REQUIRE(Shared().Known());
+	CHECK(Shared().Known()->Name == "Tower");
+
+	// The name can be typed at once, and what goes wrong is said where it was asked.
+	Shared().Actions.Run(Ui::ActionId::NewProject);
+	Rest();
+	Press(ImGuiMod_Ctrl | ImGuiKey_A);
+	Type("Tower");
+	Press(ImGuiKey_Enter);
+	Rest();
+	CHECK(IsQuestionOpen());
+	Press(ImGuiKey_Escape);
+	Rest();
+	CHECK_FALSE(IsQuestionOpen());
+}
+
+TEST_CASE_FIXTURE(UseFixture, "A scene is asked for its name when it is saved for the first time")
+{
+	MakeProject();
+	Create("Crate");
+	Press(ImGuiMod_Ctrl | ImGuiKey_S);
+	Rest();
+	REQUIRE(Has("save as/Save"));
+	Press(ImGuiMod_Ctrl | ImGuiKey_A);
+	Type("Levels/First");
+	Press(ImGuiKey_Enter);
+	Rest();
+	CHECK_FALSE(IsQuestionOpen());
+	CHECK_FALSE(Editor->IsModified());
+	CHECK(std::filesystem::exists(Folder / "Courtyard/Levels/First.scene"));
+	CHECK(Shared().Known()->LastScene == "Levels/First.scene");
+	// From now on it has one.
+	Create("Lid");
+	Press(ImGuiMod_Ctrl | ImGuiKey_S);
+	Rest();
+	CHECK_FALSE(IsQuestionOpen());
+	CHECK_FALSE(Editor->IsModified());
+
+	// Another one by the same name is not replaced unasked.
+	Run("Scene.New");
+	Press(ImGuiMod_Ctrl | ImGuiKey_S);
+	Rest();
+	Press(ImGuiMod_Ctrl | ImGuiKey_A);
+	Type("Levels/First");
+	CHECK(Has("save as/Replace"));
+	Press(ImGuiKey_Escape);
+	Rest();
+	CHECK_FALSE(IsQuestionOpen());
+	CHECK(Editor->ScenePath().empty());
+}
+
+TEST_CASE_FIXTURE(UseFixture, "What is not saved is not lost without a question")
+{
+	MakeProject();
+	Run("Scene.Save", R"({"Path": "First.scene"})");
+	const auto begin = [&]
+	{
+		Create("Crate");
+		Press(ImGuiMod_Ctrl | ImGuiKey_N);
+		Rest();
+		REQUIRE(Has("Don't Save"));
+	};
+	begin();
+	Press(ImGuiKey_Escape); // The careful answer.
+	Rest();
+	CHECK_FALSE(IsQuestionOpen());
+	CHECK(Tree() == "Crate");
+
+	begin();
+	Click("Don't Save");
+	Rest();
+	CHECK(Tree().empty());
+	Run("Scene.Open", R"({"Path": "First.scene"})");
+	CHECK(Tree().empty());
+
+	begin();
+	Press(ImGuiKey_Enter); // Saves, and goes on.
+	Rest();
+	CHECK(Tree().empty());
+	CHECK(Editor->ScenePath().empty());
+	Run("Scene.Open", R"({"Path": "First.scene"})");
+	CHECK(Tree() == "Crate");
+
+	// Nothing to lose, no question.
+	Press(ImGuiMod_Ctrl | ImGuiKey_N);
+	Rest();
+	CHECK_FALSE(IsQuestionOpen());
+	CHECK(Editor->ScenePath().empty());
+
+	Create("Crate");
+	Shared().Frame.WasAskedToClose = true;
+	Rest();
+	CHECK_FALSE(Window->HasEnded());
+	Click("Don't Save");
+	Rest();
+	CHECK(Window->HasEnded());
+}
+
+TEST_CASE_FIXTURE(UseFixture, "Esc closes a menu, and nothing else")
+{
+	const std::string crate = Create("Crate");
+	Run("Selection.Set", With(R"({"Entities": [$1]})", {crate}));
+	Rest();
+	Click("File");
+	REQUIRE(Has("Save As..."));
+	Press(ImGuiKey_Escape);
+	Rest();
+	CHECK_FALSE(Has("Save As..."));
+	CHECK(SelectedNames() == "Crate");
+	Click("Viewport/view");
+	Rest();
+	REQUIRE(Has("Frame All"));
+	Press(ImGuiKey_Escape);
+	Rest();
+	CHECK_FALSE(Has("Frame All"));
+	CHECK(SelectedNames() == "Crate");
+}
+
+// --- the Outliner ---
+
+TEST_CASE_FIXTURE(UseFixture, "The Outliner selects, hides, renames, sorts and hangs one thing on another")
+{
+	for (const char* name : {"Wall", "Crate", "Lamp"})
+		Create(name);
+	Rest();
+	Click("Outliner/Wall");
+	CHECK(SelectedNames() == "Wall");
+	Hold(ImGuiMod_Ctrl, true);
+	Click("Outliner/Lamp");
+	CHECK(SelectedNames() == "Wall Lamp");
+	Click("Outliner/Wall");
+	Hold(ImGuiMod_Ctrl, false);
+	CHECK(SelectedNames() == "Lamp");
+	Click("Outliner/Lamp"); // From here on.
+	Hold(ImGuiMod_Shift, true);
+	Click("Outliner/Wall");
+	Hold(ImGuiMod_Shift, false);
+	CHECK(SelectedNames() == "Lamp Crate Wall");
+
+	Click("Outliner/Eye of Crate"); // It is one of those that are selected, so they go with it.
+	CHECK(Editor->Hidden().size() == 3);
+	CHECK(SelectedNames() == "Lamp Crate Wall");
+	CHECK(Editor->GetHistory().Steps().size() == 3); // It is no part of the scene.
+	Click("Outliner/Eye of Crate");
+	CHECK(Editor->Hidden().empty());
+
+	Click("Outliner/Crate");
+	Press(ImGuiKey_F2);
+	Press(ImGuiMod_Ctrl | ImGuiKey_A);
+	Type("Box");
+	Press(ImGuiKey_Escape);
+	Rest();
+	CHECK(Tree() == "Wall Crate Lamp");
+	Press(ImGuiKey_F2);
+	Press(ImGuiMod_Ctrl | ImGuiKey_A);
+	Type("Box");
+	Press(ImGuiKey_Enter);
+	Rest();
+	CHECK(Tree() == "Wall Box Lamp");
+
+	Drag(PlaceOf("Outliner/Lamp"), PlaceOf("Outliner/Wall"));
+	Rest();
+	CHECK(Tree() == "Wall(Lamp) Box");
+	Press(ImGuiMod_Ctrl | ImGuiKey_Z);
+	CHECK(Tree() == "Wall Box Lamp");
+
+	Click("Outliner/Name"); // Only what is seen is sorted.
+	Rest();
+	CHECK(PlaceOf("Outliner/Box").y < PlaceOf("Outliner/Lamp").y);
+	CHECK(PlaceOf("Outliner/Lamp").y < PlaceOf("Outliner/Wall").y);
+	CHECK(Tree() == "Wall Box Lamp");
+
+	Click("Outliner/##search scene");
+	Type("wa");
+	Rest();
+	CHECK(Has("Outliner/Wall"));
+	CHECK_FALSE(Has("Outliner/Box"));
+	Press(ImGuiMod_Ctrl | ImGuiKey_A);
+	Press(ImGuiKey_Backspace);
+	Rest();
+	CHECK(Has("Outliner/Box"));
+
+	Click("Outliner/Box");
+	Press(ImGuiKey_Delete);
+	Rest();
+	CHECK(Tree() == "Wall Lamp");
+}
+
+// --- Details ---
+
+TEST_CASE_FIXTURE(UseFixture, "A number is typed, dragged and set back, each as one step")
+{
+	const std::string crate = Create("Crate");
+	Run("Selection.Set", With(R"({"Entities": [$1]})", {crate}));
+	Rest();
+	const auto field = [&](size_t which) // The three of the position, the rotation and the scale.
+	{
+		std::vector<ImVec2> places;
+		for (const Ui::ItemBook::Item& item : Book.Items())
+			if (item.Window == "Details" && (item.Label == "##x" || item.Label == "##y" || item.Label == "##z"))
+				places.push_back(item.Place.GetCenter());
+		REQUIRE(places.size() > which);
+		return places[which];
+	};
+	const size_t before = Editor->GetHistory().Steps().size();
+	ClickAt(field(1));
+	Press(ImGuiMod_Ctrl | ImGuiKey_A);
+	Type("2.5");
+	Press(ImGuiKey_Enter);
+	Rest();
+	CHECK(PositionOf("Crate") == vec3(0, 2.5f, 0));
+	CHECK(Editor->GetHistory().Steps().size() == before + 1);
+
+	ClickAt(field(1));
+	Press(ImGuiMod_Ctrl | ImGuiKey_A);
+	Type("9");
+	Press(ImGuiKey_Escape);
+	Rest();
+	CHECK(PositionOf("Crate") == vec3(0, 2.5f, 0));
+	CHECK(Editor->GetHistory().Steps().size() == before + 1);
+	CHECK(SelectedNames() == "Crate");
+
+	const ImVec2 x = field(0);
+	Drag(x, {x.x + 60, x.y});
+	Rest();
+	CHECK(PositionOf("Crate").x > 0);
+	CHECK(Editor->GetHistory().Steps().size() == before + 2);
+	Press(ImGuiMod_Ctrl | ImGuiKey_Z);
+	CHECK(PositionOf("Crate") == vec3(0, 2.5f, 0));
+	Press(ImGuiMod_Ctrl | ImGuiKey_Z);
+	CHECK(PositionOf("Crate") == vec3(0));
+}
+
+TEST_CASE_FIXTURE(UseFixture, "What several things have in common is changed in all of them")
+{
+	const std::string a = Create("A"), b = Create("B");
+	Run("Component.Set",
+		With(R"({"Entities": [$1], "Component": "Transform", "Values": {"Position": [1, 2, 3]}})", {b}));
+	Run("Selection.Set", With(R"({"Entities": [$1, $2]})", {a, b}));
+	Rest();
+	std::vector<ImVec2> places;
+	for (const Ui::ItemBook::Item& item : Book.Items())
+		if (item.Window == "Details" && item.Label == "##z")
+			places.push_back(item.Place.GetCenter());
+	REQUIRE(places.size() == 3);
+	ClickAt(places[0]);
+	Press(ImGuiMod_Ctrl | ImGuiKey_A);
+	Type("7");
+	Press(ImGuiKey_Enter);
+	Rest();
+	CHECK(PositionOf("A") == vec3(0, 0, 7));
+	CHECK(PositionOf("B") == vec3(1, 2, 7));
+	Press(ImGuiMod_Ctrl | ImGuiKey_Z);
+	CHECK(PositionOf("A") == vec3(0));
+	CHECK(PositionOf("B") == vec3(1, 2, 3));
+}
+
+TEST_CASE_FIXTURE(UseFixture, "A component is added by its name")
+{
+	const std::string lamp = Create("Lamp");
+	Run("Selection.Set", With(R"({"Entities": [$1]})", {lamp}));
+	Rest();
+	Click("Details/Add");
+	Rest();
+	Type("point");
+	Press(ImGuiKey_Enter);
+	Rest();
+	CHECK(Editor->Scene().TryGet<PointLight>(Named("Lamp")));
+	CHECK(Has("Details/Point Light"));
+}
+
+// --- the viewport ---
+
+TEST_CASE_FIXTURE(UseFixture, "The viewport selects what is clicked and pulls it by its arrows")
+{
+	MakeProject();
+	Run("Entity.Create",
+		WriteJson(Json::MakeObject({{"Name", "Crate"},
+			{"Components", Json::MakeObject({{"Transform", Json::MakeObject()},
+							   {"MeshRenderer", Json::MakeObject({{"Mesh", BuiltInMesh("Cube").ToText()}})}})}})));
+	Run("View.Set", R"({"From": [0, 0, 6], "At": [0, 0, 0]})");
+	Run("Selection.Set", R"({"Entities": []})");
+	Rest();
+	const ImVec2 middle = PlaceOf("Viewport/picture");
+	ClickAt(middle);
+	CHECK(SelectedNames() == "Crate");
+	ClickAt({middle.x - 300, middle.y - 120}); // Beside it.
+	CHECK(SelectedNames().empty());
+	Hold(ImGuiMod_Ctrl, true);
+	ClickAt(middle);
+	Hold(ImGuiMod_Ctrl, false);
+	CHECK(SelectedNames() == "Crate");
+
+	Press(ImGuiKey_W);
+	Rest();
+	CHECK(Shared().Settings().Tool == GizmoTool::Move);
+	const size_t before = Editor->GetHistory().Steps().size();
+	const ImVec2 arrow = PlaceOf("Viewport/Move X");
+	Drag(arrow, {arrow.x + 80, arrow.y});
+	Rest();
+	const vec3 there = PositionOf("Crate");
+	CHECK(there.x > 0.2f);
+	CHECK(there.y == 0);
+	CHECK(there.z == 0);
+	CHECK(Editor->GetHistory().Steps().size() == before + 1);
+	Press(ImGuiMod_Ctrl | ImGuiKey_Z);
+	CHECK(PositionOf("Crate") == vec3(0));
+
+	// Esc while it is held puts it back.
+	const ImVec2 again = PlaceOf("Viewport/Move X");
+	MoveTo(again);
+	Button(true);
+	MoveTo({again.x + 40, again.y});
+	MoveTo({again.x + 80, again.y});
+	CHECK(PositionOf("Crate").x > 0.2f);
+	Press(ImGuiKey_Escape);
+	Button(false);
+	Rest();
+	CHECK(PositionOf("Crate") == vec3(0));
+	CHECK(SelectedNames() == "Crate");
+}
+
+TEST_CASE_FIXTURE(UseFixture, "The right button looks around, and with it the keys fly")
+{
+	Run("View.Set", R"({"From": [0, 1, 6], "At": [0, 1, 0]})");
+	Rest();
+	const ImVec2 middle = PlaceOf("Viewport/picture");
+	const vec3 before = Editor->View().Position;
+	const float was = Editor->View().Yaw;
+	MoveTo(middle);
+	Button(true, 1);
+	MoveTo({middle.x + 40, middle.y});
+	Step();
+	CHECK(Shared().Frame.WantsPointer);
+	CHECK(Shared().IsFlying);
+	CHECK(Editor->View().Yaw != was);
+	const GizmoTool tool = Shared().Settings().Tool;
+	Hold(ImGuiKey_W, true);
+	for (int i = 0; i < 30; i++)
+		Step();
+	Hold(ImGuiKey_W, false);
+	CHECK(glm::distance(Editor->View().Position, before) > 1);
+	CHECK(Shared().Settings().Tool == tool); // Now W does not mean the tool.
+	const float speed = Shared().Settings().FlightSpeed;
+	ImGui::GetIO().AddMouseWheelEvent(0, 1);
+	Step();
+	Step();
+	CHECK(Shared().Settings().FlightSpeed > speed);
+	Button(false, 1);
+	Step();
+	CHECK_FALSE(Shared().Frame.WantsPointer);
+	CHECK_FALSE(Shared().IsFlying);
+	CHECK(Editor->GetHistory().Steps().empty());
+}
+
+TEST_CASE_FIXTURE(UseFixture, "The gizmo in the corner turns the view")
+{
+	Rest();
+	Click("Look Top");
+	for (int i = 0; i < 60; i++) // It turns there, and does not jump.
+		Step();
+	CHECK(Editor->View().Ahead().y < -0.999f);
+}
+
+// --- the game ---
+
+TEST_CASE_FIXTURE(UseFixture, "The game has the keys until Esc, and Esc again ends it")
+{
+	MakeProject();
+	Create("Player");
+	Run("Project.Set",
+		R"({"Values": {"Input": {"Actions": [{"Name": "Move", "Kind": "Vector", "Bindings": [{"Control": "D"}]}]}}})");
+	Rest();
+	Press(ImGuiMod_Alt | ImGuiKey_P);
+	Rest();
+	REQUIRE(Shared().IsPlaying());
+	CHECK(Shared().HasGameInput);
+	CHECK(Window->IsAwake());
+	CHECK_FALSE(Item("##shell/Save").IsEnabled);
+	const std::vector<InputEvent> keys = {{InputControl::D, 1}};
+	Window->SendToGame(keys, vec2(1));
+	Editor->Advance(0.5);
+	CHECK(PositionOf("Player").x > 0.5f);
+	const GizmoTool tool = Shared().Settings().Tool;
+	Press(ImGuiKey_W);
+	CHECK(Shared().Settings().Tool == tool);
+
+	Press(ImGuiKey_Escape);
+	CHECK(Shared().IsPlaying());
+	CHECK_FALSE(Shared().HasGameInput);
+	Press(ImGuiKey_Escape);
+	Rest();
+	CHECK_FALSE(Shared().IsPlaying());
+	CHECK(PositionOf("Player") == vec3(0));
+}
+
+TEST_CASE_FIXTURE(UseFixture, "A game that turns with the mouse holds the pointer, another one shows it")
+{
+	MakeProject();
+	Rest();
+	Press(ImGuiMod_Alt | ImGuiKey_P);
+	Rest();
+	CHECK(Shared().HasGameInput);
+	CHECK_FALSE(Shared().Frame.WantsPointer);
+	Press(ImGuiMod_Alt | ImGuiKey_P);
+	Rest();
+	REQUIRE_FALSE(Shared().IsPlaying());
+	Run("Project.Set",
+		R"({"Values": {"Input": {"Actions": [{"Name": "Look", "Kind": "Vector", "Bindings": [{"Control": "MouseX"}]}]}}})");
+	Press(ImGuiMod_Alt | ImGuiKey_P);
+	Rest();
+	CHECK(Shared().Frame.WantsPointer);
+	Press(ImGuiKey_Escape);
+	Rest();
+	CHECK_FALSE(Shared().Frame.WantsPointer);
+}
+
+// --- the Content Browser ---
+
+struct BrowserFixture : UseFixture
+{
+	BrowserFixture()
+	{
+		MakeProject();
+		Editor->SetTrash(
+			[this](const std::filesystem::path& path) -> Result<void>
+			{
+				Thrown.push_back(PathToUtf8(path.filename()));
+				std::filesystem::remove_all(path);
+				return {};
+			});
+		Run("Asset.Create", R"({"Path": "Materials/Red.material"})");
+		Run("Asset.Create", R"({"Path": "Materials/Blue.material"})");
+		Rest();
+	}
+	bool IsThere(const char* path) const { return std::filesystem::exists(Folder / "Courtyard" / path); }
+
+	std::vector<std::string> Thrown;
+};
+
+TEST_CASE_FIXTURE(BrowserFixture, "Files are found, renamed, copied and thrown away in the Content Browser")
+{
+	DoubleClick("Content Browser/Materials");
+	Rest();
+	REQUIRE(Has("Content Browser/Red"));
+	Click("Content Browser/Red");
+	CHECK(Shared().SelectedAssets.size() == 1);
+	Press(ImGuiKey_F2);
+	Rest();
+	Press(ImGuiMod_Ctrl | ImGuiKey_A);
+	Type("Rust");
+	Press(ImGuiKey_Enter);
+	Rest();
+	CHECK(IsThere("Materials/Rust.material"));
+	CHECK_FALSE(IsThere("Materials/Red.material"));
+
+	Click("Content Browser/Rust");
+	Press(ImGuiMod_Ctrl | ImGuiKey_D);
+	Rest();
+	size_t count = 0;
+	for (const auto& entry : std::filesystem::directory_iterator(Folder / "Courtyard/Materials"))
+		count += entry.path().extension() == ".material";
+	CHECK(count == 3);
+	Press(ImGuiKey_Escape);
+	Rest();
+
+	Click("Content Browser/Blue");
+	Press(ImGuiKey_Delete);
+	Rest();
+	REQUIRE(IsQuestionOpen());
+	Press(ImGuiKey_Escape);
+	Rest();
+	CHECK(IsThere("Materials/Blue.material"));
+	Click("Content Browser/Blue");
+	Press(ImGuiKey_Delete);
+	Rest();
+	Press(ImGuiKey_Enter);
+	Rest();
+	CHECK_FALSE(IsThere("Materials/Blue.material"));
+	REQUIRE_FALSE(Thrown.empty());
+	CHECK(Thrown[0] == "Blue.material");
+	CHECK_FALSE(Has("Content Browser/Blue"));
+
+	Press(ImGuiKey_Backspace); // Up.
+	Rest();
+	CHECK(Has("Content Browser/Materials"));
+	Click("Content Browser/##search files");
+	Type("rus");
+	Rest();
+	CHECK(Has("Content Browser/Rust")); // Also in the folders below.
+}
+
+TEST_CASE_FIXTURE(BrowserFixture, "What is selected in the Content Browser is shown and changed in Details")
+{
+	DoubleClick("Content Browser/Materials");
+	Rest();
+	Click("Content Browser/Red");
+	Rest();
+	CHECK(Shared().IsAssetInDetails);
+	const ImVec2 name = PlaceOf("Details/IsUnlit");
+	const auto box = std::ranges::find_if(Book.Items(), [&](const Ui::ItemBook::Item& item)
+		{ return item.Label == "##value" && std::abs(item.Place.GetCenter().y - name.y) < 6; });
+	REQUIRE(box != Book.Items().end());
+	ClickAt(box->Place.GetCenter());
+	Rest();
+	const AssetId id = Shared().SelectedAssets.at(0);
+	const Json read = Run("Asset.Read", With(R"({"Assets": [$1]})", {id.ToText()}));
+	CHECK(WriteJson(read).find("\"IsUnlit\": true") != std::string::npos);
+	CHECK(Editor->GetHistory().Steps().size() == 1);
+	Press(ImGuiMod_Ctrl | ImGuiKey_Z);
+	CHECK(Editor->GetHistory().Position() == 0);
+}
+
+// --- the log and the history ---
+
+TEST_CASE_FIXTURE(UseFixture, "The history goes back to where one clicks, and says what each step was about")
+{
+	Create("Wall");
+	const std::string crate = Create("Crate");
+	Create("Lid", crate);
+	Run("Entity.Delete", With(R"({"Entities": [$1]})", {crate}));
+	const auto& steps = Editor->GetHistory().Steps();
+	REQUIRE(steps.size() == 4);
+	CHECK(steps[0].About == "Wall");
+	CHECK(steps[2].About == "Lid");
+	CHECK(steps[3].About == "Crate and 1 more");
+	ClickTab("History");
+	Rest();
+	Click("History/As it was opened");
+	Rest();
+	CHECK(Tree().empty());
+	CHECK(Editor->GetHistory().Position() == 0);
+	const Ui::ItemBook::Item last = Item("History/" + steps[3].Label);
+	ClickAt(last.Place.GetCenter());
+	Rest();
+	CHECK(Editor->GetHistory().Position() == 4);
+	CHECK(Tree() == "Wall");
+}
+
+TEST_CASE_FIXTURE(UseFixture, "What goes wrong is said, and stands in the Output Log")
+{
+	CHECK_FALSE(Shared().Run("Scene.Open", *ReadJson(R"({"Path": "Nowhere.scene"})")));
+	CHECK(Shared().LastRemark.Level >= LogLevel::Warning);
+	CHECK(Shared().LastRemark.Text.find("Nowhere") != std::string::npos);
+	ClickTab("Output Log");
+	Rest();
+	Click("Output Log/Messages");
+	Click("Output Log/Errors");
+	Click("Output Log/##copy log");
+	const std::string copied = ImGui::GetClipboardText();
+	CHECK(copied.find("Info") == std::string::npos);
+}
+
+TEST_SUITE_END();

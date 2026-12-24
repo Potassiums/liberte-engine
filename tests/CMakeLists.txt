@@ -7,7 +7,7 @@ if(WIN32)
 endif()
 add_executable(UnitTests TestMain.cpp ${unitSources})
 ApplyProjectOptions(UnitTests)
-target_link_libraries(UnitTests PRIVATE editor_core doctest_headers)
+target_link_libraries(UnitTests PRIVATE editor_core doctest_headers imgui)
 target_include_directories(UnitTests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_definitions(UnitTests PRIVATE EDITOR_PROGRAM="$<TARGET_FILE:editor>"
 	TESTS_FOLDER="${CMAKE_CURRENT_SOURCE_DIR}")
@@ -15,13 +15,18 @@ add_dependencies(UnitTests editor)
 add_subdirectory(Plugins)
 
 file(GLOB renderSources CONFIGURE_DEPENDS Render/*.cpp Render/*.h)
+if(WIN32)
+	list(APPEND renderSources Programs/ChildProcess.cpp)
+endif()
 add_executable(RenderTests TestMain.cpp ${renderSources})
 ApplyProjectOptions(RenderTests)
-target_link_libraries(RenderTests PRIVATE editor_core doctest_headers Vulkan::Headers glfw)
+target_link_libraries(RenderTests PRIVATE editor_core doctest_headers Vulkan::Headers glfw imgui)
 target_include_directories(RenderTests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 # New pictures go to a folder of this build's own, because the tests of two builds may run at the same time.
 get_filename_component(buildName ${CMAKE_BINARY_DIR} NAME)
-target_compile_definitions(RenderTests PRIVATE TESTS_FOLDER="${CMAKE_CURRENT_SOURCE_DIR}"
+add_dependencies(RenderTests editor)
+target_compile_definitions(RenderTests PRIVATE EDITOR_PROGRAM="$<TARGET_FILE:editor>"
+	TESTS_FOLDER="${CMAKE_CURRENT_SOURCE_DIR}"
 	OUTPUT_FOLDER="${CMAKE_CURRENT_SOURCE_DIR}/Output/${buildName}-$<CONFIG>")
 AddShader(RenderTests Render/LitTriangle.hlsl vs VertexMain)
 AddShader(RenderTests Render/LitTriangle.hlsl ps PixelMain)
@@ -93,6 +98,8 @@ AddSuite(UnitTests AtmosphereCommands)
 AddSuite(UnitTests SpriteCommands)
 AddSuite(UnitTests PhysicsCommands)
 AddSuite(UnitTests Automation)
+AddSuite(UnitTests Window)
+AddSuite(UnitTests FileCommands)
 if(WIN32)
 	AddSuite(UnitTests Programs)
 endif()
@@ -111,12 +118,15 @@ AddSuite(RenderTests Screenshots LABELS gpu ${renderEnvironment})
 AddSuite(RenderTests Overlay LABELS gpu ${renderEnvironment})
 AddSuite(RenderTests Sprites LABELS gpu ${renderEnvironment})
 AddSuite(RenderTests Window LABELS gpu ${renderEnvironment})
+AddSuite(RenderTests Interface LABELS gpu ${renderEnvironment})
+AddSuite(RenderTests EditorWindow LABELS gpu ${renderEnvironment})
 
 CheckNothingIsLeftOut(UnitTests)
 CheckNothingIsLeftOut(RenderTests)
 
 AddProgramTest(Programs.Runtime runtime)
-AddProgramTest(Programs.Editor editor)
+# Without an option it would open its window.
+AddProgramTest(Programs.Editor editor --version)
 
 add_test(NAME Build.NeedsNoNetworkAgain COMMAND ${CMAKE_COMMAND} -DENGINE=${CMAKE_SOURCE_DIR}
 	-DFOLDER=${CMAKE_BINARY_DIR}/Offline-$<CONFIG> -DGENERATOR=${CMAKE_GENERATOR} -DPLATFORM=${CMAKE_GENERATOR_PLATFORM}

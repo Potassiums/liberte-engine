@@ -14,6 +14,7 @@ public:
 	struct Step
 	{
 		std::string Label;
+		std::string About; // The names of what was changed, as they were then.
 		ChangeList Changes;
 		// Steps with the same key that follow each other directly become one: all that is changed while the mouse
 		// button stays down. Empty: never.
@@ -25,8 +26,8 @@ public:
 	};
 
 	// What was undone before can then no longer be redone. A step without changes is not added.
-	void Add(
-		std::string label, ChangeList changes, const std::string& mergeKey = {}, std::vector<EntityId> selected = {});
+	void Add(std::string label, ChangeList changes, const std::string& mergeKey = {},
+		std::vector<EntityId> selected = {}, std::string about = {});
 	void EndMerging();
 	void Clear();
 
@@ -39,7 +40,8 @@ public:
 	size_t Position() const { return m_Position; } // How many of the steps are done.
 
 	// The same number means the same scene, also after going back and forth.
-	uint64_t State() const { return m_Position == 0 ? m_FirstState : m_Steps[m_Position - 1].State; }
+	uint64_t State() const { return StateAt(m_Position); }
+	uint64_t StateAt(size_t position) const { return position == 0 ? m_FirstState : m_Steps[position - 1].State; }
 
 private:
 	std::vector<Step> m_Steps;

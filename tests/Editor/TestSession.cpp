@@ -170,6 +170,21 @@ TEST_CASE_FIXTURE(SessionFixture, "Dragging is one step, and a value that did no
 	CHECK_EQ(Editor->GetHistory().Steps().size(), 2);
 }
 
+TEST_CASE_FIXTURE(SessionFixture, "What was dragged there and back again was not changed")
+{
+	const std::string a = Create("a");
+	Run("Scene.New", R"({"DiscardChanges": true})");
+	const std::string b = Create("b");
+	const uint64_t state = Editor->GetHistory().State();
+	for (const int x : {1, 2, 1, 0})
+		Run("Component.Set",
+			With(std::format(R"({{"Entities": [$1], "Component": "Transform", "Values": {{"Position.x": {}}}}})", x),
+				{b}),
+			{.MergeKey = "drag 1"});
+	CHECK_EQ(Editor->GetHistory().Steps().size(), 1);
+	CHECK_EQ(Editor->GetHistory().State(), state);
+}
+
 TEST_CASE_FIXTURE(SessionFixture, "A group is one step, and can be cancelled")
 {
 	Create("before");

@@ -21,6 +21,11 @@ set(GLFW_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 set(GLFW_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
 set(GLFW_INSTALL OFF CACHE BOOL "" FORCE)
 
+# --- the editor's interface ---
+DeclareDependency(imgui # 1.93.1, the branch with docking
+	https://github.com/ocornut/imgui/archive/144727fad6ded3055d388dadc4072c9c25ee1891.tar.gz
+	030bb83d923df2e51ab9ec0b899675ec677b7644caf93851f13994a0723b3ce5 NO_BUILD_SCRIPT)
+
 # --- entities ---
 DeclareDependency(entt # 4.0.0
 	https://github.com/skypjack/entt/archive/85c6bba014049b5de8fad49d25424df2f1f6a8c1.tar.gz
@@ -57,7 +62,23 @@ DeclareDependency(doctest # 2.5.3
 	https://github.com/doctest/doctest/archive/2d0a9359a60c51affe2a9bebb1be1dca47868151.tar.gz
 	e64542c4ea68e9f381ccf6eae924cfdd652567c87c142d76fe92644fb4608149 NO_BUILD_SCRIPT)
 
-FetchContent_MakeAvailable(vulkan_headers nvrhi glfw entt doctest)
+FetchContent_MakeAvailable(vulkan_headers nvrhi glfw imgui entt doctest)
+
+# Only the editor links it, so no game contains it.
+add_library(imgui STATIC EXCLUDE_FROM_ALL
+	${imgui_SOURCE_DIR}/imgui.cpp ${imgui_SOURCE_DIR}/imgui_draw.cpp ${imgui_SOURCE_DIR}/imgui_tables.cpp
+	${imgui_SOURCE_DIR}/imgui_widgets.cpp ${imgui_SOURCE_DIR}/misc/cpp/imgui_stdlib.cpp
+	${imgui_SOURCE_DIR}/backends/imgui_impl_glfw.cpp)
+target_include_directories(imgui SYSTEM PUBLIC ${imgui_SOURCE_DIR} ${imgui_SOURCE_DIR}/misc/cpp ${imgui_SOURCE_DIR}/backends)
+# The hooks for a test engine tell the tests where everything is by its name, so that they can click it.
+target_compile_definitions(imgui PUBLIC IMGUI_ENABLE_TEST_ENGINE IMGUI_DEFINE_MATH_OPERATORS
+	IMGUI_DISABLE_OBSOLETE_FUNCTIONS IMGUI_DISABLE_DEMO_WINDOWS IMGUI_DISABLE_DEFAULT_FONT)
+target_link_libraries(imgui PUBLIC glfw)
+if(MSVC)
+	# With /O2, MSVC 14.51 makes code of this file that draws torn outlines.
+	set_source_files_properties(${imgui_SOURCE_DIR}/imgui_draw.cpp PROPERTIES COMPILE_OPTIONS "$<$<NOT:$<CONFIG:Debug>>:/Os>")
+endif()
+set_target_properties(imgui PROPERTIES FOLDER Dependencies)
 
 add_library(entt_headers INTERFACE)
 target_include_directories(entt_headers SYSTEM INTERFACE ${entt_SOURCE_DIR}/src)

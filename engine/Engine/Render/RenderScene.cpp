@@ -86,7 +86,7 @@ void GatherScene(const World& world, AnimationPlayer& player, RenderScene& scene
 				scene.Things.push_back({entity, place, renderer, here.Character, order++});
 			if (sun)
 			{
-				RenderLight light;
+				RenderLight light{.Source = entity};
 				light.Direction = Ahead(place);
 				light.Color = sun->Color * sun->Intensity;
 				light.CastsShadows = sun->CastsShadows;
@@ -96,7 +96,7 @@ void GatherScene(const World& world, AnimationPlayer& player, RenderScene& scene
 			}
 			if (point)
 			{
-				RenderLight light;
+				RenderLight light{.Source = entity};
 				light.Kind = RenderLight::LightKind::Point;
 				light.Position = position;
 				light.Color = point->Color * point->Intensity;
@@ -107,7 +107,7 @@ void GatherScene(const World& world, AnimationPlayer& player, RenderScene& scene
 			}
 			if (spot)
 			{
-				RenderLight light;
+				RenderLight light{.Source = entity};
 				light.Kind = RenderLight::LightKind::Spot;
 				light.Position = position;
 				light.Direction = Ahead(place);

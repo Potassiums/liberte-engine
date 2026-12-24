@@ -108,7 +108,7 @@ TEST_CASE("The triangle goes to a window's pictures")
 		GraphicsDevice::Create({.Adapter = "", .Validation = true, .SurfaceExtensions = *extensions});
 	REQUIRE_MESSAGE(device.IsOk(), device.GetError().Describe());
 	{
-		Result<std::unique_ptr<Swapchain>> chain = Swapchain::Create(**device, **window, false);
+		Result<std::unique_ptr<Swapchain>> chain = Swapchain::Create(**device, **window, {.VerticalSync = false});
 		REQUIRE_MESSAGE(chain.IsOk(), chain.GetError().Describe());
 
 		Tests::LitTriangle triangle;

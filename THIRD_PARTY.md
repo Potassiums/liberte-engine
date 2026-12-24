@@ -12,8 +12,15 @@ repository.
 | [EnTT](https://github.com/skypjack/entt) | 4.0.0 | `85c6bba01404` | MIT | yes (headers) | Storage of entities and components |
 | [Jolt Physics](https://github.com/jrouwe/JoltPhysics) | 5.7.0 | `cf16769bb0ed` | MIT | yes | What is solid, falls and collides |
 | [stb_image](https://github.com/nothings/stb) | 2.34 | `21866938dc82` | public domain or MIT | yes | Reading JPEG |
+| [Dear ImGui](https://github.com/ocornut/imgui), docking | 1.93.1 | `144727fad6de` | MIT | no | The editor's interface |
 | [doctest](https://github.com/doctest/doctest) | 2.5.3 | `2d0a9359a60c` | MIT | no | Tests |
 | [DirectXShaderCompiler](https://github.com/microsoft/DirectXShaderCompiler) | 1.10.2611 | `dxc_2026_11_26.zip`, `linux_dxc_2026_11_25.x86_x64.tar.gz` | University of Illinois (LLVM), parts MIT, `dxil.dll` under Microsoft's terms | no | HLSL to SPIR-V while building |
+
+In this repository, in the editor (`editor/Fonts`), as they are in the release:
+
+| Font | Version | By | Licence |
+|---|---|---|---|
+| [Inter](https://github.com/rsms/inter), Regular and SemiBold | 4.1 | The Inter Project Authors | SIL Open Font License 1.1, `Inter-LICENSE.txt` beside it |
 
 In this repository, for the tests only (`tests/Assets/Skies`), as they were downloaded, 1024 x 512:
 
@@ -35,7 +42,6 @@ Chosen and checked for the coming milestones, not fetched yet:
 
 | Library | Version | Commit | Licence | Milestone |
 |---|---|---|---|---|
-| [Dear ImGui](https://github.com/ocornut/imgui), docking | 1.93.1 | `144727fad6de` | MIT | 4 |
 | [miniaudio](https://github.com/mackron/miniaudio) | 0.11.26 | `877ea4a7c260` | public domain or MIT-0 | 5 |
 | [Lua](https://github.com/lua/lua) | 5.4.9 | `312b9efaa106` | MIT | 5 |
 | [sol2](https://github.com/ThePhD/sol2) | develop, 7 Mar 2025 | `c1f95a773c6f` | MIT | 5 |

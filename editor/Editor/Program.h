@@ -1,5 +1,5 @@
 #pragma once
-// The editor as a program: its options, and what it does without a window.
+// The editor as a program: its options, and what it does for each of them.
 #include "Engine/Core/Result.h"
 
 #include <cstdint>
@@ -16,6 +16,7 @@ enum class ProgramMode : uint8_t
 	Headless, // Waits for others to ask it, through JSON-RPC.
 	Mcp,      // The same, and speaks MCP on its standard input and output.
 	Attach,   // Speaks MCP for an editor that is running already.
+	Window,   // Opens the editor's window. Others may ask it through JSON-RPC as well.
 };
 
 struct ProgramOptions
@@ -24,6 +25,7 @@ struct ProgramOptions
 	std::string Project;              // Its folder. Empty: none is opened.
 	std::vector<std::string> Plugins; // Folders in which there may be some, besides the usual ones.
 	uint16_t Port = 0;                // 0: any that is free.
+	bool IsHidden = false;            // The window exists, but is never shown (tests).
 };
 
 Result<ProgramOptions> ReadOptions(const std::vector<std::string>& arguments);

@@ -38,7 +38,7 @@ public:
 	uint16_t Port() const { return m_Port; }
 	// Answers what comes in, on the calling thread. Waits for the first so long, and not at all once it had something
 	// to do.
-	void Poll(std::chrono::milliseconds most, const Handler& handler);
+	bool Poll(std::chrono::milliseconds most, const Handler& handler);
 
 private:
 	struct Connection

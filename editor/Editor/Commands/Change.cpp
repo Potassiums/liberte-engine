@@ -5,6 +5,7 @@
 #include "Engine/Render/SpriteComponents.h"
 
 #include <algorithm>
+#include <format>
 
 namespace Engine::Editor
 {
@@ -196,6 +197,52 @@ bool ChangeList::TouchesScene() const
 {
 	return std::ranges::any_of(m_Changes, [](const Change& change)
 		{ return !std::holds_alternative<ProjectChanged>(change) && !std::holds_alternative<AssetChanged>(change); });
+}
+
+void ChangeList::AddTouched(std::unordered_set<EntityId>& entities) const
+{
+	for (const Change& change : m_Changes)
+		std::visit(
+			[&](const auto& what)
+			{
+				if constexpr (requires { requires std::same_as<std::decay_t<decltype(what.Id)>, EntityId>; })
+					entities.insert(what.Id);
+			},
+			change);
+}
+
+std::string ChangeList::About(const Document& document) const
+{
+	std::vector<std::pair<uint64_t, std::string>> names; // Each thing once.
+	const auto add = [&](uint64_t id, std::string name, bool isFirst = false)
+	{
+		if (std::ranges::find(names, id, &std::pair<uint64_t, std::string>::first) == names.end())
+			names.insert(isFirst ? names.begin() : names.end(), {id, std::move(name)});
+	};
+	for (const Change& change : m_Changes)
+		std::visit(
+			[&](const auto& what)
+			{
+				using T = std::decay_t<decltype(what)>;
+				if constexpr (std::same_as<T, AssetChanged>)
+				{
+					if (const AssetEntry* asset = document.Assets.Find(what.Id))
+						add(what.Id.Value, asset->Name);
+				}
+				else if constexpr (std::same_as<T, EntityDeleted>)
+					add(what.Id.Value, what.Name, true); // Those below it went before it.
+				else if constexpr (std::same_as<T, EntityRenamed>)
+					add(what.Id.Value, what.After);
+				else if constexpr (!std::same_as<T, ProjectChanged>)
+				{
+					if (const Entity entity = document.Scene.Find(what.Id); entity != Entity::None)
+						add(what.Id.Value, document.Scene.NameOf(entity));
+				}
+			},
+			change);
+	if (names.empty())
+		return {};
+	return names.size() == 1 ? names[0].second : std::format("{} and {} more", names[0].second, names.size() - 1);
 }
 
 void ChangeList::RemoveUnchanged()

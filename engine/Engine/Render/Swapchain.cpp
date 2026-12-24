@@ -41,17 +41,18 @@ struct Swapchain::Parts
 	nvrhi::CommandListHandle Commands;
 };
 
-Swapchain::Swapchain(GraphicsDevice& device, const Window& window, bool verticalSync)
+Swapchain::Swapchain(GraphicsDevice& device, const Window& window, const SwapchainDesc& desc)
 	: m_Device(device),
 	  m_Window(window),
-	  m_VerticalSync(verticalSync),
+	  m_Desc(desc),
 	  m_Parts(std::make_unique<Parts>())
 {
 }
 
-Result<std::unique_ptr<Swapchain>> Swapchain::Create(GraphicsDevice& device, const Window& window, bool verticalSync)
+Result<std::unique_ptr<Swapchain>> Swapchain::Create(
+	GraphicsDevice& device, const Window& window, const SwapchainDesc& desc)
 {
-	std::unique_ptr<Swapchain> chain(new Swapchain(device, window, verticalSync));
+	std::unique_ptr<Swapchain> chain(new Swapchain(device, window, desc));
 	const VulkanHandles& handles = device.Handles();
 	const VkResult result =
 		glfwCreateWindowSurface(handles.Instance, window.Native(), nullptr, &chain->m_Parts->Surface);
@@ -127,8 +128,12 @@ Result<void> Swapchain::Make()
 	std::vector<VkSurfaceFormatKHR> formats(count);
 	vk.vkGetPhysicalDeviceSurfaceFormatsKHR(handles.PhysicalDevice, surface, &count, formats.data());
 	VkSurfaceFormatKHR format{};
-	for (const auto& [wanted, same] : {std::pair(VK_FORMAT_B8G8R8A8_SRGB, nvrhi::Format::SBGRA8_UNORM),
-			 std::pair(VK_FORMAT_R8G8B8A8_SRGB, nvrhi::Format::SRGBA8_UNORM)})
+	using Choice = std::pair<VkFormat, nvrhi::Format>;
+	const Choice light[] = {
+		{VK_FORMAT_B8G8R8A8_SRGB, nvrhi::Format::SBGRA8_UNORM}, {VK_FORMAT_R8G8B8A8_SRGB, nvrhi::Format::SRGBA8_UNORM}};
+	const Choice screen[] = {
+		{VK_FORMAT_B8G8R8A8_UNORM, nvrhi::Format::BGRA8_UNORM}, {VK_FORMAT_R8G8B8A8_UNORM, nvrhi::Format::RGBA8_UNORM}};
+	for (const auto& [wanted, same] : m_Desc.TakesLight ? light : screen)
 		for (const VkSurfaceFormatKHR& offered : formats)
 			if (!format.format && offered.format == wanted && offered.colorSpace == VK_COLOR_SPACE_SRGB_NONLINEAR_KHR)
 			{
@@ -142,7 +147,7 @@ Result<void> Swapchain::Make()
 	std::vector<VkPresentModeKHR> modes(count);
 	vk.vkGetPhysicalDeviceSurfacePresentModesKHR(handles.PhysicalDevice, surface, &count, modes.data());
 	VkPresentModeKHR mode = VK_PRESENT_MODE_FIFO_KHR; // The only one that is always there.
-	if (!m_VerticalSync)
+	if (!m_Desc.VerticalSync)
 		for (const VkPresentModeKHR better : {VK_PRESENT_MODE_IMMEDIATE_KHR, VK_PRESENT_MODE_MAILBOX_KHR})
 			if (std::ranges::find(modes, better) != modes.end())
 				mode = better;

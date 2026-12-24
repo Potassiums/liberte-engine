@@ -151,7 +151,7 @@ bool HttpServer::Serve(Connection& connection, const Handler& handler)
 	return SendRest(connection);
 }
 
-void HttpServer::Poll(std::chrono::milliseconds most, const Handler& handler)
+bool HttpServer::Poll(std::chrono::milliseconds most, const Handler& handler)
 {
 	std::vector<Socket::Wish> wishes = {{&m_Listener}};
 	for (const Connection& connection : m_Connections)
@@ -175,6 +175,7 @@ void HttpServer::Poll(std::chrono::milliseconds most, const Handler& handler)
 				m_Connections.erase(m_Connections.begin());
 			m_Connections.push_back({.Peer = std::move(peer)});
 		}
+	return std::ranges::any_of(wishes, &Socket::Wish::IsFulfilled);
 }
 
 Result<HttpResponse> HttpClient::Post(std::string_view path, std::string_view token, std::string_view body)

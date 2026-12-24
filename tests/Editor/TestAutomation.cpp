@@ -349,7 +349,11 @@ TEST_CASE("The program's options")
 	CHECK(ReadOptions({"--mcp", "--headless"})->Mode == ProgramMode::Mcp);
 	CHECK(ReadOptions({"--mcp", "--attach"})->Mode == ProgramMode::Attach);
 	CHECK(ReadOptions({"--mcp", "--version"})->Mode == ProgramMode::Version);
-	CHECK(ReadOptions({})->Mode == ProgramMode::Help);
+	CHECK(ReadOptions({"--help"})->Mode == ProgramMode::Help);
+	CHECK(ReadOptions({})->Mode == ProgramMode::Window);
+	CHECK_FALSE(ReadOptions({"--project", "A"})->IsHidden);
+	CHECK(ReadOptions({"--project", "A", "--hidden"})->IsHidden);
+	CHECK_FALSE(failureOf({"--mcp", "--hidden"}).empty());
 	CHECK_EQ(failureOf({"--headles"}), "unknown option '--headles'. --help lists those there are");
 	CHECK_EQ(failureOf({"--port"}), "--port needs a value after it");
 	CHECK_EQ(failureOf({"--port", "65536"}), "--port has to be a number from 0 to 65535, not '65536'");

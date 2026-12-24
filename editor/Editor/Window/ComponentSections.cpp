@@ -1,0 +1,207 @@
+#include "Editor/Window/ComponentSections.h"
+
+#include "Editor/Window/Widgets.h"
+
+#include <algorithm>
+#include <format>
+
+namespace Engine::Editor::Ui
+{
+
+namespace
+{
+
+// "example.terrain/Brush" is a Brush.
+std::string NameOfComponent(std::string_view name)
+{
+	return WordsOf(name.substr(name.rfind('/') + 1));
+}
+
+} // namespace
+
+bool ComponentSections::BeginSection(
+	const std::string& name, const std::string& heading, Icon icon, const std::string& remark, bool hasMenu)
+{
+	bool isOpen = !m_Folded.contains(name);
+	Section(std::format("{}###section {}", heading, name).c_str(), isOpen, icon, remark, hasMenu ? Pixels(30) : 0);
+	if (isOpen)
+		m_Folded.erase(name);
+	else
+		m_Folded.insert(name);
+	return isOpen;
+}
+
+size_t ComponentSections::Draw(Workspace& workspace, const std::vector<Entity>& entities, const ComponentType& type,
+	const PropertyRows::Filter& filter, const std::string& heading)
+{
+	const World& world = workspace.Edited.Shown();
+	const AnyValue standard(type.Description);
+	std::vector<EntityId> ids;
+	PropertySource source{.Name = type.Name, .What = &type.Description, .Standard = standard.Data()};
+	for (const Entity entity : entities)
+	{
+		ids.push_back(world.IdOf(entity));
+		source.Values.push_back(world.TryGet(entity, type));
+	}
+	source.Set = [&workspace, ids, name = type.Name](const PropertyChange& change)
+	{
+		if (!change.Values.AsObject().empty())
+			workspace.Run("Component.Set",
+				Json::MakeObject({{"Entities", ToJson(change.Thing ? std::vector{ids[*change.Thing]} : ids)},
+					{"Component", name}, {"Values", change.Values}}),
+				{.MergeKey = workspace.DragKey()});
+		if (change.IsDone)
+			workspace.EndDrag();
+	};
+	const bool isFiltered = !filter.Words.empty() || filter.HasOnlyChanged;
+	const size_t listed = m_Rows.Draw(workspace, source, filter, false);
+	if (isFiltered && listed == 0)
+		return 0;
+	const size_t changed = PropertyRows::CountChanged(source);
+	ImGui::PushID(type.Name.c_str());
+	const ImVec2 at = ImGui::GetCursorScreenPos();
+	const float right = at.x + ImGui::GetContentRegionAvail().x;
+	const bool isOpen = BeginSection(type.Name, heading.empty() ? NameOfComponent(type.Name) : heading,
+		IconOfComponent(type.Name), changed ? std::format("{} changed", changed) : "", true);
+	const bool wantsMenu = ImGui::IsItemHovered() && ImGui::IsMouseReleased(1);
+	Hint(type.Description.Note);
+	const ImVec2 below = ImGui::GetCursorScreenPos();
+	ImGui::SetCursorScreenPos({right - Pixels(28), at.y + Pixels(1)});
+	if (Button("##menu", Icon::Dots, {.Width = Pixels(26), .IconSize = 14, .IconColor = s_Colors.Dim},
+			"Copy, paste, remove") ||
+		wantsMenu)
+		ImGui::OpenPopup("component");
+	DrawMenu(workspace, ids, type, source.Values.back(), standard.Data(), changed > 0);
+	ImGui::SetCursorScreenPos(below);
+	ImGui::PopID();
+	if (isOpen)
+		m_Rows.Draw(workspace, source, filter);
+	return std::max<size_t>(listed, 1);
+}
+
+void ComponentSections::DrawMenu(Workspace& workspace, const std::vector<EntityId>& ids, const ComponentType& type,
+	const void* value, const void* standard, bool isChanged)
+{
+	if (!BeginContextMenu("component"))
+		return;
+	const bool isEditing = workspace.IsEditing();
+	const auto set = [&](Json fields)
+	{
+		m_Rows.Later(
+			[&workspace, ids, name = type.Name, fields = std::move(fields)]
+			{
+				workspace.Run("Component.Set",
+					Json::MakeObject({{"Entities", ToJson(ids)}, {"Component", name}, {"Values", fields}}));
+			});
+	};
+	if (MenuItem("Copy", Icon::Copy))
+		ImGui::SetClipboardText(
+			WriteJson(Json::MakeObject({{type.Name, ToJson(type.Description, value)}}), JsonStyle::Pretty).c_str());
+	// Only what was copied from one of the same kind.
+	const char* text = ImGui::GetClipboardText();
+	const Result<Json> copied = ReadJson(text ? text : "");
+	const Json* fields = copied ? copied->Find(type.Name) : nullptr;
+	if (MenuItem("Paste", Icon::Paste, nullptr, false, isEditing && fields && fields->IsObject()))
+		set(*fields);
+	if (MenuItem("Back to the Standard", Icon::Reset, nullptr, false, isEditing && isChanged))
+		set(ToJson(type.Description, standard));
+	ImGui::Separator();
+	if (MenuItem("Remove", Icon::Trash, nullptr, false, isEditing))
+		m_Rows.Later([&workspace, ids, name = type.Name]
+			{ workspace.Run("Component.Remove", Json::MakeObject({{"Entities", ToJson(ids)}, {"Component", name}})); });
+	EndPopupMenu();
+}
+
+void ComponentSections::DrawKept(Workspace& workspace, Entity entity, const KeptComponent& kept)
+{
+	ImGui::PushID(kept.Name.c_str());
+	if (BeginSection("kept " + kept.Name, NameOfComponent(kept.Name), Icon::Warning, "not understood", false))
+	{
+		ImGui::SetCursorPosX(Pixels(10));
+		ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x - Pixels(10));
+		ImGui::Dummy({1, Pixels(4)});
+		ImGui::SetCursorPosX(Pixels(10));
+		ImGui::TextWrapped("%s. It does nothing, and is saved again as it was.", kept.Reason.c_str());
+		ImGui::PopTextWrapPos();
+		ImGui::Dummy({1, Pixels(4)});
+		ImGui::SetCursorPosX(Pixels(10));
+		if (Button("Remove", Icon::Trash, {.IsEnabled = workspace.IsEditing(), .IsFlat = false}))
+			m_Rows.Later(
+				[&workspace, name = kept.Name, id = workspace.Edited.Shown().IdOf(entity)]
+				{
+					workspace.Run("Component.Remove",
+						Json::MakeObject({{"Entities", Json::MakeArray({id.ToText()})}, {"Component", name}}));
+				});
+		ImGui::Dummy({1, Pixels(6)});
+	}
+	ImGui::PopID();
+}
+
+// --- adding ---
+
+void ComponentMenu::Open()
+{
+	m_IsAsked = true;
+	m_Words.clear();
+	m_Row = 0;
+}
+
+void ComponentMenu::Draw(Workspace& workspace, const std::vector<EntityId>& entities, ImVec2 at)
+{
+	if (std::exchange(m_IsAsked, false))
+		ImGui::OpenPopup("add component");
+	if (!BeginPopupMenu("add component", at))
+		return;
+	const World& world = workspace.Edited.Shown();
+	const float width = Pixels(270);
+	if (ImGui::IsWindowAppearing() || (!ImGui::IsAnyItemActive() && !ImGui::IsMouseDown(0)))
+		ImGui::SetKeyboardFocusHere();
+	if (SearchField("component search", "Search...", m_Words, width))
+		m_Row = 0;
+	// Those that not all of them have.
+	std::vector<const ComponentType*> found;
+	for (const ComponentType* type : world.Registry().All())
+		if (HasWords(
+				std::format("{} {} {}", NameOfComponent(type->Name), type->Name, type->Description.Note), m_Words) &&
+			!std::ranges::all_of(entities, [&](EntityId id) { return world.TryGet(world.Find(id), *type) != nullptr; }))
+			found.push_back(type);
+	std::ranges::stable_sort(found, {}, // By their names first, then those whose note has the word in it.
+		[&](const ComponentType* type) { return !HasWords(NameOfComponent(type->Name) + " " + type->Name, m_Words); });
+	const int count = static_cast<int>(found.size());
+	const ComponentType* chosen = nullptr;
+	if (count > 0 && !m_Words.empty())
+	{
+		const int by = int(ImGui::IsKeyPressed(ImGuiKey_DownArrow)) - int(ImGui::IsKeyPressed(ImGuiKey_UpArrow));
+		m_Row = (std::min(m_Row, count - 1) + by + count) % count;
+		if (ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false))
+			chosen = found[static_cast<size_t>(m_Row)];
+	}
+	ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0, Pixels(1)));
+	ImGui::BeginChild("kinds", {width, Pixels(340)});
+	for (int i = 0; i < count; i++)
+	{
+		const ComponentType& type = *found[static_cast<size_t>(i)];
+		if (ChoiceRow(std::format("{}###{}", NameOfComponent(type.Name), type.Name).c_str(), IconOfComponent(type.Name),
+				!m_Words.empty() && i == m_Row, type.Description.Note))
+			chosen = &type;
+	}
+	if (count == 0)
+		ImGui::TextDisabled("Nothing is called that");
+	ImGui::EndChild();
+	ImGui::PopStyleVar();
+	if (ImGui::IsKeyPressed(ImGuiKey_Escape, false))
+		ImGui::CloseCurrentPopup();
+	if (chosen)
+	{
+		ImGui::CloseCurrentPopup();
+		// Only to those that have none yet.
+		std::vector<EntityId> to;
+		for (const EntityId id : entities)
+			if (!world.TryGet(world.Find(id), *chosen))
+				to.push_back(id);
+		workspace.Run("Component.Add", Json::MakeObject({{"Entities", ToJson(to)}, {"Component", chosen->Name}}));
+	}
+	EndPopupMenu();
+}
+
+} // namespace Engine::Editor::Ui

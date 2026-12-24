@@ -33,7 +33,7 @@ struct AssetDatabase::Label
 	std::optional<AnyValue> Settings;
 };
 
-static std::filesystem::path LabelOf(std::filesystem::path path)
+std::filesystem::path AssetDatabase::LabelOf(std::filesystem::path path)
 {
 	path += s_LabelExtension;
 	return path;

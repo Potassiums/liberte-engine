@@ -69,6 +69,13 @@ void ViewCamera::Approach(float steps)
 	Distance = kept;
 }
 
+void ViewCamera::ApproachTo(vec3 place, float steps)
+{
+	const float left = std::pow(0.88f, steps);
+	Position = place + (Position - place) * left;
+	Distance = std::clamp(Distance * left, NearestCenter, FarthestCenter);
+}
+
 void ViewCamera::Fly(vec3 metres)
 {
 	Position += Rotation() * vec3(metres.x, 0, -metres.z) + vec3(0, metres.y, 0);

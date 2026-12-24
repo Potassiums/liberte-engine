@@ -132,7 +132,11 @@ Result<Json> TakeScreenshot(Session& session, const ScreenshotArguments& argumen
 			sprites.Advance(*later, std::min(left, Step));
 	}
 	const World& world = later ? *later : session.Shown();
-	const RenderScene scene = GatherScene(world, (*renderer)->Animations());
+	RenderScene scene;
+	if (arguments.OfView && !later)
+		session.GatherShown(scene);
+	else
+		GatherScene(world, (*renderer)->Animations(), scene);
 	const Result<RenderCamera> camera = ChooseCamera(session, world, arguments, scene);
 	if (!camera)
 		return camera.GetError();

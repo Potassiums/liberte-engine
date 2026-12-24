@@ -1,0 +1,270 @@
+#include "Editor/Window/DetailsPanel.h"
+
+#include "Editor/Window/Widgets.h"
+
+#include <imgui_internal.h>
+
+#include <algorithm>
+#include <format>
+
+namespace Engine::Editor::Ui
+{
+
+void DetailsPanel::Update(Workspace& workspace)
+{
+	// Selected by whatever way: in the viewport, by going back a step or from outside.
+	std::vector<EntityId> selected = workspace.Selected();
+	if (selected == m_Selected)
+		return;
+	m_Selected = std::move(selected);
+	if (!m_Selected.empty())
+		workspace.IsAssetInDetails = false;
+}
+
+void DetailsPanel::Draw(Workspace& workspace)
+{
+	const AssetEntry* asset = workspace.IsAssetInDetails && !workspace.SelectedAssets.empty()
+								  ? workspace.Edited.Assets().Find(workspace.SelectedAssets.back())
+								  : nullptr;
+	if (asset)
+		DrawAsset(workspace, *asset);
+	else if (workspace.Selected().empty())
+		EmptyNote(Icon::Details, "Nothing is selected", "Click something in the viewport or the Outliner");
+	else
+		DrawEntities(workspace);
+	m_Sections.CarryOut();
+}
+
+void DetailsPanel::DrawFilter(float reservedAtRight)
+{
+	const ImGuiWindow* window = ImGui::GetCurrentWindow();
+	const float left = window->InnerRect.Min.x + Pixels(8), right = window->InnerRect.Max.x - Pixels(8),
+				mark = Pixels(28);
+	const ImVec2 at(left, ImGui::GetCursorScreenPos().y);
+	SearchField("search properties", "Search...", m_Filter.Words, right - left - mark - Pixels(4) - reservedAtRight);
+	ImGui::SetCursorScreenPos({right - mark - reservedAtRight, at.y});
+	if (Button(
+			"##changed only", Icon::Filter, {.IsOn = m_Filter.HasOnlyChanged, .Width = mark}, "Only what was changed"))
+		m_Filter.HasOnlyChanged = !m_Filter.HasOnlyChanged;
+}
+
+void DetailsPanel::DrawSplit(Workspace& workspace)
+{
+	ImGuiWindow* window = ImGui::GetCurrentWindow();
+	const ImRect& room = window->InnerRect;
+	float& share = workspace.Settings().NamesWidth;
+	const float x = std::floor(room.Min.x + room.GetWidth() * share);
+	const ImVec2 most = window->DC.CursorMaxPos; // It is no content, else the rows could be scrolled out of sight.
+	ImGui::SetCursorScreenPos({x - Pixels(4), room.Min.y});
+	ImGui::InvisibleButton("names and values", {Pixels(6), std::max(1.0f, room.GetHeight())});
+	window->DC.CursorMaxPos = most;
+	if (!ImGui::IsItemHovered() && !ImGui::IsItemActive())
+		return;
+	ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeEW);
+	window->DrawList->AddRectFilled({x - 1, room.Min.y}, {x, room.Max.y}, s_Colors.Accent);
+	if (ImGui::IsItemActive())
+		share = std::clamp((ImGui::GetIO().MousePos.x - room.Min.x) / room.GetWidth(), 0.15f, 0.8f);
+}
+
+void DetailsPanel::DrawEntities(Workspace& workspace)
+{
+	const World& world = workspace.Edited.Shown();
+	const std::vector<EntityId> selected = workspace.Selected();
+	std::vector<Entity> entities;
+	for (const EntityId id : selected)
+		entities.push_back(world.Find(id));
+	const Entity main = entities.back();
+	const ImGuiWindow* window = ImGui::GetCurrentWindow();
+	ImDrawList* list = window->DrawList;
+	const float left = window->InnerRect.Min.x + Pixels(8), right = window->InnerRect.Max.x - Pixels(8),
+				glyph = Pixels(18);
+
+	// What it is.
+	ImVec2 at(left, ImGui::GetCursorScreenPos().y + Pixels(7));
+	const bool isOne = entities.size() == 1, isEditing = workspace.IsEditing();
+	DrawIcon(list, isOne ? IconOfEntity(world, main) : Icon::Layers,
+		{at.x, at.y + std::floor((FieldHeight() - glyph) / 2)}, glyph, s_Colors.Bright);
+	const std::string kind = isOne ? KindOfEntity(world, main) : "";
+	const float beside = isOne ? std::min(Pixels(130), TextWidth(kind)) + Pixels(10) : 0;
+	ImGui::SetCursorScreenPos({at.x + glyph + Pixels(8), at.y});
+	if (isOne)
+	{
+		ImGui::BeginDisabled(!isEditing);
+		std::string name = world.NameOf(main);
+		if (TextField("##name", name, right - beside - at.x - glyph - Pixels(8)))
+			m_Sections.Rows().Later([&workspace, id = selected.back(), name]
+				{ workspace.Run("Entity.Rename", Json::MakeObject({{"Entity", id.ToText()}, {"Name", name}})); });
+		ImGui::EndDisabled();
+		TextIn(list, {right - beside + Pixels(10), at.y}, {right, at.y + FieldHeight()}, kind, s_Colors.Dim, 1);
+	}
+	else
+	{
+		PushFace(Face::Strong);
+		TextIn(list, {at.x + glyph + Pixels(8), at.y}, {right, at.y + FieldHeight()},
+			std::format("{} things", entities.size()), s_Colors.Bright);
+		PopFace();
+	}
+	at.y += FieldHeight() + Pixels(6);
+	ImGui::SetCursorScreenPos(at);
+	const float add = Pixels(66);
+	DrawFilter(add + Pixels(4));
+	ImGui::SetCursorScreenPos({right - add, at.y});
+	if (Button("Add", Icon::Plus, {.IsEnabled = isEditing, .IsFlat = false, .Width = add}, "Give it another component"))
+		m_Adding.Open();
+	m_Adding.Draw(workspace, selected, {right - Pixels(282), at.y + FieldHeight() + Pixels(2)});
+	ImGui::SetCursorScreenPos({window->InnerRect.Min.x, at.y + FieldHeight() + Pixels(6)});
+
+	// The game has a world of its own, which ends with it, so nothing in it is to be changed by mistake.
+	ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0, 0));
+	ImGui::BeginChild("rows", {0, 0}, 0, ImGuiWindowFlags_NoNavInputs);
+	ImGui::BeginDisabled(!isEditing);
+	size_t shown = 0, others = 0;
+	const auto draw = [&](const ComponentType& type)
+	{
+		const size_t having = static_cast<size_t>(
+			std::ranges::count_if(entities, [&](Entity entity) { return world.TryGet(entity, type) != nullptr; }));
+		if (having == entities.size())
+			shown += m_Sections.Draw(workspace, entities, type, m_Filter);
+		else
+			others += having > 0;
+	};
+	// Where it is always comes first.
+	const ComponentType* place = world.Registry().Find("Transform");
+	if (place)
+		draw(*place);
+	for (const ComponentType* type : world.Registry().All())
+		if (type != place)
+			draw(*type);
+	if (isOne)
+		for (const KeptComponent& kept : world.KeptOf(main))
+			m_Sections.DrawKept(workspace, main, kept);
+	ImGui::EndDisabled();
+	const bool isFiltered = !m_Filter.Words.empty() || m_Filter.HasOnlyChanged;
+	if (others > 0 && !isFiltered)
+	{
+		ImGui::SetCursorPos({Pixels(10), ImGui::GetCursorPosY() + Pixels(8)});
+		ImGui::TextDisabled(
+			"%s", std::format("{} {} not all of them have", others, others == 1 ? "component that" : "components that")
+					  .c_str());
+	}
+	if (shown == 0 && (!isOne || world.KeptOf(main).empty()))
+	{
+		if (isFiltered)
+			EmptyNote(Icon::Search, m_Filter.Words.empty() ? "Nothing was changed" : "No property is called that");
+		else if (others == 0)
+			EmptyNote(Icon::Details, "It has no components yet", "\"Add\" gives it some");
+	}
+	ImGui::Dummy({1, Pixels(12)});
+	if (shown)
+		DrawSplit(workspace);
+	ImGui::EndChild();
+	ImGui::PopStyleVar();
+}
+
+void DetailsPanel::DrawAsset(Workspace& workspace, const AssetEntry& entry)
+{
+	AssetDatabase& assets = workspace.Edited.Assets();
+	const ImGuiWindow* window = ImGui::GetCurrentWindow();
+	ImDrawList* list = window->DrawList;
+	const float left = window->InnerRect.Min.x + Pixels(8), right = window->InnerRect.Max.x - Pixels(8),
+				glyph = Pixels(18);
+	ImVec2 at(left, ImGui::GetCursorScreenPos().y + Pixels(7));
+	DrawIcon(
+		list, IconOfAsset(entry.Kind), {at.x, at.y + std::floor((FieldHeight() - glyph) / 2)}, glyph, s_Colors.Bright);
+	const std::string kind = WordsOf(entry.Kind);
+	const float beside = TextWidth(kind) + Pixels(10);
+	PushFace(Face::Strong);
+	TextIn(list, {at.x + glyph + Pixels(8), at.y}, {right - beside, at.y + FieldHeight()}, entry.Name, s_Colors.Bright);
+	PopFace();
+	TextIn(list, {right - beside, at.y}, {right, at.y + FieldHeight()}, kind, s_Colors.Dim, 1);
+	at.y += FieldHeight() + Pixels(2);
+	TextIn(list, {at.x, at.y}, {right, at.y + FieldHeight()},
+		entry.Path.empty()       ? "The engine brings it"
+		: entry.Provider.empty() ? entry.Path
+								 : std::format("{} ({})", entry.Path, entry.Provider),
+		s_Colors.Dim);
+	at.y += FieldHeight() + Pixels(4);
+	ImGui::SetCursorScreenPos(at);
+
+	const Type* type = assets.EditableTypeOf(entry.Id);
+	if (type && (m_Asset != entry.Id || (m_AssetRevision != assets.Revision() && m_AssetChanges.AsObject().empty())))
+	{
+		m_Asset = entry.Id;
+		m_AssetRevision = assets.Revision();
+		m_AssetProblem.clear();
+		m_AssetValues.reset();
+		m_AssetChanges = Json::MakeObject();
+		if (Result<AnyValue> values = assets.ReadValues(entry.Id))
+			m_AssetValues.emplace(values.Take());
+		else
+			m_AssetProblem = values.GetError().Describe();
+	}
+	const std::string problem = !entry.Problem.empty() ? entry.Problem : type ? m_AssetProblem : "";
+	if (!problem.empty())
+	{
+		ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x - Pixels(10));
+		ImGui::PushStyleColor(ImGuiCol_Text, s_Colors.Warning);
+		ImGui::TextUnformatted(problem.c_str());
+		ImGui::PopStyleColor();
+		ImGui::PopTextWrapPos();
+	}
+	if (!type || !m_AssetValues || &m_AssetValues->GetType() != type)
+	{
+		if (problem.empty())
+			EmptyNote(IconOfAsset(entry.Kind), "Nothing can be set here",
+				entry.Whole ? "It is a part of a file; what belongs to the file is set there" : nullptr);
+		return;
+	}
+	DrawFilter(0);
+	ImGui::SetCursorScreenPos({window->InnerRect.Min.x, at.y + FieldHeight() + Pixels(6)});
+
+	// Kinds that are made here are shown as they change. How a file is imported counts when the mouse lets go, because
+	// reading it anew takes its time.
+	const AssetImporter* importer = assets.ImporterFor(entry.Path);
+	const bool isLive = importer && importer->Content;
+	const AnyValue standard(*type);
+	const PropertySource source{.Name = entry.Kind,
+		.What = type,
+		.Values = {m_AssetValues->Data()},
+		.Standard = standard.Data(),
+		.Set = [this, &workspace, type, isLive, id = entry.Id](const PropertyChange& change)
+		{
+			for (const Json::Member& member : change.Values.AsObject())
+				m_AssetChanges.Set(member.Name, member.Value);
+			if (!change.Values.AsObject().empty() && m_AssetValues)
+				if (const Result<void> good =
+						SetFields(*type, m_AssetValues->Data(), change.Values, "Asset.Set.Values");
+					!good)
+				{
+					workspace.Say(good.GetError().Describe(), LogLevel::Warning);
+					m_AssetChanges = Json::MakeObject();
+				}
+			if ((isLive || change.IsDone) && !m_AssetChanges.AsObject().empty())
+			{
+				workspace.Run("Asset.Set",
+					Json::MakeObject(
+						{{"Asset", id.ToText()}, {"Values", std::exchange(m_AssetChanges, Json::MakeObject())}}),
+					{.MergeKey = workspace.DragKey()});
+				if (change.IsDone)
+					m_Asset = {}; // As it is in the file now, whatever came of it.
+			}
+			if (change.IsDone)
+				workspace.EndDrag();
+		}};
+	ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0, 0));
+	ImGui::BeginChild("rows", {0, 0}, 0, ImGuiWindowFlags_NoNavInputs);
+	ImGui::BeginDisabled(!workspace.IsEditing());
+	const size_t changed = PropertyRows::CountChanged(source);
+	size_t listed = 0;
+	if (m_Sections.BeginSection("asset " + entry.Kind, isLive ? kind : "Import", IconOfAsset(entry.Kind),
+			changed ? std::format("{} changed", changed) : "", false))
+		listed = m_Sections.Rows().Draw(workspace, source, m_Filter);
+	ImGui::EndDisabled();
+	ImGui::Dummy({1, Pixels(12)});
+	if (listed)
+		DrawSplit(workspace);
+	ImGui::EndChild();
+	ImGui::PopStyleVar();
+}
+
+} // namespace Engine::Editor::Ui

@@ -49,6 +49,7 @@ struct RenderLight
 		Point,
 		Spot,
 	};
+	Entity Source = Entity::None;
 	LightKind Kind = LightKind::Sun;
 	vec3 Position{0.0f};
 	vec3 Direction{0.0f, 0.0f, -1.0f}; // Along which it shines.

@@ -1,0 +1,91 @@
+#pragma once
+// What one person has set for themself in the editor, and what it remembers from one day to the next. It belongs to no
+// project, and nothing in it changes what a game is.
+#include "Editor/View/Gizmo.h"
+
+#include <filesystem>
+#include <string>
+#include <vector>
+
+namespace Engine::Editor
+{
+
+struct ViewportOverlays // What lies over the picture of the scene.
+{
+	bool Handles = true; // With the outlines of what is selected and the icons of what has no surface.
+	bool Grid = true;
+	bool Colliders = false;
+	bool NavigationGizmo = true;
+	bool Compass = true;
+	bool FrameTime = false;
+};
+void Describe(StructBuilder<ViewportOverlays>& type);
+
+enum class PlayMode : uint8_t
+{
+	Viewport, // As the game's camera sees it, and it gets the keys and the mouse.
+	Simulate, // From where the editor looks: the game goes on, but nobody plays.
+};
+void Describe(EnumBuilder<PlayMode>& type);
+
+struct WindowPlace // Of the editor's window, in the units of the screen.
+{
+	int X = 0;
+	int Y = 0;
+	int Width = 0; // 0: it was never open.
+	int Height = 0;
+	bool IsMaximized = true;
+};
+void Describe(StructBuilder<WindowPlace>& type);
+
+struct FolderMark // How a folder looks in the Content Browser.
+{
+	std::string Folder; // From the project's folder.
+	std::string Icon;
+	std::string Color; // "#c86432". Empty: grey.
+};
+void Describe(StructBuilder<FolderMark>& type);
+
+struct KnownProject
+{
+	std::string Folder; // Its whole path.
+	std::string Name;
+	std::string LastScene; // From its folder.
+	std::vector<FolderMark> Marks;
+	std::vector<AssetId> Favorites;
+	std::vector<AssetId> RecentAssets; // The last one first.
+};
+void Describe(StructBuilder<KnownProject>& type);
+
+struct Preferences
+{
+	static constexpr float SlowestFlight = 0.2f, FastestFlight = 500;
+	static constexpr size_t MostProjects = 20, MostRecentAssets = 30;
+
+	float InterfaceSize = 1;
+	GizmoTool Tool = GizmoTool::Select;
+	GizmoAxes Axes = GizmoAxes::Global;
+	GizmoPivot Pivot = GizmoPivot::Median;
+	GizmoSnapping Snapping;
+	float FlightSpeed = 6;
+	ViewportOverlays Overlays;
+	PlayMode Play = PlayMode::Viewport;
+	float TileSize = 96;
+	bool HasTiles = true; // In the Content Browser; else a list.
+	float FoldersWidth = 220;
+	float NamesWidth = 0.4f; // The share that the names of properties take of their panel.
+	WindowPlace Window;
+	std::string Layout;                 // Where the panels are, as Dear ImGui writes it. Empty: as they come.
+	std::vector<KnownProject> Projects; // The one that was open last first.
+
+	// The one in this folder, which becomes the first. It is added if it is not there.
+	KnownProject& Remember(const std::filesystem::path& folder, const std::string& name);
+};
+void Describe(StructBuilder<Preferences>& type);
+
+// Those of nobody if there is no such file. What cannot be understood in it is said in the log and left out, because
+// nobody should be kept from their work by it.
+Preferences LoadPreferences(const std::filesystem::path& path);
+Result<void> SavePreferences(const std::filesystem::path& path, const Preferences& preferences);
+
+} // namespace Engine::Editor

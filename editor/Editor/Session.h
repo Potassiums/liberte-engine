@@ -4,6 +4,7 @@
 #include "Editor/Commands/CommandRegistry.h"
 #include "Editor/Commands/History.h"
 #include "Editor/Plugin/EditorPlugins.h"
+#include "Editor/Preferences.h"
 #include "Editor/SceneStart.h"
 #include "Editor/View/SceneShapes.h"
 #include "Editor/View/ViewCamera.h"
@@ -11,6 +12,8 @@
 #include "Engine/Render/SceneRenderer.h"
 
 #include <filesystem>
+#include <functional>
+#include <unordered_set>
 
 namespace Engine::Editor
 {
@@ -45,6 +48,9 @@ public:
 	const std::filesystem::path& ScenePath() const { return m_ScenePath; } // Empty: never saved.
 	bool IsModified() const;                                               // The scene.
 	const History& GetHistory() const { return m_History; }
+	// Entities that are not as they are in the scene's file. Of what was forgotten or undone since then nothing is
+	// known. Good until the next command.
+	const std::unordered_set<EntityId>& Unsaved() const;
 	int OpenGroups() const { return m_OpenGroups; }
 
 	CommandRegistry& Commands() { return m_Commands; }
@@ -76,13 +82,28 @@ public:
 	void Select(std::vector<EntityId> entities) { m_Selected = std::move(entities); }
 	ViewCamera& View() { return m_View; }
 	const ViewCamera& View() const { return m_View; }
+	// What is left out of the view, with everything below it. A game that is played shows it.
+	const std::unordered_set<EntityId>& Hidden() const { return m_Hidden; }
+	void Hide(EntityId entity, bool isHidden);
+	bool IsHidden(Entity entity) const; // By itself or by what is above it.
+	// What the user sees of the world that is shown.
+	void GatherShown(RenderScene& scene);
 	SceneShapes& Shapes() { return m_Shapes; }
 	// For looking at how characters stand. The renderer and the game have others.
 	AnimationPlayer& Animations() { return m_Animations; }
 
-	// Draws the scene and the game. The graphics card is only opened when this is called for the first time, so that
-	// everything else works on a computer without one.
+	// Draws the scene and the game. The graphics card is only opened when one of these is called for the first time, so
+	// that everything else works on a computer without one.
 	Result<SceneRenderer*> Renderer();
+	Result<GraphicsDevice*> Card();
+	// Has to be said before that if pictures are to go to a window: Window::RequiredExtensions.
+	void UseWindows(std::vector<std::string> surfaceExtensions) { m_SurfaceExtensions = std::move(surfaceExtensions); }
+
+	// The user's own settings. Without a file, as in tests, they last as long as the session.
+	Preferences& UserPreferences() { return m_Preferences; }
+	const Preferences& UserPreferences() const { return m_Preferences; }
+	void LoadPreferencesFrom(const std::filesystem::path& path);
+	Result<void> SavePreferences(); // If they are not as they are in the file.
 
 	bool WantsToQuit() const { return m_WantsToQuit; }
 
@@ -105,6 +126,16 @@ public:
 	// How a file is called in answers: by its path in the project, if one is open.
 	std::string NameFile(const std::filesystem::path& path) const;
 
+	// --- files and folders of the project. None of this is a step of the history ---
+	// The whole path of something in the project's folder that is no plugin's and not hidden.
+	Result<std::filesystem::path> PlaceOfFile(const std::string& path) const;
+	// Paths as above. The scene that is open and the start scene are followed.
+	Result<void> MoveFile(const std::string& from, const std::string& to);
+	Result<void> CopyFile(const std::string& from, const std::string& to);
+	Result<void> DeleteFiles(const std::vector<std::string>& paths);
+	// Where deleted files go: the system's Recycle Bin, or in tests a folder of theirs.
+	void SetTrash(std::function<Result<void>(const std::filesystem::path& path)> trash) { m_Trash = std::move(trash); }
+
 	Result<std::string> Undo(); // The label of the step.
 	Result<std::string> Redo();
 	// Everything run until EndGroup is one step. Groups may be nested: the outermost counts.
@@ -121,6 +152,8 @@ public:
 	void Quit() { m_WantsToQuit = true; }
 
 private:
+	void AddStep(
+		std::string label, ChangeList changes, const std::string& mergeKey, const std::vector<EntityId>& selected);
 	void Reset(std::unique_ptr<World> world);
 	// To where one looks at a scene from first: at a flat one as its camera does.
 	void ResetView();
@@ -153,6 +186,9 @@ private:
 	std::vector<EntityId> m_GroupSelected; // When it was begun.
 
 	std::vector<EntityId> m_Selected;
+	std::unordered_set<EntityId> m_Hidden;
+	mutable std::unordered_set<EntityId> m_Unsaved;
+	mutable std::pair<uint64_t, uint64_t> m_UnsavedFor{~0ull, ~0ull}; // The states between which they were changed.
 	ViewCamera m_View;
 	SceneShapes m_Shapes{m_Assets};
 	AnimationPlayer m_Animations{m_Assets};
@@ -161,6 +197,13 @@ private:
 	bool m_IsPaused = false;
 	bool m_WantsToQuit = false;
 
+	Preferences m_Preferences;
+	std::filesystem::path m_PreferencesFile;
+	Json m_SavedPreferences;
+
+	std::function<Result<void>(const std::filesystem::path& path)> m_Trash;
+
+	std::vector<std::string> m_SurfaceExtensions;
 	std::unique_ptr<GraphicsDevice> m_Card;
 	std::unique_ptr<SceneRenderer> m_Renderer;
 

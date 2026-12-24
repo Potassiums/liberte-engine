@@ -7,6 +7,7 @@
 #include "Editor/Commands/EditorCommands.h"
 #include "Editor/Commands/EntityCommands.h"
 #include "Editor/Commands/EntityQueries.h"
+#include "Editor/Commands/FileCommands.h"
 #include "Editor/Commands/PhysicsCommands.h"
 #include "Editor/Commands/PlayCommands.h"
 #include "Editor/Commands/PluginCommands.h"
@@ -15,6 +16,7 @@
 #include "Editor/Commands/SessionCommands.h"
 #include "Editor/Commands/SpriteCommands.h"
 #include "Editor/Commands/ViewCommands.h"
+#include "Editor/Desktop.h"
 #include "Engine/Core/File.h"
 #include "Engine/Core/Log.h"
 #include "Engine/Platform/Folders.h"
@@ -31,7 +33,8 @@ namespace Engine::Editor
 
 Session::Session(ComponentRegistry& components, std::vector<System> systems, PluginFolders plugins)
 	: m_Components(components),
-	  m_Systems(std::move(systems))
+	  m_Systems(std::move(systems)),
+	  m_Trash(MoveToTrash)
 {
 	if (plugins.User.empty())
 		plugins.User = UserFolder();
@@ -44,6 +47,7 @@ Session::Session(ComponentRegistry& components, std::vector<System> systems, Plu
 	AddViewCommands(m_Commands, *this);
 	AddProjectCommands(m_Commands, *this);
 	AddAssetCommands(m_Commands, *this);
+	AddFileCommands(m_Commands, *this);
 	AddAnimationCommands(m_Commands, *this);
 	AddAtmosphereCommands(m_Commands, *this);
 	AddSpriteCommands(m_Commands, *this);
@@ -150,8 +154,16 @@ Result<Json> Session::RunEdit(const Command& command, const AnyValue& arguments,
 	if (m_OpenGroups > 0)
 		m_GroupChanges.Append(edit.TakeChanges());
 	else
-		m_History.Add(command.Label, edit.TakeChanges(), options.MergeKey, m_Selected);
+		AddStep(command.Label, edit.TakeChanges(), options.MergeKey, m_Selected);
 	return result;
+}
+
+void Session::AddStep(
+	std::string label, ChangeList changes, const std::string& mergeKey, const std::vector<EntityId>& selected)
+{
+	changes.RemoveUnchanged();
+	std::string about = changes.About(Edited());
+	m_History.Add(std::move(label), std::move(changes), mergeKey, selected, std::move(about));
 }
 
 void Session::Reset(std::unique_ptr<World> world)
@@ -161,6 +173,7 @@ void Session::Reset(std::unique_ptr<World> world)
 	m_OpenGroups = 0;
 	m_GroupChanges.Clear();
 	m_Selected.clear();
+	m_Hidden.clear();
 	m_History.Clear();
 	m_SavedState = m_History.State();
 	ResetView();
@@ -339,6 +352,118 @@ std::string Session::NameFile(const std::filesystem::path& path) const
 	return PathToUtf8(m_Project ? path.lexically_relative(m_ProjectFolder) : path);
 }
 
+// --- files ---
+
+Result<std::filesystem::path> Session::PlaceOfFile(const std::string& path) const
+{
+	if (!m_Project)
+		return Error{std::string(NoProjectIsOpen)};
+	Result<std::filesystem::path> whole = m_Assets.PlaceOf(path);
+	if (whole && whole->lexically_relative(m_ProjectFolder) == s_ProjectFileName)
+		return Error{"the project's own file stays as it is", path};
+	return whole;
+}
+
+Result<void> Session::MoveFile(const std::string& from, const std::string& to)
+{
+	const Result<std::filesystem::path> old = PlaceOfFile(from), now = PlaceOfFile(to);
+	if (!old || !now)
+		return !old ? old.GetError() : now.GetError();
+	std::error_code code;
+	if (!std::filesystem::exists(*old, code))
+		return Error{"is not there", from};
+	if (const AssetEntry* asset = m_Assets.FindFile(NameFile(*old)))
+	{
+		if (const Result<void> good = m_Assets.Move(asset->Id, NameFile(*now)); !good)
+			return good;
+	}
+	else
+	{
+		if (std::filesystem::exists(*now, code) && !std::filesystem::equivalent(*old, *now, code))
+			return Error{"is there already", to};
+		const bool isFolder = std::filesystem::is_directory(*old, code);
+		if (isFolder && *old != *now && FindInside(*old, *now))
+			return Error{"a folder cannot go into itself", from};
+		if (!isFolder && old->extension() != now->extension())
+			return Error{std::format("'{}' has to go on ending in {}", to, PathToUtf8(old->extension()))};
+		std::filesystem::create_directories(now->parent_path(), code);
+		std::filesystem::rename(*old, *now, code);
+		if (code)
+			return Error{std::format("cannot be moved to {}: {}", to, code.message()), from};
+		m_Assets.Refresh();
+	}
+	// What the editor knows by its path goes along.
+	const auto follow = [&](const std::filesystem::path& path) -> std::optional<std::filesystem::path>
+	{
+		if (path == *old)
+			return *now;
+		if (path.empty() || !FindInside(*old, path))
+			return {};
+		return *now / path.lexically_relative(*old);
+	};
+	if (const auto scene = follow(m_ScenePath))
+		m_ScenePath = *scene;
+	if (!m_Project->StartScene.empty())
+		if (const auto start = follow(m_ProjectFolder / PathFromUtf8(m_Project->StartScene)))
+			m_Project->StartScene = NameFile(*start);
+	return {};
+}
+
+Result<void> Session::CopyFile(const std::string& from, const std::string& to)
+{
+	const Result<std::filesystem::path> old = PlaceOfFile(from), now = PlaceOfFile(to);
+	if (!old || !now)
+		return !old ? old.GetError() : now.GetError();
+	std::error_code code;
+	if (!std::filesystem::exists(*old, code))
+		return Error{"is not there", from};
+	if (std::filesystem::exists(*now, code))
+		return Error{"is there already", to};
+	if (std::filesystem::is_directory(*old, code) && FindInside(*old, *now))
+		return Error{"a folder cannot go into itself", from};
+	std::filesystem::create_directories(now->parent_path(), code);
+	std::filesystem::copy(*old, *now, std::filesystem::copy_options::recursive, code);
+	if (code)
+		return Error{std::format("cannot be copied to {}: {}", to, code.message()), from};
+	// With its label comes how it is imported. Refresh sees that both have one id and gives the copy its own.
+	const std::filesystem::path label = AssetDatabase::LabelOf(*old);
+	if (std::filesystem::exists(label, code))
+		std::filesystem::copy_file(label, AssetDatabase::LabelOf(*now), code);
+	m_Assets.Refresh();
+	return {};
+}
+
+Result<void> Session::DeleteFiles(const std::vector<std::string>& paths)
+{
+	std::vector<std::filesystem::path> places;
+	std::error_code code;
+	for (const std::string& path : paths)
+	{
+		Result<std::filesystem::path> place = PlaceOfFile(path);
+		if (!place)
+			return place.GetError();
+		if (!std::filesystem::exists(*place, code))
+			return Error{"is not there", path};
+		if (!m_ScenePath.empty() && (*place == m_ScenePath || FindInside(*place, m_ScenePath)))
+			return Error{
+				std::format("{} is the scene that is open. Open another one first", NameFile(m_ScenePath)), path};
+		places.push_back(place.Take());
+	}
+	Result<void> result;
+	for (const std::filesystem::path& place : places)
+	{
+		if (!std::filesystem::exists(place, code))
+			continue; // It went with a folder that was named as well.
+		m_Assets.CloseFiles();
+		if (result = m_Trash(place); !result)
+			break;
+		if (const std::filesystem::path label = AssetDatabase::LabelOf(place); std::filesystem::exists(label, code))
+			static_cast<void>(m_Trash(label));
+	}
+	m_Assets.Refresh();
+	return result;
+}
+
 // --- scenes ---
 
 Result<void> Session::NewScene(SceneStart start)
@@ -441,7 +566,7 @@ Result<void> Session::EndGroup()
 	if (m_OpenGroups == 0)
 		return Error{"no group is open. Edit.BeginGroup opens one"};
 	if (--m_OpenGroups == 0)
-		m_History.Add(std::move(m_GroupLabel), std::exchange(m_GroupChanges, {}), {}, m_GroupSelected);
+		AddStep(std::move(m_GroupLabel), std::exchange(m_GroupChanges, {}), {}, m_GroupSelected);
 	return {};
 }
 
@@ -473,6 +598,52 @@ std::vector<EntityId> Session::Selected() const
 		if (Shown().Find(id) != Entity::None)
 			found.push_back(id);
 	return found;
+}
+
+const std::unordered_set<EntityId>& Session::Unsaved() const
+{
+	const std::pair now(m_SavedState, m_History.State());
+	if (now == m_UnsavedFor && m_OpenGroups == 0)
+		return m_Unsaved;
+	m_UnsavedFor = now;
+	m_Unsaved.clear();
+	size_t saved = 0;
+	const std::vector<History::Step>& steps = m_History.Steps();
+	for (size_t i = 0; i <= steps.size(); i++)
+		if (m_History.StateAt(i) == m_SavedState)
+			saved = i;
+	const size_t position = m_History.Position();
+	for (size_t i = std::min(saved, position); i < std::max(saved, position); i++)
+		steps[i].Changes.AddTouched(m_Unsaved);
+	m_GroupChanges.AddTouched(m_Unsaved);
+	return m_Unsaved;
+}
+
+void Session::Hide(EntityId entity, bool isHidden)
+{
+	if (isHidden)
+		m_Hidden.insert(entity);
+	else
+		m_Hidden.erase(entity);
+}
+
+bool Session::IsHidden(Entity entity) const
+{
+	const World& world = Shown();
+	for (; !m_Hidden.empty() && entity != Entity::None; entity = world.ParentOf(entity))
+		if (m_Hidden.contains(world.IdOf(entity)))
+			return true;
+	return false;
+}
+
+void Session::GatherShown(RenderScene& scene)
+{
+	GatherScene(Shown(), m_Animations, scene);
+	if (m_Hidden.empty() || m_Game)
+		return;
+	std::erase_if(scene.Things, [&](const RenderThing& thing) { return IsHidden(thing.Source); });
+	std::erase_if(scene.Flats, [&](const RenderFlat& flat) { return IsHidden(flat.Source); });
+	std::erase_if(scene.Lights, [&](const RenderLight& light) { return IsHidden(light.Source); });
 }
 
 // --- playing ---
@@ -545,25 +716,55 @@ void Session::Advance(double seconds)
 	m_IsStepping = false;
 }
 
-Result<SceneRenderer*> Session::Renderer()
+Result<GraphicsDevice*> Session::Card()
 {
-	if (m_Renderer)
-		return m_Renderer.get();
+	if (m_Card)
+		return m_Card.get();
 #ifdef NDEBUG
 	constexpr bool isChecked = false;
 #else
 	constexpr bool isChecked = true;
 #endif
 	Result<std::unique_ptr<GraphicsDevice>> card =
-		GraphicsDevice::Create({.Adapter = "", .Validation = isChecked, .SurfaceExtensions = {}});
+		GraphicsDevice::Create({.Adapter = "", .Validation = isChecked, .SurfaceExtensions = m_SurfaceExtensions});
+	if (!card)
+		return card.GetError();
+	m_Card = card.Take();
+	return m_Card.get();
+}
+
+Result<SceneRenderer*> Session::Renderer()
+{
+	if (m_Renderer)
+		return m_Renderer.get();
+	const Result<GraphicsDevice*> card = Card();
 	if (!card)
 		return card.GetError();
 	Result<std::unique_ptr<SceneRenderer>> renderer = SceneRenderer::Create(**card, m_Assets);
 	if (!renderer)
 		return renderer.GetError();
-	m_Card = card.Take();
 	m_Renderer = renderer.Take();
 	return m_Renderer.get();
+}
+
+// --- the user's settings ---
+
+void Session::LoadPreferencesFrom(const std::filesystem::path& path)
+{
+	m_PreferencesFile = path;
+	m_Preferences = LoadPreferences(path);
+	m_SavedPreferences = ToJson(m_Preferences);
+}
+
+Result<void> Session::SavePreferences()
+{
+	Json now = ToJson(m_Preferences);
+	if (m_PreferencesFile.empty() || now == m_SavedPreferences)
+		return {};
+	if (const Result<void> good = Editor::SavePreferences(m_PreferencesFile, m_Preferences); !good)
+		return good;
+	m_SavedPreferences = std::move(now);
+	return {};
 }
 
 Result<void> Session::CheckNotPlaying(std::string_view before) const

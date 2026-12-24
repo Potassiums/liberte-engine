@@ -72,6 +72,18 @@ void Describe(StructBuilder<FrameArguments>& type)
 	type.Field("Aspect", &FrameArguments::Aspect, {.Note = "The width of the picture by its height", .Min = 0.01});
 }
 
+struct HideArguments
+{
+	std::vector<EntityId> Entities;
+	bool IsHidden = true;
+};
+void Describe(StructBuilder<HideArguments>& type)
+{
+	type.Name("HideArguments");
+	type.Field("Entities", &HideArguments::Entities, {.IsRequired = true});
+	type.Field("IsHidden", &HideArguments::IsHidden, {.Note = "False: they are shown again"});
+}
+
 struct PickArguments
 {
 	vec2 At{0.0f};
@@ -125,21 +137,36 @@ Result<Json> ChangeSelection(Session& session, const SelectArguments& arguments)
 	return ReadSelection(session);
 }
 
-Json ReadView(const ViewCamera& view)
+Json ReadView(const Session& session)
 {
+	const ViewCamera& view = session.View();
+	Json hidden = Json::MakeArray();
+	for (const World::OutlineEntry& entry : session.Shown().Outline()) // In an order that does not depend on chance.
+		if (const EntityId id = session.Shown().IdOf(entry.At); session.Hidden().contains(id))
+			hidden.Append(id.ToText());
 	return Json::MakeObject({{"From", ToJson(view.Position)}, {"At", ToJson(view.Center())},
 		{"Degrees", ToJson(vec3(view.Pitch, view.Yaw, 0))}, {"FieldOfView", view.FieldOfView},
-		{"IsOrthographic", view.IsOrthographic}});
+		{"IsOrthographic", view.IsOrthographic}, {"Hidden", std::move(hidden)}});
 }
 
-Result<Json> SetView(ViewCamera& view, const ViewArguments& arguments)
+Result<Json> HideEntities(Session& session, const HideArguments& arguments)
 {
+	if (const Result<std::vector<Entity>> all = FindAll(session.Shown(), arguments.Entities); !all)
+		return all.GetError();
+	for (const EntityId id : arguments.Entities)
+		session.Hide(id, arguments.IsHidden);
+	return ReadView(session);
+}
+
+Result<Json> SetView(Session& session, const ViewArguments& arguments)
+{
+	ViewCamera& view = session.View();
 	if (arguments.From == arguments.At)
 		return Error{"From and At are the same place, so there is no direction to look along"};
 	view.LookAt(arguments.From, arguments.At);
 	view.FieldOfView = arguments.FieldOfView;
 	view.IsOrthographic = arguments.IsOrthographic;
-	return ReadView(view);
+	return ReadView(session);
 }
 
 Result<Json> FrameEntities(Session& session, const FrameArguments& arguments)
@@ -148,7 +175,8 @@ Result<Json> FrameEntities(Session& session, const FrameArguments& arguments)
 	const Result<std::vector<Entity>> entities = FindAll(world, arguments.Entities);
 	if (!entities)
 		return entities.GetError();
-	const RenderScene scene = GatherScene(world, session.Animations());
+	RenderScene scene;
+	session.GatherShown(scene);
 	Bounds bounds;
 	if (entities->empty())
 		bounds = session.Shapes().BoundsOf(scene);
@@ -174,13 +202,14 @@ Result<Json> FrameEntities(Session& session, const FrameArguments& arguments)
 		}
 	session.Assets().CloseFiles();
 	session.View().Frame(bounds, arguments.Aspect);
-	return ReadView(session.View());
+	return ReadView(session);
 }
 
 Json Pick(Session& session, const PickArguments& arguments)
 {
 	const World& world = session.Shown();
-	const RenderScene scene = GatherScene(world, session.Animations());
+	RenderScene scene;
+	session.GatherShown(scene);
 	const vec2 size(static_cast<float>(arguments.Width), static_cast<float>(arguments.Height));
 	const RenderCamera eye = session.View().Eye(session.Shapes().BoundsOf(scene));
 	const std::optional<SurfaceHit> hit =
@@ -207,10 +236,15 @@ void AddViewCommands(CommandRegistry& commands, Session& session)
 	commands.AddQuery<NoArguments>(
 		{"View.Read", "View",
 			"Where the user looks at the scene from. Render.Screenshot with OfView draws what they see. Degrees: "
-			"pitch, yaw and roll."},
-		[&](const NoArguments&) -> Result<Json> { return ReadView(session.View()); });
+			"pitch, yaw and roll. Hidden: entities that are left out, with everything below them."},
+		[&](const NoArguments&) -> Result<Json> { return ReadView(session); });
 	commands.AddAction<ViewArguments>({"View.Set", "Look from", "Moves the view, and returns it as View.Read does."},
-		[&](const ViewArguments& arguments) { return SetView(session.View(), arguments); });
+		[&](const ViewArguments& arguments) { return SetView(session, arguments); });
+	commands.AddAction<HideArguments>(
+		{"View.Hide", "Hide or show",
+			"Leaves entities out of the user's view, with everything below them, or shows them again. That is neither "
+			"in the scene's file nor in the game. Returns the view as View.Read does."},
+		[&](const HideArguments& arguments) { return HideEntities(session, arguments); });
 	commands.AddAction<FrameArguments>(
 		{"View.Frame", "Show all of it",
 			"Moves the view, without turning it, so that all of the entities is in the picture. Returns it as "
