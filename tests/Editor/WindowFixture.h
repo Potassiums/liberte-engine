@@ -20,6 +20,15 @@ struct WindowFixture : SessionFixture
 		  Window(std::make_unique<Ui::Shell>(*Editor)),
 		  Book(Interface.NameItems())
 	{
+		// A clipboard of its own: the other one belongs to whoever is working on this computer, and is not there while
+		// another program holds it.
+		Interface.MakeCurrent();
+		ImGuiPlatformIO& platform = ImGui::GetPlatformIO();
+		platform.Platform_ClipboardUserData = &Clipboard;
+		platform.Platform_GetClipboardTextFn = [](ImGuiContext*) -> const char*
+		{ return static_cast<std::string*>(ImGui::GetPlatformIO().Platform_ClipboardUserData)->c_str(); };
+		platform.Platform_SetClipboardTextFn = [](ImGuiContext*, const char* text)
+		{ *static_cast<std::string*>(ImGui::GetPlatformIO().Platform_ClipboardUserData) = text; };
 		Shared().Frame.HasCard = hasCard;
 		if (!hasCard)
 			AfterPicture = [this] { Interface.SkipDrawing(); };
@@ -135,6 +144,7 @@ struct WindowFixture : SessionFixture
 	}
 
 	Tests::TemporaryFolder Folder;
+	std::string Clipboard;
 	ImVec2 Size;
 	float Scale;
 	std::function<void()> AfterPicture;

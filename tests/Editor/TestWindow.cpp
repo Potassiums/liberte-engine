@@ -648,8 +648,8 @@ TEST_CASE_FIXTURE(UseFixture, "What goes wrong is said, and stands in the Output
 	Click("Output Log/Messages");
 	Click("Output Log/Errors");
 	Click("Output Log/##copy log");
-	const std::string copied = ImGui::GetClipboardText();
-	CHECK(copied.find("Info") == std::string::npos);
+	CHECK(Clipboard.find("Nowhere") != std::string::npos);
+	CHECK(Clipboard.find("Info") == std::string::npos);
 }
 
 TEST_SUITE_END();
