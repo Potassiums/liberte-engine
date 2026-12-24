@@ -96,6 +96,20 @@ TEST_CASE_FIXTURE(Fixture, "Entities form a tree that keeps its order")
 	CHECK_FALSE(world.IsAlive(a));
 }
 
+TEST_CASE_FIXTURE(Fixture, "The handle of a destroyed entity never names another one")
+{
+	World world(Registry);
+	const Entity gone = world.Create("Gone");
+	world.Destroy(gone);
+	for (int i = 0; i < 20'000; i++)
+	{
+		const Entity other = world.Create("Other");
+		REQUIRE(other != gone);
+		REQUIRE_FALSE(world.IsAlive(gone));
+		world.Destroy(other);
+	}
+}
+
 TEST_CASE_FIXTURE(Fixture, "The outline is what the tree is at the moment")
 {
 	World world(Registry);

@@ -529,6 +529,73 @@ return Level
 	CHECK_CONTAINS(stage.Refuse("World.Load('Scenes/Nxt.scene')"), "Scenes/Nxt.scene");
 }
 
+TEST_CASE("Whoever is destroyed by a change of scene has no say in it any more")
+{
+	Scripted stage;
+	const AssetId script = stage.Write("Level", R"(
+local Level = {}
+function Level:Update() if Game.Step() == 1 then World.Load("Scenes/Menu.scene") end end
+function Level:Destroy()
+	if not self.Entity.Name:find("Menu") then
+		World.Load("Scenes/Win.scene")
+		World.Create("Left"):AddScript("Scripts/Level.lua")
+	end
+end
+return Level
+)");
+	stage.Put("Level", {{.Script = script}});
+	for (const char* name : {"Menu", "Win"})
+	{
+		World next(stage.Registry);
+		next.Add(next.Create(name), Scripts{{{.Script = script}}});
+		REQUIRE(SaveSceneFile(stage.Folder / std::format("Scenes/{}.scene", name), next));
+	}
+	stage.Play({.Scene = "Scenes/First.scene"});
+	stage.Step(4);
+	CHECK_EQ(stage.Run("World.Scene()"), Json("Scenes/Menu.scene"));
+	CHECK_EQ(stage.Run("World.Roots()[1].Name"), Json("Menu"));
+	CHECK_EQ(stage.Run("#World.Roots()"), Json(1));
+	CHECK_EQ(stage.Game->Scripts().Counts().Running, 1);
+}
+
+TEST_CASE("Nobody is destroyed who was not created")
+{
+	Scripted stage;
+	stage.Put("First", {{.Script = stage.Write("First", R"(
+return { Create = function() World.Find("Second"):Destroy() end })")}});
+	stage.Put("Second", {{.Script = stage.Write("Second", R"(
+local Second = {}
+function Second:Create() self.List = {} end
+function Second:Destroy() Shared.Count = #self.List end
+return Second)")}});
+	stage.Play();
+	stage.Step(2);
+	stage.ExpectNoProblems();
+	CHECK_EQ(stage.Run("Shared.Count"), Json());
+	CHECK_EQ(stage.Run("World.Find('Second')"), Json());
+}
+
+TEST_CASE("A Wait that was refused does not count for the next one")
+{
+	Scripted stage;
+	const Entity thing = stage.PutText(R"(
+local Thing = {}
+function Thing:Create()
+	self:Run(function()
+		self.IsGood, self.Why = pcall(function() table.sort({ 2, 1 }, function() Wait(100) end) end)
+		coroutine.yield()
+		self.WentOn = Game.Step()
+	end)
+end
+return Thing)");
+	stage.Play();
+	stage.Step(3);
+	stage.ExpectNoProblems();
+	CHECK_EQ(stage.Run("self.IsGood", thing), Json(false));
+	CHECK_CONTAINS(stage.Run("self.Why", thing).AsString(), "cannot wait");
+	CHECK_EQ(stage.Run("self.WentOn", thing), Json(2));
+}
+
 TEST_CASE("The game can end itself")
 {
 	Scripted stage;
@@ -685,6 +752,73 @@ return Thing
 	CHECK_EQ(stage.Run("self.Way", thing), Json(7));
 }
 
+TEST_CASE("A file that gives back a table which is there already can be changed as well")
+{
+	Scripted stage;
+	stage.Write("Base", "local Base = {}\nfunction Base:Update() self.Way = (self.Way or 0) + 1 end\nreturn Base");
+	const Entity same = stage.Put("Same", {{.Script = stage.Write("Same", "return require 'Scripts/Base'")}});
+	const Entity kept = stage.Put("Kept", {{.Script = stage.Write("Kept", R"(Shared.Door = Shared.Door or {}
+local Door = Shared.Door
+function Door:Update() self.Way = 1 end
+return Door)")}});
+	stage.Play();
+	stage.Step(2);
+	stage.Write("Same", "return require 'Scripts/Base' -- as before");
+	stage.Write("Kept", R"(Shared.Door = Shared.Door or {}
+local Door = Shared.Door
+function Door:Update() self.Way = 2 end
+return Door)");
+	stage.Step(2);
+	stage.ExpectNoProblems();
+	CHECK_EQ(stage.Run("self.Way", same), Json(4));
+	CHECK_EQ(stage.Run("self.Way", kept), Json(2));
+}
+
+TEST_CASE("A file whose values are wrong changes nothing until it is mended")
+{
+	Scripted stage;
+	const auto text = [&](const char* value, int step)
+	{
+		return std::format("local Thing = {{}}\nThing.Values = {{ {{\"Range\"{}}} }}\n"
+						   "function Thing:Create() self:Every(0.01, function() self.Way = (self.Way or 0) + {} end) "
+						   "end\nfunction Thing:Update() self:After(1, print) self.Step = {} end\nreturn Thing",
+			value, step, step);
+	};
+	const Entity thing = stage.PutText(text(", 1", 1));
+	stage.Play();
+	stage.Step(2);
+	stage.Write("Thing", text("", 5));
+	stage.Step(2);
+	REQUIRE_EQ(stage.Game->Scripts().Problems().size(), 1);
+	CHECK_CONTAINS(ProblemOf(stage), "needs a start value");
+	CHECK_EQ(stage.Game->Scripts().Counts().Stopped, 0);
+	CHECK_EQ(stage.Run("self.Step", thing), Json(1)); // The one from before goes on.
+	stage.Write("Thing", text(", 2", 5));
+	stage.Step(2);
+	stage.ExpectNoProblems();
+	CHECK_EQ(stage.Run("self.Step", thing), Json(5));
+}
+
+TEST_CASE("An entity that is kept never becomes another one")
+{
+	Scripted stage;
+	stage.Play();
+	CHECK_EQ(stage.Run(R"(
+local kept = World.Create("Target")
+kept:Destroy()
+Shared.Kept = kept
+)"),
+		Json());
+	for (int i = 0; i < 70; i++)
+	{
+		World& world = stage.Game->Content();
+		for (int j = 0; j < 100; j++) // More often than a small number of rounds can be told apart.
+			world.Destroy(world.Create("Bullet"));
+		world.Create("Bullet " + std::to_string(i));
+		CHECK_EQ(stage.Run("Shared.Kept:IsAlive()"), Json(false));
+	}
+}
+
 TEST_CASE("A script that never could be read begins when it is mended")
 {
 	Scripted stage;
@@ -692,6 +826,7 @@ TEST_CASE("A script that never could be read begins when it is mended")
 	stage.Play();
 	stage.Step(2);
 	CHECK_EQ(stage.Game->Scripts().Counts().Running, 0);
+	CHECK_CONTAINS(stage.Refuse("local five = 5 return five.Run"), "attempt to index a number"); // As before.
 	stage.Write("Thing", "local T = {}\nfunction T:Create() self.Began = Game.Step() end\nreturn T");
 	stage.Step();
 	stage.ExpectNoProblems();

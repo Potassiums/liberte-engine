@@ -9,6 +9,7 @@
 #include "Engine/Script/ScriptWorld.h"
 #include "Engine/World/World.h"
 
+#include <functional>
 #include <map>
 #include <memory>
 #include <unordered_map>
@@ -28,6 +29,7 @@ public:
 	void StepBefore(uint64_t step);
 	void StepAfter(uint64_t step);
 	ScriptWorld::Answer Evaluate(const std::string& text, EntityId entity);
+	static constexpr size_t MostProblems = 1000;
 	const std::vector<ScriptProblem>& Problems() const { return m_Problems; }
 	ScriptCounts Counts() const;
 
@@ -56,6 +58,9 @@ public:
 
 	bool IsGoing(Entity entity) const { return m_Going.contains(entity); }
 	void Destroy(Entity entity); // At the end of this half of the step.
+	// Fails when a script has made so many that it can only be a mistake.
+	static constexpr size_t MostEntities = 250'000;
+	void ExpectRoom(size_t entities) const;
 	// What was just made gets its scripts at once.
 	void Begin(Entity entity);
 	Entity Copy(Entity entity, Entity parent);
@@ -117,12 +122,19 @@ private:
 	};
 	using TimerKey = std::pair<uint64_t, uint64_t>; // The step it is due, and its number.
 
+	void RunBefore();
+	void RunAfter();
+	ScriptWorld::Answer Answer(const std::string& text, EntityId entity);
+	// False: Lua gave up while this was running, or before. Then no script runs any more.
+	bool Try(const std::function<void()>& work);
+
 	Class& ClassOf(AssetId script);
 	bool Fill(Class& script); // From what its file returns.
 	void ReloadChanged();
 	void Sync();
-	void SyncEntity(Entity entity, std::vector<Instance*>& made);
-	void CreateAll(const std::vector<Instance*>& made);
+	void SyncEntity(Entity entity);
+	std::unique_ptr<Instance> MakeInstance(Class& script, Entity owner, const ScriptUse& use, size_t ordinal);
+	void CreateAll(); // Those that are new.
 	void Remove(Instance& instance, bool isAlive);
 	Instance* InstanceAt(lua_State* L, int index); // Null: that is no script's table.
 	Instance& ExpectInstance(lua_State* L, int index);
@@ -139,6 +151,7 @@ private:
 	void Schedule(uint64_t number, Timer timer);
 	void Continue(Instance& instance, LuaReference thread);
 	void DestroyGoing();
+	void DestroyNow(Entity entity);
 	void Tidy(); // Lets go of instances that are gone, when none of them can be running.
 	void ChangeScene();
 	uint64_t DueAt(double seconds) const;
@@ -154,6 +167,7 @@ private:
 	std::vector<std::unique_ptr<Instance>> m_Instances; // In the order in which they are called.
 	std::unordered_map<Entity, std::vector<Instance*>> m_ByEntity;
 	std::unordered_map<const void*, Instance*> m_ByAddress;
+	std::vector<Instance*> m_New; // Whose Create is still to be called.
 	bool m_HasGone = false;
 	int m_Running = 0;
 
@@ -169,10 +183,15 @@ private:
 	uint64_t m_SeenWorld = 0;
 	uint64_t m_SeenAssets = 0;
 	bool m_IsOld = true; // All entities have to be looked through.
-	std::unique_ptr<World> m_NextScene;
-	std::string m_NextPath;
+	struct NextScene
+	{
+		std::unique_ptr<World> Content; // Null: it stays.
+		std::string Path;
+	};
+	NextScene m_Next;
 	std::vector<ScriptProblem> m_Problems;
 	bool m_WantsToQuit = false;
+	bool m_IsBroken = false;
 };
 
 } // namespace Engine

@@ -239,6 +239,7 @@ void AddWorldApi(ApiBuilder& api)
 			std::optional<LivingEntity> parent)
 		{
 			ScriptGame& game = call.Game();
+			game.ExpectRoom(1);
 			lua_State* L = call.L;
 			std::vector<std::string> names;
 			if (components)

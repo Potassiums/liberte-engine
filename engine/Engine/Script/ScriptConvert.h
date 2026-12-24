@@ -120,14 +120,18 @@ struct ValueName
 	}
 };
 
+// Fails if it is not UTF-8, or longer than any text a game has a use for.
+void ExpectText(std::string_view text, const ValueName& name);
+
 // Puts a copy on the stack: structs and lists become tables.
 void PushValue(lua_State* L, const Type& type, const void* value);
 // Sets `value` or fails and leaves it as it was.
 void ReadValue(lua_State* L, int index, const Type& type, void* value, const Field* field, const ValueName& name);
 
 void PushJson(lua_State* L, const Json& value);
-// `type` says what is wanted there, so that assets can be named by their paths. Null: nobody knows.
-Json ToJson(lua_State* L, int index, const Type* type, const Field* field, const ValueName& name, int depth = 0);
+// `type` says what is wanted there, so that assets can be named by their paths. Null: nobody knows. Tables are read as
+// they lie there, without asking the functions of a metatable.
+Json ToJson(lua_State* L, int index, const Type* type, const Field* field, const ValueName& name);
 
 // An asset by its path, "Models/Crate.glb" or "Models/Crate.glb/Lid" for a part of it, by the name of one that the
 // engine brings, "Cube", or by its id. An empty kind: any.

@@ -58,6 +58,7 @@ private:
 	};
 	Result<ScriptValue> Make(const ScriptValueInfo& info, const Json& value) const; // Also asks for the asset.
 	ScriptPage ReadPage(const std::string* text, const std::string& path, AssetId script, Kept* kept);
+	ScriptPage ReadInLua(const std::string* text, const std::string& path, AssetId script, Kept* kept);
 
 	AssetDatabase& m_Assets;
 	const std::vector<ScriptFunction>* m_Functions;

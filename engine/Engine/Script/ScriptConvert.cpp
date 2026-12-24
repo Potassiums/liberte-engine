@@ -101,7 +101,7 @@ std::string DescribeAt(lua_State* L, int index)
 	case LUA_TNUMBER:
 		return std::format("the number {}", lua_tonumber(L, index));
 	case LUA_TSTRING:
-		return std::format("the text \"{}\"", lua_tostring(L, index));
+		return std::format("the text \"{}\"", std::string_view(lua_tostring(L, index)).substr(0, 200));
 	case LUA_TTABLE:
 		return "a table";
 	case LUA_TFUNCTION:
@@ -336,10 +336,36 @@ static Json ObjectToJson(lua_State* L, int index)
 	}
 }
 
-Json ToJson(lua_State* L, int index, const Type* type, const Field* field, const ValueName& name, int depth)
+void ExpectText(std::string_view text, const ValueName& name)
+{
+	constexpr size_t most = size_t(1) << 20;
+	if (text.size() > most)
+		FailScript(std::format(
+			"{} is too large: a text of {} bytes. At most {} can be used here", name.Text(), text.size(), most));
+	if (FindInvalidUtf8(text))
+		FailScript(name.Text() + " is no text: it is not UTF-8");
+}
+
+// A small table that is in itself again and again would become more than the computer has room for.
+struct RoomLeft
+{
+	static constexpr size_t Most = size_t(64) << 20;
+	size_t Bytes = Most;
+
+	void Take(size_t bytes, const ValueName& name)
+	{
+		if (bytes > Bytes)
+			FailScript(std::format("{} is too large: written out it has more than {} MB", name.Text(), Most >> 20));
+		Bytes -= bytes;
+	}
+};
+
+static Json Convert(
+	lua_State* L, int index, const Type* type, const Field* field, const ValueName& name, RoomLeft& room, int depth)
 {
 	if (depth > 16 || !lua_checkstack(L, 8))
 		FailScript(name.Text() + " goes too deep, or contains itself");
+	room.Take(sizeof(Json), name);
 	if (type && type->Kind == TypeKind::Shared)
 		type = type->Element;
 	switch (lua_type(L, index))
@@ -375,8 +401,8 @@ Json ToJson(lua_State* L, int index, const Type* type, const Field* field, const
 			const std::string kind = field && field->AssetKind != AnyAssetKind ? field->AssetKind : std::string();
 			return FindAsset(ScriptState::Of(L).Assets(), {text, length}, kind).ToText();
 		}
-		if (FindInvalidUtf8({text, length}))
-			FailScript(name.Text() + " is no text: it is not UTF-8");
+		room.Take(length, name);
+		ExpectText({text, length}, name);
 		return std::string(text, length);
 	}
 	case LUA_TLIGHTUSERDATA:
@@ -393,8 +419,6 @@ Json ToJson(lua_State* L, int index, const Type* type, const Field* field, const
 	}
 
 	index = lua_absindex(L, index);
-	// As it lies there, without asking the functions of a metatable: it is also read where nobody would catch their
-	// errors.
 	const lua_Integer count = static_cast<lua_Integer>(lua_rawlen(L, index));
 	const bool isList = count > 0 || (type && (type->Kind == TypeKind::List || type->Kind == TypeKind::Vector));
 	if (isList && !(type && type->Kind == TypeKind::Struct && !type->IsRow))
@@ -410,7 +434,7 @@ Json ToJson(lua_State* L, int index, const Type* type, const Field* field, const
 				elementField = static_cast<size_t>(i) <= type->Fields.size() ? &type->Fields[i - 1] : nullptr;
 				element = elementField ? elementField->ValueType : nullptr;
 			}
-			out.Append(ToJson(L, -1, element, elementField, name, depth + 1));
+			out.Append(Convert(L, -1, element, elementField, name, room, depth + 1));
 			lua_pop(L, 1);
 		}
 		return out;
@@ -421,7 +445,13 @@ Json ToJson(lua_State* L, int index, const Type* type, const Field* field, const
 	while (lua_next(L, index))
 	{
 		if (lua_type(L, -2) == LUA_TSTRING)
-			keys.emplace_back(lua_tostring(L, -2));
+		{
+			size_t length = 0;
+			const char* key = lua_tolstring(L, -2, &length);
+			room.Take(length, name);
+			ExpectText({key, length}, name);
+			keys.emplace_back(key, length);
+		}
 		else if (type)
 			FailScript(std::format("{} has {} as a name in it", name.Text(), DescribeAt(L, -2)));
 		else
@@ -436,10 +466,16 @@ Json ToJson(lua_State* L, int index, const Type* type, const Field* field, const
 		lua_pushlstring(L, key.data(), key.size());
 		lua_rawget(L, index);
 		const Field* part = type && type->Kind == TypeKind::Struct ? type->FindField(key) : nullptr;
-		out.Set(key, ToJson(L, -1, part ? part->ValueType : nullptr, part, name, depth + 1));
+		out.AsObject().push_back({key, Convert(L, -1, part ? part->ValueType : nullptr, part, name, room, depth + 1)});
 		lua_pop(L, 1);
 	}
 	return out;
+}
+
+Json ToJson(lua_State* L, int index, const Type* type, const Field* field, const ValueName& name)
+{
+	RoomLeft room;
+	return Convert(L, index, type, field, name, room, 0);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

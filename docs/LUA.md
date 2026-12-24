@@ -121,11 +121,16 @@ callbacks come once in each step; what differs is what lies between them.
 - **A mistake stops that one script** of that one entity; everything else plays on. The log says file, line and how it came
   there; `Script.Problems` lists it for agents, and a double click on the line in the Output Log opens the file there. A
   thousand entities with the same mistake are one message with a count.
-- **What does not end is stopped** after 100 million steps of Lua in one call, about half a second. All scripts of a game
-  together may hold 512 MB. For what the engine puts into Lua itself there are 64 MB more, so a script that takes everything is
-  stopped and does not take the program along.
+- **What does not end is stopped** after 100 million steps of Lua in one call, about half a second. What happens inside Lua's
+  own functions counts as well (`table.move`, a pattern, a coroutine), and so do calls into the engine. If all of that is slow,
+  10 seconds are the end.
+- **There is a most of everything**: all scripts of a game together may hold 512 MB, 250,000 entities and a million waiting
+  functions. A text given to the engine has at most 1 MB, and what a value or an answer consists of 64 MB. Of what scripts write
+  into the log, the first 16 KB of a line are kept.
+- For what the engine puts into Lua itself there are 64 MB more, so a script that takes everything is stopped and does not take
+  the program along. Should Lua ever give up as a whole, no script runs any more, the log says so, and the program goes on.
 - **Metatables are free to use, except for `__gc`**: nothing could stop what runs while memory is being cleaned up. `Destroy` is
-  called when an entity goes.
+  called when an entity goes. `getmetatable(self)` is only the script's name.
 - **There is no way out**: no files, programs, system or native modules, no loading of compiled Lua, which could crash the
   program. A project's scripts can be tried without trusting them; its plugins cannot (`PLUGIN.md`).
 
@@ -134,7 +139,7 @@ callbacks come once in each step; what differs is what lies between them.
 A saved file is taken over in the next step, also when a text editor or an agent has written it. The script's functions are
 replaced, `self` stays, new values are there with their start, and `OnReload` is called. What `Create` did is not done again.
 Files that `require` it get the new one as well. A file with a mistake in it changes nothing: the last good one goes on, and
-the log says where the mistake is. What was stopped goes on after any change, because the mistake may have been in another
+the log says where the mistake is, also if it is only in the `Values`. What was stopped goes on after any change, because the mistake may have been in another
 file; only a function that waited does not, and its mistake stays in the list until its script changes.
 
 ## The same game twice
@@ -175,13 +180,16 @@ On 24 December 2026, Release, Ryzen 7 7800X3D, nothing else running; `UnitTests 
 |---|---|
 | Without scripts, all systems of the engine | 0.003 ms |
 | With an `Update` that does nothing | 0.05 ms |
-| Each moves on a circle: two sines, a vector, `Transform.Position` | 0.5 ms |
+| Each moves on a circle: two sines, a vector, `Transform.Position` | 0.6 ms |
 | Each goes after another one and turns to it | 0.9 ms |
 | Each has a timer of a tenth of a second | 0.01 ms, at most 0.2 |
 | To begin them all | 1.5 to 6 ms |
 | They hold | 0.3 MB |
 | One script that adds up a million numbers | 11 ms |
 
+- A single call of one of Lua's functions on a text of a hundred MB takes as long as it takes: the limits are asked before and
+  after it. Some seconds can pass until such a script is stopped.
+- Memory that the engine holds for what scripts made, entities and their components, is not in the 512 MB.
 - One Lua serves the whole game, on one thread. Heavy arithmetic over many things is a system of a plugin, not a script.
 - `Content` of an `EditableMesh` can be read and replaced as a whole only.
 - Prefabs and the interface inside a game come next (milestone 5); both will be further tables beside `World` and `Input`.
@@ -189,8 +197,8 @@ On 24 December 2026, Release, Ryzen 7 7800X3D, nothing else running; `UnitTests 
 
 ## Tests
 
-- *Unit*: `Scripts` (callbacks, mistakes, limits, timers, reloading, seeds), `ScriptApi` (each function, and what is said about
-  mistakes), `ScriptBook` (scripts without a game, values).
+- *Unit*: `Scripts` (callbacks, mistakes, timers, reloading, seeds), `ScriptApi` (each function, and what is said about
+  mistakes), `ScriptBook` (scripts without a game, values), `ScriptLimits` and `ScriptEnds` (scripts that mean harm).
 - *Editor*: `ScriptCommands`, `ScriptPanels`, and `Games`: the small game played, lost and begun again, twice the same; the
   project that uses every component and every function, which fails and names what is missing; an agent that makes a game
   through MCP, plays it and mends it while it runs.

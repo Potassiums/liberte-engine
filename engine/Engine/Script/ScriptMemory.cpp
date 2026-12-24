@@ -71,6 +71,13 @@ ScriptMemory::SizeClass ScriptMemory::ClassOf(size_t size)
 	return {64 + (std::bit_width(half) - 11) * 4 + steps, half + steps * step};
 }
 
+// A block that came back is only ever used for others of its size, so scripts can use up the addresses with little
+// memory in use. The last ones are kept for the engine as well.
+size_t ScriptMemory::End() const
+{
+	return m_Most > Most ? s_Region : s_Region - Reserve;
+}
+
 void* ScriptMemory::Take(const SizeClass& size)
 {
 	if (!m_Base || m_Used + size.Bytes > m_Most)
@@ -82,7 +89,7 @@ void* ScriptMemory::Take(const SizeClass& size)
 		m_Used += size.Bytes;
 		return block;
 	}
-	if (m_Next + size.Bytes > s_Region)
+	if (m_Next + size.Bytes > End())
 		return nullptr;
 	if (m_Next + size.Bytes > m_Committed)
 	{

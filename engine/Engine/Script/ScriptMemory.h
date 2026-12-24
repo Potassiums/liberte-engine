@@ -35,6 +35,7 @@ private:
 	};
 	static SizeClass ClassOf(size_t size);
 	void* Take(const SizeClass& size);
+	size_t End() const; // Of the addresses that may be given out now.
 
 	std::byte* m_Reserved = nullptr;
 	std::byte* m_Base = nullptr;

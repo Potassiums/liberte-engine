@@ -226,7 +226,8 @@ Measured in release: 50,000 entities are saved in 0.3 s and loaded in 0.6 s; one
 - `tests/Projects/Lanterns`, a small game of scripts alone, is played, lost and begun again. `tests/Projects/Features` uses every
   component and every function; its test names whatever is not reached.
 - 1000 things that a script moves take 0.5 ms a step. A game without scripts pays nothing.
-- 75 tests; four new reference pictures were looked at before they were accepted. **Nobody has written one by hand in the window
+- 96 tests; four new reference pictures were looked at before they were accepted. 15 of them play scripts that mean harm: endless
+  loops inside Lua's own functions, all memory taken, tables that refuse to be read. The program goes on after each of them. **Nobody has written one by hand in the window
   yet.**
 
 ## What is missing from milestones 0 to 3B

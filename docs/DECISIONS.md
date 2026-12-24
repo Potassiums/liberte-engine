@@ -705,11 +705,11 @@ file that cannot be read, stays in the list of problems until its own file chang
 
 **139. Lua gets nothing from the machine.** The seed of its hashes, the order in which it visits tables, random numbers and new ids all
 come from the seed of the game, and its memory from a place of its own, so that no address shows in an order. No clock, no date, no
-files, no programs, no native modules, no compiled chunks, whose loader trusts them blindly. So scripts from others can be tried. 100
-million steps in one call and 512 MB are the limits; a counter every 100,000 steps costs nothing that could be measured.
+files, no programs, no native modules, no compiled chunks, whose loader trusts them blindly. So scripts from others can be tried.
 Lua ends the program when something fails outside of a protected call. So whatever the engine reads of a script's own tables, whose
 metatables may answer with a mistake or without an end, runs inside of one, and what it puts into Lua between calls may use 64 MB that
-scripts cannot. `__gc` is refused: Lua runs it with the counter switched off.
+scripts cannot. `__gc` is refused: Lua runs it with the counter switched off. Should one place have been overlooked, Lua's last call
+before the end throws, all scripts are stopped, and the program goes on.
 
 **140. Changed files are found by looking**, a few in each turn of the editor's loop, and count only once they are a tenth of a second old,
 because text editors write a file in several goes. Rejected: the system's notices. They differ on every platform, come twice or not at
@@ -729,3 +729,14 @@ scenes. Searching the scripts' texts for names would be content with a function 
 commands. Checks, messages, `Script.Api` and the text editors' hints follow from that, and Lua itself is not in what plugins see, so
 another version of it breaks none of them. `Plugins["example.wind"]` and not a name of its own, because ids have points and dashes
 and two plugins must not collide. Rejected: handing out Lua's state. One wrong place on its stack would take the editor along.
+
+**145. Steps are the limit, and the clock is a second one far behind it.** Steps are the same on every computer, so the same script is
+stopped at the same place. But Lua counts only what it runs itself: `table.move` over a million million places, or a pattern that
+tries everything, is one step to it, and each coroutine has a count of its own. `LuaSetup.h`, which Lua's own files include, makes
+those count as well without a change in them. What the engine does for a script is counted roughly, so ten seconds of real time are
+the last resort. Rejected: the time alone, with which a game would stop on a slow computer and not on a fast one; scripts in a
+thread of their own that is ended from outside, which leaves everything it held as it was.
+
+**146. The handle of an entity has 64 bits**, half for the slot and half for how often that was used. With 32 bits it was used up after
+4095 times: a game that makes one bullet in each step, and a script that remembered its first target, would have found another
+thing under the same handle after a minute. It costs four bytes wherever one is kept.

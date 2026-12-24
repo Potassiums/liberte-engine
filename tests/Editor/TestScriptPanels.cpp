@@ -260,6 +260,7 @@ TEST_CASE("Text editors are told the line in their own ways")
 	const auto told = [](const char* program)
 	{ return TextEditorArguments(program, "C:/My Game/Scripts/Door.lua", 12, "C:/My Game"); };
 	CHECK_EQ(told("C:/Programs/Code.exe"), R"("C:/My Game" --goto "C:/My Game/Scripts/Door.lua:12")");
+	CHECK_EQ(told("C:/Programs/codeblocks.exe"), R"("C:/My Game/Scripts/Door.lua")"); // Another program.
 	CHECK_EQ(told("C:/Programs/notepad++.exe"), R"(-n12 "C:/My Game/Scripts/Door.lua")");
 	CHECK_EQ(told("C:/Programs/sublime_text.exe"), R"("C:/My Game/Scripts/Door.lua:12")");
 	CHECK_EQ(told("C:/Windows/notepad.exe"), R"("C:/My Game/Scripts/Door.lua")");

@@ -42,6 +42,18 @@ std::optional<size_t> FindInvalidUtf8(std::string_view text)
 	return {};
 }
 
+std::string RepairUtf8(std::string_view text)
+{
+	std::string out;
+	while (const std::optional<size_t> bad = FindInvalidUtf8(text))
+	{
+		out += text.substr(0, *bad);
+		AppendUtf8(out, 0xFFFD);
+		text.remove_prefix(*bad + 1);
+	}
+	return out += text;
+}
+
 void AppendUtf8(std::string& out, uint32_t codePoint)
 {
 	const auto more = [&](int shift) { out += static_cast<char>(0x80 | (codePoint >> shift & 0x3F)); };

@@ -36,7 +36,7 @@ std::string TextEditorArguments(const std::filesystem::path& program, const std:
 {
 	const std::string name = ToLower(PathToUtf8(program.stem())), path = PathToUtf8(file);
 	const int at = std::max(1, line);
-	if (name.starts_with("code") || name == "vscodium" || name == "cursor")
+	if (name == "code" || name == "code - insiders" || name == "codium" || name == "vscodium" || name == "cursor")
 		return std::format("\"{}\" --goto \"{}:{}\"", PathToUtf8(folder), path, at);
 	if (name == "notepad++")
 		return std::format("-n{} \"{}\"", at, path);

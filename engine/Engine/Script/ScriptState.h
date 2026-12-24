@@ -11,6 +11,7 @@
 #include <lua.h>
 #include <lualib.h>
 
+#include <chrono>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -31,6 +32,24 @@ struct ScriptFailure
 	std::string Message;
 };
 [[noreturn]] void FailScript(std::string message);
+
+// Thrown where Lua would end the program: something of the engine's failed outside of every Call. That state can only
+// be thrown away then.
+struct ScriptBroken
+{
+	std::string Message;
+};
+
+// As lua_pushcfunction, but as an object of Lua's: a mere address would be another one after every start of the
+// computer, and what scripts can hold must not depend on that.
+inline void PushFunction(lua_State* L, lua_CFunction function)
+{
+	lua_pushnil(L);
+	lua_pushcclosure(L, function, 1);
+}
+
+// A text of a script as people get to read it, in the log and in messages. Of a very long one the beginning.
+std::string ShownText(std::string_view text);
 
 // Something of Lua's that is kept: a function, a table.
 class LuaReference
@@ -65,6 +84,9 @@ public:
 	// How much one call from the engine may do, counted in Lua's own steps, not in time: so the same script is stopped
 	// at the same place on every computer. That is about half a second.
 	static constexpr int64_t MostSteps = 100'000'000;
+	// What the engine does for scripts is not in that. Whoever has it do too much would hold up the program for hours,
+	// so here the clock is asked after all. No game that anybody would play comes near it.
+	static constexpr int MostSeconds = 10;
 	static constexpr size_t MostPlaces = 20; // That an error tells about.
 
 	// `game` may be null: then scripts are only looked at. The functions have to stay where they are.
@@ -105,10 +127,11 @@ public:
 	// Calls the function that lies below its arguments. If it fails there is nothing on the stack, and
 	// TakeError tells about it.
 	bool Call(int arguments, int results);
-	// Runs something of the engine's that looks into the table on top of the stack, which it takes away and which `run`
-	// finds as the only thing on its stack. A script's table may have functions that answer for it (__index): what they
-	// do wrong is an error as with Call. Without this around it Lua would end the program.
-	bool Read(const std::function<void(lua_State* L)>& run);
+	// Runs something of the engine's that works with the tables on top of the stack, which it takes away and which
+	// `run` finds as the only things on its stack. A script's table may have functions that answer for it (__index):
+	// what they do wrong is an error as with Call, and the game is out of their reach. Without this around it Lua would
+	// give up, which is a ScriptBroken.
+	bool Read(const std::function<void(lua_State* L)>& run, int tables = 1);
 	// Goes on with another thread, until it is over or waits. False: it failed.
 	bool Resume(lua_State* thread, int arguments, int& results);
 	ScriptError TakeError() { return std::exchange(m_Error, {}); }
@@ -137,10 +160,21 @@ public:
 
 	bool IsLoading() const { return m_Loading > 0; }
 
+	// Adds to what the call that runs has done. True: that is too much, so everything in it has to end.
+	bool Count(int64_t steps);
+	// What to say then.
+	std::string DescribeLimit() const;
+
 private:
 	friend class StepLimit;
-	static void* Allocate(void* memory, void* block, size_t oldSize, size_t newSize);
+	bool RunInside(const std::function<void(lua_State* L)>& run, int arguments);
+	friend void LuaHooks::BeginThread(lua_State* thread);
+	friend void LuaHooks::Count(lua_State* L, int steps);
+	static void* Allocate(void* state, void* block, size_t oldSize, size_t newSize);
 	static int HandleError(lua_State* L);
+	static int Break(lua_State* L);
+	void StopAll(lua_State* L); // From now on every step of this thread fails.
+	void FillPlainError();      // That a limit was reached, or that there is no more memory.
 	static void CountSteps(lua_State* L, lua_Debug* debug);
 	void FillError(lua_State* L, const char* message, int firstLevel);
 	void OpenLibraries(uint64_t seed, const std::vector<ScriptFunction>& functions);
@@ -148,16 +182,20 @@ private:
 	ScriptMemory m_Memory;
 	AssetDatabase& m_Assets;
 	ScriptGame* m_Game;
+	int m_Depth = 0;   // Calls from the engine that run inside each other.
+	int m_Loading = 0; // Files and tables that are being read.
+	int64_t m_Steps = 0;
+	bool m_IsOver = false;                         // The limit was reached: everything has to end.
+	bool m_IsLate = false;                         // And it was that of the time.
+	int64_t m_NextLook = 0;                        // At the clock, in steps.
+	std::chrono::steady_clock::time_point m_Began; // When the clock was asked first in this call. 0: not yet.
+	// Lua asks for memory from the first moment on, so what counts it lies above.
 	lua_State* m_Lua = nullptr;
 	lua_State* m_Current = nullptr;
 	LuaReference m_Environment;
 	std::vector<Module> m_Modules;
 	std::vector<AssetId> m_FilesRead;
 	ScriptError m_Error;
-	int m_Depth = 0;   // Calls from the engine that run inside each other.
-	int m_Loading = 0; // Files that are being read.
-	int64_t m_Steps = 0;
-	bool m_IsOver = false; // The limit was reached: everything has to end.
 };
 
 } // namespace Engine

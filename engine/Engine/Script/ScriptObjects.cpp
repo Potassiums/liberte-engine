@@ -738,7 +738,7 @@ static void AddFunctions(lua_State* L, const std::vector<luaL_Reg>& functions)
 {
 	for (const luaL_Reg& each : functions)
 	{
-		lua_pushcfunction(L, each.func);
+		PushFunction(L, each.func);
 		lua_setfield(L, -2, each.name);
 	}
 }
@@ -871,6 +871,8 @@ void SealTable(lua_State* L, int globals, const std::string& name)
 void AttachScriptBase(lua_State* L)
 {
 	const int before = lua_gettop(L);
+	if (!lua_istable(L, before)) // All numbers share one metatable, and so do all texts.
+		return;
 	lua_rawgeti(L, LUA_REGISTRYINDEX, s_ScriptBaseKey);
 	const int base = lua_gettop(L);
 	lua_pushvalue(L, before);
@@ -890,8 +892,9 @@ void AttachScriptBase(lua_State* L)
 		lua_pushliteral(L, "__index");
 		if (lua_rawget(L, -2) == LUA_TNIL)
 		{
+			lua_pushliteral(L, "__index");
 			lua_pushvalue(L, base);
-			lua_setfield(L, -3, "__index");
+			lua_rawset(L, -4); // It may have a __newindex of its own.
 			break;
 		}
 		if (!lua_istable(L, -1))

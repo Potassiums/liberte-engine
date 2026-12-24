@@ -44,6 +44,7 @@ ScriptGame::~ScriptGame()
 	// Whatever holds something of Lua's has to go before Lua does.
 	m_Timers.clear();
 	m_Waiting = {};
+	m_New.clear();
 	m_ByEntity.clear();
 	m_Instances.clear();
 	m_Classes.clear();
@@ -54,15 +55,42 @@ ScriptCounts ScriptGame::Counts() const
 	ScriptCounts counts{.Bytes = m_State->Memory().Used()};
 	for (const auto& instance : m_Instances)
 		if (!instance->IsGone)
-			(instance->IsStopped ? counts.Stopped : counts.Running)++;
+			(instance->IsStopped || m_IsBroken ? counts.Stopped : counts.Running)++;
 	return counts;
 }
 
 // --- what happens in a step ------------------------------------------------------------------------------------------
 
+bool ScriptGame::Try(const std::function<void()>& work)
+{
+	if (m_IsBroken)
+		return false;
+	try
+	{
+		work();
+	}
+	catch (const ScriptBroken& broken)
+	{
+		m_IsBroken = true;
+		Tell({.What = {{"no script runs any more, because Lua gave up: " + broken.Message}, {}}, .Step = m_Step});
+	}
+	return !m_IsBroken;
+}
+
 void ScriptGame::StepBefore(uint64_t step)
 {
 	m_Step = step;
+	(void)Try([this] { RunBefore(); });
+}
+
+void ScriptGame::StepAfter(uint64_t step)
+{
+	m_Step = step;
+	(void)Try([this] { RunAfter(); });
+}
+
+void ScriptGame::RunBefore()
+{
 	ReloadChanged();
 	Sync();
 	lua_State* L = m_State->Lua();
@@ -78,9 +106,8 @@ void ScriptGame::StepBefore(uint64_t step)
 	Sync();
 }
 
-void ScriptGame::StepAfter(uint64_t step)
+void ScriptGame::RunAfter()
 {
-	m_Step = step;
 	Sync(); // Plugins may have made something.
 	SendBreaks();
 	SendTouches();
@@ -97,7 +124,7 @@ void ScriptGame::StepAfter(uint64_t step)
 			});
 	DestroyGoing();
 	Sync();
-	if (m_NextScene)
+	if (m_Next.Content)
 		ChangeScene();
 	Tidy();
 }
@@ -156,6 +183,8 @@ void ScriptGame::Tell(ScriptProblem problem)
 			known.Times++;
 			return;
 		}
+	if (m_Problems.size() >= MostProblems)
+		return; // Whoever has read so many knows enough.
 	std::string text = problem.What.Describe();
 	if (problem.Entity)
 		text += std::format(
@@ -279,6 +308,13 @@ bool ScriptGame::Fill(Class& script)
 	const int before = lua_gettop(L);
 	if (!m_State->PushModule(*entry))
 		return fail(m_State->TakeError());
+	// At once, also if something is wrong with it: one that is good goes on, and the file behind it may be a new one.
+	lua_pushvalue(L, -1);
+	if (!m_State->Read(AttachScriptBase))
+	{
+		lua_settop(L, before);
+		return fail(m_State->TakeError());
+	}
 	Result<ScriptOutline> outline = ReadOutline(*m_State, -1, script.Path);
 	if (!outline)
 	{
@@ -305,12 +341,13 @@ bool ScriptGame::Fill(Class& script)
 	script.Table = LuaReference(L, -1);
 	script.Values = std::move(outline->Values);
 	script.Functions = std::move(functions);
-	AttachScriptBase(L); // To the table on top.
-	lua_createtable(L, 0, 2);
+	lua_createtable(L, 0, 3);
 	lua_pushvalue(L, -2);
 	lua_setfield(L, -2, "__index");
 	lua_pushstring(L, script.Name.c_str());
 	lua_setfield(L, -2, "__name");
+	lua_pushstring(L, script.Name.c_str()); // What getmetatable gives: with the table itself they could add to it.
+	lua_setfield(L, -2, "__metatable");
 	script.Metatable = LuaReference(L, -1);
 	lua_settop(L, before);
 	script.IsGood = true;
@@ -319,9 +356,8 @@ bool ScriptGame::Fill(Class& script)
 
 void ScriptGame::Sync()
 {
-	if (Content().Revision() == m_SeenWorld && !m_IsOld)
+	if (Content().Revision() == m_SeenWorld && !m_IsOld && m_New.empty())
 		return;
-	std::vector<Instance*> made;
 	const auto changed = Content().ChangedSince(m_SeenWorld);
 	if (m_IsOld || !changed)
 	{
@@ -332,39 +368,67 @@ void ScriptGame::Sync()
 				gone.push_back(entity);
 		std::ranges::sort(gone);
 		for (const Entity entity : gone)
-			SyncEntity(entity, made);
+			SyncEntity(entity);
 		for (const Entity entity : Content().InOrder())
-			if (Content().Has<Scripts>(entity))
-				SyncEntity(entity, made);
+			if (Content().IsAlive(entity) && Content().Has<Scripts>(entity))
+				SyncEntity(entity);
 	}
 	else
 	{
 		const std::vector<Entity> all(changed->begin(), changed->end());
 		for (const Entity entity : all)
-			SyncEntity(entity, made);
+			SyncEntity(entity);
 	}
 	m_SeenWorld = Content().Revision();
-	CreateAll(made);
+	CreateAll();
 }
 
 void ScriptGame::Begin(Entity entity)
 {
-	std::vector<Instance*> made;
 	for (const Entity each : Content().InOrder(entity))
-		SyncEntity(each, made);
-	CreateAll(made);
+		SyncEntity(each);
+	CreateAll();
 }
 
-void ScriptGame::SyncEntity(Entity entity, std::vector<Instance*>& made)
+std::unique_ptr<ScriptGame::Instance> ScriptGame::MakeInstance(
+	Class& script, Entity owner, const ScriptUse& use, size_t ordinal)
+{
+	auto instance = std::make_unique<Instance>();
+	instance->Owner = owner;
+	instance->Of = &script;
+	instance->Ordinal = ordinal;
+	lua_State* L = m_State->Current();
+	lua_checkstack(L, 20);
+	lua_createtable(L, 0, static_cast<int>(script.Values.size()) + 4);
+	PushEntity(L, owner);
+	lua_setfield(L, -2, "Entity");
+	for (const ScriptValueInfo& info : script.Values)
+	{
+		PushScriptValue(L, info, ReadScriptValue(info, use.Find(info.Name)));
+		lua_setfield(L, -2, info.Name.c_str());
+	}
+	script.Metatable.Push(L);
+	lua_setmetatable(L, -2);
+	instance->Address = lua_topointer(L, -1);
+	instance->Self = LuaReference(L, -1);
+	lua_pop(L, 1);
+	return instance;
+}
+
+void ScriptGame::SyncEntity(Entity entity)
 {
 	const bool isAlive = Content().IsAlive(entity);
 	const Scripts* scripts = isAlive ? Content().TryGet<Scripts>(entity) : nullptr;
 	const auto known = m_ByEntity.find(entity);
 	if (!scripts && known == m_ByEntity.end())
 		return;
+	// The memory of the scripts may end anywhere in here, and then this is left at once. So everything that is new is
+	// made first, and only then does anybody know of it. The next step looks again.
+	const bool wasOld = std::exchange(m_IsOld, true);
 	std::vector<Instance*> before, now;
+	std::vector<std::unique_ptr<Instance>> fresh;
 	if (known != m_ByEntity.end())
-		before = std::move(known->second);
+		before = known->second;
 	if (scripts && !IsGoing(entity))
 	{
 		const std::vector<ScriptUse> list = scripts->List;
@@ -386,29 +450,15 @@ void ScriptGame::SyncEntity(Entity entity, std::vector<Instance*>& made)
 			Class& script = ClassOf(use.Script);
 			if (!script.IsGood)
 				continue;
-			Instance& instance = *m_Instances.emplace_back(std::make_unique<Instance>());
-			instance.Owner = entity;
-			instance.Of = &script;
-			instance.Ordinal = ordinal;
-			lua_State* L = m_State->Current();
-			lua_checkstack(L, 20);
-			lua_createtable(L, 0, static_cast<int>(script.Values.size()) + 4);
-			PushEntity(L, entity);
-			lua_setfield(L, -2, "Entity");
-			for (const ScriptValueInfo& info : script.Values)
-			{
-				PushScriptValue(L, info, ReadScriptValue(info, use.Find(info.Name)));
-				lua_setfield(L, -2, info.Name.c_str());
-			}
-			script.Metatable.Push(L);
-			lua_setmetatable(L, -2);
-			instance.Address = lua_topointer(L, -1);
-			instance.Self = LuaReference(L, -1);
-			lua_pop(L, 1);
-			m_ByAddress[instance.Address] = &instance;
-			now.push_back(&instance);
-			made.push_back(&instance);
+			now.push_back(fresh.emplace_back(MakeInstance(script, entity, use, ordinal)).get());
 		}
+	}
+	m_IsOld = wasOld;
+	for (std::unique_ptr<Instance>& instance : fresh)
+	{
+		m_ByAddress[instance->Address] = instance.get();
+		m_New.push_back(instance.get());
+		m_Instances.push_back(std::move(instance));
 	}
 	if (now.empty())
 		m_ByEntity.erase(entity);
@@ -418,11 +468,13 @@ void ScriptGame::SyncEntity(Entity entity, std::vector<Instance*>& made)
 		Remove(*instance, isAlive);
 }
 
-void ScriptGame::CreateAll(const std::vector<Instance*>& made)
+void ScriptGame::CreateAll()
 {
+	// Their own Create may make others, which have theirs at once.
+	const std::vector<Instance*> made = std::exchange(m_New, {});
 	for (Instance* instance : made)
 	{
-		if (instance->IsGone)
+		if (instance->IsGone || IsGoing(instance->Owner)) // Destroyed before it had its turn.
 			continue;
 		instance->IsCreated = true;
 		CallBack(*instance, ScriptCallback::Create);
@@ -454,6 +506,7 @@ void ScriptGame::Tidy()
 			m_TimerSteps.erase(timer.first.second);
 			return true;
 		});
+	std::erase_if(m_New, [](const Instance* instance) { return instance->IsGone; });
 	std::erase_if(m_Instances, [](const auto& instance) { return instance->IsGone; });
 }
 
@@ -482,23 +535,43 @@ void ScriptGame::Destroy(Entity entity)
 
 void ScriptGame::DestroyGoing()
 {
-	for (size_t i = 0; i < m_Destroyed.size(); i++) // Some may be added while this goes on.
-	{
-		const Entity entity = m_Destroyed[i];
-		if (!Content().IsAlive(entity))
-			continue;
-		for (const Entity each : Content().InOrder(entity))
-			if (const auto found = m_ByEntity.find(each); found != m_ByEntity.end())
-			{
-				const std::vector<Instance*> all = std::move(found->second);
-				m_ByEntity.erase(found);
-				for (Instance* instance : all)
-					Remove(*instance, true);
-			}
-		Content().Destroy(entity);
-	}
-	m_Destroyed.clear();
+	// Whoever goes may have others go as well, also some that it just made. That might never end, so after a few times
+	// the rest has to wait.
+	constexpr int most = 16;
+	size_t next = 0;
+	for (int i = 0; i < most && next < m_Destroyed.size(); i++)
+		for (const size_t end = m_Destroyed.size(); next < end; next++)
+			DestroyNow(m_Destroyed[next]);
+	m_Destroyed.erase(m_Destroyed.begin(), m_Destroyed.begin() + static_cast<ptrdiff_t>(next));
 	m_Going.clear();
+	for (const Entity entity : m_Destroyed)
+		if (Content().IsAlive(entity))
+			for (const Entity each : Content().InOrder(entity))
+				m_Going.insert(each);
+}
+
+void ScriptGame::DestroyNow(Entity entity)
+{
+	if (!Content().IsAlive(entity))
+		return;
+	for (const Entity each : Content().InOrder(entity))
+		if (const auto found = m_ByEntity.find(each); found != m_ByEntity.end())
+		{
+			const std::vector<Instance*> all = std::move(found->second);
+			m_ByEntity.erase(found);
+			for (Instance* instance : all)
+				Remove(*instance, true);
+		}
+	Content().Destroy(entity);
+}
+
+void ScriptGame::ExpectRoom(size_t entities) const
+{
+	if (const size_t count = Content().Count(); count + entities > MostEntities)
+		FailScript(
+			std::format("there are {} entities already, and scripts can make no more than {}. Destroy those that "
+						"are not needed any more",
+				count, MostEntities));
 }
 
 Entity ScriptGame::Copy(Entity entity, Entity parent)
@@ -508,7 +581,9 @@ Entity ScriptGame::Copy(Entity entity, Entity parent)
 	std::vector<std::pair<Entity, Entity>> pairs;
 	std::unordered_map<Entity, Entity> copies;
 	const std::vector<const ComponentType*> types = world.Registry().All();
-	for (const Entity from : world.InOrder(entity))
+	const std::vector<Entity> all = world.InOrder(entity);
+	ExpectRoom(all.size());
+	for (const Entity from : all)
 	{
 		const Entity to = world.Create(
 			world.NameOf(from), from == entity ? parent : copies.at(world.ParentOf(from)), World::AtEnd, NewId());
@@ -559,6 +634,13 @@ static void ReplaceTable(lua_State* L)
 	}
 	if (!lua_getmetatable(L, now))
 		lua_pushnil(L);
+	else
+	{
+		// It may have been put there after setmetatable refused it, and would count from now on.
+		lua_pushliteral(L, "__gc");
+		lua_pushnil(L);
+		lua_rawset(L, -3);
+	}
 	lua_setmetatable(L, old);
 	lua_pop(L, 1);
 }
@@ -579,26 +661,39 @@ void ScriptGame::ReloadChanged()
 		const AssetEntry* entry = Assets().Find(file);
 		if (!entry || entry->Version == m_State->Modules()[i].Version)
 			continue;
+		const std::string path = entry->Path;
 		m_State->Modules()[i].Version = entry->Version;
-		m_State->Modules()[i].Path = entry->Path;
+		m_State->Modules()[i].Path = path;
+		const auto refuse = [&](ScriptError error) // The good one goes on.
+		{ Tell({.What = std::move(error), .Script = file, .Path = path, .Step = m_Step}); };
 		if (!m_State->RunFile(*entry))
 		{
-			// The good one goes on.
-			Tell({.What = m_State->TakeError(), .Script = file, .Path = entry->Path, .Step = m_Step});
+			refuse(m_State->TakeError());
 			continue;
 		}
+		if (std::ranges::any_of(m_Classes, [&](const auto& script) { return script->File == file && script->IsGood; }))
+			if (const Result<ScriptOutline> outline = ReadOutline(*m_State, -1, path); !outline)
+			{
+				lua_pop(L, 1);
+				refuse({outline.GetError(), {}});
+				continue;
+			}
 		m_State->Modules()[i].Value.Push(L);
 		lua_insert(L, -2);
-		if (lua_istable(L, -1) && lua_istable(L, -2))
-			ReplaceTable(L);
+		if (lua_rawequal(L, -1, -2))
+			lua_pop(L, 2); // It put what is new into the table from before by itself.
+		else if (lua_istable(L, -1) && lua_istable(L, -2))
+		{
+			if (!m_State->Read(ReplaceTable, 2))
+				refuse(m_State->TakeError());
+		}
 		else
 		{
 			m_State->Modules()[i].Value = LuaReference(L, -1);
-			lua_remove(L, -2);
+			lua_pop(L, 2);
 		}
-		lua_pop(L, 1);
 		changed.insert(file);
-		Log::Info("Script", "Took over {}", entry->Path);
+		Log::Info("Script", "Took over {}", path);
 	}
 	std::unordered_set<AssetId> mended = changed;
 	for (size_t i = 0; i < m_Classes.size(); i++)
@@ -633,7 +728,6 @@ void ScriptGame::ReloadChanged()
 		}
 	m_Problems = std::move(left);
 	m_IsOld = true;
-	std::vector<Instance*> again;
 	const size_t count = m_Instances.size();
 	for (size_t i = 0; i < count; i++)
 	{
@@ -650,16 +744,17 @@ void ScriptGame::ReloadChanged()
 			lua_pop(L, 1);
 			if (!isNew)
 				continue;
+			lua_pushstring(L, info.Name.c_str());
 			PushScriptValue(L, info, info.Start);
-			lua_setfield(L, -2, info.Name.c_str());
+			lua_rawset(L, -3);
 		}
 		lua_pop(L, 1);
 		if (std::exchange(instance.IsStopped, false) && !instance.IsCreated)
-			again.push_back(&instance);
+			m_New.push_back(&instance);
 		else if (changed.contains(instance.Of->File))
 			CallBack(instance, ScriptCallback::OnReload);
 	}
-	CreateAll(again);
+	CreateAll();
 }
 
 // --- time ------------------------------------------------------------------------------------------------------------
@@ -679,6 +774,9 @@ void ScriptGame::Schedule(uint64_t number, Timer timer)
 
 LuaTimer ScriptGame::AddTimer(lua_State* L, int self, double seconds, int function, bool repeats)
 {
+	constexpr size_t most = 1'000'000;
+	if (m_Timers.size() >= most)
+		FailScript(std::format("{} functions are waiting for their time already", most));
 	Timer timer;
 	timer.Owner = &ExpectInstance(L, self);
 	timer.Function = LuaReference(L, function);
@@ -774,6 +872,8 @@ void ScriptGame::Wait(lua_State* L, double seconds, int until)
 {
 	if (L != m_Thread)
 		FailScript("works only in a function that was begun with self:Run(function() ... end)");
+	if (!lua_isyieldable(L))
+		FailScript("cannot wait inside a function that one of Lua's own is calling, as table.sort and string.gsub do");
 	m_Waiting = {};
 	m_Waiting.At = static_cast<double>(m_Step) * m_SecondsPerStep + std::clamp(seconds, 0.0, 1e9);
 	if (until > 0)
@@ -973,23 +1073,38 @@ void ScriptGame::LoadScene(const std::string& path)
 	Result<std::unique_ptr<World>> scene = m_Options.OpenScene(wanted);
 	if (!scene)
 		FailScript(scene.GetError().Describe());
-	m_NextScene = scene.Take();
-	m_NextPath = wanted;
+	m_Next = {scene.Take(), wanted};
 }
 
 void ScriptGame::ChangeScene()
 {
-	const std::unique_ptr<World> next = std::exchange(m_NextScene, nullptr);
+	const NextScene next = std::exchange(m_Next, {});
 	for (const Entity root : std::vector(Content().ChildrenOf(Entity::None)))
 		Destroy(root);
 	DestroyGoing();
-	Content().TakeOver(*next);
-	m_Options.Scene = m_NextPath;
+	// Those who went may have made something, or asked for yet another scene. Neither counts any more.
+	m_Next = {};
+	m_Destroyed.clear();
+	m_Going.clear();
+	for (const auto& [entity, instances] : m_ByEntity)
+		for (Instance* instance : instances)
+			Remove(*instance, false);
+	m_ByEntity.clear();
+	Content().TakeOver(*next.Content);
+	m_Options.Scene = next.Path;
 	m_IsOld = true;
-	Log::Info("Script", "Began {}", m_NextPath.empty() ? "the scene anew" : m_NextPath);
+	Log::Info("Script", "Began {}", next.Path.empty() ? "the scene anew" : next.Path);
 }
 
 ScriptWorld::Answer ScriptGame::Evaluate(const std::string& text, EntityId id)
+{
+	ScriptWorld::Answer answer;
+	if (!Try([&] { answer = Answer(text, id); }))
+		answer = {{}, {{{"no script runs any more, because Lua gave up. The game has to be begun anew"}, {}}}};
+	return answer;
+}
+
+ScriptWorld::Answer ScriptGame::Answer(const std::string& text, EntityId id)
 {
 	static const std::string s_File = "run.lua";
 	ReloadChanged();

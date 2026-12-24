@@ -29,7 +29,7 @@ void WriteLog(ScriptCall& call, LogLevel level, LuaAnything what)
 {
 	size_t length = 0;
 	const char* text = luaL_tolstring(call.L, what.Index, &length);
-	Log::Write(level, "Script", {text, length});
+	Log::Write(level, "Script", ShownText({text, length}));
 }
 
 } // namespace

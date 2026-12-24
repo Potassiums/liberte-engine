@@ -97,7 +97,7 @@ static void PushMembers(lua_State* L, std::string_view owner)
 		if (entry.Kind == ApiKind::Field)
 			lua_pushlightuserdata(L, const_cast<ApiEntry*>(&entry));
 		else
-			lua_pushcfunction(L, entry.Call);
+			PushFunction(L, entry.Call);
 		lua_setfield(L, -2, entry.Name.c_str());
 	}
 }
@@ -119,7 +119,7 @@ void OpenScriptApi(lua_State* L)
 			lua_pushvalue(L, -1);
 			lua_setfield(L, globals, entry.Owner.c_str());
 		}
-		lua_pushcfunction(L, entry.Call);
+		PushFunction(L, entry.Call);
 		lua_setfield(L, -2, entry.Name.c_str());
 		lua_pop(L, 1);
 	}

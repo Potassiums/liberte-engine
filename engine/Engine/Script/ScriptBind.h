@@ -117,10 +117,11 @@ struct LuaType<std::string>
 {
 	static std::string Name() { return "string"; }
 	static bool Is(lua_State* L, int i) { return lua_type(L, i) == LUA_TSTRING; }
-	static std::string Get(lua_State* L, int i, const ValueName&)
+	static std::string Get(lua_State* L, int i, const ValueName& name)
 	{
 		size_t length = 0;
 		const char* text = lua_tolstring(L, i, &length);
+		ExpectText({text, length}, name);
 		return {text, length};
 	}
 	static void Push(lua_State* L, const std::string& value) { lua_pushlstring(L, value.data(), value.size()); }
@@ -472,6 +473,7 @@ int Trampoline(lua_State* L)
 {
 	Bound<F>::s_Calls++;
 	const ApiEntry& entry = *Bound<F>::s_Entry;
+	LuaHooks::Count(L, 50);               // About as much work as so many steps of Lua, and often more.
 	std::optional<ScriptFailure> failure; // Outside of the catch: Lua's own error must not leave from inside of one.
 	try
 	{
