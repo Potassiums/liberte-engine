@@ -117,7 +117,7 @@ Measured in release: 50,000 entities are saved in 0.3 s and loaded in 0.6 s; one
   agent does the same.
 - Nine commands, tried through MCP with the real editor: made, broken, told what is wrong, mended, drawn and played.
 - The nodes that are made of the showcase's materials give the same picture as those. Every node is compiled by the tests
-  with everything that can be chosen in it. 22 tests click and type through the page; four new reference pictures were looked
+  with everything that can be chosen in it. 23 tests click and type through the page; four new reference pictures were looked
   at before they were accepted. **Nobody has used it with a real mouse yet.**
 
 **What the editor's window stands on** (none of it needs the window)

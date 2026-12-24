@@ -43,6 +43,9 @@ Not all the time: at rest it takes about 1 % of one core. After the last thing t
 command) it draws on for a second, because hints appear and names fade; then twice a second, for what nobody announces. While a
 game is played or the view flies it draws every picture. Whoever draws something that moves calls `Workspace::StayAwake`.
 
+A panel that shows an asset in every picture has to hold it (`std::shared_ptr`). The database forgets what nobody holds and
+reads the file again for whoever asks next. `CountedAssets` in the tests counts that.
+
 While the user moves or resizes the window the system holds the program up. `TitleRow` and the refresh callback then call
 `EditorWindow::Round`, so the game and those who ask through the automation interface go on.
 
