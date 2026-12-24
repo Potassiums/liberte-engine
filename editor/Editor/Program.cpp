@@ -44,6 +44,7 @@ constexpr const char* s_Help =
 	"  --project <folder>  opens a project\n"
 	"  --plugins <folder>  looks for plugins there as well. May be given more than once\n"
 	"  --port <number>     listens on this port instead of any that is free\n"
+	"  --sound             plays sounds aloud without a window too. Otherwise it is silent\n"
 	"  --hidden            the window is made, but never shown. For tests\n"
 	"  --version           says which version this is\n";
 
@@ -198,6 +199,8 @@ int RunWindow(const ProgramOptions& options, Session& session)
 {
 	if (!options.IsHidden)
 		LeaveOwnConsole();
+	if (!options.IsHidden || options.PlaysSound)
+		session.Sounds().MayBeHeard();
 	session.LoadPreferencesFrom(UserFolder() / "Editor.json");
 	LoadingScreen loading(session, !options.IsHidden);
 	const auto fail = [&](const Error& error)
@@ -276,6 +279,8 @@ int RunEditor(const ProgramOptions& options)
 	Session session(components, MakeEngineSystems(), std::move(plugins));
 	if (options.Mode == ProgramMode::Window)
 		return RunWindow(options, session);
+	if (options.PlaysSound)
+		session.Sounds().MayBeHeard();
 	if (!options.Project.empty())
 	{
 		const Result<std::vector<Error>> opened = session.OpenProject(PathFromUtf8(options.Project));
@@ -361,6 +366,8 @@ Result<ProgramOptions> ReadOptions(const std::vector<std::string>& arguments)
 			isAttached = true;
 		else if (argument == "--hidden")
 			options.IsHidden = true;
+		else if (argument == "--sound")
+			options.PlaysSound = true;
 		else if (argument == "--project" || argument == "--plugins" || argument == "--port")
 		{
 			if (i + 1 == arguments.size())
@@ -380,7 +387,8 @@ Result<ProgramOptions> ReadOptions(const std::vector<std::string>& arguments)
 	}
 	if (isAttached && !isMcp)
 		return Error{"--attach goes with --mcp only"};
-	if (isAttached && (isHeadless || !options.Project.empty() || !options.Plugins.empty() || options.Port != 0))
+	if (isAttached &&
+		(isHeadless || !options.Project.empty() || !options.Plugins.empty() || options.Port != 0 || options.PlaysSound))
 		return Error{"--attach uses the editor that is running, so nothing else can be asked for with it"};
 	if (options.IsHidden && (isMcp || isHeadless))
 		return Error{"--hidden is for the editor's window, and --mcp and --headless open none"};

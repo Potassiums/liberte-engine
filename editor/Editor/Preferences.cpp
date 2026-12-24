@@ -102,6 +102,8 @@ void Describe(StructBuilder<Preferences>& type)
 			.Max = Preferences::FastestFlight});
 	type.Field("Overlays", &Preferences::Overlays);
 	type.Field("Play", &Preferences::Play);
+	type.Field("MutesGames", &Preferences::MutesGames,
+		{.Note = "Games that are played in the editor are not heard. A sound that is listened to is"});
 	type.Field("TileSize", &Preferences::TileSize,
 		{.Note = "Of the pictures in the Content Browser", .Unit = "points", .Min = 48, .Max = 256});
 	type.Field("HasTiles", &Preferences::HasTiles, {.Note = "Pictures in the Content Browser, not a list"});

@@ -1,6 +1,7 @@
 #include "Editor/Commands/AssetCommands.h"
 
 #include "Editor/Commands/Answers.h"
+#include "Editor/Commands/SoundCommands.h"
 #include "Editor/Session.h"
 #include "Engine/Animation/Animation.h"
 #include "Engine/Assets/Material.h"
@@ -36,7 +37,7 @@ void Describe(StructBuilder<ListArguments>& type)
 	type.Field("Name", &ListArguments::Name, {.Note = "* stands for any text: Crate*"});
 	type.Field("Path", &ListArguments::Path, {.Note = "Of the file, from the project's folder: Models/*"});
 	type.Field("Kind", &ListArguments::Kind,
-		{.Note = "Model, Mesh, Material, Shader, Texture, Skeleton, Animation. Empty: all"});
+		{.Note = "Model, Mesh, Material, Shader, Texture, Skeleton, Animation, Sound. Empty: all"});
 	type.Field("Most", &ListArguments::Most, {.Note = "At most so many are returned", .Min = 1});
 }
 
@@ -297,6 +298,13 @@ Result<Json> ReadFacts(AssetDatabase& assets, const AssetEntry& entry)
 		facts.Set("Seconds", (*clip)->Seconds);
 		facts.Set("Joints", static_cast<int64_t>((*clip)->Tracks.size()));
 		facts.Set("Events", static_cast<int64_t>((*clip)->Events.size()));
+	}
+	else if (entry.Kind == Sound::s_AssetKind)
+	{
+		const Result<std::shared_ptr<const Sound>> sound = assets.Load<Sound>(entry.Id);
+		if (!sound)
+			return sound.GetError();
+		facts = DescribeSound(**sound);
 	}
 	return facts;
 }

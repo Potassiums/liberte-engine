@@ -6,6 +6,7 @@
 #include "Engine/Assets/BuiltIn.h"
 #include "Engine/Core/File.h"
 #include "Render/Stage.h"
+#include "Unit/SoundMaker.h"
 
 #include <doctest/doctest.h>
 
@@ -234,6 +235,33 @@ TEST_CASE("The whole window")
 	FillScene(stage);
 	const Image image = stage.Picture();
 	CHECK(Tests::CheckAgainstReference("Window", image) == "");
+	CHECK(stage.Card->ErrorCount() == 0);
+}
+
+TEST_CASE("A sound in the scene, with its distances and the row to listen to it")
+{
+	WindowStage stage;
+	stage.MakeProject();
+	FillScene(stage);
+	const std::filesystem::path sounds = stage.Folder / "Courtyard/Sounds";
+	std::filesystem::create_directories(sounds);
+	REQUIRE(WriteFile(sounds / "Brook.wav", Tests::MakeWav(Tests::Tone(200, 48000 * 4))));
+	stage.Run("Asset.Refresh");
+	const std::string brook =
+		stage.Run("Asset.List", R"({"Kind": "Sound"})").Find("Assets")->AsArray()[0].Find("Asset")->AsString();
+	const std::string source =
+		stage
+			.Run("Entity.Create",
+				R"({"Name": "Brook", "Components": {"Transform": {"Position": [0.4, 0.3, 0.6]}, "SoundSource":
+				{"Loops": true, "Near": 1, "Far": 3, "Sound": ")" +
+					brook + "\"}}}")
+			.Find("Entity")
+			->AsString();
+	stage.Run("Entity.Create",
+		R"({"Name": "Ears", "Components": {"Transform": {"Position": [-2, 1.6, -1]}, "SoundListener": {}}})");
+	stage.Run("Selection.Set", R"({"Entities": [")" + source + "\"]}");
+	const Image image = stage.Picture();
+	CHECK(Tests::CheckAgainstReference("WindowSound", image) == "");
 	CHECK(stage.Card->ErrorCount() == 0);
 }
 

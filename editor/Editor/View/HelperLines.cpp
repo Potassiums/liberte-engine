@@ -1,5 +1,6 @@
 #include "Editor/View/HelperLines.h"
 
+#include "Engine/Audio/AudioComponents.h"
 #include "Engine/World/World.h"
 
 #include <algorithm>
@@ -13,7 +14,8 @@ namespace Engine::Editor
 namespace
 {
 
-constexpr vec4 LampColor(1.0f, 0.86f, 0.45f, 0.75f), CameraColor(0.8f, 0.83f, 0.88f, 0.8f);
+constexpr vec4 LampColor(1.0f, 0.86f, 0.45f, 0.75f), CameraColor(0.8f, 0.83f, 0.88f, 0.8f),
+	SoundColor(0.45f, 0.82f, 0.92f, 0.75f);
 
 struct Pen
 {
@@ -86,7 +88,10 @@ void AppendHelperLines(
 	const DirectionalLight* sun = world.TryGet<DirectionalLight>(entity);
 	const PointLight* point = world.TryGet<PointLight>(entity);
 	const SpotLight* spot = world.TryGet<SpotLight>(entity);
-	if (!camera && !sun && !point && !spot)
+	const SoundSource* sound = world.TryGet<SoundSource>(entity);
+	if (sound && !sound->IsInSpace)
+		sound = nullptr;
+	if (!camera && !sun && !point && !spot && !sound)
 		return;
 	Pen pen{lines, FromMatrix(WorldMatrix(world, entity, animations)), LampColor};
 	const vec3 x(1, 0, 0), y(0, 1, 0), z(0, 0, 1);
@@ -98,6 +103,17 @@ void AppendHelperLines(
 	}
 	if (spot)
 		AddCone(pen, *spot);
+	if (sound)
+	{
+		pen.Color = SoundColor;
+		for (const float reach : {sound->Near, sound->Far}) // As loud as it is up to the first, silent from the second.
+		{
+			pen.AddCircle(vec3(0), x, y, reach);
+			pen.AddCircle(vec3(0), y, z, reach);
+			pen.AddCircle(vec3(0), z, x, reach);
+		}
+		pen.Color = LampColor;
+	}
 	if (sun)
 	{
 		pen.AddCircle(vec3(0), x, y, 0.35f);

@@ -182,6 +182,8 @@ constexpr Telling s_Tellings[] = {
 	{"SpriteAnimator", Icon::Film, "Animated Sprite"},
 	{"SpriteRenderer", Icon::Picture, "Sprite"},
 	{"MeshRenderer", Icon::Mesh, "Mesh"},
+	{"SoundSource", Icon::Sound, "Sound"},
+	{"SoundListener", Icon::Sound, "Listener"},
 	{"Splines", Icon::DrawSpline, "Spline"},
 	{"Body", Icon::Target, "Body"},
 	{"Collider", Icon::Region, "Collider"},

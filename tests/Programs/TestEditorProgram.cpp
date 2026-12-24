@@ -6,12 +6,15 @@
 #include "Engine/World/Transform.h"
 #include "Programs/ChildProcess.h"
 #include "TemporaryFolder.h"
+#include "Unit/SoundMaker.h"
 
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cstdlib>
 #include <format>
+#include <thread>
 
 using namespace Engine;
 using namespace Engine::Editor;
@@ -180,6 +183,63 @@ TEST_CASE_FIXTURE(ProgramFixture, "An agent builds, saves and inspects a scene t
 	REQUIRE_MESSAGE(scene.IsOk(), scene.GetError().Describe());
 	CHECK(scene->Problems.empty());
 	CHECK_EQ(scene->Content->Count(), 6);
+}
+
+TEST_CASE_FIXTURE(ProgramFixture, "An agent makes a scene with sounds and learns what it sounds like, in silence")
+{
+	const std::filesystem::path game = Folder / "Hall";
+	for (const bool isAsked : {false, true})
+	{
+		CAPTURE(isAsked);
+		Agent agent(isAsked ? std::vector<std::string>{"--mcp", "--sound"} : std::vector<std::string>{"--mcp"}, true);
+		if (!isAsked)
+		{
+			agent.Use("Project_Create", std::format(R"({{"Folder":{}}})", Quote(game)));
+			REQUIRE(WriteFile(game / "Bell.wav", Tests::MakeWav(Tests::Tone(500, 48000))));
+			agent.Use("Asset_Refresh");
+		}
+		else
+			agent.Use("Project_Open", std::format(R"({{"Folder":{}}})", Quote(game)));
+		const Json listed = agent.Use("Asset_List", R"({"Kind":"Sound"})");
+		const std::string bell = listed.Find("Assets")->AsArray()[0].Find("Asset")->AsString();
+		const std::string play = std::format(R"({{"Sound":"{}"}})", bell);
+		if (!isAsked)
+		{
+			agent.Use(
+				"Entity_Create", std::format(R"({{"Name":"Bell","Components":{{"Transform":{{"Position":[3,0,0]}},)"
+											 R"("SoundSource":{{"Sound":"{}"}}}}}})",
+									 bell));
+			agent.Use("Entity_Create", R"({"Name":"Eyes","Components":{"Transform":{},"Camera":{}}})");
+			const Json check = agent.Use("Sound_Check", R"({"Seconds":2,"Window":1})");
+			const Json::Array& levels = check.Find("Levels")->AsArray();
+			REQUIRE_EQ(levels.size(), 2);
+			CHECK_GT(levels[0].Find("Right")->AsReal(), levels[0].Find("Left")->AsReal() + 6);
+			CHECK_LT(levels[1].Find("Right")->AsReal(), -40); // It is over.
+			CHECK_EQ(check.Find("Sounds")->AsArray()[0].Find("Ends")->AsReal(), doctest::Approx(1).epsilon(0.02));
+			CHECK(agent.Use("Sound_Play", play).AsString().find("--sound") != std::string::npos);
+			CHECK_FALSE(agent.Use("Sound_Read").Find("Speakers")->Find("MayPlay")->AsBool());
+		}
+		else
+		{
+			// It would now, but no program that a test starts can.
+			agent.Use("Sound_Play", play);
+			std::string problem;
+			for (int i = 0; i < 500 && problem.empty(); i++)
+			{
+				const Json read = agent.Use("Sound_Read");
+				const Json& speakers = *read.Find("Speakers");
+				CHECK(speakers.Find("MayPlay")->AsBool());
+				CHECK_FALSE(speakers.Find("IsPlaying")->AsBool());
+				if (!speakers.Find("Problem")->IsNull())
+					problem = speakers.Find("Problem")->AsString();
+				else
+					std::this_thread::sleep_for(std::chrono::milliseconds(10));
+			}
+			CHECK(problem.find("ENGINE_NO_SOUND") != std::string::npos);
+		}
+		agent.Use("Editor_Quit", R"({"DiscardChanges":true})");
+		CHECK_EQ(agent.Program().WaitForEnd(), 0);
+	}
 }
 
 TEST_CASE_FIXTURE(ProgramFixture, "Several programs use one running editor")

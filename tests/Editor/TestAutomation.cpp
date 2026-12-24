@@ -359,6 +359,9 @@ TEST_CASE("The program's options")
 	CHECK_EQ(failureOf({"--port", "65536"}), "--port has to be a number from 0 to 65535, not '65536'");
 	CHECK_EQ(failureOf({"--attach"}), "--attach goes with --mcp only");
 	CHECK_FALSE(failureOf({"--attach", "--mcp", "--port", "80"}).empty());
+	CHECK_FALSE(ReadOptions({"--mcp"})->PlaysSound);
+	CHECK(ReadOptions({"--mcp", "--sound"})->PlaysSound);
+	CHECK_FALSE(failureOf({"--attach", "--mcp", "--sound"}).empty()); // The other one has decided that already.
 }
 
 TEST_SUITE_END();

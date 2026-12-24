@@ -4,6 +4,7 @@
 #include "Editor/View/HelperLines.h"
 #include "Editor/View/SplineLines.h"
 #include "Editor/Window/Widgets.h"
+#include "Engine/Audio/AudioComponents.h"
 #include "Engine/Math/Color.h"
 #include "Engine/Modelling/ModellingComponents.h"
 #include "Engine/World/Transform.h"
@@ -158,10 +159,11 @@ void ViewportPanel::FindMarkers(Workspace& workspace)
 		const PointLight* point = world.TryGet<PointLight>(entity);
 		const SpotLight* spot = world.TryGet<SpotLight>(entity);
 		const bool isLamp = sun || point || spot, isCamera = world.Has<Camera>(entity);
+		const bool isSound = world.Has<SoundSource>(entity) || world.Has<SoundListener>(entity);
 		// Also what is nothing but a place: there is no other way to see it.
-		const bool isPlace =
-			!isLamp && !isCamera && world.ComponentsOf(entity).size() == 1 && world.ChildrenOf(entity).empty();
-		if ((!isLamp && !isCamera && !isPlace) || session.IsHidden(entity))
+		const bool isPlace = !isLamp && !isCamera && !isSound && world.ComponentsOf(entity).size() == 1 &&
+							 world.ChildrenOf(entity).empty();
+		if ((!isLamp && !isCamera && !isSound && !isPlace) || session.IsHidden(entity))
 			continue;
 		const std::optional<vec2> at = m_Seen.PointOf(vec3(WorldMatrix(world, entity, session.Animations())[3]));
 		if (!at || at->x < -Pixels(MarkerSize) || at->y < -Pixels(MarkerSize) ||

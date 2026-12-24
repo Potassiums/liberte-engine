@@ -16,6 +16,7 @@
 #include "Editor/Commands/RenderCommands.h"
 #include "Editor/Commands/SessionCommands.h"
 #include "Editor/Commands/ShaderCommands.h"
+#include "Editor/Commands/SoundCommands.h"
 #include "Editor/Commands/SpriteCommands.h"
 #include "Editor/Commands/ViewCommands.h"
 #include "Editor/Desktop.h"
@@ -57,6 +58,7 @@ Session::Session(ComponentRegistry& components, std::vector<System> systems, Plu
 	AddMeshCommands(m_Commands, *this);
 	AddPhysicsCommands(m_Commands, *this);
 	AddPlayCommands(m_Commands, *this);
+	AddSoundCommands(m_Commands, *this);
 	AddRenderCommands(m_Commands, *this);
 	AddPluginCommands(m_Commands, *this);
 	AddEditorCommands(m_Commands, *this);
@@ -238,6 +240,7 @@ void Session::Poll()
 {
 	m_Plugins->Poll();
 	m_Shaders.Poll();
+	FollowSounds();
 	if (m_RunDepth == 0)
 		static_cast<void>(SyncPlugins()); // What went wrong is in the log.
 }
@@ -673,6 +676,7 @@ Result<void> Session::StartGame(bool isPaused)
 	const ProjectSettings settings = m_Project.value_or(ProjectSettings());
 	m_Game = std::make_unique<Simulation>(m_World->Copy(), m_Assets, settings, m_Systems);
 	m_IsPaused = isPaused;
+	FollowSounds();
 	Log::Info("Play", "Started{}", isPaused ? ", paused" : "");
 	return {};
 }
@@ -683,6 +687,7 @@ Result<void> Session::StopGame()
 		return good;
 	Log::Info("Play", "Stopped after {} steps", m_Game->StepCount());
 	m_Game.reset();
+	FollowSounds();
 	return {};
 }
 
@@ -691,6 +696,7 @@ Result<void> Session::PauseGame(bool isPaused)
 	const Result<void> good = CheckPlaying();
 	if (good)
 		m_IsPaused = isPaused;
+	FollowSounds();
 	return good;
 }
 
@@ -701,6 +707,23 @@ Result<void> Session::StepGame(int frames)
 	m_IsStepping = true;
 	for (int i = 0; i < frames; i++)
 		m_Game->Step();
+	m_IsStepping = false;
+	return {};
+}
+
+Result<void> Session::PlayAside(int steps, const std::function<void(Simulation& game)>& begin,
+	const std::function<void(const Simulation& game)>& after)
+{
+	if (m_IsStepping)
+		return Error{"a step of a game is being taken just now"};
+	Simulation game(m_World->Copy(), m_Assets, m_Project.value_or(ProjectSettings()), m_Systems);
+	begin(game);
+	m_IsStepping = true;
+	for (int step = 0; step < steps; ++step)
+	{
+		game.Step();
+		after(game);
+	}
 	m_IsStepping = false;
 	return {};
 }
