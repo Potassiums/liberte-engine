@@ -100,7 +100,7 @@ float ShaderPanel::DrawPreview(ImVec2 low, ImVec2 size)
 	ImGui::InvisibleButton("shader preview", {side, side});
 	NameItem(ImGui::GetItemID(), "shader preview");
 	const ImGuiIO& io = ImGui::GetIO();
-	if (ImGui::IsItemActive())
+	if (ImGui::IsItemActive() && !ImGui::IsItemActivated()) // Else it would turn by what the mouse did before.
 	{
 		constexpr float turn = 2 * std::numbers::pi_v<float>;
 		m_Look.Yaw = std::remainder(m_Look.Yaw + io.MouseDelta.x * 0.011f / ThemeScale(), turn);

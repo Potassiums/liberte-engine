@@ -269,6 +269,12 @@ void EditorWindow::HoldPointer(bool isHeld)
 		return;
 	m_IsPointerHeld = isHeld;
 	glfwSetInputMode(Native(), GLFW_CURSOR, isHeld ? GLFW_CURSOR_DISABLED : GLFW_CURSOR_NORMAL);
+	if (!isHeld)
+		return;
+	// GLFW has put it in the middle of the window. A message from before would count as a motion from there.
+	const bool wasInRound = std::exchange(m_IsInRound, true);
+	m_Window->DropMotion();
+	m_IsInRound = wasInRound;
 }
 
 void EditorWindow::SavePreferences()

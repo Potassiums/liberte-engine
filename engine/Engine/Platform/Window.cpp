@@ -234,6 +234,13 @@ std::vector<InputEvent> Window::TakeEvents()
 	return std::exchange(m_Events, {});
 }
 
+void Window::DropMotion()
+{
+	PollEvents();
+	std::erase_if(m_Events, [](const InputEvent& event)
+		{ return event.Control == InputControl::MouseX || event.Control == InputControl::MouseY; });
+}
+
 Result<std::unique_ptr<Window>> Window::Create(const WindowDesc& desc)
 {
 	if (Result<void> started = StartGlfw(); !started)

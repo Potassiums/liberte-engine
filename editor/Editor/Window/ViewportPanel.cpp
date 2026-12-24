@@ -248,19 +248,21 @@ void ViewportPanel::MoveView(Workspace& workspace, bool isHovered)
 {
 	const ImGuiIO& io = ImGui::GetIO();
 	ViewCamera& view = workspace.Edited.View();
-	const bool mayBegin = isHovered && !m_Drag && !workspace.HasGameInput && !SeesGame(workspace);
+	const bool mayBegin = isHovered && !m_Drag && !workspace.HasGameInput && !SeesGame(workspace),
+			   wasMoved = m_IsLooking || m_IsSliding || m_IsOrbiting;
 	if (mayBegin && ImGui::IsMouseClicked(1))
 		m_IsLooking = true;
 	if (mayBegin && ImGui::IsMouseClicked(2))
 		m_IsSliding = true;
 	if (mayBegin && ImGui::IsMouseClicked(0) && io.KeyAlt)
 		m_IsOrbiting = true;
-	const bool wasFlying = m_IsLooking;
+	const bool wasFlying = m_IsLooking, hasBegun = !wasMoved && (m_IsLooking || m_IsSliding || m_IsOrbiting);
 	m_IsLooking &= io.MouseDown[1];
 	m_IsSliding &= io.MouseDown[2];
 	m_IsOrbiting &= io.MouseDown[0];
 	workspace.IsFlying = m_IsLooking || wasFlying; // A key that ends with the button is not for the editor either.
-	const vec2 motion = workspace.Frame.Motion.value_or(vec2(io.MouseDelta.x, io.MouseDelta.y));
+	// What the mouse did before the button went down is new in the same picture, and would turn the view with a jerk.
+	const vec2 motion = hasBegun ? vec2(0) : workspace.Frame.Motion.value_or(vec2(io.MouseDelta.x, io.MouseDelta.y));
 	const float wheel = isHovered || m_IsLooking ? io.MouseWheel : 0;
 
 	if (m_IsLooking || m_IsSliding || m_IsOrbiting)

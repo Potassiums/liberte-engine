@@ -481,6 +481,35 @@ TEST_CASE_FIXTURE(UseFixture, "The right button looks around, and with it the ke
 	CHECK(Editor->GetHistory().Steps().empty());
 }
 
+TEST_CASE_FIXTURE(UseFixture, "What the mouse did before a button went down does not move the view")
+{
+	Run("View.Set", R"({"From": [0, 1, 6], "At": [0, 1, 0]})");
+	Rest();
+	const ImVec2 middle = PlaceOf("Viewport/picture");
+	for (const int button : {1, 2, 0})
+	{
+		CAPTURE(button);
+		if (button == 0)
+			ImGui::GetIO().AddKeyEvent(ImGuiMod_Alt, true);
+		MoveTo({middle.x - 200, middle.y - 100});
+		Step();
+		const ViewCamera before = Editor->View();
+		// A quick hand and a slow picture: both are new in the same one.
+		ImGui::GetIO().AddMousePosEvent(middle.x, middle.y);
+		Button(true, button);
+		CHECK(Shared().Frame.WantsPointer);
+		CHECK(Editor->View().Position == before.Position);
+		CHECK(Editor->View().Yaw == before.Yaw);
+		CHECK(Editor->View().Pitch == before.Pitch);
+		MoveTo({middle.x + 40, middle.y});
+		CHECK((Editor->View().Position != before.Position || Editor->View().Yaw != before.Yaw));
+		Button(false, button);
+		Step();
+	}
+	ImGui::GetIO().AddKeyEvent(ImGuiMod_Alt, false);
+	Step();
+}
+
 TEST_CASE_FIXTURE(UseFixture, "The gizmo in the corner turns the view")
 {
 	Rest();
