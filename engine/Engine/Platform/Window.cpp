@@ -241,6 +241,7 @@ Result<std::unique_ptr<Window>> Window::Create(const WindowDesc& desc)
 	glfwDefaultWindowHints();
 	glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
 	glfwWindowHint(GLFW_VISIBLE, desc.Visible ? GLFW_TRUE : GLFW_FALSE);
+	glfwWindowHint(GLFW_RESIZABLE, desc.Resizable ? GLFW_TRUE : GLFW_FALSE);
 	glfwWindowHint(GLFW_FOCUSED, desc.Visible ? GLFW_TRUE : GLFW_FALSE);
 	GLFWwindow* window = glfwCreateWindow(int(desc.Width), int(desc.Height), desc.Title.c_str(), nullptr, nullptr);
 	if (!window)

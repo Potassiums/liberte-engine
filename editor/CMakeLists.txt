@@ -9,9 +9,18 @@ target_link_libraries(editor_core PUBLIC engine editor_plugin_api PRIVATE imgui 
 AddShader(editor_core Editor/Window/Shaders/Interface.hlsl vs VertexMain)
 AddShader(editor_core Editor/Window/Shaders/Interface.hlsl ps PixelMain)
 EmbedFile(editor_core Fonts/Inter-Regular.ttf InterRegular)
+EmbedFile(editor_core Fonts/Inter-Medium.ttf InterMedium)
 EmbedFile(editor_core Fonts/Inter-SemiBold.ttf InterSemiBold)
 source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES ${sources})
 
 add_executable(editor Editor/Main.cpp $<$<BOOL:${WIN32}>:${CMAKE_CURRENT_SOURCE_DIR}/Editor/Editor.manifest>)
 ApplyProjectOptions(editor)
 target_link_libraries(editor PRIVATE editor_core)
+
+# Pictures and starters that lie beside the program, in Resources, because they are too large to be built into it. A target of
+# its own, so that a changed picture is copied also when the program itself is not linked again.
+add_custom_target(editor_resources
+	COMMAND ${CMAKE_COMMAND} -E copy_directory_if_different ${CMAKE_CURRENT_SOURCE_DIR}/Resources
+		$<TARGET_FILE_DIR:editor>/Resources
+	COMMENT "Copying the editor's resources" VERBATIM)
+add_dependencies(editor editor_resources)

@@ -1,9 +1,9 @@
 #include "Editor/Window/EditorWindow.h"
 
 #include "Editor/Desktop.h"
+#include "Editor/Window/Start/Fulfil.h"
 #include "Engine/Core/File.h"
 #include "Engine/Core/Product.h"
-#include "Engine/Render/GraphicsDevice.h"
 
 #include <GLFW/glfw3.h>
 #include <imgui_impl_glfw.h>
@@ -56,10 +56,8 @@ EditorWindow::EditorWindow(Session& session, std::unique_ptr<Window> window)
 
 Result<std::unique_ptr<EditorWindow>> EditorWindow::Open(Session& session, bool isVisible)
 {
-	Result<std::vector<std::string>> extensions = Window::RequiredExtensions();
-	if (!extensions)
-		return extensions.GetError();
-	session.UseWindows(extensions.Take());
+	if (const Result<void> allowed = AllowWindows(session); !allowed)
+		return allowed.GetError();
 	// It is shown when it has its place and something to show.
 	Result<std::unique_ptr<Window>> window =
 		Window::Create({.Title = ProductName, .Width = 1280, .Height = 720, .Visible = false});
@@ -77,15 +75,10 @@ Result<void> EditorWindow::Prepare()
 	const Result<GraphicsDevice*> card = m_Session.Card();
 	if (!card)
 		return card.GetError();
-	Result<std::unique_ptr<Swapchain>> swapchain = Swapchain::Create(**card, *m_Window, {.TakesLight = false});
-	if (!swapchain)
-		return swapchain.GetError();
-	m_Swapchain = swapchain.Take();
-	Result<std::unique_ptr<InterfaceRenderer>> renderer = InterfaceRenderer::Create((*card)->Nvrhi());
-	if (!renderer)
-		return renderer.GetError();
-	m_Renderer = renderer.Take();
-	m_Commands = (*card)->Nvrhi()->createCommandList();
+	Result<std::unique_ptr<WindowPainter>> painter = WindowPainter::Create(**card, *m_Window);
+	if (!painter)
+		return painter.GetError();
+	m_Painter = painter.Take();
 
 	GLFWwindow* window = Native();
 	m_Interface.MakeCurrent();
@@ -142,6 +135,7 @@ Result<void> EditorWindow::Prepare()
 EditorWindow::~EditorWindow()
 {
 	m_Interface.MakeCurrent();
+	KeepPicture(m_Session);
 	SavePreferences();
 	m_Title.reset();
 	if (ImGui::GetIO().BackendPlatformUserData)
@@ -246,24 +240,8 @@ void EditorWindow::Draw()
 	m_Interface.Begin(std::max(scale / dots, 0.25f) * m_Session.UserPreferences().InterfaceSize);
 	m_Shell.Draw();
 	m_Interface.End();
-	DrawOnScreen();
-}
-
-void EditorWindow::DrawOnScreen()
-{
-	nvrhi::IFramebuffer* target = m_Swapchain->Begin();
-	if (!target)
-		return;
-	m_Commands->open();
-	m_Commands->clearTextureFloat(
-		target->getDesc().colorAttachments[0].texture, nvrhi::AllSubresources, nvrhi::Color(0, 0, 0, 1));
-	m_Shell.DrawPictures(m_Commands);
-	m_Renderer->Draw(m_Commands, target, m_Interface.Picture());
-	m_Commands->close();
-	const Result<GraphicsDevice*> card = m_Session.Card();
-	(*card)->Nvrhi()->executeCommandList(m_Commands);
-	m_Swapchain->Present();
-	m_HasDrawn = true;
+	m_HasDrawn =
+		m_Painter->Draw(m_Interface.Picture(), [&](nvrhi::ICommandList* commands) { m_Shell.DrawPictures(commands); });
 }
 
 void EditorWindow::FollowWishes()

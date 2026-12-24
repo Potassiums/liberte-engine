@@ -67,6 +67,7 @@ enum class Face : uint8_t
 {
 	Plain,
 	Strong,
+	Medium, // Between the two. Of the projects menu.
 };
 
 // Puts the fonts, which are inside the program, into the current context of Dear ImGui.

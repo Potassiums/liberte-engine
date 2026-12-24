@@ -1,4 +1,5 @@
 #include "Engine/Core/File.h"
+#include "Engine/Core/Product.h"
 #include "Engine/Game/EngineTypes.h"
 #include "Engine/Reflect/Value.h"
 #include "Engine/World/Scene.h"
@@ -22,6 +23,25 @@ TEST_CASE("A project file is read as it was written")
 	const Result<ProjectSettings> read = LoadProjectFile(path);
 	REQUIRE_MESSAGE(read.IsOk(), read.GetError().Describe());
 	CHECK_EQ(ToJson(*read), ToJson(settings));
+}
+
+TEST_CASE("A project file says which version of the engine wrote it")
+{
+	const Tests::TemporaryFolder folder;
+	const std::filesystem::path path = folder / s_ProjectFileName;
+	REQUIRE(SaveProjectFile(path, {.Name = "New"}).IsOk());
+	Result<ProjectFile> file = ReadProjectFile(path);
+	REQUIRE_MESSAGE(file.IsOk(), file.GetError().Describe());
+	CHECK_EQ(file->EngineVersion, ProductVersion);
+	CHECK_EQ(file->Settings.Name, "New");
+
+	// Those written before it was kept are still good.
+	REQUIRE(
+		WriteTextFile(path, R"({"kind": "Project", "format": 1, "version": 1, "settings": {"Name": "Old"}})").IsOk());
+	file = ReadProjectFile(path);
+	REQUIRE_MESSAGE(file.IsOk(), file.GetError().Describe());
+	CHECK_EQ(file->EngineVersion, "");
+	CHECK_EQ(file->Settings.Name, "Old");
 }
 
 TEST_CASE("What is wrong with a project file is said with its place")
@@ -48,6 +68,8 @@ TEST_CASE("What is wrong with a project file is said with its place")
 		"2:46: settings.StepsPerSecond has to be a whole number from 1 to 1000, not the number 0");
 	CHECK_EQ(failureOf(R"({"kind": "Project", "format": 1, "version": 1, "settings": {"Name": "A"}, "extra": 1})"),
 		"1:84: \"extra\" does not belong here");
+	CHECK_EQ(failureOf(R"({"kind": "Project", "format": 1, "engine": 3, "version": 1, "settings": {"Name": "A"}})"),
+		"1:44: \"engine\" has to be a text: the version that wrote the file");
 }
 
 TEST_CASE("A copy of a world is the same in everything and lives on its own")

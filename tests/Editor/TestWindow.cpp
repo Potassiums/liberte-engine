@@ -43,7 +43,7 @@ struct UseFixture : WindowFixture
 
 TEST_SUITE_BEGIN("Window");
 
-TEST_CASE_FIXTURE(SessionFixture, "Without a project the editor begins with the list of those there are")
+TEST_CASE_FIXTURE(SessionFixture, "The projects menu waits until the panels have their places")
 {
 	for (const bool isFirstTime : {true, false})
 	{
@@ -52,7 +52,7 @@ TEST_CASE_FIXTURE(SessionFixture, "Without a project the editor begins with the 
 		const Ui::ItemBook& book = interface.NameItems();
 		Ui::Shell shell(*Editor);
 		shell.Shared().Frame.HasCard = false;
-		shell.BeginWithProjects();
+		shell.ShowProjects();
 		for (int i = 0; i < 20; i++)
 		{
 			ImGui::GetIO().DisplaySize = {1600, 900};
@@ -62,7 +62,7 @@ TEST_CASE_FIXTURE(SessionFixture, "Without a project the editor begins with the 
 			interface.End();
 			interface.SkipDrawing();
 		}
-		CHECK(book.Find("New Project..."));
+		CHECK(book.Find("projects menu/Create project"));
 		shell.KeepLayout();
 		REQUIRE_FALSE(Editor->UserPreferences().Layout.empty());
 	}
@@ -84,15 +84,15 @@ TEST_CASE_FIXTURE(UseFixture, "A project is made by typing its name")
 {
 	Shared().Actions.Run(Ui::ActionId::NewProject);
 	Rest();
-	Clear("new project/##In the folder");
+	Clear("projects menu/##Location");
 	Type(PathToUtf8(Folder / "Games").c_str());
-	Clear("new project/##Name");
+	Clear("projects menu/##Name");
 	Type("Tower: 2");
-	CHECK_FALSE(Item("new project/Create").IsEnabled); // No folder can be called that.
-	Clear("new project/##Name");
+	CHECK_FALSE(Has("projects menu/Create project")); // No folder can be called that.
+	Clear("projects menu/##Name");
 	Type("Tower");
-	Click("An Empty 2D Scene");
-	Click("new project/Create");
+	Click("projects menu/2D scene");
+	Click("projects menu/Create project");
 	Rest();
 	CHECK_FALSE(IsQuestionOpen());
 	REQUIRE(Editor->Project());
@@ -113,6 +113,17 @@ TEST_CASE_FIXTURE(UseFixture, "A project is made by typing its name")
 	Press(ImGuiKey_Escape);
 	Rest();
 	CHECK_FALSE(IsQuestionOpen());
+}
+
+TEST_CASE_FIXTURE(UseFixture, "A folder without a project leads to the projects menu, ready to make one")
+{
+	MakeProject();
+	Shared().Dialogs.AskForFolder = [&](const std::string&) { return Folder / "Nothing"; };
+	Shared().Actions.Run(Ui::ActionId::OpenProject);
+	Rest();
+	REQUIRE(IsQuestionOpen());
+	Click("projects menu/2D scene");
+	CHECK(Has("projects menu/Create project"));
 }
 
 TEST_CASE_FIXTURE(UseFixture, "A scene is asked for its name when it is saved for the first time")

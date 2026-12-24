@@ -35,7 +35,7 @@ To use the editor yourself: `editor --mcp` (`README.md`). For a quick look, pipe
 - `editor/`: `editor_core`, a library with everything (`Editor/Session.h`, `Editor/Commands`, `Editor/View` (the camera, picking
   and the gizmo's logic), `Editor/Modelling` (the geometry behind modelling), `Editor/Window` (all that the user sees: read
   `docs/WINDOW.md`), `Editor/Automation`,
-  `Editor/PluginApi`, `Editor/Plugin`), and `editor`, the program
+  `Editor/PluginApi`, `Editor/Plugin`), `editor`, the program, and `Resources`: the pictures and starters that lie beside it
 - `runtime/`: plays an exported project, links `engine`, contains no editor code
 - `tests/`: `Unit` and `Editor` (no graphics card), `Programs` (starts the real editor; Windows only), `Render` (needs a card),
   `Plugins` (built for the tests), `Assets` (what they draw), `References` (accepted pictures), `Output` (not in git)

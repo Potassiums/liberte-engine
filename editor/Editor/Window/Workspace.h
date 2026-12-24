@@ -39,7 +39,8 @@ struct WindowFrame
 	// What the interface wants. It says so anew in every picture.
 	std::string Title;
 	float TitleHeight = 0;
-	std::vector<ImVec4> TitleHoles; // Places in the title by which the window is not to be moved.
+	std::vector<ImVec4> TitleHoles;  // Places in the title by which the window is not to be moved.
+	std::vector<ImVec4> TitlePlaces; // More places by which it is.
 	ImVec4 MaximizeButton;
 	bool WantsPointer = false; // Hidden and held, so that a drag can go on and on.
 	bool WantsToMinimize = false;

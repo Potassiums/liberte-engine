@@ -86,11 +86,15 @@ private:
 		return CallWindowProcW(m_Below, m_Window, message, wide, longer);
 	}
 
+	bool CanBeResized() const { return (GetWindowLongPtrW(m_Window, GWL_STYLE) & WS_THICKFRAME) != 0; }
+
 	LRESULT Answer(UINT message, WPARAM wide, LPARAM longer)
 	{
 		switch (message)
 		{
 		case WM_NCCALCSIZE:
+			if (wide && !CanBeResized())
+				return 0; // It has no edges to take it by, so all of it is the interface's.
 			if (wide)
 			{
 				RECT& room = reinterpret_cast<NCCALCSIZE_PARAMS*>(longer)->rgrc[0];
@@ -157,9 +161,11 @@ private:
 		const bool isMaximize = !isHole && IsIn(m_Frame.MaximizeButton, at);
 		// The upper edge lies within the title now. Of a button it takes less.
 		const int edge = EdgeOf(m_Window), corner = 2 * edge;
-		if (!IsZoomed(m_Window) && at.y < (isHole || isMaximize ? edge / 2 : edge))
+		if (CanBeResized() && !IsZoomed(m_Window) && at.y < (isHole || isMaximize ? edge / 2 : edge))
 			return at.x < corner ? HTTOPLEFT : at.x >= room.right - corner ? HTTOPRIGHT : HTTOP;
-		if (float(at.y) >= m_Frame.TitleHeight || isHole)
+		const bool isPlace =
+			std::ranges::any_of(m_Frame.TitlePlaces, [&](const ImVec4& place) { return IsIn(place, at); });
+		if ((float(at.y) >= m_Frame.TitleHeight && !isPlace) || isHole)
 			return HTCLIENT;
 		return isMaximize ? HTMAXBUTTON : HTCAPTION; // Over the former Windows 11 offers its layouts.
 	}
@@ -218,6 +224,33 @@ void ShowAt(GLFWwindow* window, const WindowPlace& place)
 	SetFocus(native);
 }
 
+void PlaceInMiddle(GLFWwindow* window, vec2 points, const WindowPlace& editor)
+{
+	const HWND native = glfwGetWin32Window(window);
+	const POINT middle{editor.X + editor.Width / 2, editor.Y + editor.Height / 2};
+	MONITORINFO screen{.cbSize = sizeof(screen)};
+	GetMonitorInfoW(MonitorFromPoint(editor.Width > 0 ? middle : POINT{0, 0}, MONITOR_DEFAULTTOPRIMARY), &screen);
+	const RECT& room = screen.rcWork;
+	// First onto that screen, whose dots count.
+	SetWindowPos(native, nullptr, room.left, room.top, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+	const float width = float(room.right - room.left), height = float(room.bottom - room.top);
+	const float scale = std::min({float(GetDpiForWindow(native)) / 96, width / points.x, height / points.y});
+	const ivec2 size(points * scale + 0.5f);
+	SetWindowPos(native, nullptr, room.left + (int(width) - size.x) / 2, room.top + (int(height) - size.y) / 2, size.x,
+		size.y, SWP_NOZORDER | SWP_NOACTIVATE);
+	const DWM_WINDOW_CORNER_PREFERENCE corners = DWMWCP_ROUND;
+	DwmSetWindowAttribute(native, DWMWA_WINDOW_CORNER_PREFERENCE, &corners, sizeof(corners));
+}
+
+void ShowInFront(GLFWwindow* window)
+{
+	const HWND native = glfwGetWin32Window(window);
+	// Not ShowWindow, which would do as the shortcut says that started the editor: maximized, for instance.
+	SetWindowPos(native, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
+	SetForegroundWindow(native);
+	SetFocus(native);
+}
+
 #else
 
 std::unique_ptr<TitleRow> TitleRow::Put(GLFWwindow*, const WindowFrame&, std::function<void()>)
@@ -252,6 +285,23 @@ void ShowAt(GLFWwindow* window, const WindowPlace& place)
 	}
 	if (place.IsMaximized)
 		glfwMaximizeWindow(window);
+	glfwShowWindow(window);
+}
+
+void PlaceInMiddle(GLFWwindow* window, vec2 points, const WindowPlace&)
+{
+	int x = 0, y = 0, width = 0, height = 0;
+	if (GLFWmonitor* screen = glfwGetPrimaryMonitor())
+		glfwGetMonitorWorkarea(screen, &x, &y, &width, &height);
+	if (width <= 0 || height <= 0)
+		return;
+	const ivec2 size(points * std::min({1.0f, float(width) / points.x, float(height) / points.y}));
+	glfwSetWindowSize(window, size.x, size.y);
+	glfwSetWindowPos(window, x + (width - size.x) / 2, y + (height - size.y) / 2);
+}
+
+void ShowInFront(GLFWwindow* window)
+{
 	glfwShowWindow(window);
 }
 

@@ -434,3 +434,25 @@ undone. Rejected: a separate undo for the tool, which would have two answers to 
 
 **81. While a shape is made, its gizmo moves and turns at once,** whichever tool of the viewport is chosen. The keys that choose
 between them, E and R, belong to CubeGrid there, as in Unreal.
+
+## The start
+
+**82. The splash screen needs no graphics card.** Starting the card is most of what there is to wait for, more than a second, so the
+picture is put together by the processor, on a thread of its own, in a window that GLFW knows nothing of. It moves on while the
+rest of the program is held up. It exists on Windows only; elsewhere the editor starts without one.
+
+**83. How far the wireframe has grown is a share of the time, not of the work.** Loading says nothing while the card starts and
+then goes in jumps. Each step has a share by what was measured, within a step the lines creep towards its end, and they never go
+back. The steps and the counts below them are the real ones. Whoever has motion turned off in Windows sees it change only when
+something has been done.
+
+**84. The projects menu is a window of its own until there is a project, and lies in front of the editor after that.** An empty
+editor behind a question helps nobody. Both are the same code. Other programs can use the editor while the menu is open; when one
+of them opens a project or begins a scene, the menu makes room.
+
+**85. The program's pictures and starters are files beside it, in `Resources`,** not inside the program: a starter is copied into
+the user's project as it is, and can be opened and changed like any other project. Without them the editor still starts, with plain
+grounds in place of pictures.
+
+**86. The logo and the artwork are the engine's own** (the user, 23 December 2026: they may be in the public repository). The licence
+that is still open is about the code; `editor/Resources/README.md` says whose the pictures are.

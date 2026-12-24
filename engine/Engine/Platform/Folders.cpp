@@ -8,6 +8,8 @@
 #include <windows.h>
 
 #include <shellapi.h>
+#elif defined(__APPLE__)
+#include <mach-o/dyld.h>
 #endif
 
 namespace Engine
@@ -43,6 +45,29 @@ std::filesystem::path UserFolder()
 		parent = FromEnvironment("HOME") / ".local/state";
 #endif
 	return parent / ProductFileName;
+}
+
+std::filesystem::path ProgramFolder()
+{
+#if defined(_WIN32)
+	std::wstring path(MAX_PATH, L'\0');
+	DWORD length = 0;
+	// What does not fit is cut off.
+	while ((length = GetModuleFileNameW(nullptr, path.data(), static_cast<DWORD>(path.size()))) == path.size())
+		path.resize(path.size() * 2);
+	path.resize(length);
+	return std::filesystem::path(path).parent_path();
+#elif defined(__APPLE__)
+	uint32_t length = 0;
+	_NSGetExecutablePath(nullptr, &length);
+	std::string path(length, '\0');
+	_NSGetExecutablePath(path.data(), &length);
+	std::error_code code;
+	return std::filesystem::weakly_canonical(path.c_str(), code).parent_path();
+#else
+	std::error_code code;
+	return std::filesystem::read_symlink("/proc/self/exe", code).parent_path();
+#endif
 }
 
 std::vector<std::string> ReadArguments(int argc, char** argv)

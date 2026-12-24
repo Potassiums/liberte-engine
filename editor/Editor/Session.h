@@ -3,8 +3,10 @@
 // of it is changed: Run. The windows, the menus and the automation interface all come through here.
 #include "Editor/Commands/CommandRegistry.h"
 #include "Editor/Commands/History.h"
+#include "Editor/LoadProgress.h"
 #include "Editor/Plugin/EditorPlugins.h"
 #include "Editor/Preferences.h"
+#include "Editor/ProjectStart.h"
 #include "Editor/SceneStart.h"
 #include "Editor/View/SceneShapes.h"
 #include "Editor/View/ViewCamera.h"
@@ -104,16 +106,21 @@ public:
 	const Preferences& UserPreferences() const { return m_Preferences; }
 	void LoadPreferencesFrom(const std::filesystem::path& path);
 	Result<void> SavePreferences(); // If they are not as they are in the file.
+	// Where pictures of the user's projects are, for the list of those there are. Empty: nowhere, as in tests.
+	std::filesystem::path ProjectPictures() const;
+	// Called before the open project is closed by another one, whoever opens that.
+	void BeforeClosing(std::function<void()> run) { m_BeforeClosing = std::move(run); }
 
 	bool WantsToQuit() const { return m_WantsToQuit; }
 
 	// --- what the commands for projects, scenes, history and playing do ---
-	// Makes the folder if need be, and opens the project. Its start scene, if it is to begin with one, is a file
-	// already.
+	// Makes the folder if need be, and opens the project. What it begins with are files already.
 	Result<void> CreateProject(
-		const std::filesystem::path& folder, const std::string& name, SceneStart start = SceneStart::Empty);
+		const std::filesystem::path& folder, const std::string& name, ProjectStart start = ProjectStart::Empty);
 	// The folder, or the project file in it. Returns what could not be read of the start scene.
 	Result<std::vector<Error>> OpenProject(const std::filesystem::path& path);
+	// Told by OpenProject what it is doing, for as long as nobody else is.
+	void FollowLoading(std::function<void(const LoadProgress& progress)> follower);
 	Result<void> SaveProject();
 	// Loads a plugin anew, with those that need it, and whatever else the project uses and could not be loaded before.
 	Result<std::vector<Error>> ReloadPlugin(const std::string& id);
@@ -202,6 +209,8 @@ private:
 	Json m_SavedPreferences;
 
 	std::function<Result<void>(const std::filesystem::path& path)> m_Trash;
+	std::function<void()> m_BeforeClosing;
+	std::function<void(const LoadProgress& progress)> m_LoadFollower = [](const LoadProgress&) {};
 
 	std::vector<std::string> m_SurfaceExtensions;
 	std::unique_ptr<GraphicsDevice> m_Card;

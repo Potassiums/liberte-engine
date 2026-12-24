@@ -5,6 +5,7 @@
 #include "Engine/Reflect/Value.h"
 
 #include <algorithm>
+#include <chrono>
 
 namespace Engine::Editor
 {
@@ -59,6 +60,7 @@ void Describe(StructBuilder<KnownProject>& type)
 	type.Field("Folder", &KnownProject::Folder, {.Note = "Its whole path"});
 	type.Field("Name", &KnownProject::Name);
 	type.Field("LastScene", &KnownProject::LastScene, {.Note = "From its folder"});
+	type.Field("Opened", &KnownProject::Opened, {.Note = "The last time, in seconds since 1970", .Min = 0});
 	type.Field("Marks", &KnownProject::Marks, {.Note = "How its folders look in the Content Browser"});
 	type.Field("Favorites", &KnownProject::Favorites, {.AssetKind = AnyAssetKind});
 	type.Field("RecentAssets", &KnownProject::RecentAssets, {.AssetKind = AnyAssetKind});
@@ -99,6 +101,8 @@ KnownProject& Preferences::Remember(const std::filesystem::path& folder, const s
 	const auto found = std::ranges::find(Projects, path, &KnownProject::Folder);
 	KnownProject project = found == Projects.end() ? KnownProject{.Folder = path} : std::move(*found);
 	project.Name = name;
+	project.Opened =
+		std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count();
 	if (found != Projects.end())
 		Projects.erase(found);
 	Projects.insert(Projects.begin(), std::move(project));

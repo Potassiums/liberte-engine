@@ -1,5 +1,6 @@
 #include "Editor/Window/Theme.h"
 
+#include "Embedded/InterMedium.h"
 #include "Embedded/InterRegular.h"
 #include "Embedded/InterSemiBold.h"
 
@@ -55,7 +56,8 @@ float BrightnessOf(ImU32 color)
 void AddFonts()
 {
 	ImFont* plain = AddFont(Embedded::s_InterRegular);
-	AddFont(Embedded::s_InterSemiBold);
+	AddFont(Embedded::s_InterSemiBold); // In the order of Face.
+	AddFont(Embedded::s_InterMedium);
 	ImGui::GetIO().FontDefault = plain;
 }
 
