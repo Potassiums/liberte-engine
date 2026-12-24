@@ -64,8 +64,8 @@ private:
 	void CommitFields() override;
 	void Place(uint32_t node, vec2 at) override;
 	void Raise(uint32_t node) override { m_Desk.Raise(node); }
-	bool CanGoBetween(uint32_t node) const override;
-	void PutBetween(uint32_t node, const Wire& wire) override { m_Desk.PutBetween(node, OfGraph(wire)); }
+	bool CanGoBetween(uint32_t node, const Wire& wire) const override;
+	void PutBetween(uint32_t node, const Wire& wire) override;
 	std::optional<size_t> FindFit(uint32_t node, const NodeEnd& loose) const override;
 	void Join(const NodeEnd& output, const NodeEnd& input, const std::optional<Wire>& instead) override;
 	void Separate(const Wire& wire) override;
@@ -75,7 +75,7 @@ private:
 	void Copy() const override { m_Desk.CopyPicked(); }
 	void Paste(vec2 at) override { m_Desk.Paste(at); }
 	void Fold() override { m_Desk.Turn("Fold", &ShaderNode::IsFolded); }
-	void OpenAddMenu(ImVec2 at) override { Open(Menu::Add, at); }
+	void OpenNodesMenu(ImVec2 at) override { Open(Menu::Add, at); }
 	void OpenNodeMenu(ImVec2 at) override { Open(Menu::Node, at); }
 	void OpenRename() override { Open(Menu::Rename, {}); }
 	bool IsMenuOpening() const override { return m_ToOpen != Menu::None; }

@@ -52,10 +52,16 @@ void ShaderPanel::Place(uint32_t id, vec2 at)
 		node->Position = at;
 }
 
-bool ShaderPanel::CanGoBetween(uint32_t node) const
+bool ShaderPanel::CanGoBetween(uint32_t node, const Wire&) const
 {
 	const ShaderNodeInfo& info = InfoOf(m_Desk.Graph.Find(node)->Kind);
 	return FittingSocket(info.Inputs, ShaderSort::Color) && !info.Outputs.empty();
+}
+
+void ShaderPanel::PutBetween(uint32_t node, const Wire& wire)
+{
+	MakeRoom(node, wire);
+	m_Desk.PutBetween(node, OfGraph(wire));
 }
 
 std::optional<size_t> ShaderPanel::FindFit(uint32_t id, const NodeEnd& loose) const

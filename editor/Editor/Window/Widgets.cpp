@@ -97,6 +97,18 @@ bool HasWords(std::string_view text, std::string_view words)
 	return true;
 }
 
+void DrawIconIn(ImDrawList* list, Icon icon, ImVec2 low, ImVec2 high, float size, ImU32 color)
+{
+	DrawIcon(
+		list, icon, {std::floor((low.x + high.x - size) / 2), std::floor((low.y + high.y - size) / 2)}, size, color);
+}
+
+void DrawWell(ImDrawList* list, ImVec2 low, ImVec2 high, bool isHovered)
+{
+	list->AddRectFilled(low, high, isHovered ? s_Colors.WellHot : s_Colors.Well, Pixels(3));
+	list->AddRect(low, high, isHovered ? s_Colors.EdgeHot : s_Colors.Edge, Pixels(3));
+}
+
 void EmptyNote(Icon icon, const char* text, const char* more)
 {
 	const ImVec2 at = ImGui::GetCursorScreenPos(), room = ImGui::GetContentRegionAvail();
@@ -272,6 +284,13 @@ bool Pill(
 
 // --- fields ---
 
+std::string Sentence(std::string text)
+{
+	if (!text.empty())
+		text[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(text[0])));
+	return text;
+}
+
 bool SearchField(const char* id, const char* hint, std::string& text, float width)
 {
 	ImGuiWindow* window = ImGui::GetCurrentWindow();
@@ -290,6 +309,10 @@ bool SearchField(const char* id, const char* hint, std::string& text, float widt
 	ImGui::SetNextItemWidth(std::max(Pixels(10), width - before - height));
 	const std::string label = std::string("##") + id; // Its name is not shown.
 	bool isChanged = ImGui::InputTextWithHint(label.c_str(), hint, &text, ImGuiInputTextFlags_EscapeClearsAll);
+	// Escape clears it first. With nothing in it, it would only leave the field, and a menu would stay open.
+	if (ImGui::IsItemDeactivated() && text.empty() && ImGui::IsKeyPressed(ImGuiKey_Escape, false) &&
+		(window->RootWindow->Flags & ImGuiWindowFlags_Popup))
+		ImGui::CloseCurrentPopup();
 	const bool isActive = ImGui::IsItemActive(),
 			   isHovered = ImGui::IsMouseHoveringRect(box.Min, box.Max) && ImGui::IsWindowHovered();
 	ImGui::PopStyleColor(3);
@@ -606,6 +629,33 @@ bool CheckBox(const char* id, bool& isOn, bool isMixed)
 	else if (isOn)
 		DrawIcon(list, Icon::Check, {low.x + Pixels(2), y + Pixels(2)}, side - 2 * Pixels(2),
 			Fade(s_Colors.Bright, opacity));
+	return isPressed;
+}
+
+bool ListField(const char* id, std::string_view text, const ListLook& look, float width)
+{
+	const float height = FieldHeight(), arrow = Pixels(9), glyph = Pixels(14);
+	const ImVec2 low = ImGui::GetCursorScreenPos(), high{low.x + width, low.y + height};
+	const bool isPressed = ImGui::InvisibleButton(id, {width, height}), isHovered = ImGui::IsItemHovered();
+	ImDrawList* list = ImGui::GetWindowDrawList();
+	DrawWell(list, low, high, isHovered);
+	const ImU32 ink = look.IsFaint ? s_Colors.Dim : isHovered ? s_Colors.Bright : s_Colors.Text;
+	if (look.Title.empty())
+	{
+		if (look.Look != Icon::None)
+			DrawIcon(list, look.Look, {low.x + Pixels(5), std::floor((low.y + high.y - glyph) / 2)}, glyph,
+				look.IconColor ? look.IconColor : s_Colors.Dim);
+		TextIn(list, {low.x + Pixels(look.Look == Icon::None ? 8.0f : 24.0f), low.y}, {high.x - Pixels(20), high.y},
+			text, ink);
+		DrawIcon(
+			list, Icon::Down, {high.x - Pixels(15), std::floor((low.y + high.y - arrow) / 2)}, arrow, s_Colors.Dim);
+		return isPressed;
+	}
+	const float from = std::max(low.x + Pixels(8), high.x - arrow - Pixels(11) - TextWidth(text));
+	TextIn(list, {low.x + Pixels(8), low.y}, {from - Pixels(5), high.y}, look.Title, s_Colors.Dim);
+	TextIn(list, {from, low.y}, {high.x - arrow - Pixels(9), high.y}, text, ink);
+	DrawIcon(
+		list, Icon::Down, {high.x - arrow - Pixels(6), std::floor(low.y + (height - arrow) / 2)}, arrow, s_Colors.Dim);
 	return isPressed;
 }
 

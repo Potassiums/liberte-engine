@@ -78,7 +78,7 @@ void ShaderPanel::Draw(Workspace&)
 							   : 0,
 					canvas = room.x - side - code;
 		if (m_Desk.HasNodes())
-			DrawCanvas({canvas, room.y}, m_Desk.Shader().ToText()); // Nodes of two shaders have the same numbers.
+			DrawNodes({canvas, room.y}, m_Desk.Shader().ToText()); // Nodes of two shaders have the same numbers.
 		else
 			DrawNoNodes(room);
 		if (code > 0 && m_Desk.HasNodes())

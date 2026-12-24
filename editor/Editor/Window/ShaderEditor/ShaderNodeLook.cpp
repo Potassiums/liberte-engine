@@ -18,18 +18,6 @@ namespace
 
 constexpr ImU32 s_Quiet = IM_COL32(255, 255, 255, 110);
 
-void DrawIconIn(ImDrawList* list, Icon icon, ImVec2 low, ImVec2 high, float size, ImU32 color)
-{
-	DrawIcon(
-		list, icon, {std::floor((low.x + high.x - size) / 2), std::floor((low.y + high.y - size) / 2)}, size, color);
-}
-
-void DrawWell(ImDrawList* list, ImVec2 low, ImVec2 high, bool isHovered)
-{
-	list->AddRectFilled(low, high, isHovered ? s_Colors.WellHot : s_Colors.Well, Pixels(3));
-	list->AddRect(low, high, isHovered ? s_Colors.EdgeHot : s_Colors.Edge, Pixels(3));
-}
-
 ImU32 ToScreen(vec3 color)
 {
 	const vec3 shown = ToSrgb(glm::clamp(color, vec3(0), vec3(1)));
@@ -312,26 +300,17 @@ void ShaderPanel::DrawInput(ShaderNode& node, const NodeRow& row, const RowPlace
 void ShaderPanel::DrawChoice(const ShaderNode& node, size_t index, const RowPlace& place)
 {
 	const ShaderChoice& choice = InfoOf(node.Kind).Choices[index];
-	const float height = FieldHeight(), arrow = 9 * m_Paper.Unit, right = place.Left + place.Width;
-	const ImVec2 low{place.Left, place.FieldTop}, high{right, place.FieldTop + height};
-	ImGui::SetCursorScreenPos(low);
-	const bool isPressed = ImGui::InvisibleButton("choice", {place.Width, height}), isHovered = ImGui::IsItemHovered();
-	NameItem(ImGui::GetItemID(), std::format("{}.{}", TitleOf(node), choice.Name).c_str());
-	ImDrawList* list = ImGui::GetWindowDrawList();
-	DrawWell(list, low, high, isHovered);
 	const size_t chosen =
 		static_cast<size_t>(std::ranges::find(choice.Names, ChosenOf(node, index)) - choice.Names.begin());
-	const std::string& now = choice.Titles[std::min(chosen, choice.Titles.size() - 1)];
-	const float from = std::max(low.x + Pixels(8), right - arrow - Pixels(11) - TextWidth(now));
-	TextIn(list, {low.x + Pixels(8), low.y}, {from - Pixels(5), high.y}, choice.Title, s_Colors.Dim);
-	TextIn(list, {from, low.y}, {right - arrow - Pixels(9), high.y}, now, isHovered ? s_Colors.Bright : s_Colors.Text);
-	DrawIcon(
-		list, Icon::Down, {right - arrow - Pixels(6), std::floor(low.y + (height - arrow) / 2)}, arrow, s_Colors.Dim);
+	ImGui::SetCursorScreenPos({place.Left, place.FieldTop});
+	const bool isPressed = ListField(
+		"choice", choice.Titles[std::min(chosen, choice.Titles.size() - 1)], {.Title = choice.Title}, place.Width);
+	NameItem(ImGui::GetItemID(), std::format("{}.{}", TitleOf(node), choice.Name).c_str());
 	if (!isPressed)
 		return;
 	m_MenuNode = node.Id;
 	m_MenuChoice = index;
-	Open(Menu::Choices, {low.x, high.y + 2});
+	Open(Menu::Choices, {place.Left, place.FieldTop + FieldHeight() + 2});
 }
 
 void ShaderPanel::DrawSwitch(ShaderNode& node, size_t which, const RowPlace& place)
@@ -380,10 +359,14 @@ void ShaderPanel::DrawCode(const ShaderNode& node, const RowPlace& place)
 
 void ShaderPanel::DrawImageButton(ShaderNode& node, float width)
 {
-	const ImVec2 low = ImGui::GetCursorScreenPos(), high{low.x + width, low.y + FieldHeight()};
+	const ImVec2 low = ImGui::GetCursorScreenPos();
 	const AssetDatabase& assets = m_Workspace.Edited.Assets();
 	const AssetEntry* now = assets.Find(node.Image);
-	const bool isPressed = ImGui::InvisibleButton("image", {width, FieldHeight()}), isHovered = ImGui::IsItemHovered();
+	const bool isPressed = ListField("image",
+		!node.Image ? "None"
+		: now       ? now->Name
+					: "Missing",
+		{.Look = Icon::Texture, .IconColor = node.Image && !now ? s_Colors.Bad : 0, .IsFaint = !node.Image}, width);
 	NameItem(ImGui::GetItemID(), std::format("{}.Image", TitleOf(node)).c_str());
 	Hint(!node.Image         ? "Choose a texture"
 		 : !now              ? "It is missing"
@@ -403,23 +386,10 @@ void ShaderPanel::DrawImageButton(ShaderNode& node, float width)
 		}
 		ImGui::EndDragDropTarget();
 	}
-	ImDrawList* list = ImGui::GetWindowDrawList();
-	DrawWell(list, low, high, isHovered);
-	const float glyph = Pixels(14), arrow = Pixels(9);
-	DrawIcon(list, Icon::Texture, {low.x + Pixels(5), std::floor((low.y + high.y - glyph) / 2)}, glyph,
-		node.Image && !now ? s_Colors.Bad : s_Colors.Dim);
-	TextIn(list, {low.x + Pixels(24), low.y}, {high.x - Pixels(20), high.y},
-		!node.Image ? "None"
-		: now       ? now->Name
-					: "Missing",
-		!node.Image ? s_Colors.Dim
-		: isHovered ? s_Colors.Bright
-					: s_Colors.Text);
-	DrawIcon(list, Icon::Down, {high.x - Pixels(15), std::floor((low.y + high.y - arrow) / 2)}, arrow, s_Colors.Dim);
 	if (!isPressed)
 		return;
 	m_MenuNode = node.Id;
-	Open(Menu::Images, {low.x, high.y + 2});
+	Open(Menu::Images, {low.x, low.y + FieldHeight() + 2});
 }
 
 void ShaderPanel::DrawPicture(uint32_t node, ImVec2 low, ImVec2 high)

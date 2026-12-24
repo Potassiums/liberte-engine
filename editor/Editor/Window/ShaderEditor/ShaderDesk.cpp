@@ -489,9 +489,7 @@ void ShaderDesk::Turn(const char* verb, bool ShaderNode::* flag)
 
 void ShaderDesk::PutBetween(uint32_t id, const ShaderWire& wire)
 {
-	constexpr float Gap = 40;
-	ShaderNode& node = *Graph.Find(id);
-	const ShaderNodeInfo& info = InfoOf(node.Kind);
+	const ShaderNodeInfo& info = InfoOf(Graph.Find(id)->Kind);
 	const ShaderNode &from = *Graph.Find(wire.From), &to = *Graph.Find(wire.To);
 	const ShaderNodeInfo &source = InfoOf(from.Kind), &goal = InfoOf(to.Kind);
 	const auto in = FittingSocket(info.Inputs, source.Outputs[*source.FindOutput(wire.Output)].Sort);
@@ -500,18 +498,6 @@ void ShaderDesk::PutBetween(uint32_t id, const ShaderWire& wire)
 		return;
 	static_cast<void>(Graph.Connect({wire.From, wire.Output, id, info.Inputs[*in].Name}));
 	static_cast<void>(Graph.Connect({id, info.Outputs[*out].Name, wire.To, wire.Input}));
-
-	node.Position.x = std::max(node.Position.x, from.Position.x + ShapeOf(Graph, from).Size.x + Gap);
-	const float by = std::ceil(node.Position.x + ShapeOf(Graph, node).Size.x + Gap - to.Position.x);
-	if (by <= 0)
-		return;
-	std::vector<uint32_t> after{wire.To}; // And all that comes of it.
-	for (size_t i = 0; i < after.size(); i++)
-		for (const ShaderWire& other : Graph.Wires)
-			if (other.From == after[i] && std::ranges::find(after, other.To) == after.end())
-				after.push_back(other.To);
-	for (const uint32_t one : after)
-		Graph.Find(one)->Position.x += by;
 }
 
 bool ShaderDesk::Connect(const NodeEnd& output, const NodeEnd& input, const std::optional<ShaderWire>& instead)
