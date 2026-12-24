@@ -26,13 +26,15 @@ To use the editor yourself: `editor --mcp` (`README.md`). For a quick look, pipe
   types and their values), `Engine/World` (entities, components, scene files), `Engine/Input`, `Engine/Platform` (window),
   `Engine/Assets` (the database, glTF, materials, textures), `Engine/Animation` (skeletons, clips and what plays them: read
   `docs/ANIMATION.md`), `Engine/Sky` (the atmosphere: read `docs/ATMOSPHERE.md`), `Engine/Render` (device, swapchain, and
-  the renderer with its `Shaders`: read `docs/RENDERER.md`; sprites and tile maps: read `docs/2D.md`),
+  the renderer with its `Shaders`: read `docs/RENDERER.md`; sprites and tile maps: read `docs/2D.md`), `Engine/Modelling` (meshes
+  and lines that are made in the editor: read `docs/MODELLING.md`),
   `Engine/Physics` (what is solid and what moves: read `docs/PHYSICS.md`; Jolt is used nowhere else),
   `Engine/Game` (projects, and the simulation that plays them), `Engine/PluginApi` (what plugins see of all this) and
   `Engine/Plugin` (what loads them: read `docs/PLUGIN.md`). `Core` without log, `Math` and `Reflect` are `engine_base`, a
   library that plugins link too, so it must keep no state
 - `editor/`: `editor_core`, a library with everything (`Editor/Session.h`, `Editor/Commands`, `Editor/View` (the camera, picking
-  and the gizmo's logic), `Editor/Window` (all that the user sees: read `docs/WINDOW.md`), `Editor/Automation`,
+  and the gizmo's logic), `Editor/Modelling` (the geometry behind modelling), `Editor/Window` (all that the user sees: read
+  `docs/WINDOW.md`), `Editor/Automation`,
   `Editor/PluginApi`, `Editor/Plugin`), and `editor`, the program
 - `runtime/`: plays an exported project, links `engine`, contains no editor code
 - `tests/`: `Unit` and `Editor` (no graphics card), `Programs` (starts the real editor; Windows only), `Render` (needs a card),
@@ -51,7 +53,8 @@ To use the editor yourself: `editor --mcp` (`README.md`). For a quick look, pipe
   an `AssetKind`; checks and messages follow.
 - **Something that is drawn**: the last part of `docs/RENDERER.md`.
 - **A project setting**: a field of `ProjectSettings` (`Engine/Game/Project.h`). `Project.Set` and its schema follow.
-- **Something in the editor's window** (an action, a panel): `docs/WINDOW.md`.
+- **Something in the editor's window** (an action, a panel): `docs/WINDOW.md`. **A tool of the Modelling Mode**:
+  `docs/MODELLING.md`.
 - **Something that happens in a game**: a `System` in `MakeEngineSystems`. It gets the length of the step and never asks the clock.
 - **Something plugins can use**: a header in the list of `cmake/PluginApi.cmake`, or a function of an interface in
   `Engine/PluginApi` or `Editor/PluginApi`, and a use of it in `tests/Plugins/Example`. Raise the numbers in `PluginStamp.h`

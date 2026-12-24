@@ -15,12 +15,14 @@ namespace Engine
 {
 
 class World;
+struct EditableMesh;
 
 struct RenderThing
 {
 	Entity Source = Entity::None;
 	mat4 WorldFromLocal{1.0f};
 	const MeshRenderer* Renderer = nullptr; // In the world, so good only until that changes.
+	const EditableMesh* Edited = nullptr;   // The same. If there is one, it is drawn in place of the renderer's Mesh.
 	int Character = -1;                     // The one it belongs to: it follows its joints if it is bound to any.
 	uint32_t Order = 0;                     // In the outliner, counted together with what is flat.
 };

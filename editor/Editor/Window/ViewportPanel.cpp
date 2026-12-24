@@ -2,8 +2,10 @@
 
 #include "Editor/View/ColliderLines.h"
 #include "Editor/View/HelperLines.h"
+#include "Editor/View/SplineLines.h"
 #include "Editor/Window/Widgets.h"
 #include "Engine/Math/Color.h"
+#include "Engine/Modelling/ModellingComponents.h"
 #include "Engine/World/Transform.h"
 
 #include <algorithm>
@@ -18,7 +20,9 @@ namespace
 
 constexpr float MarkerSize = 26, MarkerPlate = 0.62f; // Points; the share of it its plate reaches to.
 constexpr float GizmoLength = 108;
-constexpr float DegreesPerPixel = 0.143f; // Of the mouse.
+constexpr float RingsLength = GizmoLength * 1.28f; // Of rings that have arrows within them.
+constexpr float DegreesPerPixel = 0.143f;          // Of the mouse.
+constexpr vec4 FreeSpline(0.82f, 0.86f, 0.92f, 0.85f), SelectedSpline(0.38f, 0.67f, 1.0f, 1.0f);
 
 float DistanceOf(ImVec2 a, ImVec2 b)
 {
@@ -59,7 +63,15 @@ RenderCamera ViewportPanel::EyeOf(Workspace& workspace)
 		return AlignToPixels(CameraOf(world, FindCamera(world), session.Animations()), uvec2(size));
 	}
 	// Only one without a perspective has to know how far back everything reaches.
-	const Bounds bounds = session.View().IsOrthographic ? session.Shapes().BoundsOf(SceneNow(workspace)) : Bounds();
+	Bounds bounds;
+	if (session.View().IsOrthographic)
+	{
+		bounds = session.Shapes().BoundsOf(SceneNow(workspace));
+		if (const ToolPreview* preview = workspace.ModelTools().Preview())
+			for (const ToolPreview::Body& body : preview->Bodies)
+				for (const dvec3& point : body.Mesh.Content->Points)
+					bounds.Add(vec3(body.Place * vec4(vec3(point), 1)));
+	}
 	return session.View().Eye(bounds);
 }
 
@@ -102,9 +114,24 @@ RenderOverlay ViewportPanel::OverlayOf(Workspace& workspace)
 		overlay.Lines = LinesOfColliders(world, session.Shapes(), session.Animations());
 	if (!shown.Handles)
 		return overlay;
+	const ToolPreview* preview = workspace.ModelTools().Preview();
+	if (preview)
+	{
+		overlay.Faces = preview->Faces;
+		overlay.Lines.insert(overlay.Lines.end(), preview->Lines.begin(), preview->Lines.end());
+	}
 	const std::vector<EntityId> selected = workspace.Selected();
+	for (const World::OutlineEntry& entry : world.Outline())
+		if (world.Has<Splines>(entry.At) && !session.IsHidden(entry.At))
+		{
+			const bool isSelected = std::ranges::find(selected, world.IdOf(entry.At)) != selected.end();
+			AppendSplineLines(world, entry.At, isSelected ? SelectedSpline : FreeSpline,
+				(isSelected ? 2.6f : 1.8f) * ThemeScale(), overlay.Lines);
+		}
 	for (size_t i = 0; i < selected.size(); i++)
 	{
+		if (preview && preview->Hidden == selected[i])
+			continue; // The tool shows what is done to it.
 		const Entity entity = world.Find(selected[i]);
 		std::vector<Entity>& outlined = i + 1 == selected.size() ? overlay.MainOutlined : overlay.Outlined;
 		const std::vector<Entity> below = world.InOrder(entity);
@@ -318,6 +345,8 @@ bool ViewportPanel::UseGizmo(Workspace& workspace, bool isHovered)
 {
 	const ImGuiIO& io = ImGui::GetIO();
 	const vec2 pointer(io.MousePos.x - m_Low.x, io.MousePos.y - m_Low.y);
+	if (m_Drag && m_PullsTool && !workspace.ModelTools().Handle())
+		m_Drag.reset(); // The tool has ended.
 	if (m_Drag)
 	{
 		if (!io.MouseDown[0])
@@ -331,12 +360,64 @@ bool ViewportPanel::UseGizmo(Workspace& workspace, bool isHovered)
 	}
 	m_Hot = GizmoPart::None;
 	m_Stand.reset();
+	m_Rings.reset();
+	m_IsOnRings = false;
+	std::vector<GizmoThing> things;
+	m_Stand = FindGizmo(workspace, things);
+	if (!m_Stand || !isHovered || m_IsLooking || m_IsSliding || io.KeyAlt ||
+		(io.MouseDown[0] && !ImGui::IsMouseClicked(0)))
+		return false;
+	m_Hot = m_Stand->PartAt(m_Seen, pointer, ThemeScale());
+	if (m_Hot == GizmoPart::None && m_Rings)
+	{
+		m_Hot = m_Rings->PartAt(m_Seen, pointer, ThemeScale());
+		m_IsOnRings = m_Hot != GizmoPart::None;
+	}
+	if (m_Hot == GizmoPart::None || !ImGui::IsMouseClicked(0))
+		return m_Hot != GizmoPart::None;
+	m_BeforeDrag.clear();
+	m_PullsTool = !things.front().Id;
+	if (m_PullsTool)
+		m_ToolBefore = things.front().Place;
+	else
+		for (const GizmoThing& thing : things)
+		{
+			const World& world = workspace.Edited.Scene();
+			m_BeforeDrag.emplace_back(thing.Id, *world.TryGet<Transform>(world.Find(thing.Id)));
+		}
+	m_Drag = GizmoDrag::Begin(m_IsOnRings ? *m_Rings : *m_Stand, m_Hot, m_Seen, pointer, std::move(things));
+	m_HasPulled = false;
+	return true;
+}
+
+std::optional<GizmoStand> ViewportPanel::FindGizmo(Workspace& workspace, std::vector<GizmoThing>& things)
+{
 	const Preferences& settings = workspace.Settings();
-	if (!workspace.IsEditing() || !settings.Overlays.Handles || settings.Tool == GizmoTool::Select)
-		return false;
-	std::vector<GizmoThing> things = GizmoThings(workspace);
+	if (!workspace.IsEditing() || !settings.Overlays.Handles)
+		return {};
+	if (workspace.ModelTools().InUse() != ToolId::None)
+	{
+		// What the tool works on instead of what is selected, whichever of the viewport's tools is in use: their keys
+		// may be its own. It cannot be made larger that way: it has measures.
+		const ToolHandle* handle = workspace.ModelTools().Handle();
+		if (!handle)
+			return {};
+		things = {{EntityId(), handle->Place, quat(1, 0, 0, 0)}};
+		const auto stand = [&](GizmoTool tool, float length)
+		{
+			return GizmoStand::Of(tool,
+				PlaceGizmo(things, {}, tool, settings.Axes, GizmoPivot::Median, {}, m_Seen.Eye.Rotation), m_Seen,
+				Pixels(length));
+		};
+		if (handle->Turns)
+			m_Rings = stand(GizmoTool::Rotate, RingsLength);
+		return stand(GizmoTool::Move, GizmoLength);
+	}
+	if (settings.Tool == GizmoTool::Select)
+		return {};
+	things = GizmoThings(workspace);
 	if (things.empty())
-		return false;
+		return {};
 	Bounds bounds;
 	if (settings.Pivot == GizmoPivot::Bounds)
 	{
@@ -354,24 +435,9 @@ bool ViewportPanel::UseGizmo(Workspace& workspace, bool isHovered)
 			if (isIn(flat.Source))
 				bounds.Add(workspace.Edited.Shapes().BoundsOf(flat));
 	}
-	const GizmoPlace place =
-		PlaceGizmo(things, bounds, settings.Tool, settings.Axes, settings.Pivot, {}, m_Seen.Eye.Rotation);
-	m_Stand = GizmoStand::Of(settings.Tool, place, m_Seen, Pixels(GizmoLength));
-	if (!m_Stand || !isHovered || m_IsLooking || m_IsSliding || io.KeyAlt ||
-		(io.MouseDown[0] && !ImGui::IsMouseClicked(0)))
-		return false;
-	m_Hot = m_Stand->PartAt(m_Seen, pointer, ThemeScale());
-	if (m_Hot == GizmoPart::None || !ImGui::IsMouseClicked(0))
-		return m_Hot != GizmoPart::None;
-	m_BeforeDrag.clear();
-	for (const GizmoThing& thing : things)
-	{
-		const World& world = workspace.Edited.Scene();
-		m_BeforeDrag.emplace_back(thing.Id, *world.TryGet<Transform>(world.Find(thing.Id)));
-	}
-	m_Drag = GizmoDrag::Begin(*m_Stand, m_Hot, m_Seen, pointer, std::move(things));
-	m_HasPulled = false;
-	return true;
+	return GizmoStand::Of(settings.Tool,
+		PlaceGizmo(things, bounds, settings.Tool, settings.Axes, settings.Pivot, {}, m_Seen.Eye.Rotation), m_Seen,
+		Pixels(GizmoLength));
 }
 
 void ViewportPanel::PullGizmo(Workspace& workspace)
@@ -387,6 +453,13 @@ void ViewportPanel::PullGizmo(Workspace& workspace)
 	if (!isNew || !m_Drag->Pull(m_Seen, {pointer, io.KeyCtrl, io.KeyShift}, workspace.Settings().Snapping))
 		return;
 	m_HasPulled = true;
+	if (m_PullsTool)
+	{
+		ToolHandle& handle = *workspace.ModelTools().Handle();
+		handle.Place = m_Drag->Things().front().Place;
+		handle.IsHeld = true;
+		return;
+	}
 	Json entities = Json::MakeArray();
 	const GizmoTool tool = m_Drag->Began().Tool;
 	for (const GizmoThing& thing : m_Drag->Things())
@@ -405,7 +478,16 @@ void ViewportPanel::PullGizmo(Workspace& workspace)
 
 void ViewportPanel::EndGizmo(Workspace& workspace, bool isTakenBack)
 {
-	if (isTakenBack && m_HasPulled)
+	if (m_PullsTool)
+	{
+		if (ToolHandle* handle = workspace.ModelTools().Handle())
+		{
+			handle->IsHeld = false;
+			if (isTakenBack && m_HasPulled)
+				handle->Place = m_ToolBefore;
+		}
+	}
+	else if (isTakenBack && m_HasPulled)
 		// To the very numbers it had, so that nothing is left of it, not even a step in the history.
 		for (const auto& [id, before] : m_BeforeDrag)
 			workspace.Run("Component.Set",
@@ -414,6 +496,7 @@ void ViewportPanel::EndGizmo(Workspace& workspace, bool isTakenBack)
 				{.MergeKey = workspace.DragKey()});
 	workspace.EndDrag();
 	m_Drag.reset();
+	m_PullsTool = false;
 	m_IsPressed = false;
 	m_IsSceneOld = true;
 }
@@ -439,8 +522,16 @@ void ViewportPanel::Click(Workspace& workspace, bool isHovered, bool isFree)
 		if (DistanceOf(at, marker.At) <= Pixels(MarkerSize) * MarkerPlate)
 			hit = marker.Id;
 	if (!hit)
-		if (const std::optional<SurfaceHit> surface = HitAt(workspace, {at.x, at.y}))
+	{
+		const std::optional<SurfaceHit> surface = HitAt(workspace, {at.x, at.y});
+		if (surface)
 			hit = world.IdOf(surface->Thing);
+		// A line is thin, so it is enough to be near it. It often lies in a surface.
+		const std::optional<SplineHit> line = FindSpline(
+			world, m_Seen, {at.x, at.y}, Pixels(6), [&](Entity entity) { return !workspace.Edited.IsHidden(entity); });
+		if (line && workspace.Settings().Overlays.Handles && (!surface || line->Distance < surface->Distance + 0.1f))
+			hit = world.IdOf(line->Thing);
+	}
 	std::vector<EntityId> selected;
 	if (io.KeyCtrl || io.KeyShift)
 	{
@@ -533,12 +624,30 @@ void ViewportPanel::Draw(Workspace& workspace)
 	}
 
 	const bool isOnGizmo = UseGizmo(workspace, isHovered);
-	if (!seesGame)
-		Click(workspace, isHovered, !isOnGizmo);
+	Modeller& tools = workspace.ModelTools();
+	Modeller::Look look{.Seen = m_Seen, .Low = m_Low, .High = m_High, .IsOver = isHovered};
+	if (tools.InUse() != ToolId::None)
+	{
+		look.Scene = &SceneNow(workspace);
+		look.IsFree = !isOnGizmo && !ImGui::GetIO().KeyAlt && !m_IsLooking && !m_IsSliding && !m_IsOrbiting;
+		tools.Use(look);
+		m_IsSceneOld = true;
+		m_IsPressed = false; // Not for a click once the tool has ended.
+	}
+	else
+	{
+		tools.Use(look); // It knows then what one looks at when a tool begins.
+		if (!seesGame)
+			Click(workspace, isHovered, !isOnGizmo);
+	}
 	MoveView(workspace, isHovered);
 	m_Navigation.Update(workspace, seesGame || m_IsLooking || m_IsSliding || m_Drag.has_value());
-	if (m_Drag) // It stands where the things are now.
-		m_Stand = GizmoStand::Of(m_Drag->Began().Tool, m_Drag->Place(), m_Seen, Pixels(GizmoLength));
+	if (m_Drag) // It stands where the things are now, and nothing else is in the way.
+	{
+		m_Rings.reset();
+		m_Stand = GizmoStand::Of(
+			m_Drag->Began().Tool, m_Drag->Place(), m_Seen, Pixels(m_IsOnRings ? RingsLength : GizmoLength));
+	}
 	m_Seen.Eye = EyeOf(workspace);
 
 	const ImTextureID picture =
@@ -560,9 +669,12 @@ void ViewportPanel::Draw(Workspace& workspace)
 	FindMarkers(workspace);
 	DrawMarkers(list);
 	const bool isStepped = workspace.Settings().Snapping.RotatesInSteps != ImGui::GetIO().KeyCtrl;
+	const float step = isStepped ? workspace.Settings().Snapping.RotateStep : 0;
+	if (m_Rings)
+		DrawGizmo(list, *m_Rings, m_Seen, {m_Low, m_IsOnRings ? m_Hot : GizmoPart::None, nullptr, step});
 	if (m_Stand)
-		DrawGizmo(list, *m_Stand, m_Seen,
-			{m_Low, m_Hot, m_Drag ? &*m_Drag : nullptr, isStepped ? workspace.Settings().Snapping.RotateStep : 0});
+		DrawGizmo(
+			list, *m_Stand, m_Seen, {m_Low, m_IsOnRings ? GizmoPart::None : m_Hot, m_Drag ? &*m_Drag : nullptr, step});
 
 	DrawBars(workspace);
 	if (m_NavigationAt)
@@ -571,6 +683,10 @@ void ViewportPanel::Draw(Workspace& workspace)
 		DrawCompass(workspace);
 	if (workspace.IsEditing())
 		DrawTools(workspace);
+	look.Seen = m_Seen;
+	const float compass = Pixels(32); // From its middle to its edge.
+	tools.DrawOver(
+		look, m_CompassAt ? ImVec2(m_Low.x + m_CompassAt->x - compass, m_Low.y + m_CompassAt->y - compass) : m_High);
 	if (!seesGame)
 		DrawSpeed(workspace);
 	if (m_Drag && m_HasPulled)

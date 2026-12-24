@@ -22,6 +22,15 @@ struct RenderLine // From one place in the world to another.
 	vec3 From{0.0f};
 	vec3 To{0.0f};
 	vec4 Color{1.0f};
+	float Width = 0;      // Pixels. 0: the overlay's LineWidth.
+	float Behind = 0.35f; // The share of it that is seen where something hides it.
+};
+
+struct RenderFace // Seen from both sides. A triangle's third corner counts twice.
+{
+	std::array<vec3, 4> Corners{};
+	vec4 Color{1.0f};
+	float Behind = 0.35f;
 };
 
 // What an editor shows over the picture. It changes nothing in it, neither its light nor its exposure.
@@ -33,7 +42,8 @@ struct RenderOverlay
 	float OutlineWidth = 2;           // Pixels.
 	bool HasGrid = false;             // On the ground, where Y is 0.
 	float GridStep = 1;               // Metres between the finest lines; from farther away there are fewer.
-	std::vector<RenderLine> Lines;    // Anywhere in the world. Weaker where something hides them.
+	std::vector<RenderFace> Faces;    // Anywhere in the world,
+	std::vector<RenderLine> Lines;    // and these over them.
 	float LineWidth = 1.5f;           // Pixels.
 	// Colours are in the screen's numbers, 0 to 1.
 	vec4 OutlineColor{0.45f, 0.67f, 0.95f, 0.8f};

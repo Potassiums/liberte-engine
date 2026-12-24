@@ -36,9 +36,14 @@ void OutlinerPanel::SetOpen(const World& world, Entity entity, bool isOpen)
 	m_IsOld = true;
 }
 
+// Right before they are used, and not once in every picture: a menu or another panel may just have deleted something.
 void OutlinerPanel::Arrange(Workspace& workspace)
 {
 	const World& world = workspace.Edited.Shown();
+	const Stamp now{&world, world.Revision(), workspace.IsPlaying() ? 0 : workspace.Edited.GetHistory().State()};
+	if (!m_IsOld && m_Stamp == now)
+		return;
+	m_Stamp = now;
 	m_IsOld = false;
 	m_Lines.clear();
 	m_Found = 0;
@@ -95,10 +100,6 @@ void OutlinerPanel::Arrange(Workspace& workspace)
 void OutlinerPanel::Update(Workspace& workspace)
 {
 	const World& world = workspace.Edited.Shown();
-	const Stamp now{&world, world.Revision(), workspace.IsPlaying() ? 0 : workspace.Edited.GetHistory().State()};
-	m_IsOld |= m_Stamp != now;
-	m_Stamp = now;
-
 	m_PartlyHidden.clear();
 	for (const EntityId hidden : workspace.Edited.Hidden())
 		if (const Entity entity = world.Find(hidden); entity != Entity::None)
@@ -548,8 +549,7 @@ void OutlinerPanel::Draw(Workspace& workspace)
 	ImGui::SetCursorScreenPos({left + Pixels(8), y});
 	if (SearchField("search scene", "Search...", m_Search, right - left - Pixels(16)))
 		m_IsOld = true;
-	if (m_IsOld)
-		Arrange(workspace);
+	Arrange(workspace);
 	const World& world = workspace.Edited.Shown();
 	const float split = std::floor(right - std::min(Pixels(150), (right - left) * 0.36f));
 	y += FieldHeight() + Pixels(4);
@@ -568,8 +568,7 @@ void OutlinerPanel::Draw(Workspace& workspace)
 		m_NewName = world.NameOf(world.Find(m_Renamed));
 		m_IsRenameNew = true;
 	}
-	if (m_IsOld)
-		Arrange(workspace);
+	Arrange(workspace);
 	const size_t renamed = m_Renamed
 							   ? static_cast<size_t>(std::ranges::find(m_Lines, m_Renamed, &Line::Id) - m_Lines.begin())
 							   : m_Lines.size();

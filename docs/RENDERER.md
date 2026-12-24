@@ -20,7 +20,7 @@ one for each viewport.
 | 9 | Exposure | `Exposure.hlsl` | Only with `AutoExposure`: counts how many pixels are how bright, and adapts |
 | 10 | Bloom | `Bloom.hlsl` | Smaller and smaller pictures, put together again from the smallest up |
 | 11 | Finish | `Finish.hlsl` | Tone curve, then FXAA, then noise of half a step against banding |
-| 12 | Overlay | `Overlay.hlsl` | Only for an editor (`RenderView::Overlay`): draws what is outlined into a mask, then the ground's grid, the line around it and any other lines (`RenderOverlay::Lines`: colliders) over the finished picture. Lines are weaker where something hides them |
+| 12 | Overlay | `Overlay.hlsl` | Only for an editor (`RenderView::Overlay`): draws what is outlined into a mask, then the ground's grid, the line around it, faces (`RenderOverlay::Faces`) and any other lines (`Lines`: colliders, what a modelling tool shows) over the finished picture. Each has its own width and says how much of it is seen where something hides it (`Behind`) |
 
 Light is multiplied with the exposure as soon as it is computed (step 7), so that a sun of 100,000 lux fits into 16-bit
 floats as well as a candle does.

@@ -1,9 +1,9 @@
 # Status
 
 **Milestones 0, Foundations, 1, Core, 2, Automation, 3, Renderer, 3A, skeletal animation, and 3B, the atmosphere: done on
-Windows.** Linux and macOS are postponed. Of milestone 4, the editor, the interface for plugins is done and the first part of the
-window: viewport, Outliner, Details, Lighting, Content Browser, log, history, and playing in it. Of milestone 4A, 2D, everything
-is done that needs no brushes. Of milestone 5, gameplay, physics is done but for meshes and joints.
+Windows.** Linux and macOS are postponed. Of milestone 4, the editor, the interface for plugins is done, and of the window
+viewport, Outliner, Details, Lighting, Content Browser, log, history, playing in it, and the Modelling Mode. Of milestone 4A, 2D,
+everything is done that needs no brushes. Of milestone 5, gameplay, physics is done but for meshes and joints.
 
 ## What works
 
@@ -33,8 +33,8 @@ out for want of a graphics card.
 **Automation**
 - The editor runs without a window: `--headless` for JSON-RPC, `--mcp` as an MCP server, `--mcp --attach` for one that is running
   (`README.md` says how).
-- 85 commands: projects and their settings, plugins, scenes, entities, components, assets, files, sheets, tile maps, colliders,
-  animations, the atmosphere, history, playing, physics, screenshots, log. Each tells its arguments as a JSON Schema. The parity
+- 98 commands: projects and their settings, plugins, scenes, entities, components, assets, files, sheets, tile maps, colliders,
+  meshes, animations, the atmosphere, history, playing, physics, screenshots, log. Each tells its arguments as a JSON Schema. The parity
   test asks for every one of them over the wire.
 - A game is played in a copy of the scene, in real time or by an exact number of steps, with keys, sticks and pointer injected.
   Its entities and input actions can be read at any moment. Characters play their clips in it, and things fall and collide;
@@ -103,6 +103,18 @@ Measured in release: 50,000 entities are saved in 0.3 s and loaded in 0.6 s; one
 - By hand, on a desktop that is not shown: maximised it leaves the taskbar free, comes back where it was, answers other programs
   while it is minimised, and takes about 1 % of one core at rest. **Nobody has used it with a real mouse yet.**
 
+**The Modelling Mode** (`MODELLING.md` says how it works and what its limits are)
+- All 18 tools: ten forms by their measures, CubeGrid, outlines and paths that are pulled up, outlines and lines that are turned
+  round an axis, lines that are drawn, taken from meshes and filled.
+- CubeGrid as in Unreal: E and Q, Ctrl+E and Ctrl+Q, Z for corners, T, R, Shift and drag to choose. It goes on with a mesh that
+  was made here, and builds on whatever is there.
+- Until a tool is accepted everything it did can be taken back step by step, also after it was cancelled. Then it is one step of
+  the history.
+- An agent does the same with 13 commands, and can besides unite and cut bodies, and give single faces a material.
+- Bodies that were closed stay closed. That was tried with many thousands of random cuts, combinations and pulled corners.
+- 37 tests click and type their way through every tool. Two new reference pictures were looked at before they were accepted.
+  **Nobody has used it with a real mouse yet.**
+
 **What the editor's window stands on** (none of it needs the window)
 - What is selected and where the user looks at the scene from belong to the session. An agent reads and sets both, brings
   entities into the picture, asks what is at a pixel, and takes a screenshot of what the user sees.
@@ -144,9 +156,11 @@ Measured in release: 50,000 entities are saved in 0.3 s and loaded in 0.6 s; one
 Of the brief's list for the automation interface, these come with what they are about: scripts and their errors (5), sounds
 and other assets (5), export (6).
 
-- **Of the window**: Modelling Mode, the Shader Editor, the Animation page, wireframe, a game in a window of its own, the start
+- **Of the window**: the Shader Editor, the Animation page, wireframe, a game in a window of its own, the start
   screen, small pictures of assets, brushes for tile maps, and what plugins can add to it. None of these has a button until it
   works. A game cannot say itself yet whether it wants the pointer: it is held when the game asks how far the mouse moves.
+- **Of modelling**: imported meshes cannot be changed. The brief does not ask for it; an editable copy of one would be a small
+  command.
 
 - **Linux** is postponed (the user, 22 December 2026). Its one CI run stopped while compiling the engine: GCC's
   `-Wmissing-field-initializers` objects to `Error{"text"}`, and warnings are errors. That may be a matter of one option in
@@ -170,8 +184,8 @@ and other assets (5), export (6).
 
 ## Next
 
-1. The rest of milestone 4: the window's larger parts (modelling, Shader Editor, Animation page), the start screen and what plugins
-   can add to all of that.
+1. The rest of milestone 4: the window's larger parts (Shader Editor, Animation page), the start screen and what plugins can add to
+   all of that.
 2. The rest of 4A: painting tiles and cutting sheets in that window.
 3. The rest of milestone 5, gameplay: Lua, sound, prefabs, the interface inside a game, and of physics colliders from meshes and
    joints.
@@ -189,6 +203,10 @@ Dear ImGui and Inter may go in now.
 
 ## Known problems
 
+- Once, on a busy computer, an editor that was started with `--mcp` and told to quit by another program did not end within ten
+  seconds (`UnitTests.Programs`, "An MCP server ends when another program has its editor quit"). It had already taken itself off
+  the list of running editors, so it hung at the very end of the process. 1,180 more runs of that test ended as they should; the
+  cause is not known.
 - An `.animation` file is written anew at every change of a key. The Animation page should send one when the mouse is let go,
   not for each movement.
 - 100,000 sprites take the processor 5.5 ms where 2 were the aim (`2D.md`).

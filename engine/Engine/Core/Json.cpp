@@ -99,8 +99,6 @@ public:
 private:
 	void WriteArray(const Json::Array& array)
 	{
-		const bool plain =
-			std::ranges::none_of(array, [](const Json& element) { return element.IsArray() || element.IsObject(); });
 		m_Out += '[';
 		if (!m_Pretty)
 		{
@@ -111,8 +109,8 @@ private:
 				Write(array[i]);
 			}
 		}
-		else if (plain)
-			WritePlainArray(array);
+		else if (IsPlain(array) || IsRow(array))
+			WriteInLines(array);
 		else
 		{
 			m_Depth++;
@@ -129,17 +127,42 @@ private:
 		m_Out += ']';
 	}
 
+	static bool IsPlain(const Json::Array& array)
+	{
+		return std::ranges::none_of(array, [](const Json& element) { return element.IsArray() || element.IsObject(); });
+	}
+	// Of several values that belong together, some of which are small lists: a corner of a mesh, say.
+	static bool IsRow(const Json::Array& array)
+	{
+		return !array[0].IsArray() &&
+			   std::ranges::all_of(array, [](const Json& element)
+				   { return element.IsArray() ? IsPlain(element.AsArray()) : !element.IsObject(); });
+	}
+
+	static std::string InLine(const Json& value)
+	{
+		std::string text;
+		if (!value.IsArray())
+			Writer(text, JsonStyle::Compact).Write(value);
+		else
+		{
+			for (const Json& element : value.AsArray())
+				text += (text.empty() ? "[" : ", ") + InLine(element);
+			text += text.empty() ? "[]" : "]";
+		}
+		return text;
+	}
+
 	// On the line it is on if it fits, else on lines of its own, each filled.
-	void WritePlainArray(const Json::Array& array)
+	void WriteInLines(const Json::Array& array)
 	{
 		std::vector<std::string> texts;
 		texts.reserve(array.size());
 		size_t length = LineLength() + 2;
 		for (const Json& element : array)
 		{
-			std::string& text = texts.emplace_back();
-			Writer(text, JsonStyle::Compact).Write(element);
-			length += text.size() + 2;
+			texts.push_back(InLine(element));
+			length += texts.back().size() + 2;
 		}
 		const bool wrap = length > s_LineWidth && array.size() > 1;
 		if (wrap)

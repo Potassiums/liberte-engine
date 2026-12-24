@@ -40,10 +40,11 @@ if(WIN32)
 	set(testStarter TestStarter)
 endif()
 
-# AddProgramTest(name program [arguments]). One that hangs is stopped after two minutes.
+# AddProgramTest(name program [arguments]). One that hangs is stopped after five minutes: with AddressSanitizer, on a computer
+# that has other work too, the slowest take more than two.
 function(AddProgramTest name program)
 	add_test(NAME ${name} COMMAND ${testStarter} $<TARGET_FILE:${program}> ${ARGN})
-	set_tests_properties(${name} PROPERTIES TIMEOUT 120)
+	set_tests_properties(${name} PROPERTIES TIMEOUT 300)
 endfunction()
 
 # Each suite is a test of its own, so that ctest runs them side by side and names the one that fails.
@@ -92,6 +93,9 @@ AddSuite(UnitTests Queries)
 AddSuite(UnitTests Session)
 AddSuite(UnitTests View)
 AddSuite(UnitTests Gizmo)
+AddSuite(UnitTests Modelling PROCESSORS 4) # Both work on several threads themselves.
+AddSuite(UnitTests Forms PROCESSORS 4)
+AddSuite(UnitTests MeshCommands)
 AddSuite(UnitTests AssetCommands)
 AddSuite(UnitTests AnimationCommands)
 AddSuite(UnitTests AtmosphereCommands)
@@ -99,6 +103,7 @@ AddSuite(UnitTests SpriteCommands)
 AddSuite(UnitTests PhysicsCommands)
 AddSuite(UnitTests Automation)
 AddSuite(UnitTests Window)
+AddSuite(UnitTests ModellingMode)
 AddSuite(UnitTests FileCommands)
 if(WIN32)
 	AddSuite(UnitTests Programs)

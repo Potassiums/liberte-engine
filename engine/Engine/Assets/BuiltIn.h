@@ -1,5 +1,6 @@
 #pragma once
-// Assets the engine brings along: simple shapes, a metre in size, and a grey material.
+// Assets the engine brings along: simple shapes, a metre in size, a grey material, and one with lines that show how
+// large things are.
 #include "Engine/Assets/Asset.h"
 
 namespace Engine

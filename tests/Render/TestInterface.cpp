@@ -225,6 +225,38 @@ TEST_CASE("The whole window")
 	CHECK(stage.Card->ErrorCount() == 0);
 }
 
+TEST_CASE("The Modelling Mode with a house in the making")
+{
+	WindowStage stage({1600, 1000});
+	stage.MakeProject();
+	FillScene(stage);
+	stage.Press(ImGuiMod_Shift | ImGuiKey_5);
+	stage.Rest();
+	const auto at = [&](vec3 place)
+	{
+		const ImRect picture = stage.Item("Viewport/picture").Place;
+		const ViewPicture seen{stage.Editor->View().Eye({}), {picture.GetWidth(), picture.GetHeight()}};
+		const std::optional<vec2> point = seen.PointOf(place);
+		REQUIRE(point);
+		return ImVec2(picture.Min.x + point->x, picture.Min.y + point->y);
+	};
+	stage.Click("Modelling/CubeGrid"); // On nothing: the crate that is selected has a mesh of the engine.
+	stage.Drag(at({0.5f, 0, 1.5f}), at({2.5f, 0, 2.5f}));
+	stage.Press(ImGuiKey_E);
+	stage.Press(ImGuiKey_E);
+	stage.Press(ImGuiMod_Ctrl | ImGuiKey_Q);
+	stage.Drag(at({1.25f, 1.25f, 3}), at({1.75f, 0.25f, 3})); // A door.
+	stage.Press(ImGuiKey_Q);
+	stage.Drag(at({0.25f, 2, 2.75f}), at({2.75f, 2, 1.25f}));
+	stage.Press(ImGuiKey_Z); // One side of the roof goes up.
+	stage.ClickAt(at({3, 2, 2}));
+	stage.Press(ImGuiKey_E);
+	stage.Press(ImGuiKey_E);
+	stage.MoveTo(at({-1, 0, 3}));
+	CHECK(Tests::CheckAgainstReference("WindowModelling", stage.Picture()) == "");
+	CHECK(stage.Card->ErrorCount() == 0);
+}
+
 TEST_CASE("What the panels are made of looks as it was accepted")
 {
 	Tests::Stage stage;

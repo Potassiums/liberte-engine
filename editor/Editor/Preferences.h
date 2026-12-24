@@ -21,6 +21,13 @@ struct ViewportOverlays // What lies over the picture of the scene.
 };
 void Describe(StructBuilder<ViewportOverlays>& type);
 
+enum class EditMode : uint8_t
+{
+	Selection, // One clicks on what is there and changes it.
+	Modelling, // With the tools that make shapes.
+};
+void Describe(EnumBuilder<EditMode>& type);
+
 enum class PlayMode : uint8_t
 {
 	Viewport, // As the game's camera sees it, and it gets the keys and the mouse.
@@ -63,6 +70,7 @@ struct Preferences
 	static constexpr size_t MostProjects = 20, MostRecentAssets = 30;
 
 	float InterfaceSize = 1;
+	EditMode Mode = EditMode::Selection;
 	GizmoTool Tool = GizmoTool::Select;
 	GizmoAxes Axes = GizmoAxes::Global;
 	GizmoPivot Pivot = GizmoPivot::Median;

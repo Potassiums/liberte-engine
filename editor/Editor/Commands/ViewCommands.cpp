@@ -2,6 +2,7 @@
 
 #include "Editor/Commands/Answers.h"
 #include "Editor/Session.h"
+#include "Editor/View/SplineLines.h"
 
 #include <algorithm>
 #include <format>
@@ -194,6 +195,9 @@ Result<Json> FrameEntities(Session& session, const FrameArguments& arguments)
 		if (wanted.contains(flat.Source))
 			if (const Bounds box = session.Shapes().BoundsOf(flat); !box.IsEmpty())
 				bounds.Add(box);
+	for (const Entity entity : wanted)
+		if (const Bounds box = BoundsOfSplines(world, entity); !box.IsEmpty())
+			bounds.Add(box);
 	if (bounds.IsEmpty()) // Lamps, cameras and what only holds others together: as if they were a metre large.
 		for (const Entity entity : *entities)
 		{

@@ -4,6 +4,7 @@
 #include "Engine/Assets/AssetDatabase.h"
 #include "Engine/Game/Project.h"
 #include "Engine/Math/Math.h"
+#include "Engine/Modelling/ModellingComponents.h"
 #include "Engine/World/World.h"
 
 #include <map>
@@ -76,6 +77,13 @@ struct TilesChanged
 	std::vector<TileChange> Cells; // Each cell once, row by row from the lowest.
 };
 
+// Of an EditableMesh. Not as JSON, because a mesh is large and shared: a step of the history costs next to nothing.
+struct MeshChanged
+{
+	EntityId Id;
+	Shared<EditMesh> Before, After;
+};
+
 struct ProjectChanged
 {
 	Json Before, After; // The settings.
@@ -89,7 +97,7 @@ struct AssetChanged
 };
 
 using Change = std::variant<EntityCreated, EntityDeleted, EntityRenamed, EntityMoved, ComponentChanged, TilesChanged,
-	ProjectChanged, AssetChanged>;
+	MeshChanged, ProjectChanged, AssetChanged>;
 
 // Changes in the order they were made. Dragging something for a minute changes the same component thousands of times:
 // only where it began and where it is now is remembered.

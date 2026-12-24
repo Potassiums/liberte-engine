@@ -1,5 +1,6 @@
 #include "Engine/Render/RenderScene.h"
 
+#include "Engine/Modelling/ModellingComponents.h"
 #include "Engine/World/Transform.h"
 #include "Engine/World/World.h"
 
@@ -42,6 +43,7 @@ void GatherScene(const World& world, AnimationPlayer& player, RenderScene& scene
 	const World::Lookup<Transform> transforms(world);
 	const World::Lookup<Animator> animators(world);
 	const World::Lookup<MeshRenderer> renderers(world);
+	const World::Lookup<EditableMesh> editedMeshes(world);
 	const World::Lookup<DirectionalLight> suns(world);
 	const World::Lookup<PointLight> points(world);
 	const World::Lookup<SpotLight> spots(world);
@@ -82,8 +84,9 @@ void GatherScene(const World& world, AnimationPlayer& player, RenderScene& scene
 		{
 			const mat4& place = here.Place;
 			const vec3 position(place[3]);
-			if (renderer && renderer->Mesh)
-				scene.Things.push_back({entity, place, renderer, here.Character, order++});
+			const EditableMesh* edited = renderer && !renderer->Mesh ? editedMeshes.TryGet(entity) : nullptr;
+			if (renderer && (renderer->Mesh || (edited && !edited->Content->IsEmpty())))
+				scene.Things.push_back({entity, place, renderer, edited, here.Character, order++});
 			if (sun)
 			{
 				RenderLight light{.Source = entity};

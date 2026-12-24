@@ -20,10 +20,26 @@ bool IsGoodName(std::string_view name)
 		   std::ranges::all_of(name, [&](char c) { return isLetter(c) || (c >= '0' && c <= '9'); });
 }
 
+// Whether there can be an entity or an asset in it, or something whose meaning is not known.
+static bool Names(const Type& type)
+{
+	if (type.Kind == TypeKind::Entity || type.Kind == TypeKind::Asset || type.Kind == TypeKind::Any)
+		return true;
+	return (type.Element && Names(*type.Element)) ||
+		   std::ranges::any_of(type.Fields, [](const Field& field) { return Names(*field.ValueType); });
+}
+
 Result<void> CheckType(const Type& type)
 {
 	if (type.Kind == TypeKind::List)
 		return CheckType(*type.Element);
+	if (type.Kind == TypeKind::Shared)
+	{
+		// Nobody looks for them in there.
+		if (Names(*type.Element))
+			return Error{std::format("{} is shared, so it may name neither entities nor assets", type.Name)};
+		return CheckType(*type.Element);
+	}
 	if (type.Kind != TypeKind::Struct && type.Kind != TypeKind::Enum)
 		return {};
 	if (!IsGoodName(type.Name))
@@ -63,7 +79,7 @@ Result<void> CheckType(const Type& type)
 		if (!type.IsRow)
 			break;
 		const TypeKind kind = field.ValueType->Kind;
-		if (kind == TypeKind::Struct || kind == TypeKind::List || kind == TypeKind::Any)
+		if (kind == TypeKind::Struct || kind == TypeKind::List || kind == TypeKind::Any || kind == TypeKind::Shared)
 			return Error{std::format("{} is a row, so {} may not be a list or an object", type.Name, field.Name)};
 		if (field.IsRequired && mayBeLeftOut)
 			return Error{std::format("{} is a row, so what is required has to come first", type.Name)};

@@ -1,13 +1,24 @@
 #include "Editor/Window/Workspace.h"
 
+#include "Editor/Window/Modelling/Modeller.h"
 #include "Engine/Core/File.h"
 #include "Engine/World/Transform.h"
 
 #include <algorithm>
 #include <cctype>
+#include <format>
+#include <unordered_set>
 
 namespace Engine::Editor::Ui
 {
+
+Workspace::Workspace(Session& session)
+	: Edited(session),
+	  m_Modeller(std::make_unique<Modeller>(*this))
+{
+}
+
+Workspace::~Workspace() = default;
 
 KnownProject* Workspace::Known()
 {
@@ -67,6 +78,17 @@ void Workspace::NoteUse(AssetId asset)
 	project->RecentAssets.insert(project->RecentAssets.begin(), asset);
 	if (project->RecentAssets.size() > Preferences::MostRecentAssets)
 		project->RecentAssets.pop_back();
+}
+
+std::string FreeName(const World& world, const std::string& name)
+{
+	std::unordered_set<std::string_view> taken;
+	for (const World::OutlineEntry& entry : world.Outline())
+		taken.insert(world.NameOf(entry.At));
+	std::string free = name;
+	for (int i = 2; taken.contains(free); i++)
+		free = std::format("{} {}", name, i);
+	return free;
 }
 
 std::string WordsOf(std::string_view name)
@@ -159,6 +181,7 @@ constexpr Telling s_Tellings[] = {
 	{"SpriteAnimator", Icon::Film, "Animated Sprite"},
 	{"SpriteRenderer", Icon::Picture, "Sprite"},
 	{"MeshRenderer", Icon::Mesh, "Mesh"},
+	{"Splines", Icon::DrawSpline, "Spline"},
 	{"Body", Icon::Target, "Body"},
 	{"Collider", Icon::Region, "Collider"},
 	{"PhysicsRules", Icon::Gear, "Physics Rules"},

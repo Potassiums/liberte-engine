@@ -303,18 +303,24 @@ struct OverlayPush // Colours in the screen's numbers.
 	float3 AxisZ;
 	float OutlineWidth; // Pixels. 0: nothing is outlined.
 	uint IsTargetSrgb;
-	float LineWidth; // Pixels.
 	uint Unused0;
 	uint Unused1;
+	uint Unused2;
 };
 
 struct OverlayLine
 {
 	float4 Color;
 	float3 From;
-	float Unused0;
+	float Width; // Pixels.
 	float3 To;
-	float Unused1;
+	float Behind; // The share of it that is seen where something hides it.
+};
+
+struct OverlayFace
+{
+	float4 Color;
+	float4 Corners[4]; // The last number of the first one: the share that is seen where something hides it.
 };
 
 // What the exposure pass keeps from one picture to the next.

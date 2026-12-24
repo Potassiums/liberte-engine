@@ -94,6 +94,11 @@ bool ChoiceField(const char* id, int& index, std::span<const std::string> choice
 Edit ColorField(const char* id, vec4& color, bool hasOpacity, float width, bool isMixed = false); // Linear.
 Edit TextField(const char* id, std::string& text, float width, bool isMixed = false);
 
+// A list to choose from, below the field that was drawn last, with one to search it by: `words`. Until EndPopupMenu.
+bool BeginPicker(const char* id, bool isPressed, std::string& words, float width);
+// Between the names and the values of a panel's rows, to be dragged. `share`: what the names take of its width.
+void DragNamesWidth(float& share);
+
 // The strip over a component or a group, which folds what is below it. Returns whether that is shown.
 bool Section(
 	const char* label, bool& isOpen, Icon icon = Icon::None, std::string_view remark = {}, float reservedAtRight = 0);

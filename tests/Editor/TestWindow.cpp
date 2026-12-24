@@ -289,6 +289,22 @@ TEST_CASE_FIXTURE(UseFixture, "The Outliner selects, hides, renames, sorts and h
 
 // --- Details ---
 
+TEST_CASE_FIXTURE(UseFixture, "The menu deletes and brings back while the Outliner shows it")
+{
+	MakeProject();
+	Create("Crate");
+	Create("Lamp");
+	Rest();
+	Click("Outliner/Crate");
+	Click("Edit");
+	Click("Delete");
+	CHECK(Tree() == "Lamp");
+	CHECK_FALSE(Has("Outliner/Crate"));
+	Click("Edit");
+	Click("Undo"); // Brings back what is selected again.
+	CHECK(Has("Outliner/Crate"));
+}
+
 TEST_CASE_FIXTURE(UseFixture, "A number is typed, dragged and set back, each as one step")
 {
 	const std::string crate = Create("Crate");

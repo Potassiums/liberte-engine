@@ -144,7 +144,7 @@ both. Tests and automation push the same events as the window does.
 the user's screen for every test. Now each program gets that DLL beside itself when it is built, from the folder of the
 compiler that built it; a compiler without it is an error while configuring. On Windows `TestStarter` starts every test: it
 turns off the windows for missing DLLs and crashes, which the programs it starts inherit, and it takes a program that hangs
-down with it when `ctest` stops it after two minutes. Inside the programs `SendFailuresToStderr` does the same for assertions
+down with it when `ctest` stops it after five minutes. Inside the programs `SendFailuresToStderr` does the same for assertions
 and `abort`. Rejected: changing the system's PATH or its error reporting, which are the user's.
 
 ## Files from outside
@@ -395,8 +395,8 @@ triangles. So nearly all of it is tested by clicking, on machines without a card
 `ItemBook` finds things by the name that is on them, through the hooks that the library has for its own test engine. Rejected:
 that engine itself, whose licence asks larger companies for money.
 
-**72. Only what works is shown.** There is no button for the Shader Editor, the Animation page, Modelling Mode, wireframe or a game
-in a window of its own until there is something behind it. A button that does nothing teaches people not to trust the others.
+**72. Only what works is shown.** There is no button for the Shader Editor, the Animation page, wireframe or a game in a window of
+its own until there is something behind it. A button that does nothing teaches people not to trust the others.
 
 **73. It draws when there may be something new**, not as often as the screen can (`WINDOW.md`). An editor stands open all day beside
 other programs, on laptops too.
@@ -411,3 +411,26 @@ switch for it in the game itself can come with Lua (5).
 
 **76. Without an option the program opens the window**, and there it answers other programs as well. `--mcp` and `--headless` go on
 without one. `--hidden` is for tests.
+
+## Modelling
+
+**77. What is modelled lies in the scene, as a component** (`EditableMesh`), not in a file of its own. A wall that was just pulled
+up belongs to the place where it stands; one that had to be named and saved first would not be built. Copying the entity copies
+the wall, and undo needs no files. The price: a scene with much of it is large, and the same shape twice is in it twice. Rejected: an
+asset for each shape. One can still be made of it later.
+
+**78. The points are double, and closed bodies stay closed.** Shapes are cut out of each other hundreds of times, and a gap of one
+millionth of a metre lets light through and makes the next cut fail. What the graphics card gets is float. Where a combination
+cannot be worked out exactly, it is refused and nothing changes: a wrong mesh that looks right is worse.
+
+**79. A large value is shared, not copied** (`Shared<T>`). The history, the copy of the scene that is played, the preview and the
+renderer all hold the same mesh. Nobody can change it in place, so nobody has to ask whether it is still the same: the address
+says so.
+
+**80. A tool shows and does not touch the scene until it is accepted.** Then it runs the commands an agent would, as one step. So
+half a shape is never saved, never in the history and never in a game that is played. Its own steps are undone with the same
+Ctrl+Z, and everything goes in the order in which it was done: a cancelled shape comes back once whatever was done after it is
+undone. Rejected: a separate undo for the tool, which would have two answers to the same keys.
+
+**81. While a shape is made, its gizmo moves and turns at once,** whichever tool of the viewport is chosen. The keys that choose
+between them, E and R, belong to CubeGrid there, as in Unreal.

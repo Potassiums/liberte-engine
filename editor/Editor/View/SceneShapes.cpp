@@ -12,6 +12,7 @@ namespace Engine::Editor
 
 void SceneShapes::DropWhatChanged()
 {
+	std::erase_if(m_EditedShapes, [](const auto& shape) { return shape.second.Source.expired(); });
 	if (m_Revision == m_Assets.Revision())
 		return;
 	m_Revision = m_Assets.Revision();
@@ -20,13 +21,33 @@ void SceneShapes::DropWhatChanged()
 	m_Sheets.clear();
 }
 
-SceneShapes::Shape& SceneShapes::ShapeOf(AssetId mesh)
+SceneShapes::Shape& SceneShapes::ShapeOf(const RenderThing& thing)
 {
+	if (thing.Edited)
+	{
+		const std::shared_ptr<const EditMesh>& source = thing.Edited->Content.Pointer();
+		EditedShape& edited = m_EditedShapes[source.get()];
+		if (edited.Source.lock() != source) // Another one may have come to lie where an old one was.
+		{
+			auto mesh = std::make_shared<const Mesh>(ToMesh(*thing.Edited->Content));
+			edited = {source, {mesh->Box, {}, mesh, {}}};
+		}
+		return edited.Look;
+	}
+	const AssetId mesh = thing.Renderer->Mesh;
 	const auto [found, isNew] = m_Shapes.try_emplace(mesh);
 	if (isNew)
 		if (const Result<std::shared_ptr<const Mesh>> loaded = m_Assets.Load<Mesh>(mesh))
 			found->second = {(*loaded)->Box, (*loaded)->SkinJoints, nullptr, {}};
 	return found->second;
+}
+
+const Mesh* SceneShapes::WholeOf(const RenderThing& thing, Shape& shape)
+{
+	if (!shape.Whole)
+		if (const Result<std::shared_ptr<const Mesh>> loaded = m_Assets.Load<Mesh>(thing.Renderer->Mesh))
+			shape.Whole = *loaded;
+	return shape.Whole.get();
 }
 
 SceneShapes::Look SceneShapes::LookOf(AssetId material)
@@ -65,7 +86,7 @@ const SheetShape& SceneShapes::SheetOf(AssetId texture)
 Bounds SceneShapes::BoundsOf(const RenderScene& scene, const RenderThing& thing, const mat4& toSpace)
 {
 	DropWhatChanged();
-	const Shape& shape = ShapeOf(thing.Renderer->Mesh);
+	const Shape& shape = ShapeOf(thing);
 	if (shape.Box.IsEmpty())
 		return {};
 	if (shape.SkinJoints.empty() || thing.Character < 0)
@@ -142,18 +163,15 @@ std::optional<SurfaceHit> SceneShapes::Hit(
 		float enter = 0, leave = 0;
 		if ((isIn && !isIn(thing.Source)) || !HitBox(ray, BoundsOf(scene, thing), enter, leave) || enter > farthest)
 			continue;
-		Shape& shape = ShapeOf(thing.Renderer->Mesh);
-		if (!shape.Whole)
-		{
-			const Result<std::shared_ptr<const Mesh>> loaded = m_Assets.Load<Mesh>(thing.Renderer->Mesh);
-			if (!loaded)
-				continue;
-			shape.Whole = *loaded;
-			for (const MeshPart& part : shape.Whole->Parts)
+		Shape& shape = ShapeOf(thing);
+		const Mesh* whole = WholeOf(thing, shape);
+		if (!whole)
+			continue;
+		const Mesh& mesh = *whole;
+		if (shape.Parts.empty())
+			for (const MeshPart& part : mesh.Parts)
 				shape.Parts.emplace_back(
-					shape.Whole->Positions, std::span(shape.Whole->Indices).subspan(part.FirstIndex, part.IndexCount));
-		}
-		const Mesh& mesh = *shape.Whole;
+					mesh.Positions, std::span(mesh.Indices).subspan(part.FirstIndex, part.IndexCount));
 		const RenderCharacter* character = mesh.Skin.empty() || thing.Character < 0
 											   ? nullptr
 											   : &scene.Characters[static_cast<size_t>(thing.Character)];
@@ -204,10 +222,11 @@ std::optional<SurfaceHit> SceneShapes::Hit(
 
 bool SceneShapes::IsTransparent(const RenderThing& thing)
 {
-	const Result<std::shared_ptr<const Mesh>> mesh = m_Assets.Load<Mesh>(thing.Renderer->Mesh);
+	const Mesh* mesh = WholeOf(thing, ShapeOf(thing));
 	const std::vector<AssetId>& others = thing.Renderer->Materials;
-	for (size_t i = 0; mesh && i < (*mesh)->Parts.size(); i++)
-		if (LookOf(i < others.size() && others[i] ? others[i] : (*mesh)->Parts[i].Material).IsTransparent)
+	for (size_t i = 0; mesh && i < mesh->Parts.size(); i++)
+		if (mesh->Parts[i].IndexCount > 0 &&
+			LookOf(i < others.size() && others[i] ? others[i] : mesh->Parts[i].Material).IsTransparent)
 			return true;
 	return false;
 }

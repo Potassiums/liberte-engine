@@ -2,6 +2,7 @@
 // How large the things in a scene are, and which of them a ray hits first: exactly, by their triangles, characters as
 // they stand at the moment, and sprites where their pictures are not empty. Needs no graphics card.
 #include "Engine/Math/TriangleTree.h"
+#include "Engine/Modelling/ModellingComponents.h"
 #include "Engine/Render/RenderScene.h"
 #include "Engine/Render/SpriteShape.h"
 
@@ -65,7 +66,8 @@ private:
 		bool IsTwoSided = false;
 		bool IsTransparent = false;
 	};
-	Shape& ShapeOf(AssetId mesh);
+	Shape& ShapeOf(const RenderThing& thing);
+	const Mesh* WholeOf(const RenderThing& thing, Shape& shape); // Null: it cannot be read.
 	Look LookOf(AssetId material);
 	bool IsTransparent(const RenderThing& thing);
 	FlatQuad QuadOfTile(const RenderFlat& map);      // Of the cell 0, 0.
@@ -80,6 +82,12 @@ private:
 	AssetDatabase& m_Assets;
 	uint64_t m_Revision = 0;
 	std::unordered_map<AssetId, Shape> m_Shapes;
+	struct EditedShape
+	{
+		std::weak_ptr<const EditMesh> Source;
+		Shape Look;
+	};
+	std::unordered_map<const EditMesh*, EditedShape> m_EditedShapes;
 	std::unordered_map<AssetId, Look> m_Looks;
 	std::unordered_map<AssetId, SheetShape> m_Sheets;
 };

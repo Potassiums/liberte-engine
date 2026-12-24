@@ -91,7 +91,12 @@ answered. `Editor.Quit` ends it.
 - [docs/STATUS.md](docs/STATUS.md): how far it is
 - [docs/DECISIONS.md](docs/DECISIONS.md): why it is as it is
 - [docs/RENDERER.md](docs/RENDERER.md): how it draws, what its limits are, how fast it is
+- [docs/ATMOSPHERE.md](docs/ATMOSPHERE.md): sun, moon and sky
 - [docs/ANIMATION.md](docs/ANIMATION.md): how characters move
+- [docs/PHYSICS.md](docs/PHYSICS.md): what is solid and what falls
+- [docs/2D.md](docs/2D.md): flat games
+- [docs/WINDOW.md](docs/WINDOW.md): the editor's window
+- [docs/MODELLING.md](docs/MODELLING.md): making shapes in the editor
 - [docs/PLUGIN.md](docs/PLUGIN.md): how plugins work
 - [AGENTS.md](AGENTS.md): rules for working on the code
 - [THIRD_PARTY.md](THIRD_PARTY.md): libraries and their licences

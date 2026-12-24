@@ -1,6 +1,7 @@
 #pragma once
 // Rows with the names and values of a described struct, to look at and to change: of a component, on one or on many
 // entities at once, or of an asset. What a row looks like follows from the type of its value alone.
+#include "Editor/Window/AssetField.h"
 #include "Editor/Window/Widgets.h"
 #include "Editor/Window/Workspace.h"
 #include "Engine/Reflect/Value.h"
@@ -67,7 +68,6 @@ private:
 	void DrawAsset(const Row& row, float width);
 	void DrawListHead(const Row& row, float width);
 	void DrawRowMenu(const Row& row);
-	bool BeginPicker(const char* id, bool isPressed, float width);
 
 	void Hold(const Row& row);
 	void Put(const Row& row, const std::string& path, Json value, const Edit& edit);
@@ -91,6 +91,7 @@ private:
 	std::vector<Json> m_Held;
 	std::unordered_map<std::string, std::vector<vec3>> m_Degrees; // The angles shown last: a rotation has many.
 	std::string m_PickerWords;
+	AssetField m_Assets;
 	std::vector<std::function<void()>> m_Later;
 };
 

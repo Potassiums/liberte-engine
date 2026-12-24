@@ -8,6 +8,8 @@
 namespace Engine::Editor::Ui
 {
 
+struct ToolPreview;
+
 class ViewportPicture
 {
 public:
@@ -18,7 +20,8 @@ public:
 	// How it is to be drawn; the panel sets it after Prepare.
 	RenderView View;
 
-	void Draw(Session& session, nvrhi::ICommandList* commands); // Nothing, if nobody asked for it since the last time.
+	// Nothing, if nobody asked for it since the last time. `preview`: what a tool shows in it, null for none.
+	void Draw(Session& session, nvrhi::ICommandList* commands, const ToolPreview* preview);
 
 	struct Cost
 	{

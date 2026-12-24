@@ -308,6 +308,38 @@ TEST_CASE_FIXTURE(ViewFixture, "The nearest surface at a place of the picture is
 	CHECK(pick("[500, 500]").Find("Entity")->IsNull());
 }
 
+TEST_CASE_FIXTURE(ViewFixture, "What is made in the editor is hit, framed and measured as it is at the moment")
+{
+	Run("View.Set", R"({"From": [0, 0, 10], "At": [0, 0, 0]})");
+	const std::string box =
+		Run("Mesh.MakeForm", R"({"Form": "Box", "Pivot": "Middle", "Position": [0, 0, 1]})").Find("Entity")->AsString();
+	const auto hit = [&]() -> std::optional<vec3>
+	{
+		const Json found = Run("View.Pick", R"({"At": [640, 360]})");
+		if (found.Find("Entity")->IsNull())
+			return {};
+		CHECK_EQ(found.Find("Entity")->AsString(), box);
+		return *FromJson<vec3>(*found.Find("Position"), "Position");
+	};
+	REQUIRE(hit());
+	CheckNear(*hit(), {0, 0, 1.5f});
+	Run("Mesh.PutCubes",
+		With(R"({"Entity": $1, "CellSize": 0.5, "Blocks": [{"From": [-1, -1, 1], "To": [1, 1, 3]}]})", {box}));
+	CheckNear(*hit(), {0, 0, 2.5f});
+	CHECK_EQ(Run("Collider.Fit", With(R"({"Entities": [$1]})", {box}))
+				 .Find("Entities")
+				 ->AsArray()[0]
+				 .Find("Collider")
+				 ->Find("Size")
+				 ->AsArray()[2]
+				 .AsReal(),
+		2);
+	CheckNear(*FromJson<vec3>(*Run("View.Frame", With(R"({"Entities": [$1]})", {box})).Find("At"), "At"), {0, 0, 1.5f});
+	Run("View.Set", R"({"From": [0, 0, 10], "At": [0, 0, 0]})");
+	Run("Mesh.Write", With(R"({"Entity": $1, "Mesh": {}})", {box}));
+	CHECK_FALSE(hit());
+}
+
 TEST_CASE_FIXTURE(ViewFixture, "Both sides of a surface are hit if its material shows both")
 {
 	const Tests::TemporaryFolder folder;

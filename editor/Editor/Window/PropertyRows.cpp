@@ -463,6 +463,20 @@ void PropertyRows::DrawValue(const Row& row, float width)
 		break;
 	case TypeKind::Struct:
 		break; // Its fields say it, below.
+	case TypeKind::Shared:
+	{
+		// Too much to show: only how much there is of what.
+		std::string text;
+		const void* inside = type.LookInto(value);
+		for (const Field& each : type.Element->Fields)
+			if (each.ValueType->Kind == TypeKind::List)
+				text += std::format("{}{} {}", text.empty() ? "" : ", ",
+					each.ValueType->ListCount(FieldIn(inside, each)), WordsOf(each.Name));
+		std::ranges::transform(text, text.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+		const ImVec2 at = ImGui::GetCursorScreenPos();
+		TextIn(ImGui::GetWindowDrawList(), at, {at.x + width, at.y + FieldHeight()}, text, s_Colors.Dim);
+		break;
+	}
 	}
 }
 
@@ -538,23 +552,6 @@ void PropertyRows::DrawRotation(const Row& row, float width)
 	}
 }
 
-// A list to choose from, with a field to search it by, below the field that was drawn last.
-bool PropertyRows::BeginPicker(const char* id, bool isPressed, float width)
-{
-	const ImVec2 low = ImGui::GetItemRectMin(), high = ImGui::GetItemRectMax();
-	if (isPressed)
-	{
-		ImGui::OpenPopup(id);
-		m_PickerWords.clear();
-	}
-	if (!BeginPopupMenu(id, {low.x, high.y + Pixels(2)}))
-		return false;
-	if (ImGui::IsWindowAppearing())
-		ImGui::SetKeyboardFocusHere();
-	SearchField("pick search", "Search...", m_PickerWords, width);
-	return true;
-}
-
 void PropertyRows::DrawEntity(const Row& row, float width)
 {
 	const World& world = m_Workspace->Edited.Shown();
@@ -573,7 +570,7 @@ void PropertyRows::DrawEntity(const Row& row, float width)
 		ImGui::EndDragDropTarget();
 	}
 	const float wide = std::max(width, Pixels(240));
-	if (!BeginPicker("entities", isPressed, wide))
+	if (!BeginPicker("entities", isPressed, m_PickerWords, wide))
 		return;
 	ImGui::BeginChild("list", {wide, Pixels(300)});
 	if (ChoiceRow("None", Icon::None, !id && !isMixed))
@@ -604,71 +601,9 @@ void PropertyRows::DrawEntity(const Row& row, float width)
 
 void PropertyRows::DrawAsset(const Row& row, float width)
 {
-	const AssetDatabase& assets = m_Workspace->Edited.Assets();
-	const AssetId id = *static_cast<const AssetId*>(row.Values.back());
-	const AssetEntry* now = assets.Find(id);
-	const bool isMixed = IsMixed(row);
-	const std::string kind = row.About ? row.About->AssetKind : "";
-	const auto fits = [&](const AssetEntry& entry)
-	{ return kind.empty() || kind == AnyAssetKind || entry.Kind == kind; };
-	const float show = now && !isMixed ? Pixels(26) : 0;
-	const bool isPressed = Button(std::format("{}###asset", isMixed ? "several"
-															: !id   ? "None"
-															: now   ? now->Name
-																	: "Missing")
-									  .c_str(),
-		now && !isMixed ? IconOfAsset(now->Kind) : Icon::None,
-		{.IsFlat = false, .Opens = true, .Width = width - show, .IconColor = id && !now ? s_Colors.Bad : 0},
-		now ? now->Path.empty() ? "The engine brings it" : now->Path : std::string());
-	if (ImGui::BeginDragDropTarget())
-	{
-		const ImGuiPayload* payload = ImGui::GetDragDropPayload();
-		const AssetEntry* dragged = payload && payload->IsDataType(s_AssetPayload)
-										? assets.Find(*static_cast<const AssetId*>(payload->Data))
-										: nullptr;
-		if (dragged && fits(*dragged) && ImGui::AcceptDragDropPayload(s_AssetPayload))
-		{
-			Replace(row, dragged->Id.ToText());
-			m_Workspace->NoteUse(dragged->Id);
-		}
-		ImGui::EndDragDropTarget();
-	}
-	const float wide = std::max(width, Pixels(260));
-	if (BeginPicker("assets", isPressed, wide))
-	{
-		ImGui::BeginChild("list", {wide, Pixels(320)});
-		if (ChoiceRow("None", Icon::None, !id && !isMixed))
-		{
-			Replace(row, {});
-			ImGui::CloseCurrentPopup();
-		}
-		std::vector<const AssetEntry*> found;
-		for (const AssetEntry* entry : assets.All())
-			if (fits(*entry) && HasWords(entry->Name + " " + entry->Path, m_PickerWords))
-				found.push_back(entry);
-		ImGuiListClipper clipper;
-		clipper.Begin(static_cast<int>(found.size()));
-		while (clipper.Step())
-			for (int i = clipper.DisplayStart; i < clipper.DisplayEnd; i++)
-			{
-				const AssetEntry& entry = *found[static_cast<size_t>(i)];
-				if (ChoiceRow(std::format("{}###{}", entry.Name, entry.Id.ToText()).c_str(), IconOfAsset(entry.Kind),
-						entry.Id == id && !isMixed, entry.Path.empty() ? "The engine brings it" : entry.Path))
-				{
-					Replace(row, entry.Id.ToText());
-					m_Workspace->NoteUse(entry.Id);
-					ImGui::CloseCurrentPopup();
-				}
-			}
-		ImGui::EndChild();
-		EndPopupMenu();
-	}
-	if (show == 0)
-		return;
-	ImGui::SameLine(0, Pixels(2));
-	if (Button("##show asset", Icon::Browser, {.Width = Pixels(24), .IconSize = 14, .IconColor = s_Colors.Dim},
-			"Show it in the Content Browser"))
-		m_Workspace->ShowAsset(id);
+	AssetId asset = *static_cast<const AssetId*>(row.Values.back());
+	if (m_Assets.Draw(*m_Workspace, asset, row.About ? row.About->AssetKind : "", width, {.IsMixed = IsMixed(row)}))
+		Replace(row, asset ? Json(asset.ToText()) : Json());
 }
 
 void PropertyRows::DrawListHead(const Row& row, float width)

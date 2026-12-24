@@ -21,6 +21,13 @@ void Describe(StructBuilder<ViewportOverlays>& type)
 	type.Field("FrameTime", &ViewportOverlays::FrameTime);
 }
 
+void Describe(EnumBuilder<EditMode>& type)
+{
+	type.Name("EditMode")
+		.Value("Selection", EditMode::Selection, "One clicks on what is there and changes it")
+		.Value("Modelling", EditMode::Modelling, "With the tools that make shapes");
+}
+
 void Describe(EnumBuilder<PlayMode>& type)
 {
 	type.Name("PlayMode")
@@ -62,6 +69,7 @@ void Describe(StructBuilder<Preferences>& type)
 	type.Name("Preferences");
 	type.Field("InterfaceSize", &Preferences::InterfaceSize,
 		{.Note = "How large the interface is, times what fits the screen", .Min = 0.5, .Max = 3});
+	type.Field("Mode", &Preferences::Mode, {.Note = "What the window is set up for"});
 	type.Field("Tool", &Preferences::Tool, {.Note = "What the handles in the viewport do"});
 	type.Field("Axes", &Preferences::Axes, {.Note = "Which way they point"});
 	type.Field("Pivot", &Preferences::Pivot, {.Note = "What several things are turned and scaled around"});

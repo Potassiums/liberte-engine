@@ -203,6 +203,73 @@ TEST_CASE("Lines lie where they are in the world, and are weaker behind somethin
 	CHECK_EQ(at(312, 248)[1], 0);
 }
 
+TEST_CASE("A line can have its own width, and say how much of it is seen behind something")
+{
+	Stage stage;
+	LookDown(stage);
+	stage.SetSky({.Color = vec3(0)});
+	stage.Put("Roof", "Cube", Black(), {1, 5, 1}, vec3(0), {1, 1, 4}); // From 215 to 245 across.
+	const vec4 red{1, 0, 0, 1};
+	const Image image = Draw(stage, {.Lines = {{.From = {-2, 0, 0}, .To = {2, 0, 0}, .Color = red},
+										 {.From = {-2, 0, 1}, .To = {2, 0, 1}, .Color = red, .Width = 10, .Behind = 0},
+										 {.From = {-2, 0, 2}, .To = {2, 0, 2}, .Color = red, .Width = 10, .Behind = 1}},
+										.LineWidth = 2});
+	const auto at = [&](int x, int y) { return int(image.At(uint32_t(x), uint32_t(y))[0]); };
+	CHECK_GT(at(180, 150), 250);
+	CHECK_EQ(at(180, 153), 0);
+	for (const int y : {180, 210})
+	{
+		INFO(y);
+		CHECK_GT(at(180, y + 3), 250);
+		CHECK_EQ(at(180, y + 7), 0);
+	}
+	CHECK_EQ(at(230, 180), 0);
+	CHECK_GT(at(230, 210), 250);
+}
+
+TEST_CASE("A face lies where it is in the world, seen from both sides, under the lines")
+{
+	Stage stage;
+	LookDown(stage);
+	stage.SetSky({.Color = vec3(0)});
+	stage.Put("Roof", "Cube", Black(), {1.5f, 5, 0}, vec3(0), {1, 1, 9}); // From 230 to 260 across.
+	const vec4 half{0, 1, 0, 0.5f};
+	const RenderFace square{.Corners = {vec3(-2, 0, -1), vec3(2, 0, -1), vec3(2, 0, 1), vec3(-2, 0, 1)}, .Color = half};
+	const RenderFace triangle{
+		.Corners = {vec3(-2, 0, 2), vec3(0, 0, 2), vec3(-2, 0, 4), vec3(-2, 0, 4)}, .Color = half, .Behind = 0};
+	const RenderOverlay overlay{
+		.Faces = {square, triangle}, .Lines = {{{-2, 0, 0}, {2, 0, 0}, {1, 0, 0, 1}}}, .LineWidth = 4};
+	const Image image = Draw(stage, overlay);
+	const auto at = [&](int x, int y) { return image.At(uint32_t(x), uint32_t(y)); };
+	for (const int x : {142, 200, 228})
+		CHECK_EQ(int(at(x, 135)[1]), doctest::Approx(128).epsilon(0.02));
+	CHECK_EQ(int(at(245, 135)[1]), doctest::Approx(128 * 0.35).epsilon(0.05)); // Under the roof.
+	CHECK_EQ(at(138, 135)[1], 0);
+	CHECK_EQ(at(200, 118)[1], 0);
+	CHECK_GT(at(200, 150)[0], 250); // The line over it.
+	CHECK_GT(at(145, 215)[1], 100); // The triangle's own corner, and beside its long side.
+	CHECK_EQ(at(195, 265)[1], 0);
+
+	// From below it is the same one.
+	stage.Eye.Position = {0, -20, 0};
+	stage.Eye.Rotation = FromEulerDegrees({90, 0, 0});
+	CHECK_GT(Draw(stage, overlay).At(200, 160)[1], 100);
+
+	// One that goes on behind the eye is cut off there: on the ground, up to just below the middle.
+	stage.Eye.Position = {0, 1, 0};
+	stage.Eye.Rotation = quat(1, 0, 0, 0);
+	stage.Eye.Lens = {};
+	const RenderFace ground{
+		.Corners = {vec3(-90, 0, -90), vec3(90, 0, -90), vec3(90, 0, 90), vec3(-90, 0, 90)}, .Color = half};
+	const Image cut = Draw(stage, {.Faces = {ground}});
+	for (const int x : {5, 200, 395})
+	{
+		CHECK_GT(cut.At(uint32_t(x), 290)[1], 100);
+		CHECK_GT(cut.At(uint32_t(x), 170)[1], 100);
+		CHECK_EQ(cut.At(uint32_t(x), 145)[1], 0);
+	}
+}
+
 TEST_CASE("Of a line that goes on behind the eye only the part before it is drawn")
 {
 	Stage stage;

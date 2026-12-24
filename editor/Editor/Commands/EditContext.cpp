@@ -185,6 +185,18 @@ Result<size_t> EditContext::PutTiles(Entity entity, std::span<const std::pair<iv
 	return count;
 }
 
+void EditContext::SetMesh(Entity entity, EditMesh mesh)
+{
+	EditableMesh* component = m_World.TryGet<EditableMesh>(entity);
+	if (!component)
+	{
+		SetComponent(entity, EditableMesh{std::move(mesh)});
+		return;
+	}
+	const Shared<EditMesh> before = std::exchange(component->Content, std::move(mesh));
+	m_Changes.Add(MeshChanged{m_World.IdOf(entity), before, component->Content});
+}
+
 Result<void> EditContext::RemoveComponent(Entity entity, const std::string& name)
 {
 	const std::optional<ComponentData> before = m_World.Read(entity, name);
