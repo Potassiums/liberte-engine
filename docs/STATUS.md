@@ -13,8 +13,6 @@ programs and the tests build without warnings in debug, in release and with
 AddressSanitizer, and all tests pass in all three. A fresh clone builds and
 passes with the README's commands, and so does GitHub's Windows machine on every push, where the suites that draw are left
 out for want of a graphics card.
-**Sound is not through all of that yet**: its last state ran in release only. Debug has to be run again, and AddressSanitizer
-has not been run with it at all.
 
 **Foundations**
 - A lit triangle is drawn through NVRHI on Vulkan 1.3, without a window into a picture, and into the pictures of a window

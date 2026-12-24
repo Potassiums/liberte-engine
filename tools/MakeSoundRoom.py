@@ -153,9 +153,10 @@ def main():
     asset = {entry["Name"]: entry["Asset"] for kind in ("Sound", "Mesh") for entry in
              editor.use("Asset.List", Kind=kind)["Assets"]}
 
-    def create(name, position, parent=None, turned=(0, 0, 0), size=(1, 1, 1), shape=None, **components):
+    def create(name, position, parent=None, turned=(0, 0, 0), size=(1, 1, 1), shape=None, color=None, **components):
         if shape:
-            components["MeshRenderer"] = {"Mesh": asset[shape]}
+            paint = editor.use("Asset.Create", Path=f"Materials/{name}.material", Values={"Color": [*color, 1]})["Asset"]
+            components["MeshRenderer"] = {"Mesh": asset[shape], "Materials": [paint]}
         components["Transform"] = {"Position": position, "Rotation": turned, "Scale": size}
         return editor.use("Entity.Create", Name=name, Parent=parent, Components=components)["Entity"]
 
@@ -165,16 +166,18 @@ def main():
     create("Sun", [0, 5, 0], turned=[-50, 30, 0], DirectionalLight={})
     create("Sky", [0, 0, 0], Sky={})
     create("Camera", [0, 1.7, 6], Camera={})
-    create("Floor", [0, 0, 0], size=[60, 1, 60], shape="Plane")
+    create("Floor", [0, 0, 0], size=[200, 1, 60], shape="Plane", color=[0.2, 0.24, 0.17])
     create("Music", [0, 0, 0], SoundSource=source("Music", Volume=0.5, Group="Music", IsInSpace=False, Priority=100,
                                                   FadeSeconds=2))
-    create("Brook", [-5, 0.1, 2], size=[1, 0.2, 6], shape="Cube", SoundSource=source("Brook", Near=1.5, Far=25))
-    create("Clock", [4, 1, 3], size=[0.6, 2, 0.4], shape="Cube", SoundSource=source("Clock", Near=1, Far=20))
+    create("Brook", [-5, 0.1, 1], size=[1, 0.2, 6], shape="Cube", color=[0.05, 0.25, 0.6],
+           SoundSource=source("Brook", Near=1.5, Far=25))
+    create("Clock", [3.5, 1, 1.5], size=[0.6, 2, 0.4], shape="Cube", color=[0.6, 0.25, 0.06],
+           SoundSource=source("Clock", Near=1, Far=20))
     way = create("The bee's way", [0, 1.7, 6], Body={"Kind": "Kinematic", "AngularVelocity": [0, 0.8, 0]})
-    create("Bee", [0, 0, -2.5], parent=way, size=[0.15, 0.15, 0.15], shape="Sphere",
+    create("Bee", [0, 0, -2.5], parent=way, size=[0.15, 0.15, 0.15], shape="Sphere", color=[0.9, 0.6, 0.02],
            SoundSource=source("Bee", Near=1, Far=12))
-    create("Train", [-60, 1, -6], size=[8, 2, 2], shape="Cube", Body={"Kind": "Kinematic", "Velocity": [10, 0, 0]},
-           SoundSource=source("Train", Near=8, Far=45))
+    create("Train", [-60, 1, -6], size=[8, 2, 2], shape="Cube", color=[0.55, 0.03, 0.03],
+           Body={"Kind": "Kinematic", "Velocity": [10, 0, 0]}, SoundSource=source("Train", Near=8, Far=45))
     editor.use("Scene.Save", Path="Room.scene")
     editor.use("Project.Set", Values={"StartScene": "Room.scene"})
     editor.use("Project.Save")
