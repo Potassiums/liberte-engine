@@ -97,7 +97,7 @@ TEST_CASE_FIXTURE(UseFixture, "A project is made by typing its name")
 	CHECK_FALSE(IsQuestionOpen());
 	REQUIRE(Editor->Project());
 	CHECK(Editor->Project()->Name == "Tower");
-	CHECK(Editor->ProjectFolder() == std::filesystem::absolute(Folder / "Games/Tower"));
+	CHECK(std::filesystem::equivalent(Editor->ProjectFolder(), Folder / "Games/Tower"));
 	CHECK(Tree().starts_with("Camera"));
 	REQUIRE(Shared().Known());
 	CHECK(Shared().Known()->Name == "Tower");
