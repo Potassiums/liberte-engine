@@ -3,8 +3,7 @@
 **Milestones 0, Foundations, 1, Core, 2, Automation, 3, Renderer, 3A, skeletal animation, and 3B, the atmosphere: done on
 Windows.** Linux and macOS are postponed. Of milestone 4, the editor, the interface for plugins is done, and of the window
 viewport, Outliner, Details, Lighting, Content Browser, log, history, playing in it, the Modelling Mode and the Shader Editor.
-Of milestone 4A, 2D, everything is done that needs no brushes. Of milestone 5, gameplay, physics is done but for meshes and
-joints.
+Of milestone 4A, 2D, everything is done that needs no brushes. Of milestone 5, gameplay, physics is done.
 
 ## What works
 
@@ -173,6 +172,11 @@ Measured in release: 50,000 entities are saved in 0.3 s and loaded in 0.6 s; one
 - The same components serve games in space and flat ones. Over the tiles of a map everything goes as over one floor.
 - Rays, shapes and touches can be asked for by systems and plugins, and by an agent, also about a scene that is not played.
 - One command fits a collider to what is drawn; a screenshot shows the outlines of all that is solid.
+- Meshes are solid as the hull around them or as their triangles: a whole model at once or part by part, imported or modelled.
+  Balls and figures go over the edges between triangles without catching on them.
+- Joints hold bodies together: fixed ones, hinges, sliders, balls, and distances for rods, ropes and springs, with limits, motors,
+  springs and a force at which they break. An agent built a door, a chain, a bridge, a lift and a car with four wheels through
+  MCP commands alone and played them; that is a test.
 - The same game is the same to the last bit on this machine.
 - Tried through MCP with the real editor: a small level with slopes, crates, a ball and a figure, from the pictures to the played
   game. Two new reference pictures were looked at before they were accepted.
@@ -216,8 +220,7 @@ and other assets (5), export (6).
 
 1. The rest of milestone 4: the Animation page and what plugins can add to the window.
 2. The rest of 4A: painting tiles and cutting sheets in that window.
-3. The rest of milestone 5, gameplay: Lua, sound, prefabs, the interface inside a game, and of physics colliders from meshes and
-   joints.
+3. The rest of milestone 5, gameplay: Lua, sound, prefabs and the interface inside a game.
 
 ## Questions for the user
 

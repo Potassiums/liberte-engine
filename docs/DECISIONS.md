@@ -501,3 +501,61 @@ are left alone, because then they want to see both.
 **95. The preview has a renderer of its own**, for the light of a sky is worked out once in each: with one for both, the
 scene's and the preview's would be made anew in every picture. It loads only what the preview shows. It is lit by a room made
 of numbers, so that no picture has to be shipped and the same material always looks the same there, whatever the scene is.
+
+## Colliders from meshes, and joints
+
+**140. A collider takes the meshes of its entity and of all below it**, not only its own. A model placed from a file is an entity
+with its parts below it, and one collider on top has to make all of it solid. What below it has a collider or a body of its own is
+left out, so a part that shall be a simple box, or move by itself, gets that and nothing is there twice. One mesh can be named
+instead. Rejected: a list of meshes, which would have to be kept in step with the model by hand.
+
+**141. Hulls and triangles are kept beside the assets, by all that they were made from.** They are made from the mesh without the
+place, turn and even size of its entity; those come on top. So equal crates share one, and starting a game again costs nothing.
+Uneven sizes of triangles are worked in, because which edges stick out depends on them. The key has the version of the asset and
+the identity of a modelled mesh, which is never changed but replaced (79), so nothing has to be told that a mesh has changed.
+Rejected: a file beside the import cache. Reading 100,000 triangles back would save about as much as it costs to look after it;
+`PHYSICS.md` has the times.
+
+**142. Triangles do not fall, and nothing pretends they do.** Jolt can only hold triangles still or move them along a way. The body
+is refused with a message that says what is right, in the log when a game is played and from `Collider.Fit` before. Rejected:
+silently taking the hull instead. A table that stands on an invisible block looks like a bug of the engine.
+
+**143. A joint is a component on the entity whose body it holds, and an entity has one.** The tree gives what is held twice a place
+for the second one, and it can sit exactly where it holds. Rejected: joints as entities that name two bodies. Every door would
+need a third entity, and deleting the door would leave it behind.
+
+**144. What stands is 0.** Limits, motors and lengths count from how the two stand when the game begins. The scene shows a door closed
+and a bridge flat, so that is what whoever builds it means. Making a body anew in the middle of a game, when its mass or its shape
+changes, keeps the old 0.
+
+**145. What a joint has gone, holds and whether it is broken are fields of the component** that are not saved, like `Body.IsAsleep`.
+Systems, plugins, the inspector, `Entity.Read` and later Lua read them without a word of their own. Only the moment of a break is
+asked for like a touch (`PhysicsView::Breaks`), because a field cannot say when.
+
+**146. A motor with a target is a motor with a speed that slows down on its way**, not Jolt's spring to a place. A spring needs a
+stiffness that fits the weight, and lifts nothing exactly to where it shall be. `Strength` is then one number with one meaning:
+what the motor can do at most.
+
+**147. What joints hold together gets more rounds of the solver** (24 and 12 instead of 10 and 2). With the usual ones a door sprang
+back from its limit. A chain of thirty links with a swinging weight fifty times as heavy as a link became 4.2 m longer than its 9 m;
+with 24 and 6 rounds it was 1.7 m, with 24 and 12, like with 40 and 12, 0.8 m. 24 and 12 took 0.2 ms a step for a hundred links, 24
+and 6 0.14, 10 and 2 0.08. The order in which the joints are gone through made no difference. Rejected: steps half as long, which hold a
+heavy weight best (0.35 m), but would work out everything in the scene twice because of one chain. Whoever needs it exact puts a rope
+beside the chain. Only bodies that hang together by joints take the rounds; a scene without joints runs as before.
+
+**148. Fields say what they go with** (`FieldOptions::GoesWith`): the radius with a ball, the limits of a joint with `HasLimits`. One
+place in the description serves Details, which leaves out what does not count, and the schema that an agent reads. The values stay
+where they are, so going back to another shape finds them again. Rejected: a component for each kind of collider and joint. Changing
+one into another would be a removal and an addition, and lose the rest.
+
+**149. What hangs together by joints wakes together.** Jolt wakes only whom a joint holds directly, so waking went up a chain by one
+link in each step, and a joint between two that still sleep holds nothing meanwhile: all below fell a little, and a chain that was
+pushed while it slept tore open by a tenth of its length. Each step now looks at the joints once and wakes the whole group of whatever
+is awake. Rejected: never letting them sleep, which would make every door in a level cost something for ever.
+
+**150. What several joints hold has a least resistance to being turned**: that of a fifth of its mass, as far from its middle as it is
+held. A chain of balls 10 cm wide, held 15 cm from their middles and let go from level, tore for good: 30 links of 8.7 m were 183 m
+long after ten seconds, with 60 and 30 rounds a hundred still tore. Every correction only spun the balls. With a tenth a hundred links
+still tore, from 0.15 on none did, also not 200 links, 50 kg at the end, or balls 2 cm wide. A rod held at its ends has a third, a ball
+held at its surface two fifths, so what is built the usual way stays as it is. Jolt's ragdolls do something like it. Rejected: for all
+that a joint holds, because a pendulum has only one and has to swing right; and refusing such joints, because they are easily made.
