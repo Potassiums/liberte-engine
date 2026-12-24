@@ -42,7 +42,8 @@ public:
 	AssetId SkeletonId() const { return m_BonesId; } // Null: there is no character.
 	const std::shared_ptr<const Skeleton>& Bones() const { return m_Bones; }
 	std::string NameOfCharacter() const;
-	std::vector<Listed> Characters() const; // Those of the scene, then the models that have a skeleton.
+	const struct Animator* AnimatorNow() const; // Of the entity: in the game, while one is played. Null: it has none.
+	std::vector<Listed> Characters() const;     // Those of the scene, then the models that have a skeleton.
 	void TakeEntity(EntityId entity);
 	void TakeModel(AssetId model);
 
@@ -79,6 +80,9 @@ public:
 	int InClip(int bone) const; // The clip's number of a joint of the character. -1: the clip does not know it.
 	int InCharacter(int joint) const;
 
+	// For a new file in the folder Animations.
+	std::string FreePath(const std::string& name, const char* ending) const;
+
 private:
 	Entity FindCharacter(EntityId from) const; // With an Animator: itself, above it or below it.
 	AssetId ModelWith(AssetId skeleton) const;
@@ -88,7 +92,6 @@ private:
 	void Load();
 	void Bind();
 	bool SetMotions(const std::vector<struct Motion>& motions, const std::string& label);
-	std::string FreePath(const std::string& name) const;
 
 	Workspace& m_Workspace;
 	EntityId m_Object;

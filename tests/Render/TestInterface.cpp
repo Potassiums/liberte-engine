@@ -1,5 +1,6 @@
 // What the editor's window is made of, drawn into a texture.
 #include "Editor/CountedAssets.h"
+#include "Editor/WalkingGraph.h"
 #include "Editor/Window/InterfaceRenderer.h"
 #include "Editor/Window/Widgets.h"
 #include "Editor/WindowFixture.h"
@@ -304,6 +305,43 @@ TEST_CASE("The Timeline: the keys of a clip, its curves and the character in tha
 	stage.Rest();
 	const Image image = stage.Picture();
 	CHECK(Tests::CheckAgainstReference("Timeline", image) == "");
+	CHECK(stage.Card->ErrorCount() == 0);
+}
+
+TEST_CASE("The Animation Graph and the State Machine, while the character goes from walking to running")
+{
+	WindowStage stage({1600, 1200});
+	stage.MakeProject();
+	const WalkingGraph hero = PlaceWalkingFigure(stage);
+	stage.Click("Animation");
+	stage.Rest();
+	const auto picture = [&](const char* name)
+	{
+		stage.Shared().LastRemark = {};
+		stage.MoveTo(stage.PlaceOf("character picture"));
+		const Image image = stage.Picture();
+		CHECK(Tests::CheckAgainstReference(name, image) == "");
+	};
+	stage.ClickTab("Animation Graph");
+	stage.Rest();
+	stage.DoubleClick("##Speed");
+	stage.Press(ImGuiMod_Ctrl | ImGuiKey_A);
+	stage.Type("2.1");
+	stage.Press(ImGuiKey_Enter);
+	stage.Click("node One Shot");
+	for (int i = 0; i < 30; i++)
+		stage.Step();
+	picture("AnimationGraph");
+
+	stage.ClickTab("State Machine");
+	stage.Rest();
+	stage.Click("arrow Stand > Move");
+	picture("StateMachine");
+
+	stage.DoubleClick("Move"); // Its nodes: two clips along a line.
+	stage.Rest();
+	stage.Click("node Blend 1D");
+	picture("AnimationGraphBlend");
 	CHECK(stage.Card->ErrorCount() == 0);
 }
 

@@ -59,6 +59,8 @@ enum class ActionId : uint8_t
 	History,
 	ShaderEditor,
 	Timeline,
+	AnimationGraph,
+	StateMachine,
 	Larger,
 	Smaller,
 	PlainSize,

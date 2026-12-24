@@ -119,6 +119,11 @@ std::string AnimationDesk::NameOfCharacter() const
 	return entry ? entry->Name : "";
 }
 
+const Animator* AnimationDesk::AnimatorNow() const
+{
+	return AnimatorOf(m_Workspace.Edited.Shown(), m_Object);
+}
+
 std::vector<AnimationDesk::Listed> AnimationDesk::Characters() const
 {
 	std::vector<Listed> out;
@@ -315,12 +320,12 @@ void AnimationDesk::Load()
 	Bind();
 }
 
-std::string AnimationDesk::FreePath(const std::string& name) const
+std::string AnimationDesk::FreePath(const std::string& name, const char* ending) const
 {
 	for (int number = 1;; number++)
 	{
 		const std::string path =
-			std::format("Animations/{}{}.animation", name, number > 1 ? std::format(" {}", number) : "");
+			std::format("Animations/{}{}{}", name, number > 1 ? std::format(" {}", number) : "", ending);
 		std::error_code code;
 		if (!std::filesystem::exists(m_Workspace.Edited.ProjectFolder() / PathFromUtf8(path), code))
 			return path;
@@ -330,7 +335,7 @@ std::string AnimationDesk::FreePath(const std::string& name) const
 void AnimationDesk::Create()
 {
 	const AssetId made =
-		MadeBy(m_Workspace.Run("Asset.Create", Json::MakeObject({{"Path", FreePath("New Clip")},
+		MadeBy(m_Workspace.Run("Asset.Create", Json::MakeObject({{"Path", FreePath("New Clip", ".animation")},
 												   {"Values", Json::MakeObject({{"Skeleton", ToJson(m_BonesId)}})}})));
 	if (made)
 		Open(made);
@@ -352,8 +357,8 @@ bool AnimationDesk::SetMotions(const std::vector<Motion>& motions, const std::st
 void AnimationDesk::MakeOwn()
 {
 	const AssetId old = m_Clip;
-	const AssetId made = MadeBy(
-		m_Workspace.Run("Asset.Create", Json::MakeObject({{"Path", FreePath(NameOfClip())}, {"From", old.ToText()}})));
+	const AssetId made = MadeBy(m_Workspace.Run(
+		"Asset.Create", Json::MakeObject({{"Path", FreePath(NameOfClip(), ".animation")}, {"From", old.ToText()}})));
 	if (!made)
 		return;
 	std::string text = std::format("{} is a file of the project now", m_Workspace.Edited.Assets().Find(made)->Path);

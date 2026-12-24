@@ -41,6 +41,8 @@ constexpr PanelText s_PanelTexts[s_PanelCount] = {
 	{"History", Icon::History, ActionId::History},
 	{"Shader Editor", Icon::Nodes, ActionId::ShaderEditor},
 	{"Timeline", Icon::Animation, ActionId::Timeline},
+	{"Animation Graph", Icon::Nodes, ActionId::AnimationGraph},
+	{"State Machine", Icon::States, ActionId::StateMachine},
 };
 
 } // namespace
@@ -120,6 +122,8 @@ Shell::Shell(Session& session)
 	m_Shaders = shaders.get();
 	put(PanelId::ShaderEditor, std::move(shaders));
 	put(PanelId::Timeline, m_Animation.MakeTimeline());
+	put(PanelId::AnimationGraph, m_Animation.MakeGraph());
+	put(PanelId::StateMachine, m_Animation.MakeStates());
 	AddActions();
 	AddPanelActions();
 }
@@ -503,6 +507,8 @@ void Shell::AddPanelActions()
 	panel(PanelId::History, 0, "What was done, to go back to");
 	panel(PanelId::ShaderEditor, ImGuiMod_Shift | ImGuiKey_F3, "Materials made of nodes");
 	panel(PanelId::Timeline, ImGuiMod_Shift | ImGuiKey_F12, "The keys and curves of an animation");
+	panel(PanelId::AnimationGraph, 0, "How a character's clips are mixed, as nodes");
+	panel(PanelId::StateMachine, 0, "What a character does, and when it goes over to something else");
 
 	const auto resize = [this](float times)
 	{
@@ -670,6 +676,8 @@ void Shell::DefaultLayout(ImGuiID space, ImVec2 size)
 	dock(PanelId::History, bottom);
 	dock(PanelId::ShaderEditor, nodes);
 	dock(PanelId::Timeline, nodes);
+	dock(PanelId::AnimationGraph, nodes);
+	dock(PanelId::StateMachine, nodes);
 	m_Workspace.Settings().Page = WindowPage::General;
 	ImGui::DockBuilderFinish(space);
 	// Each new window takes the front of its place, so once they are there the first ones are brought back.

@@ -23,7 +23,7 @@ struct PageText
 constexpr PageText s_Pages[] = {
 	{WindowPage::General, "General", Icon::Browser, "The project's files, the log and the history"},
 	{WindowPage::Shader, "Shader Editor", Icon::Nodes, "Materials made of nodes"},
-	{WindowPage::Animation, "Animation", Icon::Animation, "The clips of characters, with their keys and curves"},
+	{WindowPage::Animation, "Animation", Icon::Animation, "How characters move: their clips, and what they do when"},
 };
 
 std::optional<WindowPage> PageOf(PanelId panel)
@@ -37,6 +37,8 @@ std::optional<WindowPage> PageOf(PanelId panel)
 	case PanelId::ShaderEditor:
 		return WindowPage::Shader;
 	case PanelId::Timeline:
+	case PanelId::AnimationGraph:
+	case PanelId::StateMachine:
 		return WindowPage::Animation;
 	default:
 		return {};

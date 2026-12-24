@@ -120,9 +120,10 @@ void BrowserPanel::OpenEntry(Workspace& workspace, Entry entry)
 	{
 		SelectKeys(workspace, {file.Key});
 		workspace.NoteUse(file.Asset);
-		workspace.Show(file.Kind == "Shader"      ? PanelId::ShaderEditor
-					   : file.Kind == "Animation" ? PanelId::Timeline
-												  : PanelId::Details);
+		workspace.Show(file.Kind == "Shader"           ? PanelId::ShaderEditor
+					   : file.Kind == "Animation"      ? PanelId::Timeline
+					   : file.Kind == "AnimationGraph" ? PanelId::AnimationGraph
+													   : PanelId::Details);
 	}
 }
 

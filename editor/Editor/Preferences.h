@@ -43,7 +43,7 @@ enum class WindowPage : uint8_t // What lies below the viewport.
 };
 void Describe(EnumBuilder<WindowPage>& type);
 
-struct CanvasSettings // Of the canvas that the nodes of a shader lie on.
+struct CanvasSettings // Of every canvas with nodes or states on it.
 {
 	bool Grid = true;
 	bool Snap = false;
@@ -62,6 +62,14 @@ struct TimelineSettings
 	float Keys = 150; // How high the keys above the curves are, in points.
 };
 void Describe(StructBuilder<TimelineSettings>& type);
+
+struct GraphSettings // Of the Animation Graph and the State Machine.
+{
+	bool GraphSide = true; // The character and what can be set of the part that is chosen.
+	bool StatesSide = true;
+	bool Parameters = true; // They are unfolded.
+};
+void Describe(StructBuilder<GraphSettings>& type);
 
 struct WindowPlace // Of the editor's window, in the units of the screen.
 {
@@ -114,6 +122,7 @@ struct Preferences
 	WindowPage Page = WindowPage::General;
 	CanvasSettings Canvas;
 	TimelineSettings Timeline;
+	GraphSettings Graph;
 	WindowPlace Window;
 	std::string Layout;                 // Where the panels are, as Dear ImGui writes it. Empty: as they come.
 	std::vector<KnownProject> Projects; // The one that was open last first.

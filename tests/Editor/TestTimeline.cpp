@@ -358,8 +358,12 @@ TEST_CASE_FIXTURE(TimelineFixture, "The page comes back as it was left, and work
 	Rest();
 	CHECK(Has("mark Head 15"));
 
-	Shared().IsOpen[static_cast<size_t>(Ui::PanelId::Timeline)] = false;
-	Rest();
+	for (const Ui::PanelId panel : {Ui::PanelId::AnimationGraph, Ui::PanelId::StateMachine, Ui::PanelId::Timeline})
+	{
+		CHECK_FALSE(Ui::IsSeen(Ui::PanelId::Browser));
+		Shared().IsOpen[static_cast<size_t>(panel)] = false;
+		Rest();
+	}
 	CHECK(Ui::IsSeen(Ui::PanelId::Browser)); // A page without a panel is left.
 	Click("Animation");
 	Rest();

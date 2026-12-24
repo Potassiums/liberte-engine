@@ -8,7 +8,6 @@
 #include <algorithm>
 #include <cmath>
 #include <format>
-#include <numbers>
 
 namespace Engine::Editor::Ui
 {
@@ -37,45 +36,9 @@ void TimelinePanel::DrawSide(ImVec2 size)
 void TimelinePanel::DrawPicture(ImVec2 at, ImVec2 size)
 {
 	ImDrawList* list = ImGui::GetWindowDrawList();
-	const ImGuiIO& io = ImGui::GetIO();
 	const ImVec2 end(at.x + size.x, at.y + size.y);
-	ImGui::SetCursorScreenPos(at);
-	ImGui::SetNextItemAllowOverlap();
-	ImGui::InvisibleButton("character picture", size,
-		ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonRight | ImGuiButtonFlags_MouseButtonMiddle);
-	NameItem(ImGui::GetItemID(), "character picture");
-	const bool isHovered = ImGui::IsItemHovered(), isActive = ImGui::IsItemActive();
-	if (ImGui::IsItemActivated())
-		m_WasTurned = false;
-	const int button = ImGui::IsMouseDown(ImGuiMouseButton_Left)    ? ImGuiMouseButton_Left
-					   : ImGui::IsMouseDown(ImGuiMouseButton_Right) ? ImGuiMouseButton_Right
-																	: ImGuiMouseButton_Middle;
-	if (isActive && ImGui::IsMouseDragPastThreshold(button, Pixels(3)))
-		m_WasTurned = true;
-	if (isActive && m_WasTurned && button == ImGuiMouseButton_Left)
-	{
-		m_Look.Yaw =
-			std::remainder(m_Look.Yaw + io.MouseDelta.x * 0.011f / ThemeScale(), 2 * std::numbers::pi_v<float>);
-		m_Look.Pitch = std::clamp(m_Look.Pitch + io.MouseDelta.y * 0.011f / ThemeScale(), -1.45f, 1.45f);
-	}
-	else if (isActive && m_WasTurned)
-		m_Look.Shift =
-			glm::clamp(m_Look.Shift + vec2(-io.MouseDelta.x, io.MouseDelta.y) / size.y, vec2(-3.0f), vec2(3.0f));
-	if (isHovered)
-	{
-		ImGui::SetItemKeyOwner(ImGuiKey_MouseWheelY);
-		if (io.MouseWheel != 0)
-			m_Look.Away = std::clamp(m_Look.Away * std::pow(0.88f, io.MouseWheel), 0.12f, 3.0f);
-		if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
-			m_Look = {};
-	}
-
-	list->AddRectFilled(at, end, s_Colors.Well, Pixels(4));
 	const std::vector<mat4> places = m_Desk.PoseAt(SecondsOf(m_Frame), m_Loose);
-	if (const ImTextureID picture = m_Pictures.Wish(CharacterPictures::Shot::Timeline, m_Desk, places, m_Look,
-			{static_cast<uint32_t>(size.x), static_cast<uint32_t>(size.y)});
-		picture != ImTextureID_Invalid)
-		list->AddImageRounded(ImTextureRef(picture), at, end, {0, 0}, {1, 1}, IM_COL32_WHITE, Pixels(4));
+	const bool isHovered = m_View.Draw(at, size, places);
 	if (m_HasBones && m_Desk.HasClip())
 		DrawBones(at, size, places, isHovered);
 
@@ -106,13 +69,12 @@ void TimelinePanel::DrawBones(ImVec2 at, ImVec2 size, const std::vector<mat4>& p
 	std::vector<std::optional<ImVec2>> points(bones.size());
 	int near = -1;
 	float closest = Pixels(11);
-	const bool canChoose = isHovered && !(ImGui::IsItemActive() && m_WasTurned);
+	const bool canChoose = isHovered && !(ImGui::IsItemActive() && m_View.WasTurned());
 	for (size_t i = 0; i < bones.size() && i < places.size(); i++)
 	{
-		const std::optional<vec2> point = m_Pictures.PlaceOf(CharacterPictures::Shot::Timeline, vec3(places[i][3]));
-		if (!point)
+		points[i] = m_View.PlaceOf(vec3(places[i][3]));
+		if (!points[i])
 			continue;
-		points[i] = ImVec2(at.x + point->x * size.x, at.y + point->y * size.y);
 		// The first one is the ground under it, and hides nothing: it is chosen in the list.
 		if (const float off = DistanceOf(*points[i], io.MousePos);
 			canChoose && bones[i].Parent >= 0 && m_Desk.InClip(static_cast<int>(i)) >= 0 && off < closest)
@@ -152,7 +114,7 @@ void TimelinePanel::DrawBones(ImVec2 at, ImVec2 size, const std::vector<mat4>& p
 	const int joint = m_Desk.InClip(near);
 	if (!ImGui::IsItemActive())
 		Hint(NameOf(joint));
-	if (ImGui::IsItemDeactivated() && !m_WasTurned)
+	if (ImGui::IsItemDeactivated() && !m_View.WasTurned())
 	{
 		ChooseJoint(joint, io.KeyShift || io.KeyCtrl);
 		m_WantsToReveal = true;

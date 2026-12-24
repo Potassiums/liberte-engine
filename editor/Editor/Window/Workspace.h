@@ -22,6 +22,8 @@ enum class PanelId : uint8_t
 	History,
 	ShaderEditor,
 	Timeline,
+	AnimationGraph,
+	StateMachine,
 	Count
 };
 inline constexpr size_t s_PanelCount = static_cast<size_t>(PanelId::Count);

@@ -6,10 +6,8 @@
 // keyboard do with keys, TimelineSide.cpp the character and its numbers.
 //
 // Times are frames in here, as they are on the screen; the clip counts in seconds.
-#include "Editor/Window/Animation/AnimationDesk.h"
-#include "Editor/Window/Animation/CharacterPictures.h"
+#include "Editor/Window/Animation/AnimationWidgets.h"
 #include "Editor/Window/Panel.h"
-#include "Editor/Window/Widgets.h"
 
 #include <set>
 
@@ -25,7 +23,7 @@ public:
 	TimelinePanel(Workspace& workspace, AnimationDesk& desk, CharacterPictures& pictures)
 		: m_Workspace(workspace),
 		  m_Desk(desk),
-		  m_Pictures(pictures)
+		  m_View(desk, pictures, CharacterPictures::Shot::Timeline)
 	{
 	}
 	void Draw(Workspace& workspace) override;
@@ -82,7 +80,6 @@ private:
 	// --- TimelinePanel.cpp ---
 	void FollowClip();
 	void DrawHeader();
-	void DrawCharacterMenu(ImVec2 at, float width);
 	void DrawClipName(float left, float right, float y);
 	void DrawClips(ImVec2 size);
 	void DrawClipRow(const AnimationDesk::Listed& clip);
@@ -187,7 +184,7 @@ private:
 
 	Workspace& m_Workspace;
 	AnimationDesk& m_Desk;
-	CharacterPictures& m_Pictures;
+	CharacterView m_View;
 	uint64_t m_Revision = 0; // Of the desk.
 	AssetId m_Clip;
 	float m_LengthSeen = 0, m_RateSeen = 0; // Of the clip, to notice that it became another.
@@ -234,7 +231,6 @@ private:
 	bool m_WantsToFit = false, m_WantsToReveal = false;
 	bool m_HasOnlyMoving = false; // The list of joints.
 	std::string m_ClipWords, m_JointWords, m_CharacterWords;
-	CharacterPictures::Look m_Look;
 	bool m_HasBones = true;
 
 	// --- what the mouse does ---
@@ -264,7 +260,6 @@ private:
 		Right,
 	} m_RowsClick = RowsClick::None;
 	bool m_IsFieldDragged = false; // Of the chosen keys: m_Before and m_ChosenBefore are from before that.
-	bool m_WasTurned = false;      // The picture, so that letting go chooses nothing.
 
 	Menu m_ToOpen = Menu::None;
 	ImVec2 m_MenuAt{};

@@ -66,6 +66,16 @@ void Describe(StructBuilder<TimelineSettings>& type)
 		{.Note = "How high the keys above the curves are", .Unit = "points", .Min = 60});
 }
 
+void Describe(StructBuilder<GraphSettings>& type)
+{
+	type.Name("GraphSettings");
+	type.Field("GraphSide", &GraphSettings::GraphSide,
+		{.Note = "The character and what can be set of a node, beside the Animation Graph"});
+	type.Field("StatesSide", &GraphSettings::StatesSide,
+		{.Note = "The same for a state or a transition, beside the State Machine"});
+	type.Field("Parameters", &GraphSettings::Parameters, {.Note = "The box with the parameters is unfolded"});
+}
+
 void Describe(StructBuilder<WindowPlace>& type)
 {
 	type.Name("WindowPlace");
@@ -121,8 +131,9 @@ void Describe(StructBuilder<Preferences>& type)
 	type.Field("NamesWidth", &Preferences::NamesWidth,
 		{.Note = "The share that the names of properties take of their panel", .Min = 0.15, .Max = 0.8});
 	type.Field("Page", &Preferences::Page, {.Note = "What lies below the viewport"});
-	type.Field("Canvas", &Preferences::Canvas, {.Note = "Of the canvas in the Shader Editor"});
+	type.Field("Canvas", &Preferences::Canvas, {.Note = "Of every canvas with nodes or states on it"});
 	type.Field("Timeline", &Preferences::Timeline);
+	type.Field("Graph", &Preferences::Graph);
 	type.Field("Window", &Preferences::Window);
 	type.Field("Layout", &Preferences::Layout, {.Note = "Where the panels are. Empty: as they come"});
 	type.Field("Projects", &Preferences::Projects, {.Note = "The one that was open last first"});

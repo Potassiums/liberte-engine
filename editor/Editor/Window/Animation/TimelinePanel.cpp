@@ -379,7 +379,7 @@ void TimelinePanel::DrawHeader()
 			settings.Clips = !settings.Clips;
 		x += Pixels(2);
 	}
-	DrawCharacterMenu({x, y}, character);
+	DrawCharacterMenu(m_Desk, {x, y}, character, m_CharacterWords);
 	DrawClipName(x + character + Pixels(8), middle - gap, y);
 
 	const bool hasClip = m_Desk.HasClip();
@@ -485,43 +485,6 @@ void TimelinePanel::DrawHeader()
 			{.IsOn = settings.Side, .IsQuiet = true}))
 		settings.Side = !settings.Side;
 	ImGui::SetCursorScreenPos({at.x, at.y + high});
-}
-
-void TimelinePanel::DrawCharacterMenu(ImVec2 at, float width)
-{
-	const std::string name = m_Desk.NameOfCharacter();
-	ImGui::SetCursorScreenPos(at);
-	const bool isPressed = Button(std::format("{}###character", name.empty() ? "Character" : name).c_str(),
-		width < Pixels(84) ? Icon::None : Icon::Person, {.IsFlat = false, .Opens = true, .Width = width},
-		"Who is shown\nIt follows what is selected in the scene");
-	if (!BeginPicker("characters", isPressed, m_CharacterWords, Pixels(280)))
-		return;
-	const std::vector<AnimationDesk::Listed> all = m_Desk.Characters();
-	bool hasModels = false, isAny = false;
-	for (const AnimationDesk::Listed& one : all)
-	{
-		if (!HasWords(one.Name, m_CharacterWords))
-			continue;
-		if (!isAny && one.Entity)
-			MenuHeading("In the Scene");
-		if (!one.Entity && !std::exchange(hasModels, true))
-			MenuHeading("Models");
-		isAny = true;
-		const bool isOn =
-			one.Entity ? one.Entity == m_Desk.Object() : !m_Desk.Object() && one.Asset == m_Desk.ShownModel();
-		const std::string label =
-			std::format("{}###character {}", one.Name, one.Entity ? one.Entity.ToText() : one.Asset.ToText());
-		if (!ChoiceRow(label.c_str(), one.Entity ? Icon::Person : Icon::Mesh, isOn))
-			continue;
-		if (one.Entity)
-			m_Desk.TakeEntity(one.Entity);
-		else
-			m_Desk.TakeModel(one.Asset);
-		ImGui::CloseCurrentPopup();
-	}
-	if (!isAny)
-		ImGui::TextDisabled(all.empty() ? "There is no model with a skeleton yet" : "None is called that");
-	EndPopupMenu();
 }
 
 void TimelinePanel::DrawClipName(float left, float right, float y)
