@@ -916,8 +916,13 @@ Result<PlacedShape> PhysicsWorld::Bodies::ShapeOf(Part& part, float shrink)
 			return MakeShape(part.Settings, order);
 		const ShownMeshes meshes{
 			m_Assets.Kept<SolidMeshes>(), part.Meshes, part.Settings.IsTrigger, part.Whole->Place.Rotation};
+		std::string remark;
 		order.Meshes = &meshes;
-		return MakeShape(part.Settings, order);
+		order.Remark = &remark;
+		Result<PlacedShape> shape = MakeShape(part.Settings, order);
+		if (!remark.empty())
+			Say(Entity::None, remark);
+		return shape;
 	}
 	const TileMap* map = m_TileMaps->TryGet(part.At);
 	if (!map)
@@ -944,11 +949,7 @@ std::vector<PlacedShape> PhysicsWorld::Bodies::ShapesOf(Thing& thing)
 		if (!shape)
 			Say(part->At, shape.GetError().Message);
 		else if (shape->Shape)
-		{
-			if (!shape->Remark.empty())
-				Say(Entity::None, shape->Remark);
 			shapes.push_back(shape.Take());
-		}
 	}
 	return shapes;
 }
@@ -987,7 +988,10 @@ void PhysicsWorld::Bodies::Make(Thing& thing, const Pose& pose)
 			return;
 		shape = new JPH::EmptyShape(); // It moves and meets nothing.
 	}
-	if (shape->GetSubShapeIDBitsRecursive() > JPH::SubShapeID::MaxBits)
+	// Only triangles can be too many, and to ask takes long where a map has thousands of parts.
+	const bool hasMeshes =
+		std::ranges::any_of(thing.Parts, [](const auto& part) { return IsOfMeshes(part->Settings.Shape); });
+	if (hasMeshes && shape->GetSubShapeIDBitsRecursive() > JPH::SubShapeID::MaxBits)
 	{
 		Say(thing.At,
 			"what is solid of it has more parts and triangles than one body can have. Take several, or simpler meshes");

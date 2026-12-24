@@ -44,7 +44,7 @@ Result<JPH::Ref<JPH::ConvexShape>> MakeHull(std::span<const vec2> points, float 
 	return JPH::Ref<JPH::ConvexShape>(static_cast<JPH::ConvexShape*>(made.Get().GetPtr()));
 }
 
-PlacedShape MakeMeshes(std::span<const PlacedMesh> meshes, uint64_t userData)
+PlacedShape MakeMeshes(std::span<const PlacedMesh> meshes, const ShapeOrder& order)
 {
 	std::vector<PlacedShape> all;
 	for (const PlacedMesh& mesh : meshes)
@@ -60,9 +60,9 @@ PlacedShape MakeMeshes(std::span<const PlacedMesh> meshes, uint64_t userData)
 	}
 	PlacedShape out = all.size() == 1 ? all[0] : PlacedShape{Join(all)};
 	for (const PlacedMesh& mesh : meshes)
-		if (out.Remark.empty())
-			out.Remark = mesh.Solid->Remark;
-	const_cast<JPH::Shape&>(*out.Shape).SetUserData(userData); // It was made just now, and nobody else has it.
+		if (order.Remark && order.Remark->empty())
+			*order.Remark = mesh.Solid->Remark;
+	const_cast<JPH::Shape&>(*out.Shape).SetUserData(order.UserData); // It was made just now, and nobody else has it.
 	return out;
 }
 
@@ -101,7 +101,7 @@ Result<PlacedShape> MakeShape(const Collider& collider, const ShapeOrder& order)
 	}
 	case ColliderShape::Convex:
 	case ColliderShape::Mesh:
-		return MakeMeshes(solid.Meshes, order.UserData);
+		return MakeMeshes(solid.Meshes, order);
 	}
 	PlacedShape out{nullptr, solid.Position, solid.Rotation};
 	out.Shape = Finish(shape, collider, order.UserData);

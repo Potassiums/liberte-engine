@@ -15,7 +15,6 @@ struct PlacedShape
 	JPH::RefConst<JPH::Shape> Shape;
 	vec3 Position{0.0f};
 	quat Rotation{1.0f, 0.0f, 0.0f, 0.0f};
-	std::string Remark = {}; // What is wrong with what it is made from, although it is solid.
 };
 
 struct ShapeOrder
@@ -25,6 +24,7 @@ struct ShapeOrder
 	uint64_t UserData = 0; // The shape and all its pieces tell it to whoever hits them.
 	float Shrink = 0;      // Smaller by this on all sides. Not of what is made from meshes.
 	const ShownMeshes* Meshes = nullptr;
+	std::string* Remark = nullptr; // Gets what is wrong with the meshes, although they are solid.
 };
 
 // Not of Tiles. The message says what is wrong with the entity: "its Collider ...".
