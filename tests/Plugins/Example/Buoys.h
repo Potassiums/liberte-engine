@@ -12,12 +12,17 @@ struct Buoy
 {
 	float Height = 0.5f;
 	AssetId Wave;
+	AssetId Splash;
+
+	// --- while a game is played; not saved ---
+	SoundHandle Splashing;
 };
 inline void Describe(StructBuilder<Buoy>& type)
 {
 	type.Name("Buoy").Version(2);
 	type.Field("Height", &Buoy::Height, {.Unit = "m", .Min = 0, .Max = 10});
 	type.Field("Wave", &Buoy::Wave, {.Note = "Null: as the project's settings say", .AssetKind = "example.buoys/Wave"});
+	type.Field("Splash", &Buoy::Splash, {.Note = "Heard there again and again. Null: nothing", .AssetKind = "Sound"});
 	type.Upgrade(1,
 		[](Json& fields)
 		{

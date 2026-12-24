@@ -1,6 +1,7 @@
 #pragma once
 // A project: a folder with a file of settings in it. Everything the project consists of lies in that folder, and is
 // named by its path from there, with forward slashes.
+#include "Engine/Audio/AudioComponents.h"
 #include "Engine/Input/InputMap.h"
 #include "Engine/Physics/PhysicsComponents.h"
 
@@ -32,6 +33,7 @@ struct ProjectSettings
 	int StepsPerSecond = 60;
 	InputMap Input;
 	std::vector<CollisionLayer> CollisionLayers;
+	AudioSettings Audio;
 	std::vector<PluginUse> Plugins;
 };
 void Describe(StructBuilder<ProjectSettings>& type);

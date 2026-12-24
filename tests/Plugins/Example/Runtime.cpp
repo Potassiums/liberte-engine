@@ -138,7 +138,7 @@ private:
 		const float usual = Choices().WaveSeconds;
 		const float time = static_cast<float>(step.Step) * step.Seconds;
 		step.World.Each<Buoy, Transform>(
-			[&](Entity, const Buoy& buoy, Transform& transform)
+			[&](Entity, Buoy& buoy, Transform& transform)
 			{
 				float seconds = usual;
 				if (buoy.Wave)
@@ -146,6 +146,9 @@ private:
 						seconds = (*wave)->Seconds;
 				const float before = std::sin(s_Circle * (time - step.Seconds) / seconds);
 				transform.Position.y += buoy.Height * (std::sin(s_Circle * time / seconds) - before);
+				if (buoy.Splash && !step.Audio.IsPlaying(buoy.Splashing))
+					buoy.Splashing = step.Audio.Play({.Sound = buoy.Splash, .At = transform.Position, .Volume = 0.5f});
+				step.Audio.Move(buoy.Splashing, transform.Position);
 			});
 		// What falls onto one that is solid is thrown up again at 4 m/s, unless it would hit its head.
 		for (const Touch& touch : step.Physics.Touches())
