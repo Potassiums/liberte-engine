@@ -56,6 +56,9 @@ struct GraphPlay
 	uint64_t Program = 0; // Which one the lists belong to.
 	bool HasBegun = false;
 	uint32_t Chance = 0;
+	// A state to go to or a transition to take in the next step, whatever the conditions say. That is for whoever tries
+	// a graph out: a game sets parameters.
+	uint32_t Asked = 0;
 	std::vector<GraphNodePlay> Nodes; // In the order of the graph's.
 	std::vector<GraphMachinePlay> Machines;
 	std::vector<GraphClipPlay> Clips;

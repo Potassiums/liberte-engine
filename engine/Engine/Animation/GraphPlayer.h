@@ -118,6 +118,7 @@ private:
 	void RunSequence(size_t node, float rate, bool begins);
 	void RunMachine(size_t node, float rate, bool begins, bool goesOn);
 	const GraphProgram::Change* FindChange(const GraphStay& stay, float rate);
+	std::optional<GraphProgram::Change> FindAsked(uint32_t machine) const;
 	void Enter(std::vector<GraphStay>& stays, const GraphProgram::Change& change);
 	void Hold(GraphStay& stay) const;
 	int IndexOfState(uint32_t id) const;

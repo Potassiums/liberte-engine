@@ -633,6 +633,37 @@ TEST_CASE_FIXTURE(Stage, "The graph is changed while it is played")
 	CHECK(c != 0);
 }
 
+TEST_CASE_FIXTURE(Stage, "Whoever tries a graph out can go to any state")
+{
+	const uint32_t machine = Make.Add(GraphNodeKind::StateMachine);
+	const uint32_t low = State(machine, "Low", 1, 1, 1), high = State(machine, "High", 1, 3, 3);
+	Into(machine);
+	const uint32_t up = Make.Graph.FreeId();
+	Make.Graph.Transitions.push_back(
+		{.Id = up, .Machine = machine, .From = low, .To = high, .Condition = "false", .Seconds = 1, .IsOff = true});
+	Use();
+	After(0.5f);
+	Character.InGraph.Asked = high;
+	After(0.1f);
+	CHECK_EQ(StateOf(machine), "High");
+	CHECK_EQ(Character.InGraph.FindMachine(machine)->Stays.back().Transition, 0);
+	CHECK_EQ(Character.InGraph.Asked, 0);
+	After(1);
+	CHECK_EQ(StateOf(machine), "High"); // Once, and not again and again.
+	Character.InGraph.Asked = low;
+	After(1);
+	CHECK_EQ(StateOf(machine), "Low");
+
+	// A transition in its own time, also one that is off.
+	Character.InGraph.Asked = up;
+	CHECK_EQ(After(0.5f), Near(2));
+	CHECK_EQ(StateOf(machine), "High");
+	CHECK_EQ(Character.InGraph.FindMachine(machine)->Stays.back().Transition, up);
+	CHECK_EQ(After(0.5f), Near(3));
+	Character.InGraph.Asked = 999; // Not there: nothing happens.
+	CHECK_EQ(After(0.1f), Near(3));
+}
+
 TEST_CASE_FIXTURE(Stage, "Without a graph all is as it was")
 {
 	Character.Motions = {{.Name = "Lift", .Clips = {{MakeClip("Lift", 2, 0, 4, {})}}}};

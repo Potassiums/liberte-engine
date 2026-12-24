@@ -589,6 +589,23 @@ const GraphProgram::Change* GraphPlayer::FindChange(const GraphStay& stay, float
 	return nullptr;
 }
 
+std::optional<GraphProgram::Change> GraphPlayer::FindAsked(uint32_t machine) const
+{
+	const AnimationGraph& graph = *m_Program->Source;
+	const GraphTransition* change = graph.FindTransition(m_Play->Asked);
+	const GraphState* state = graph.FindState(change ? change->To : m_Play->Asked);
+	if (!state || state->Machine != machine)
+		return {};
+	GraphProgram::Change way{.To = IndexOfState(state->Id), .Seconds = GraphTransition().Seconds};
+	if (change)
+	{
+		way.Id = change->Id;
+		way.IsSmooth = change->Curve == TransitionCurve::Smooth;
+		way.Seconds = change->Seconds;
+	}
+	return way;
+}
+
 // As it was to be seen one step ago, for as long as it still fades out.
 void GraphPlayer::Hold(GraphStay& stay) const
 {
@@ -656,6 +673,11 @@ void GraphPlayer::RunMachine(size_t at, float rate, bool begins, bool goesOn)
 		stays.push_back({.State = m_Program->States[first].Id});
 		if (m_Program->States[first].StartsAgain)
 			ForgetState(first);
+		isNew = true;
+	}
+	else if (const std::optional<GraphProgram::Change> asked = FindAsked(machine.Node))
+	{
+		Enter(stays, *asked);
 		isNew = true;
 	}
 	else if (m_MayChange && !goesOn)
@@ -794,6 +816,7 @@ void GraphPlayer::Advance(
 	m_Step = step;
 	m_MayChange = true;
 	Run(animator.Speed, seconds);
+	play.Asked = 0;
 	for (const GraphParameter& each : program.Source->Parameters)
 		if (each.Kind == ParameterKind::Trigger)
 			for (AnimatorParameter& set : animator.Parameters)
