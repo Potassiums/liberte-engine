@@ -1,0 +1,1734 @@
+{
+	"format": 1,
+	"kind": "Scene",
+	"versions": {
+		"Animator": 1,
+		"Atmosphere": 1,
+		"Body": 1,
+		"Camera": 1,
+		"Character": 1,
+		"Collider": 1,
+		"MeshRenderer": 1,
+		"PostEffects": 1,
+		"Transform": 1
+	},
+	"entities": [
+		{
+			"id": "bd6851dc04eea425",
+			"name": "PlayArea",
+			"components": {
+				"Transform": {
+					"Position": [0, 0, 0],
+					"Rotation": [0, 0, 0, 1],
+					"Scale": [1, 1, 1]
+				}
+			}
+		},
+		{
+			"id": "f30238f48e788753",
+			"name": "Floor",
+			"parent": "bd6851dc04eea425",
+			"components": {
+				"Collider": {
+					"Shape": "Box",
+					"Center": [0, -0.25, -15],
+					"Size": [180, 0.5, 150],
+					"Radius": 0.5,
+					"Height": 2,
+					"Points": [],
+					"Friction": 0.5,
+					"Bounce": 0,
+					"IsTrigger": false,
+					"IsOneWay": false,
+					"Layer": ""
+				},
+				"MeshRenderer": {
+					"Mesh": "a0e7d38f2f9d8b85",
+					"Materials": [],
+					"CastsShadows": true
+				},
+				"Transform": {
+					"Position": [0, 0, 0],
+					"Rotation": [0, 0, 0, 1],
+					"Scale": [1, 1, 1]
+				}
+			}
+		},
+		{
+			"id": "29507656218edd79",
+			"name": "Back wall",
+			"parent": "bd6851dc04eea425",
+			"components": {
+				"Collider": {
+					"Shape": "Box",
+					"Center": [0, 2, -12.75],
+					"Size": [32, 4, 0.5],
+					"Radius": 0.5,
+					"Height": 2,
+					"Points": [],
+					"Friction": 0.5,
+					"Bounce": 0,
+					"IsTrigger": false,
+					"IsOneWay": false,
+					"Layer": ""
+				},
+				"MeshRenderer": {
+					"Mesh": "cfa1549c1d5bbcbe",
+					"Materials": [],
+					"CastsShadows": true
+				},
+				"Transform": {
+					"Position": [0, 0, 0],
+					"Rotation": [0, 0, 0, 1],
+					"Scale": [1, 1, 1]
+				}
+			}
+		},
+		{
+			"id": "0b3ce84713fde2c9",
+			"name": "Side wall",
+			"parent": "bd6851dc04eea425",
+			"components": {
+				"Collider": {
+					"Shape": "Box",
+					"Center": [-15.75, 2, -4.75],
+					"Size": [0.5, 4, 15.5],
+					"Radius": 0.5,
+					"Height": 2,
+					"Points": [],
+					"Friction": 0.5,
+					"Bounce": 0,
+					"IsTrigger": false,
+					"IsOneWay": false,
+					"Layer": ""
+				},
+				"MeshRenderer": {
+					"Mesh": "b48d3366aa27d2fa",
+					"Materials": [],
+					"CastsShadows": true
+				},
+				"Transform": {
+					"Position": [0, 0, 0],
+					"Rotation": [0, 0, 0, 1],
+					"Scale": [1, 1, 1]
+				}
+			}
+		},
+		{
+			"id": "52e9f2a52b6b0c44",
+			"name": "Stairs",
+			"parent": "bd6851dc04eea425",
+			"components": {
+				"MeshRenderer": {
+					"Mesh": "fa414584f5a9fb47",
+					"Materials": [],
+					"CastsShadows": true
+				},
+				"Transform": {
+					"Position": [0, 0, 0],
+					"Rotation": [0, 0, 0, 1],
+					"Scale": [1, 1, 1]
+				}
+			}
+		},
+		{
+			"id": "e161f88b2fcf2560",
+			"name": "Step 1",
+			"parent": "52e9f2a52b6b0c44",
+			"components": {
+				"Collider": {
+					"Shape": "Box",
+					"Center": [-12.5, 0.1, -7.15],
+					"Size": [3, 0.2, 0.3],
+					"Radius": 0.5,
+					"Height": 2,
+					"Points": [],
+					"Friction": 0.5,
+					"Bounce": 0,
+					"IsTrigger": false,
+					"IsOneWay": false,
+					"Layer": ""
+				},
+				"Transform": {
+					"Position": [0, 0, 0],
+					"Rotation": [0, 0, 0, 1],
+					"Scale": [1, 1, 1]
+				}
+			}
+		},
+		{
+			"id": "2c7805438724b786",
+			"name": "Step 2",
+			"parent": "52e9f2a52b6b0c44",
+			"components": {
+				"Collider": {
+					"Shape": "Box",
+					"Center": [-12.5, 0.2, -7.45],
+					"Size": [3, 0.4, 0.3],
+					"Radius": 0.5,
+					"Height": 2,
+					"Points": [],
+					"Friction": 0.5,
+					"Bounce": 0,
+					"IsTrigger": false,
+					"IsOneWay": false,
+					"Layer": ""
+				},
+				"Transform": {
+					"Position": [0, 0, 0],
+					"Rotation": [0, 0, 0, 1],
+					"Scale": [1, 1, 1]
+				}
+			}
+		},
+		{
+			"id": "5c1a7b83cc5dc745",
+			"name": "Step 3",
+			"parent": "52e9f2a52b6b0c44",
+			"components": {
+				"Collider": {
+					"Shape": "Box",
+					"Center": [-12.5, 0.3, -7.75],
+					"Size": [3, 0.6, 0.3],
+					"Radius": 0.5,
+					"Height": 2,
+					"Points": [],
+					"Friction": 0.5,
+					"Bounce": 0,
+					"IsTrigger": false,
+					"IsOneWay": false,
+					"Layer": ""
+				},
+				"Transform": {
+					"Position": [0, 0, 0],
+					"Rotation": [0, 0, 0, 1],
+					"Scale": [1, 1, 1]
+				}
+			}
+		},
+		{
+			"id": "7d276529b17f220c",
+			"name": "Step 4",
+			"parent": "52e9f2a52b6b0c44",
+			"components": {
+				"Collider": {
+					"Shape": "Box",
+					"Center": [-12.5, 0.4, -8.05],
+					"Size": [3, 0.8, 0.3],
+					"Radius": 0.5,
+					"Height": 2,
+					"Points": [],
+					"Friction": 0.5,
+					"Bounce": 0,
+					"IsTrigger": false,
+					"IsOneWay": false,
+					"Layer": ""
+				},
+				"Transform": {
+					"Position": [0, 0, 0],
+					"Rotation": [0, 0, 0, 1],
+					"Scale": [1, 1, 1]
+				}
+			}
+		},
+		{
+			"id": "e121807336352a8d",
+			"name": "Step 5",
+			"parent": "52e9f2a52b6b0c44",
+			"components": {
+				"Collider": {
+					"Shape": "Box",
+					"Center": [-12.5, 0.5, -8.35],
+					"Size": [3, 1, 0.3],
+					"Radius": 0.5,
+					"Height": 2,
+					"Points": [],
+					"Friction": 0.5,
+					"Bounce": 0,
+					"IsTrigger": false,
+					"IsOneWay": false,
+					"Layer": ""
+				},
+				"Transform": {
+					"Position": [0, 0, 0],
+					"Rotation": [0, 0, 0, 1],
+					"Scale": [1, 1, 1]
+				}
+			}
+		},
+		{
+			"id": "110ea0c2cbe3d88b",
+			"name": "Step 6",
+			"parent": "52e9f2a52b6b0c44",
+			"components": {
+				"Collider": {
+					"Shape": "Box",
+					"Center": [-12.5, 0.6, -8.65],
+					"Size": [3, 1.2, 0.3],
+					"Radius": 0.5,
+					"Height": 2,
+					"Points": [],
+					"Friction": 0.5,
+					"Bounce": 0,
+					"IsTrigger": false,
+					"IsOneWay": false,
+					"Layer": ""
+				},
+				"Transform": {
+					"Position": [0, 0, 0],
+					"Rotation": [0, 0, 0, 1],
+					"Scale": [1, 1, 1]
+				}
+			}
+		},
+		{
+			"id": "55dff1719417d00b",
+			"name": "Step 7",
+			"parent": "52e9f2a52b6b0c44",
+			"components": {
+				"Collider": {
+					"Shape": "Box",
+					"Center": [-12.5, 0.7, -8.95],
+					"Size": [3, 1.4, 0.3],
+					"Radius": 0.5,
+					"Height": 2,
+					"Points": [],
+					"Friction": 0.5,
+					"Bounce": 0,
+					"IsTrigger": false,
+					"IsOneWay": false,
+					"Layer": ""
+				},
+				"Transform": {
+					"Position": [0, 0, 0],
+					"Rotation": [0, 0, 0, 1],
+					"Scale": [1, 1, 1]
+				}
+			}
+		},
+		{
+			"id": "51c2f1f11fc6ca17",
+			"name": "Step 8",
+			"parent": "52e9f2a52b6b0c44",
+			"components": {
+				"Collider": {
+					"Shape": "Box",
+					"Center": [-12.5, 0.8, -9.25],
+					"Size": [3, 1.6, 0.3],
+					"Radius": 0.5,
+					"Height": 2,
+					"Points": [],
+					"Friction": 0.5,
+					"Bounce": 0,
+					"IsTrigger": false,
+					"IsOneWay": false,
+					"Layer": ""
+				},
+				"Transform": {
+					"Position": [0, 0, 0],
+					"Rotation": [0, 0, 0, 1],
+					"Scale": [1, 1, 1]
+				}
+			}
+		},
+		{
+			"id": "fd4ef780f539ef8a",
+			"name": "Step 9",
+			"parent": "52e9f2a52b6b0c44",
+			"components": {
+				"Collider": {
+					"Shape": "Box",
+					"Center": [-12.5, 0.9, -9.55],
+					"Size": [3, 1.8, 0.3],
+					"Radius": 0.5,
+					"Height": 2,
+					"Points": [],
+					"Friction": 0.5,
+					"Bounce": 0,
+					"IsTrigger": false,
+					"IsOneWay": false,
+					"Layer": ""
+				},
+				"Transform": {
+					"Position": [0, 0, 0],
+					"Rotation": [0, 0, 0, 1],
+					"Scale": [1, 1, 1]
+				}
+			}
+		},
+		{
+			"id": "e24c0c078dbb909d",
+			"name": "Step 10",
+			"parent": "52e9f2a52b6b0c44",
+			"components": {
+				"Collider": {
+					"Shape": "Box",
+					"Center": [-12.5, 1, -9.85],
+					"Size": [3, 2, 0.3],
+					"Radius": 0.5,
+					"Height": 2,
+					"Points": [],
+					"Friction": 0.5,
+					"Bounce": 0,
+					"IsTrigger": false,
+					"IsOneWay": false,
+					"Layer": ""
+				},
+				"Transform": {
+					"Position": [0, 0, 0],
+					"Rotation": [0, 0, 0, 1],
+					"Scale": [1, 1, 1]
+				}
+			}
+		},
+		{
+			"id": "8e8be38fff8ee952",
+			"name": "Landing",
+			"parent": "bd6851dc04eea425",
+			"components": {
+				"Collider": {
+					"Shape": "Box",
+					"Center": [-6, 1, -11.25],
+					"Size": [16, 2, 2.5],
+					"Radius": 0.5,
+					"Height": 2,
+					"Points": [],
+					"Friction": 0.5,
+					"Bounce": 0,
+					"IsTrigger": false,
+					"IsOneWay": false,
+					"Layer": ""
+				},
+				"MeshRenderer": {
+					"Mesh": "49925af4ba74c034",
+					"Materials": [],
+					"CastsShadows": true
+				},
+				"Transform": {
+					"Position": [0, 0, 0],
+					"Rotation": [0, 0, 0, 1],
+					"Scale": [1, 1, 1]
+				}
+			}
+		},
+		{
+			"id": "d052c83b87989f2e",
+			"name": "Ramp of 45 degrees",
+			"parent": "bd6851dc04eea425",
+			"components": {
+				"MeshRenderer": {
+					"Mesh": "c4aaaccf14f47560",
+					"Materials": [],
+					"CastsShadows": true
+				},
+				"Transform": {
+					"Position": [0, 0, 0],
+					"Rotation": [0, 0, 0, 1],
+					"Scale": [1, 1, 1]
+				}
+			}
+		},
+		{
+			"id": "733b46a72f2d425a",
+			"name": "Solid",
+			"parent": "d052c83b87989f2e",
+			"components": {
+				"Collider": {
+					"Shape": "Polygon",
+					"Center": [0, 0, 0],
+					"Size": [1, 1, 3],
+					"Radius": 0.5,
+					"Height": 2,
+					"Points": [
+						[0, 0],
+						[2, 0],
+						[2, 2]
+					],
+					"Friction": 0.5,
+					"Bounce": 0,
+					"IsTrigger": false,
+					"IsOneWay": false,
+					"Layer": ""
+				},
+				"Transform": {
+					"Position": [-8.5, 0, -8],
+					"Rotation": [0, 0.70710677, 0, 0.70710677],
+					"Scale": [1, 1, 1]
+				}
+			}
+		},
+		{
+			"id": "03134c1da9a98124",
+			"name": "Ramp of 30 degrees",
+			"parent": "bd6851dc04eea425",
+			"components": {
+				"MeshRenderer": {
+					"Mesh": "d3d65dc5778c300c",
+					"Materials": [],
+					"CastsShadows": true
+				},
+				"Transform": {
+					"Position": [0, 0, 0],
+					"Rotation": [0, 0, 0, 1],
+					"Scale": [1, 1, 1]
+				}
+			}
+		},
+		{
+			"id": "974e952b5f7a4aa3",
+			"name": "Solid",
+			"parent": "03134c1da9a98124",
+			"components": {
+				"Collider": {
+					"Shape": "Polygon",
+					"Center": [0, 0, 0],
+					"Size": [1, 1, 3],
+					"Radius": 0.5,
+					"Height": 2,
+					"Points": [
+						[0, 0],
+						[3.4641, 0],
+						[3.4641, 2]
+					],
+					"Friction": 0.5,
+					"Bounce": 0,
+					"IsTrigger": false,
+					"IsOneWay": false,
+					"Layer": ""
+				},
+				"Transform": {
+					"Position": [-4.5, 0, -6.535898],
+					"Rotation": [0, 0.70710677, 0, 0.70710677],
+					"Scale": [1, 1, 1]
+				}
+			}
+		},
+		{
+			"id": "9a855a3d594d5522",
+			"name": "Ramp of 20 degrees",
+			"parent": "bd6851dc04eea425",
+			"components": {
+				"MeshRenderer": {
+					"Mesh": "3dfb2b38954b48c9",
+					"Materials": [],
+					"CastsShadows": true
+				},
+				"Transform": {
+					"Position": [0, 0, 0],
+					"Rotation": [0, 0, 0, 1],
+					"Scale": [1, 1, 1]
+				}
+			}
+		},
+		{
+			"id": "68a4c5bdfe93a3d4",
+			"name": "Solid",
+			"parent": "9a855a3d594d5522",
+			"components": {
+				"Collider": {
+					"Shape": "Polygon",
+					"Center": [0, 0, 0],
+					"Size": [1, 1, 3],
+					"Radius": 0.5,
+					"Height": 2,
+					"Points": [
+						[0, 0],
+						[5.495, 0],
+						[5.495, 2]
+					],
+					"Friction": 0.5,
+					"Bounce": 0,
+					"IsTrigger": false,
+					"IsOneWay": false,
+					"Layer": ""
+				},
+				"Transform": {
+					"Position": [-0.5, 0, -4.505045],
+					"Rotation": [0, 0.70710677, 0, 0.70710677],
+					"Scale": [1, 1, 1]
+				}
+			}
+		},
+		{
+			"id": "1223924890425c73",
+			"name": "Box of 0.5 metres",
+			"parent": "bd6851dc04eea425",
+			"components": {
+				"Collider": {
+					"Shape": "Box",
+					"Center": [4.9, 0.25, -9.6],
+					"Size": [1.8, 0.5, 1.8],
+					"Radius": 0.5,
+					"Height": 2,
+					"Points": [],
+					"Friction": 0.5,
+					"Bounce": 0,
+					"IsTrigger": false,
+					"IsOneWay": false,
+					"Layer": ""
+				},
+				"MeshRenderer": {
+					"Mesh": "8231a8584c40378e",
+					"Materials": [],
+					"CastsShadows": true
+				},
+				"Transform": {
+					"Position": [0, 0, 0],
+					"Rotation": [0, 0, 0, 1],
+					"Scale": [1, 1, 1]
+				}
+			}
+		},
+		{
+			"id": "a0674a94ebf5ba7d",
+			"name": "Box of 1 metres",
+			"parent": "bd6851dc04eea425",
+			"components": {
+				"Collider": {
+					"Shape": "Box",
+					"Center": [7.2, 0.5, -9.6],
+					"Size": [1.8, 1, 1.8],
+					"Radius": 0.5,
+					"Height": 2,
+					"Points": [],
+					"Friction": 0.5,
+					"Bounce": 0,
+					"IsTrigger": false,
+					"IsOneWay": false,
+					"Layer": ""
+				},
+				"MeshRenderer": {
+					"Mesh": "b8b1c33341fdb0a4",
+					"Materials": [],
+					"CastsShadows": true
+				},
+				"Transform": {
+					"Position": [0, 0, 0],
+					"Rotation": [0, 0, 0, 1],
+					"Scale": [1, 1, 1]
+				}
+			}
+		},
+		{
+			"id": "79e5ee7eb82b9fdb",
+			"name": "Box of 1.5 metres",
+			"parent": "bd6851dc04eea425",
+			"components": {
+				"Collider": {
+					"Shape": "Box",
+					"Center": [9.5, 0.75, -9.6],
+					"Size": [1.8, 1.5, 1.8],
+					"Radius": 0.5,
+					"Height": 2,
+					"Points": [],
+					"Friction": 0.5,
+					"Bounce": 0,
+					"IsTrigger": false,
+					"IsOneWay": false,
+					"Layer": ""
+				},
+				"MeshRenderer": {
+					"Mesh": "5a587548776e539b",
+					"Materials": [],
+					"CastsShadows": true
+				},
+				"Transform": {
+					"Position": [0, 0, 0],
+					"Rotation": [0, 0, 0, 1],
+					"Scale": [1, 1, 1]
+				}
+			}
+		},
+		{
+			"id": "453921d6bb12e6af",
+			"name": "Box of 2 metres",
+			"parent": "bd6851dc04eea425",
+			"components": {
+				"Collider": {
+					"Shape": "Box",
+					"Center": [11.8, 1, -9.6],
+					"Size": [1.8, 2, 1.8],
+					"Radius": 0.5,
+					"Height": 2,
+					"Points": [],
+					"Friction": 0.5,
+					"Bounce": 0,
+					"IsTrigger": false,
+					"IsOneWay": false,
+					"Layer": ""
+				},
+				"MeshRenderer": {
+					"Mesh": "e35f0a0a92c2bb1f",
+					"Materials": [],
+					"CastsShadows": true
+				},
+				"Transform": {
+					"Position": [0, 0, 0],
+					"Rotation": [0, 0, 0, 1],
+					"Scale": [1, 1, 1]
+				}
+			}
+		},
+		{
+			"id": "15b61ef859859581",
+			"name": "Box of 2.5 metres",
+			"parent": "bd6851dc04eea425",
+			"components": {
+				"Collider": {
+					"Shape": "Box",
+					"Center": [14.1, 1.25, -9.6],
+					"Size": [1.8, 2.5, 1.8],
+					"Radius": 0.5,
+					"Height": 2,
+					"Points": [],
+					"Friction": 0.5,
+					"Bounce": 0,
+					"IsTrigger": false,
+					"IsOneWay": false,
+					"Layer": ""
+				},
+				"MeshRenderer": {
+					"Mesh": "a2882d0716807e94",
+					"Materials": [],
+					"CastsShadows": true
+				},
+				"Transform": {
+					"Position": [0, 0, 0],
+					"Rotation": [0, 0, 0, 1],
+					"Scale": [1, 1, 1]
+				}
+			}
+		},
+		{
+			"id": "f431340ca6ef6a3a",
+			"name": "Platform 1",
+			"parent": "bd6851dc04eea425",
+			"components": {
+				"Collider": {
+					"Shape": "Box",
+					"Center": [-11.8, 0.5, 3.2],
+					"Size": [2.4, 1, 2.4],
+					"Radius": 0.5,
+					"Height": 2,
+					"Points": [],
+					"Friction": 0.5,
+					"Bounce": 0,
+					"IsTrigger": false,
+					"IsOneWay": false,
+					"Layer": ""
+				},
+				"MeshRenderer": {
+					"Mesh": "54b1b64e8df4ae5d",
+					"Materials": [],
+					"CastsShadows": true
+				},
+				"Transform": {
+					"Position": [0, 0, 0],
+					"Rotation": [0, 0, 0, 1],
+					"Scale": [1, 1, 1]
+				}
+			}
+		},
+		{
+			"id": "b3fc429f62278fac",
+			"name": "Platform 2",
+			"parent": "bd6851dc04eea425",
+			"components": {
+				"Collider": {
+					"Shape": "Box",
+					"Center": [-8.4, 0.5, 3.2],
+					"Size": [2.4, 1, 2.4],
+					"Radius": 0.5,
+					"Height": 2,
+					"Points": [],
+					"Friction": 0.5,
+					"Bounce": 0,
+					"IsTrigger": false,
+					"IsOneWay": false,
+					"Layer": ""
+				},
+				"MeshRenderer": {
+					"Mesh": "54b1b34e8df4a944",
+					"Materials": [],
+					"CastsShadows": true
+				},
+				"Transform": {
+					"Position": [0, 0, 0],
+					"Rotation": [0, 0, 0, 1],
+					"Scale": [1, 1, 1]
+				}
+			}
+		},
+		{
+			"id": "e737387e65685dcb",
+			"name": "Platform 3",
+			"parent": "bd6851dc04eea425",
+			"components": {
+				"Collider": {
+					"Shape": "Box",
+					"Center": [-4, 0.5, 3.2],
+					"Size": [2.4, 1, 2.4],
+					"Radius": 0.5,
+					"Height": 2,
+					"Points": [],
+					"Friction": 0.5,
+					"Bounce": 0,
+					"IsTrigger": false,
+					"IsOneWay": false,
+					"Layer": ""
+				},
+				"MeshRenderer": {
+					"Mesh": "54b1b44e8df4aaf7",
+					"Materials": [],
+					"CastsShadows": true
+				},
+				"Transform": {
+					"Position": [0, 0, 0],
+					"Rotation": [0, 0, 0, 1],
+					"Scale": [1, 1, 1]
+				}
+			}
+		},
+		{
+			"id": "d3a7ff06e3079b21",
+			"name": "Platform 4",
+			"parent": "bd6851dc04eea425",
+			"components": {
+				"Collider": {
+					"Shape": "Box",
+					"Center": [1.4, 0.5, 3.2],
+					"Size": [2.4, 1, 2.4],
+					"Radius": 0.5,
+					"Height": 2,
+					"Points": [],
+					"Friction": 0.5,
+					"Bounce": 0,
+					"IsTrigger": false,
+					"IsOneWay": false,
+					"Layer": ""
+				},
+				"MeshRenderer": {
+					"Mesh": "54b1b14e8df4a5de",
+					"Materials": [],
+					"CastsShadows": true
+				},
+				"Transform": {
+					"Position": [0, 0, 0],
+					"Rotation": [0, 0, 0, 1],
+					"Scale": [1, 1, 1]
+				}
+			}
+		},
+		{
+			"id": "fc80e3d397787ce2",
+			"name": "Platform 5",
+			"parent": "bd6851dc04eea425",
+			"components": {
+				"Collider": {
+					"Shape": "Box",
+					"Center": [7.8, 0.5, 3.2],
+					"Size": [2.4, 1, 2.4],
+					"Radius": 0.5,
+					"Height": 2,
+					"Points": [],
+					"Friction": 0.5,
+					"Bounce": 0,
+					"IsTrigger": false,
+					"IsOneWay": false,
+					"Layer": ""
+				},
+				"MeshRenderer": {
+					"Mesh": "54b1b24e8df4a791",
+					"Materials": [],
+					"CastsShadows": true
+				},
+				"Transform": {
+					"Position": [0, 0, 0],
+					"Rotation": [0, 0, 0, 1],
+					"Scale": [1, 1, 1]
+				}
+			}
+		},
+		{
+			"id": "90d6540737428bb7",
+			"name": "Tunnel",
+			"parent": "bd6851dc04eea425",
+			"components": {
+				"MeshRenderer": {
+					"Mesh": "7f2e1d1fe814e4cf",
+					"Materials": [],
+					"CastsShadows": true
+				},
+				"Transform": {
+					"Position": [0, 0, 0],
+					"Rotation": [0, 0, 0, 1],
+					"Scale": [1, 1, 1]
+				}
+			}
+		},
+		{
+			"id": "7015ee74983cd12c",
+			"name": "Left side",
+			"parent": "90d6540737428bb7",
+			"components": {
+				"Collider": {
+					"Shape": "Box",
+					"Center": [6.2, 0.6, -2.5],
+					"Size": [0.4, 1.2, 5],
+					"Radius": 0.5,
+					"Height": 2,
+					"Points": [],
+					"Friction": 0.5,
+					"Bounce": 0,
+					"IsTrigger": false,
+					"IsOneWay": false,
+					"Layer": ""
+				},
+				"Transform": {
+					"Position": [0, 0, 0],
+					"Rotation": [0, 0, 0, 1],
+					"Scale": [1, 1, 1]
+				}
+			}
+		},
+		{
+			"id": "5ffe835e30e94968",
+			"name": "Right side",
+			"parent": "90d6540737428bb7",
+			"components": {
+				"Collider": {
+					"Shape": "Box",
+					"Center": [8.2, 0.6, -2.5],
+					"Size": [0.4, 1.2, 5],
+					"Radius": 0.5,
+					"Height": 2,
+					"Points": [],
+					"Friction": 0.5,
+					"Bounce": 0,
+					"IsTrigger": false,
+					"IsOneWay": false,
+					"Layer": ""
+				},
+				"Transform": {
+					"Position": [0, 0, 0],
+					"Rotation": [0, 0, 0, 1],
+					"Scale": [1, 1, 1]
+				}
+			}
+		},
+		{
+			"id": "b7ba39154e8902d1",
+			"name": "Roof",
+			"parent": "90d6540737428bb7",
+			"components": {
+				"Collider": {
+					"Shape": "Box",
+					"Center": [7.2, 1.35, -2.5],
+					"Size": [2.4, 0.3, 5],
+					"Radius": 0.5,
+					"Height": 2,
+					"Points": [],
+					"Friction": 0.5,
+					"Bounce": 0,
+					"IsTrigger": false,
+					"IsOneWay": false,
+					"Layer": ""
+				},
+				"Transform": {
+					"Position": [0, 0, 0],
+					"Rotation": [0, 0, 0, 1],
+					"Scale": [1, 1, 1]
+				}
+			}
+		},
+		{
+			"id": "a231c63658ede3e3",
+			"name": "Doorway",
+			"parent": "bd6851dc04eea425",
+			"components": {
+				"MeshRenderer": {
+					"Mesh": "e43ad3423d25d0b0",
+					"Materials": [],
+					"CastsShadows": true
+				},
+				"Transform": {
+					"Position": [0, 0, 0],
+					"Rotation": [0, 0, 0, 1],
+					"Scale": [1, 1, 1]
+				}
+			}
+		},
+		{
+			"id": "3052f9067ac81a14",
+			"name": "Left side",
+			"parent": "a231c63658ede3e3",
+			"components": {
+				"Collider": {
+					"Shape": "Box",
+					"Center": [11.5, 1.5, -2.8],
+					"Size": [1, 3, 0.4],
+					"Radius": 0.5,
+					"Height": 2,
+					"Points": [],
+					"Friction": 0.5,
+					"Bounce": 0,
+					"IsTrigger": false,
+					"IsOneWay": false,
+					"Layer": ""
+				},
+				"Transform": {
+					"Position": [0, 0, 0],
+					"Rotation": [0, 0, 0, 1],
+					"Scale": [1, 1, 1]
+				}
+			}
+		},
+		{
+			"id": "5a329f48729f0de7",
+			"name": "Right side",
+			"parent": "a231c63658ede3e3",
+			"components": {
+				"Collider": {
+					"Shape": "Box",
+					"Center": [13.8, 1.5, -2.8],
+					"Size": [1.2, 3, 0.4],
+					"Radius": 0.5,
+					"Height": 2,
+					"Points": [],
+					"Friction": 0.5,
+					"Bounce": 0,
+					"IsTrigger": false,
+					"IsOneWay": false,
+					"Layer": ""
+				},
+				"Transform": {
+					"Position": [0, 0, 0],
+					"Rotation": [0, 0, 0, 1],
+					"Scale": [1, 1, 1]
+				}
+			}
+		},
+		{
+			"id": "d66a66476ef2dfde",
+			"name": "Above",
+			"parent": "a231c63658ede3e3",
+			"components": {
+				"Collider": {
+					"Shape": "Box",
+					"Center": [12.6, 2.6, -2.8],
+					"Size": [1.2, 0.8, 0.4],
+					"Radius": 0.5,
+					"Height": 2,
+					"Points": [],
+					"Friction": 0.5,
+					"Bounce": 0,
+					"IsTrigger": false,
+					"IsOneWay": false,
+					"Layer": ""
+				},
+				"Transform": {
+					"Position": [0, 0, 0],
+					"Rotation": [0, 0, 0, 1],
+					"Scale": [1, 1, 1]
+				}
+			}
+		},
+		{
+			"id": "698b28d5b28d30c3",
+			"name": "Pole 1",
+			"parent": "bd6851dc04eea425",
+			"components": {
+				"Collider": {
+					"Shape": "Capsule",
+					"Center": [-6, 0.8, 8],
+					"Size": [1, 1, 1],
+					"Radius": 0.18,
+					"Height": 1.6,
+					"Points": [],
+					"Friction": 0.5,
+					"Bounce": 0,
+					"IsTrigger": false,
+					"IsOneWay": false,
+					"Layer": ""
+				},
+				"MeshRenderer": {
+					"Mesh": "a25e5cdb8422c370",
+					"Materials": [],
+					"CastsShadows": true
+				},
+				"Transform": {
+					"Position": [0, 0, 0],
+					"Rotation": [0, 0, 0, 1],
+					"Scale": [1, 1, 1]
+				}
+			}
+		},
+		{
+			"id": "5bfc7051d9fa82a4",
+			"name": "Pole 2",
+			"parent": "bd6851dc04eea425",
+			"components": {
+				"Collider": {
+					"Shape": "Capsule",
+					"Center": [-4, 0.8, 8],
+					"Size": [1, 1, 1],
+					"Radius": 0.18,
+					"Height": 1.6,
+					"Points": [],
+					"Friction": 0.5,
+					"Bounce": 0,
+					"IsTrigger": false,
+					"IsOneWay": false,
+					"Layer": ""
+				},
+				"MeshRenderer": {
+					"Mesh": "a25e5fdb8422c889",
+					"Materials": [],
+					"CastsShadows": true
+				},
+				"Transform": {
+					"Position": [0, 0, 0],
+					"Rotation": [0, 0, 0, 1],
+					"Scale": [1, 1, 1]
+				}
+			}
+		},
+		{
+			"id": "64ae9f49a9838c1a",
+			"name": "Pole 3",
+			"parent": "bd6851dc04eea425",
+			"components": {
+				"Collider": {
+					"Shape": "Capsule",
+					"Center": [-2, 0.8, 8],
+					"Size": [1, 1, 1],
+					"Radius": 0.18,
+					"Height": 1.6,
+					"Points": [],
+					"Friction": 0.5,
+					"Bounce": 0,
+					"IsTrigger": false,
+					"IsOneWay": false,
+					"Layer": ""
+				},
+				"MeshRenderer": {
+					"Mesh": "a25e5edb8422c6d6",
+					"Materials": [],
+					"CastsShadows": true
+				},
+				"Transform": {
+					"Position": [0, 0, 0],
+					"Rotation": [0, 0, 0, 1],
+					"Scale": [1, 1, 1]
+				}
+			}
+		},
+		{
+			"id": "02bf2e36baf7e2fa",
+			"name": "Pole 4",
+			"parent": "bd6851dc04eea425",
+			"components": {
+				"Collider": {
+					"Shape": "Capsule",
+					"Center": [0, 0.8, 8],
+					"Size": [1, 1, 1],
+					"Radius": 0.18,
+					"Height": 1.6,
+					"Points": [],
+					"Friction": 0.5,
+					"Bounce": 0,
+					"IsTrigger": false,
+					"IsOneWay": false,
+					"Layer": ""
+				},
+				"MeshRenderer": {
+					"Mesh": "a25e61db8422cbef",
+					"Materials": [],
+					"CastsShadows": true
+				},
+				"Transform": {
+					"Position": [0, 0, 0],
+					"Rotation": [0, 0, 0, 1],
+					"Scale": [1, 1, 1]
+				}
+			}
+		},
+		{
+			"id": "34cc7cfcafead4c2",
+			"name": "Pole 5",
+			"parent": "bd6851dc04eea425",
+			"components": {
+				"Collider": {
+					"Shape": "Capsule",
+					"Center": [2, 0.8, 8],
+					"Size": [1, 1, 1],
+					"Radius": 0.18,
+					"Height": 1.6,
+					"Points": [],
+					"Friction": 0.5,
+					"Bounce": 0,
+					"IsTrigger": false,
+					"IsOneWay": false,
+					"Layer": ""
+				},
+				"MeshRenderer": {
+					"Mesh": "a25e60db8422ca3c",
+					"Materials": [],
+					"CastsShadows": true
+				},
+				"Transform": {
+					"Position": [0, 0, 0],
+					"Rotation": [0, 0, 0, 1],
+					"Scale": [1, 1, 1]
+				}
+			}
+		},
+		{
+			"id": "59691aaa9e171895",
+			"name": "Pole 6",
+			"parent": "bd6851dc04eea425",
+			"components": {
+				"Collider": {
+					"Shape": "Capsule",
+					"Center": [4, 0.8, 8],
+					"Size": [1, 1, 1],
+					"Radius": 0.18,
+					"Height": 1.6,
+					"Points": [],
+					"Friction": 0.5,
+					"Bounce": 0,
+					"IsTrigger": false,
+					"IsOneWay": false,
+					"Layer": ""
+				},
+				"MeshRenderer": {
+					"Mesh": "a25e63db8422cf55",
+					"Materials": [],
+					"CastsShadows": true
+				},
+				"Transform": {
+					"Position": [0, 0, 0],
+					"Rotation": [0, 0, 0, 1],
+					"Scale": [1, 1, 1]
+				}
+			}
+		},
+		{
+			"id": "0a683459994abcf5",
+			"name": "Player",
+			"components": {
+				"Animator": {
+					"Skeleton": "6bb854a3c17983f8",
+					"Motions": [
+						{
+							"Name": "Idle",
+							"Clips": [
+								{
+									"Clip": "41428ba3bb6b3c64",
+									"At": 0
+								}
+							],
+							"Blend": 0,
+							"Speed": 1,
+							"Loops": true,
+							"Next": ""
+						},
+						{
+							"Name": "Walk",
+							"Clips": [
+								{
+									"Clip": "56844fec3a5d74eb",
+									"At": 0
+								}
+							],
+							"Blend": 0,
+							"Speed": 1,
+							"Loops": true,
+							"Next": ""
+						},
+						{
+							"Name": "Run",
+							"Clips": [
+								{
+									"Clip": "571c1c1055c35e33",
+									"At": 0
+								}
+							],
+							"Blend": 0,
+							"Speed": 1,
+							"Loops": true,
+							"Next": ""
+						},
+						{
+							"Name": "Wave",
+							"Clips": [
+								{
+									"Clip": "566249ec3a408453",
+									"At": 0
+								}
+							],
+							"Blend": 0,
+							"Speed": 1,
+							"Loops": true,
+							"Next": ""
+						}
+					],
+					"Playing": "Idle",
+					"FadeSeconds": 0.2,
+					"Speed": 1,
+					"Start": 0.7
+				},
+				"Character": {
+					"Velocity": [0, 0, 0],
+					"GravityScale": 1,
+					"MaxSlope": 50,
+					"StepHeight": 0.3,
+					"Mass": 70,
+					"Strength": 100
+				},
+				"Collider": {
+					"Shape": "Capsule",
+					"Center": [0, 0.9, 0],
+					"Size": [1, 1, 1],
+					"Radius": 0.3,
+					"Height": 1.8,
+					"Points": [],
+					"Friction": 0.5,
+					"Bounce": 0,
+					"IsTrigger": false,
+					"IsOneWay": false,
+					"Layer": ""
+				},
+				"Transform": {
+					"Position": [-1.5, 0, 5.6],
+					"Rotation": [0, 0.976296, 0, -0.21643962],
+					"Scale": [1, 1, 1]
+				}
+			}
+		},
+		{
+			"id": "894ac165c63eb7f3",
+			"name": "Mannequin",
+			"parent": "0a683459994abcf5",
+			"components": {
+				"MeshRenderer": {
+					"Mesh": "970782a2121f36db",
+					"Materials": [],
+					"CastsShadows": true
+				},
+				"Transform": {
+					"Position": [0, 0, 0],
+					"Rotation": [0, 0, 0, 1],
+					"Scale": [1, 1, 1]
+				}
+			}
+		},
+		{
+			"id": "f03f9a4f3b4083e4",
+			"name": "On the landing",
+			"components": {
+				"Animator": {
+					"Skeleton": "6bb854a3c17983f8",
+					"Motions": [
+						{
+							"Name": "Idle",
+							"Clips": [
+								{
+									"Clip": "41428ba3bb6b3c64",
+									"At": 0
+								}
+							],
+							"Blend": 0,
+							"Speed": 1,
+							"Loops": true,
+							"Next": ""
+						},
+						{
+							"Name": "Walk",
+							"Clips": [
+								{
+									"Clip": "56844fec3a5d74eb",
+									"At": 0
+								}
+							],
+							"Blend": 0,
+							"Speed": 1,
+							"Loops": true,
+							"Next": ""
+						},
+						{
+							"Name": "Run",
+							"Clips": [
+								{
+									"Clip": "571c1c1055c35e33",
+									"At": 0
+								}
+							],
+							"Blend": 0,
+							"Speed": 1,
+							"Loops": true,
+							"Next": ""
+						},
+						{
+							"Name": "Wave",
+							"Clips": [
+								{
+									"Clip": "566249ec3a408453",
+									"At": 0
+								}
+							],
+							"Blend": 0,
+							"Speed": 1,
+							"Loops": true,
+							"Next": ""
+						}
+					],
+					"Playing": "Idle",
+					"FadeSeconds": 0.2,
+					"Speed": 1,
+					"Start": 0
+				},
+				"Character": {
+					"Velocity": [0, 0, 0],
+					"GravityScale": 1,
+					"MaxSlope": 50,
+					"StepHeight": 0.3,
+					"Mass": 70,
+					"Strength": 100
+				},
+				"Collider": {
+					"Shape": "Capsule",
+					"Center": [0, 0.9, 0],
+					"Size": [1, 1, 1],
+					"Radius": 0.3,
+					"Height": 1.8,
+					"Points": [],
+					"Friction": 0.5,
+					"Bounce": 0,
+					"IsTrigger": false,
+					"IsOneWay": false,
+					"Layer": ""
+				},
+				"Transform": {
+					"Position": [-8, 2, -10.9],
+					"Rotation": [0, 0.17364818, 0, 0.9848077],
+					"Scale": [1, 1, 1]
+				}
+			}
+		},
+		{
+			"id": "abbd06248ff3dd24",
+			"name": "Mannequin",
+			"parent": "f03f9a4f3b4083e4",
+			"components": {
+				"MeshRenderer": {
+					"Mesh": "970782a2121f36db",
+					"Materials": [],
+					"CastsShadows": true
+				},
+				"Transform": {
+					"Position": [0, 0, 0],
+					"Rotation": [0, 0, 0, 1],
+					"Scale": [1, 1, 1]
+				}
+			}
+		},
+		{
+			"id": "c5a5254f85564097",
+			"name": "At the doorway",
+			"components": {
+				"Animator": {
+					"Skeleton": "6bb854a3c17983f8",
+					"Motions": [
+						{
+							"Name": "Idle",
+							"Clips": [
+								{
+									"Clip": "41428ba3bb6b3c64",
+									"At": 0
+								}
+							],
+							"Blend": 0,
+							"Speed": 1,
+							"Loops": true,
+							"Next": ""
+						},
+						{
+							"Name": "Walk",
+							"Clips": [
+								{
+									"Clip": "56844fec3a5d74eb",
+									"At": 0
+								}
+							],
+							"Blend": 0,
+							"Speed": 1,
+							"Loops": true,
+							"Next": ""
+						},
+						{
+							"Name": "Run",
+							"Clips": [
+								{
+									"Clip": "571c1c1055c35e33",
+									"At": 0
+								}
+							],
+							"Blend": 0,
+							"Speed": 1,
+							"Loops": true,
+							"Next": ""
+						},
+						{
+							"Name": "Wave",
+							"Clips": [
+								{
+									"Clip": "566249ec3a408453",
+									"At": 0
+								}
+							],
+							"Blend": 0,
+							"Speed": 1,
+							"Loops": true,
+							"Next": ""
+						}
+					],
+					"Playing": "Idle",
+					"FadeSeconds": 0.2,
+					"Speed": 1,
+					"Start": 1.6
+				},
+				"Character": {
+					"Velocity": [0, 0, 0],
+					"GravityScale": 1,
+					"MaxSlope": 50,
+					"StepHeight": 0.3,
+					"Mass": 70,
+					"Strength": 100
+				},
+				"Collider": {
+					"Shape": "Capsule",
+					"Center": [0, 0.9, 0],
+					"Size": [1, 1, 1],
+					"Radius": 0.3,
+					"Height": 1.8,
+					"Points": [],
+					"Friction": 0.5,
+					"Bounce": 0,
+					"IsTrigger": false,
+					"IsOneWay": false,
+					"Layer": ""
+				},
+				"Transform": {
+					"Position": [12.6, 0, -1.2],
+					"Rotation": [0, 1, 0, -4.371139e-08],
+					"Scale": [1, 1, 1]
+				}
+			}
+		},
+		{
+			"id": "bb6f15f29771d84c",
+			"name": "Mannequin",
+			"parent": "c5a5254f85564097",
+			"components": {
+				"MeshRenderer": {
+					"Mesh": "970782a2121f36db",
+					"Materials": [],
+					"CastsShadows": true
+				},
+				"Transform": {
+					"Position": [0, 0, 0],
+					"Rotation": [0, 0, 0, 1],
+					"Scale": [1, 1, 1]
+				}
+			}
+		},
+		{
+			"id": "2fcca0c3761268de",
+			"name": "Ball",
+			"components": {
+				"Body": {
+					"Kind": "Dynamic",
+					"Mass": 2,
+					"GravityScale": 1,
+					"Damping": 0.05,
+					"AngularDamping": 0.05,
+					"CanTurn": true,
+					"IsFast": false,
+					"Velocity": [0, 0, 0],
+					"AngularVelocity": [0, 0, 0]
+				},
+				"Collider": {
+					"Shape": "Sphere",
+					"Center": [0, 0, 0],
+					"Size": [1, 1, 1],
+					"Radius": 0.5,
+					"Height": 2,
+					"Points": [],
+					"Friction": 0.5,
+					"Bounce": 0.5,
+					"IsTrigger": false,
+					"IsOneWay": false,
+					"Layer": ""
+				},
+				"MeshRenderer": {
+					"Mesh": "19b3a504c12c727f",
+					"Materials": ["336ea78d6d770057"],
+					"CastsShadows": true
+				},
+				"Transform": {
+					"Position": [4.2, 0.5, 5.6],
+					"Rotation": [0, 0, 0, 1],
+					"Scale": [1, 1, 1]
+				}
+			}
+		},
+		{
+			"id": "2cf90626bfd4378d",
+			"name": "Big ball",
+			"components": {
+				"Body": {
+					"Kind": "Dynamic",
+					"Mass": 8,
+					"GravityScale": 1,
+					"Damping": 0.05,
+					"AngularDamping": 0.05,
+					"CanTurn": true,
+					"IsFast": false,
+					"Velocity": [0, 0, 0],
+					"AngularVelocity": [0, 0, 0]
+				},
+				"Collider": {
+					"Shape": "Sphere",
+					"Center": [0, 0, 0],
+					"Size": [1, 1, 1],
+					"Radius": 0.5,
+					"Height": 2,
+					"Points": [],
+					"Friction": 0.5,
+					"Bounce": 0.5,
+					"IsTrigger": false,
+					"IsOneWay": false,
+					"Layer": ""
+				},
+				"MeshRenderer": {
+					"Mesh": "19b3a504c12c727f",
+					"Materials": ["19ffdc32a1cdcc8f"],
+					"CastsShadows": true
+				},
+				"Transform": {
+					"Position": [11.2, 0.9, 4.6],
+					"Rotation": [0, 0, 0, 1],
+					"Scale": [1.8, 1.8, 1.8]
+				}
+			}
+		},
+		{
+			"id": "9934042e83dd2cca",
+			"name": "Small ball",
+			"components": {
+				"Body": {
+					"Kind": "Dynamic",
+					"Mass": 0.5,
+					"GravityScale": 1,
+					"Damping": 0.05,
+					"AngularDamping": 0.05,
+					"CanTurn": true,
+					"IsFast": false,
+					"Velocity": [0, 0, 0],
+					"AngularVelocity": [0, 0, 0]
+				},
+				"Collider": {
+					"Shape": "Sphere",
+					"Center": [0, 0, 0],
+					"Size": [1, 1, 1],
+					"Radius": 0.5,
+					"Height": 2,
+					"Points": [],
+					"Friction": 0.5,
+					"Bounce": 0.5,
+					"IsTrigger": false,
+					"IsOneWay": false,
+					"Layer": ""
+				},
+				"MeshRenderer": {
+					"Mesh": "19b3a504c12c727f",
+					"Materials": ["9543d07e96026ece"],
+					"CastsShadows": true
+				},
+				"Transform": {
+					"Position": [2.4, 0.3, 10.2],
+					"Rotation": [0, 0, 0, 1],
+					"Scale": [0.6, 0.6, 0.6]
+				}
+			}
+		},
+		{
+			"id": "f5853e67a5539854",
+			"name": "Sky",
+			"components": {
+				"Atmosphere": {
+					"Time": 15.962359400050186,
+					"Speed": 0,
+					"Year": 2026,
+					"Month": 6,
+					"Day": 21,
+					"Latitude": 45,
+					"North": -155.87265,
+					"Air": 1,
+					"Haze": 0.6,
+					"HazeColor": [1, 1, 1],
+					"HazeGlow": 0.8,
+					"Ozone": 1,
+					"Distance": 1,
+					"GroundColor": [0.3, 0.33, 0.36],
+					"SunIntensity": 4,
+					"SunSize": 1,
+					"MoonIntensity": 1,
+					"MoonSize": 1,
+					"MoonFollowsDate": true,
+					"MoonPhase": 0.5,
+					"Stars": 1,
+					"MilkyWay": 1,
+					"Clouds": 0.4,
+					"Color": [1, 1, 1],
+					"Adaptation": 1,
+					"CastsShadows": true,
+					"ShadowSoftness": 0.03,
+					"ShadowDistance": 60
+				},
+				"PostEffects": {
+					"Exposure": 0.35,
+					"AutoExposure": false,
+					"DarkestExposure": -4,
+					"BrightestExposure": 4,
+					"AdaptationSpeed": 2,
+					"Tonemapper": "Filmic",
+					"Bloom": 0.04,
+					"Occlusion": 1,
+					"OcclusionRadius": 0.6,
+					"AntiAliasing": true
+				}
+			}
+		},
+		{
+			"id": "22754998c52d5753",
+			"name": "Camera",
+			"components": {
+				"Camera": {
+					"Projection": "Perspective",
+					"FieldOfView": 40,
+					"Height": 10,
+					"PixelsPerMetre": 0,
+					"Near": 0.1,
+					"Priority": 0
+				},
+				"Transform": {
+					"Position": [15, 9.5, 19],
+					"Rotation": [-0.16704673, 0.28787658, 0.051071305, 0.94160193],
+					"Scale": [1, 1, 1]
+				}
+			}
+		}
+	]
+}

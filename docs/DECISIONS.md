@@ -435,47 +435,69 @@ undone. Rejected: a separate undo for the tool, which would have two answers to 
 **81. While a shape is made, its gizmo moves and turns at once,** whichever tool of the viewport is chosen. The keys that choose
 between them, E and R, belong to CubeGrid there, as in Unreal.
 
+## The start
+
+**82. The splash screen needs no graphics card.** Starting the card is most of what there is to wait for, more than a second, so the
+picture is put together by the processor, on a thread of its own, in a window that GLFW knows nothing of. It moves on while the
+rest of the program is held up. It exists on Windows only; elsewhere the editor starts without one.
+
+**83. How far the wireframe has grown is a share of the time, not of the work.** Loading says nothing while the card starts and
+then goes in jumps. Each step has a share by what was measured, within a step the lines creep towards its end, and they never go
+back. The steps and the counts below them are the real ones. Whoever has motion turned off in Windows sees it change only when
+something has been done.
+
+**84. The projects menu is a window of its own until there is a project, and lies in front of the editor after that.** An empty
+editor behind a question helps nobody. Both are the same code. Other programs can use the editor while the menu is open; when one
+of them opens a project or begins a scene, the menu makes room.
+
+**85. The program's pictures and starters are files beside it, in `Resources`,** not inside the program: a starter is copied into
+the user's project as it is, and can be opened and changed like any other project. Without them the editor still starts, with plain
+grounds in place of pictures.
+
+**86. The logo and the artwork are the engine's own** (the user, 23 December 2026: they may be in the public repository). The licence
+that is still open is about the code; `editor/Resources/README.md` says whose the pictures are.
+
 ## Shaders made of nodes
 
-**82. A shader made of nodes is an asset of its own, and a material names it.** The material keeps what says how it is drawn
+**87. A shader made of nodes is an asset of its own, and a material names it.** The material keeps what says how it is drawn
 (`Mode`, `CutoutLevel`, `IsTwoSided`, `IsUnlit`) and where its texture lies; the nodes say the rest. Several materials can
 share a shader, and the node Material Values gives it what each of them says. A material without one goes through the same
 code as before. Rejected: the nodes inside of the `.material`, which would have to be compiled and changed for each copy of
 it.
 
-**83. The editor compiles with the DXC that builds the engine, as a library, with the same sources and options.** The brief
+**88. The editor compiles with the DXC that builds the engine, as a library, with the same sources and options.** The brief
 has HLSL compiled at build time; that stays so for all of the engine's own. What a user makes while the editor runs cannot
 be, and a second compiler would sooner or later understand something else. The library is part of the package that was pinned
 already, takes 22 MB beside the editor and is loaded when the first shader needs it. Rejected: starting `dxc.exe` for each
 pass, which needs files written for it and its messages caught, and does the same; an interpreter of the nodes on the card,
 slow in every picture of a game for the comfort of the editor.
 
-**84. The result is kept in the project, in `.Shaders`, and a game takes only that.** So neither a game nor `runtime`
+**89. The result is kept in the project, in `.Shaders`, and a game takes only that.** So neither a game nor `runtime`
 contains a compiler or a line of the editor. The file has a key made of the written HLSL and of the engine's shader files, so
 after an update of the engine it is stale and is made anew. All shaders of a project are compiled, used or not: a game may
 ask for any of them by its id.
 
-**85. Numbers, colours and textures are no part of the code.** They are read from a buffer. A slider that compiled at each
+**90. Numbers, colours and textures are no part of the code.** They are read from a buffer. A slider that compiled at each
 movement could not be used, and materials that differ only in numbers share their pipelines. The price is a few reads for
 each pixel.
 
-**86. While something is wrong, the last shader that worked stays.** Nobody wants to see magenta between two wires. Magenta
+**91. While something is wrong, the last shader that worked stays.** Nobody wants to see magenta between two wires. Magenta
 comes when there never was one, and the page always says what is wrong and at which node. For that the writer notes for each
 line whose it is.
 
-**87. The nodes write into the structure that the engine's own shader fills** (`Surface.hlsli`), and everything after it,
+**92. The nodes write into the structure that the engine's own shader fills** (`Surface.hlsli`), and everything after it,
 light, shadows, haze, is one code for both. Material kinds of plugins fit in there as well (`PLUGIN.md`). It has what glTF's
 materials have. The user's old editor had more in its Output (a second gloss, light through skin, rims) for one game's
 materials; a general one can come when the renderer has them.
 
-**88. One gesture is one step.** The page changes a copy of the nodes and then finds out what is different; the same commands
+**93. One gesture is one step.** The page changes a copy of the nodes and then finds out what is different; the same commands
 an agent uses do that to the asset, as a group. So the page has no way of its own to change anything, and a node that is
 deleted with five wires comes back with one Ctrl+Z.
 
-**89. The place below the viewport has pages**, and each its own layout. The nodes need half of the height, the Content
+**94. The place below the viewport has pages**, and each its own layout. The nodes need half of the height, the Content
 Browser a third; in one dock each change between them would push the splitter around. Panels that somebody has put elsewhere
 are left alone, because then they want to see both.
 
-**90. The preview has a renderer of its own**, for the light of a sky is worked out once in each: with one for both, the
+**95. The preview has a renderer of its own**, for the light of a sky is worked out once in each: with one for both, the
 scene's and the preview's would be made anew in every picture. It loads only what the preview shows. It is lit by a room made
 of numbers, so that no picture has to be shipped and the same material always looks the same there, whatever the scene is.

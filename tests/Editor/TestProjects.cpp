@@ -2,6 +2,8 @@
 #include "Engine/Core/File.h"
 #include "TemporaryFolder.h"
 
+#include <optional>
+
 using namespace Engine;
 using namespace Engine::Editor;
 
@@ -149,6 +151,58 @@ TEST_CASE_FIXTURE(ProjectFixture, "A project opens although its start scene does
 	CHECK(FailureOf("Project.Open", WriteJson(Json::MakeObject({{"Folder", PathToUtf8(Temporary / "None")}})))
 			.ends_with("there is no project: a project's folder contains a Project.json"));
 	CHECK_EQ(Editor->Project()->Name, "My Game");
+}
+
+TEST_CASE_FIXTURE(ProjectFixture, "The play area can be walked on from the first moment")
+{
+	const auto arguments =
+		WriteJson(Json::MakeObject({{"Folder", PathToUtf8(Folder)}, {"Scene", "PlayArea"}, {"DiscardChanges", true}}));
+	Run("Project.Create", arguments);
+	CHECK_EQ(Editor->Project()->StartScene, "Scenes/Main.scene");
+	CHECK_EQ(Editor->Project()->Name, "My Game");
+	CHECK_FALSE(Editor->IsModified());
+	// Everything the scene names came with it.
+	SessionFixture other;
+	const Json opened = other.Run("Project.Open", FolderArgument());
+	CHECK_MESSAGE(opened.Find("Problems")->AsArray().empty(), WriteJson(opened));
+
+	Run("Play.Start", R"({"Paused": true})");
+	const auto placeOf = [&](std::string_view name)
+	{
+		const World& world = Editor->Shown();
+		std::optional<vec3> place;
+		world.Each<Transform>(
+			[&](Entity entity, const Transform& transform)
+			{
+				if (world.NameOf(entity) == name)
+					place = transform.Position;
+			});
+		REQUIRE_MESSAGE(place, "There is no ", std::string(name));
+		return *place;
+	};
+	const std::vector<std::string> names{
+		"Player", "On the landing", "At the doorway", "Ball", "Big ball", "Small ball"};
+	std::vector<vec3> before;
+	for (const std::string& name : names)
+		before.push_back(placeOf(name));
+	Run("Play.Step", R"({"Frames": 180})");
+	for (size_t i = 0; i < names.size(); i++)
+	{
+		CAPTURE(names[i]);
+		CHECK(glm::distance(placeOf(names[i]), before[i]) < 0.05f); // Nothing falls through, nothing rolls away.
+	}
+	Run("Play.Stop");
+}
+
+TEST_CASE_FIXTURE(ProjectFixture, "A starter replaces nothing that is there")
+{
+	REQUIRE(WriteTextFile(Folder / "Materials/Ball.material", "mine").IsOk());
+	const auto arguments = WriteJson(Json::MakeObject({{"Folder", PathToUtf8(Folder)}, {"Scene", "PlayArea"}}));
+	CHECK(FailureOf("Project.Create", arguments)
+			.ends_with("is there already, so the project cannot begin with a new one"));
+	CHECK_EQ(*ReadTextFile(Folder / "Materials/Ball.material"), "mine");
+	CHECK_FALSE(std::filesystem::exists(Folder / "Scenes"));
+	CHECK_FALSE(std::filesystem::exists(Folder / "Project.json"));
 }
 
 TEST_SUITE_END();

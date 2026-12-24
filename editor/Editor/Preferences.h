@@ -76,6 +76,7 @@ struct KnownProject
 	std::string Folder; // Its whole path.
 	std::string Name;
 	std::string LastScene; // From its folder.
+	int64_t Opened = 0;    // The last time, in seconds since 1970. 0: before that was kept.
 	std::vector<FolderMark> Marks;
 	std::vector<AssetId> Favorites;
 	std::vector<AssetId> RecentAssets; // The last one first.
@@ -106,7 +107,7 @@ struct Preferences
 	std::string Layout;                 // Where the panels are, as Dear ImGui writes it. Empty: as they come.
 	std::vector<KnownProject> Projects; // The one that was open last first.
 
-	// The one in this folder, which becomes the first. It is added if it is not there.
+	// The one in this folder, which is opened now and becomes the first. It is added if it is not there.
 	KnownProject& Remember(const std::filesystem::path& folder, const std::string& name);
 };
 void Describe(StructBuilder<Preferences>& type);

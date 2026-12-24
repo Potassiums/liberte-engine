@@ -36,7 +36,14 @@ struct ProjectSettings
 };
 void Describe(StructBuilder<ProjectSettings>& type);
 
-Result<ProjectSettings> LoadProjectFile(const std::filesystem::path& path);
+struct ProjectFile
+{
+	ProjectSettings Settings;
+	std::string EngineVersion; // Of the engine that wrote it. Empty: one that did not say so yet.
+};
+
+Result<ProjectFile> ReadProjectFile(const std::filesystem::path& path);
+Result<ProjectSettings> LoadProjectFile(const std::filesystem::path& path); // Without the rest.
 Result<void> SaveProjectFile(const std::filesystem::path& path, const ProjectSettings& settings);
 
 } // namespace Engine

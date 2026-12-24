@@ -21,7 +21,7 @@ struct CreateProjectArguments
 {
 	std::string Folder;
 	std::string Name;
-	SceneStart Scene = SceneStart::Empty;
+	ProjectStart Scene = ProjectStart::Empty;
 	bool DiscardChanges = false;
 };
 void Describe(StructBuilder<CreateProjectArguments>& type)
@@ -31,7 +31,7 @@ void Describe(StructBuilder<CreateProjectArguments>& type)
 		{.Note = "Its whole path. It is made if it is not there", .IsRequired = true});
 	type.Field("Name", &CreateProjectArguments::Name, {.Note = "Empty: the folder's name"});
 	type.Field("Scene", &CreateProjectArguments::Scene,
-		{.Note = "What it begins with. All but Empty are saved as its start scene, Scenes/Main.scene"});
+		{.Note = "What it begins with. All but Empty have a start scene, Scenes/Main.scene"});
 	type.Field("DiscardChanges", &CreateProjectArguments::DiscardChanges, {.Note = s_DiscardNote});
 }
 

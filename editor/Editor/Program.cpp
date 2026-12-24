@@ -5,6 +5,10 @@
 #include "Editor/Desktop.h"
 #include "Editor/Session.h"
 #include "Editor/Window/EditorWindow.h"
+#include "Editor/Window/Start/Fulfil.h"
+#include "Editor/Window/Start/ProjectsWindow.h"
+#include "Editor/Window/Start/SplashScreen.h"
+#include "Editor/Window/Start/WarmUp.h"
 #include "Engine/Core/File.h"
 #include "Engine/Core/Log.h"
 #include "Engine/Core/Product.h"
@@ -18,6 +22,7 @@
 #include <cstdlib>
 #include <format>
 #include <future>
+#include <optional>
 #include <thread>
 
 namespace Engine::Editor
@@ -92,27 +97,123 @@ int Fail(const Error& error)
 	return 1;
 }
 
+// The splash screen for as long as something is loaded, whoever has it loaded.
+class LoadingScreen
+{
+public:
+	LoadingScreen(Session& session, bool isVisible)
+		: m_Session(session),
+		  m_IsVisible(isVisible)
+	{
+		session.FollowLoading([this](const LoadProgress& progress) { Follow(progress); });
+	}
+	~LoadingScreen() { m_Session.FollowLoading({}); }
+	LoadingScreen(const LoadingScreen&) = delete;
+	LoadingScreen& operator=(const LoadingScreen&) = delete;
+
+	void Follow(const LoadProgress& progress)
+	{
+		if (m_Splash)
+			m_Splash->Follow(progress);
+		else
+		{
+			m_Splash = Ui::SplashScreen::Open(
+				ProgramFolder() / "Resources/Start", m_Session.UserPreferences().Window, progress, m_IsVisible);
+			if (m_Splash && m_IsInFront)
+				m_Splash->KeepInFront();
+		}
+		m_IsLoading = progress.Step != LoadStep::Ready;
+		m_Rounds = 0;
+		if (WhenShown)
+			WhenShown();
+	}
+	void Drop() // At once, because something else is to be seen.
+	{
+		m_Splash.reset();
+		m_IsLoading = false;
+	}
+	void KeepInFront() // Of the editor's window, from now on.
+	{
+		m_IsInFront = true;
+		if (m_Splash)
+			m_Splash->KeepInFront();
+	}
+	// To be called before each picture of the editor: it goes when one has been drawn. Returns whether it waits for
+	// that.
+	bool WaitForPicture()
+	{
+		if (m_IsLoading && ++m_Rounds > 1)
+			Follow({.Step = LoadStep::Ready});
+		else if (m_Splash && m_Splash->IsOver())
+			m_Splash.reset();
+		return m_IsLoading;
+	}
+
+	std::function<void()> WhenShown;
+
+private:
+	Session& m_Session;
+	std::unique_ptr<Ui::SplashScreen> m_Splash;
+	bool m_IsVisible;
+	bool m_IsInFront = false;
+	bool m_IsLoading = false;
+	int m_Rounds = 0;
+};
+
+// The projects menu, until there is something for the editor's window to show. Returns how much of it could not be
+// read, or nothing if the program is to end.
+Result<std::optional<size_t>> ChooseProject(Session& session, LoadingScreen& loading, const std::function<bool()>& work,
+	const std::string& problem, bool isVisible)
+{
+	const Result<std::unique_ptr<Ui::ProjectsWindow>> opened = Ui::ProjectsWindow::Open(session, isVisible);
+	if (!opened)
+		return opened.GetError();
+	Ui::ProjectsWindow& menu = **opened;
+	menu.Contents().Say(problem);
+	while (true)
+	{
+		const Ui::ProjectWish wish = menu.Run(
+			[&]
+			{
+				work();
+				// Another program may have begun without waiting for the user.
+				return !session.WantsToQuit() && !session.Project() && !session.IsModified() &&
+					   session.ScenePath().empty();
+			},
+			[&] { loading.Drop(); });
+		if (session.WantsToQuit() || wish.What == Ui::ProjectWish::Kind::Close)
+			return std::optional<size_t>();
+		if (wish.What == Ui::ProjectWish::Kind::None)
+			return std::optional<size_t>(0);
+		loading.WhenShown = [&] { menu.Hide(); };
+		const Result<size_t> done = Ui::Fulfil(session, wish);
+		loading.WhenShown = {};
+		if (done)
+			return std::optional<size_t>(*done);
+		menu.Contents().Say(done.GetError().Describe());
+	}
+}
+
 int RunWindow(const ProgramOptions& options, Session& session)
 {
+	if (!options.IsHidden)
+		LeaveOwnConsole();
+	session.LoadPreferencesFrom(UserFolder() / "Editor.json");
+	LoadingScreen loading(session, !options.IsHidden);
 	const auto fail = [&](const Error& error)
 	{
+		loading.Drop();
 		if (!options.IsHidden)
 			TellInFront(ProductName, std::format("The editor cannot start.\n\n{}", error.Describe()));
 		return Fail(error);
 	};
-	if (!options.IsHidden)
-		LeaveOwnConsole();
-	session.LoadPreferencesFrom(UserFolder() / "Editor.json");
-	const Result<std::unique_ptr<Ui::EditorWindow>> window = Ui::EditorWindow::Open(session, !options.IsHidden);
-	if (!window)
-		return fail(window.GetError());
-	if (options.Project.empty())
-		(*window)->Contents().BeginWithProjects();
-	else if (const Result<std::vector<Error>> opened = session.OpenProject(PathFromUtf8(options.Project)); !opened)
-	{
-		(*window)->Contents().Shared().Say(opened.GetError().Describe(), LogLevel::Error);
-		(*window)->Contents().BeginWithProjects();
-	}
+	loading.Follow({.Step = LoadStep::Graphics});
+	if (const Result<void> allowed = Ui::AllowWindows(session); !allowed)
+		return fail(allowed.GetError());
+	if (const Result<void> ready = Ui::WarmUp(session, [&](const LoadProgress& progress) { loading.Follow(progress); });
+		!ready)
+		return fail(ready.GetError());
+
 	const Result<std::unique_ptr<AutomationServer>> server = AutomationServer::Start(session, options.Port);
 	if (!server)
 		return fail(server.GetError());
@@ -120,15 +221,46 @@ int RunWindow(const ProgramOptions& options, Session& session)
 	if (!announced)
 		Log::Warning("Automation", "Others will not find this editor. {}", announced.GetError().Describe());
 	Routine routine(session, **server);
+	const auto work = [&]
+	{
+		// Who asks one thing often asks the next at once, and is not to wait for the screen each time.
+		const auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(8);
+		const bool wasAsked = routine.Do(0);
+		for (bool goesOn = wasAsked; goesOn && !session.WantsToQuit() && std::chrono::steady_clock::now() < end;)
+			goesOn = routine.Do(0.002);
+		return wasAsked;
+	};
+
+	size_t problems = 0;
+	std::string problem;
+	if (!options.Project.empty())
+	{
+		const Result<std::vector<Error>> opened = session.OpenProject(PathFromUtf8(options.Project));
+		if (opened)
+			problems = opened->size();
+		else
+			problem = opened.GetError().Describe();
+	}
+	if (!session.Project())
+	{
+		const Result<std::optional<size_t>> chosen = ChooseProject(session, loading, work, problem, !options.IsHidden);
+		if (!chosen)
+			return fail(chosen.GetError());
+		if (!*chosen)
+			return 0;
+		problems = **chosen;
+	}
+
+	const Result<std::unique_ptr<Ui::EditorWindow>> window = Ui::EditorWindow::Open(session, !options.IsHidden);
+	if (!window)
+		return fail(window.GetError());
+	(*window)->Contents().BeginWith(problems);
+	loading.KeepInFront();
 	(*window)->Run(
 		[&]
 		{
-			// Who asks one thing often asks the next at once, and is not to wait for the screen each time.
-			const auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(8);
-			const bool wasAsked = routine.Do(0);
-			for (bool goesOn = wasAsked; goesOn && !session.WantsToQuit() && std::chrono::steady_clock::now() < end;)
-				goesOn = routine.Do(0.002);
-			return wasAsked;
+			const bool wasAsked = work();
+			return loading.WaitForPicture() || wasAsked;
 		});
 	return 0;
 }

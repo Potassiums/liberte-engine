@@ -39,9 +39,10 @@ Put `release` in place of `debug` for the optimized build. The programs are in `
 
 ## Use it
 
-Start `build/windows/bin/Debug/editor.exe`, or the faster one in `Release` if you built that. It asks for a project, or makes
-one. F1 shows all keys; the right mouse button in the picture looks around, and W A S D fly while it is held. What you set is
-kept in `Editor.json` in `%LOCALAPPDATA%/liberte-engine`.
+Start `build/windows/bin/Debug/editor.exe`, or the faster one in `Release` if you built that. It shows the projects that
+were open here last and can make a new one, flat or as a play area to walk around in. F1 shows all keys; the right mouse
+button in the picture looks around, and W A S D fly while it is held. What you set is kept in `Editor.json` in
+`%LOCALAPPDATA%/liberte-engine`.
 
 ## Use it from an agent or a program
 

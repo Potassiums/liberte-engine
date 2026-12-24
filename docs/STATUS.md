@@ -104,6 +104,17 @@ Measured in release: 50,000 entities are saved in 0.3 s and loaded in 0.6 s; one
 - By hand, on a desktop that is not shown: maximised it leaves the taskbar free, comes back where it was, answers other programs
   while it is minimised, and takes about 1 % of one core at rest. **Nobody has used it with a real mouse yet.**
 
+**The start** (`WINDOW.md`, "The start", says how it works)
+- A splash screen is there at once. Its wireframe grows out of the eye as far as the editor has come, with the real steps and counts
+  below it, and the eye lights up when all is ready. It is back whenever a project is opened.
+- The projects menu, in a window of its own or in front of the editor: the projects that were open here with a picture of how each
+  looked last, when that was, version, start scene, plugins and size. It works with the mouse and with the keyboard.
+- A new project begins as a flat scene or as a play area with stairs, ramps, boxes, gaps, a tunnel, a doorway, balls and three
+  figures, all of it solid.
+- Other programs can use the editor while the menu is open.
+- 29 tests, most of them with a made-up mouse; 7 more draw both screens with the card and start the real program, never shown. Four
+  new reference pictures were looked at before they were accepted. **Nobody has seen either on a real desktop yet.**
+
 **The Modelling Mode** (`MODELLING.md` says how it works and what its limits are)
 - All 18 tools: ten forms by their measures, CubeGrid, outlines and paths that are pulled up, outlines and lines that are turned
   round an axis, lines that are drawn, taken from meshes and filled.
@@ -173,9 +184,9 @@ Measured in release: 50,000 entities are saved in 0.3 s and loaded in 0.6 s; one
 Of the brief's list for the automation interface, these come with what they are about: scripts and their errors (5), sounds
 and other assets (5), export (6).
 
-- **Of the window**: the Animation page, wireframe, a game in a window of its own, the start
-  screen, small pictures of assets, brushes for tile maps, and what plugins can add to it. None of these has a button until it
-  works. A game cannot say itself yet whether it wants the pointer: it is held when the game asks how far the mouse moves.
+- **Of the window**: the Animation page, wireframe, a game in a window of its own, small pictures of assets, brushes for tile
+  maps, and what plugins can add to it. None of these has a button until it works. A game cannot say itself yet whether it
+  wants the pointer: it is held when the game asks how far the mouse moves.
 - **Of modelling**: imported meshes cannot be changed. The brief does not ask for it; an editable copy of one would be a small
   command.
 - **Of shaders**: groups of nodes, frames, nodes and kinds of materials from plugins, moving vertices, anything the engine's
@@ -203,7 +214,7 @@ and other assets (5), export (6).
 
 ## Next
 
-1. The rest of milestone 4: the Animation page, the start screen and what plugins can add to the window.
+1. The rest of milestone 4: the Animation page and what plugins can add to the window.
 2. The rest of 4A: painting tiles and cutting sheets in that window.
 3. The rest of milestone 5, gameplay: Lua, sound, prefabs, the interface inside a game, and of physics colliders from meshes and
    joints.
@@ -217,7 +228,8 @@ and other assets (5), export (6).
 Answered on 22 December 2026: the engine is called Liberté Engine. The repository is public and Dioinecail is invited to it,
 nobody else. CI may run as long as it is free. ImGuizmo is left out (`DECISIONS.md`, 13), `stb_image` is in (22). The editor
 ships with the font Inter (SIL Open Font License), from milestone 4. On 23 December 2026: full 2D games are to be possible, and
-Dear ImGui and Inter may go in now.
+Dear ImGui and Inter may go in now; the splash screen and the projects menu are approved as they were drawn, and
+their artwork and the logo may be in the public repository.
 
 ## Known problems
 

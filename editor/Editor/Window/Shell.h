@@ -2,9 +2,10 @@
 // The whole of the editor's window: the title row with the menus, the toolbar, the panels, the status bar and the
 // questions that are asked in front of all of it. It draws one picture after the other with Dear ImGui and knows
 // neither the window nor the graphics card, so a test can use it with a made-up mouse.
-#include "Editor/SceneStart.h"
 #include "Editor/Window/Pages.h"
 #include "Editor/Window/Panel.h"
+#include "Editor/Window/Start/CardShelf.h"
+#include "Editor/Window/Start/ProjectsMenu.h"
 
 #include <nvrhi/nvrhi.h>
 
@@ -34,8 +35,10 @@ public:
 	// Whether something moves, so that another picture is needed although nothing was pressed.
 	bool IsAwake() const { return m_Workspace.IsAwake; }
 	bool HasEnded() const { return m_HasEnded; }
-	// Asks for a project first, because none was named.
-	void BeginWithProjects() { m_IsProjectListOpen = true; }
+	// The projects menu, in front of everything else.
+	void ShowProjects(bool isForNew = false);
+	// Shows all of the project that has just been opened, and says if some of it could not be read.
+	void BeginWith(size_t problems);
 	// Puts where the panels are among the user's settings. Now and then it does so by itself.
 	void KeepLayout();
 
@@ -65,11 +68,10 @@ private:
 	void Save(std::function<void()> then = {});
 	void AskForSceneName();
 	void DrawSaveAs();
-	void AskForNewProject();
-	void DrawNewProject();
-	void DrawProjectList();
-	void OpenProject(const std::filesystem::path& folder);
-	void OpenScene(const std::string& path); // From the project's folder.
+	void DrawProjectsMenu();
+	void Follow(const ProjectWish& wish);
+	void OpenProject(const std::filesystem::path& folder); // Without the menu, which is shown only if it fails.
+	void OpenScene(const std::string& path);               // From the project's folder.
 	void FollowProject();
 	void DrawKeysWindow();
 	void DrawAbout();
@@ -96,17 +98,16 @@ private:
 	std::function<void()> m_WhenAnswered;
 	bool m_AsksAboutSaving = false;
 	bool m_AsksForName = false;
-	bool m_AsksForProject = false;
-	bool m_IsProjectListOpen = false; // Wanted; the question itself says when it is closed.
+	bool m_AsksForProject = false; // The menu is wanted; the popup itself says when it is closed.
 	bool m_IsKeysWindowOpen = false;
 	bool m_IsAboutOpen = false;
 	std::string m_SceneName;
-	std::string m_ProjectName, m_ProjectFolder;
-	SceneStart m_ProjectStart = SceneStart::Empty;
-	bool m_WantsToCloseList = false;
 	bool m_WantsToFrame = false; // All of the scene that was just opened.
 	std::string m_Problem;       // Of what was typed into the question that is open.
 	std::string m_KeysSearch;
+
+	std::unique_ptr<CardShelf> m_Pictures; // Null without a graphics card.
+	ProjectsMenu m_Projects;
 };
 
 } // namespace Engine::Editor::Ui

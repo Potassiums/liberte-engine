@@ -2,6 +2,7 @@
 // Between the editor's window and the desktop: where it stands, and the first row of the interface as its title. That
 // is done on Windows only; elsewhere the system puts its own title above.
 #include "Editor/Preferences.h"
+#include "Engine/Math/Math.h"
 
 #include <functional>
 #include <memory>
@@ -26,5 +27,9 @@ public:
 WindowPlace PlaceOf(GLFWwindow* window);
 // Where it was the last time, or in the middle of the first screen if it was never open.
 void ShowAt(GLFWwindow* window, const WindowPlace& place);
+// For one that cannot be resized: so many points large, or as large as there is room, in the middle of the screen where
+// the editor's own window is. It is not shown by that.
+void PlaceInMiddle(GLFWwindow* window, vec2 points, const WindowPlace& editor);
+void ShowInFront(GLFWwindow* window);
 
 } // namespace Engine::Editor::Ui

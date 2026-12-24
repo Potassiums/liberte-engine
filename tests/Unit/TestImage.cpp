@@ -6,6 +6,8 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
@@ -195,6 +197,85 @@ TEST_CASE("Comparing pictures counts what is off by more than the tolerance")
 	CHECK_EQ(difference.Share, doctest::Approx(0.01));
 	CHECK_EQ(difference.Greatest, 50);
 	CHECK_EQ(Compare(a, Image(9, 10), 10).Share, 1);
+}
+
+TEST_CASE("A picture in another size keeps its colours")
+{
+	const auto fill = [](uint32_t width, uint32_t height, auto colorAt)
+	{
+		Image image(width, height);
+		for (uint32_t y = 0; y < height; y++)
+			for (uint32_t x = 0; x < width; x++)
+			{
+				const std::array<uint8_t, 4> color = colorAt(x, y);
+				std::copy(color.begin(), color.end(), image.At(x, y));
+			}
+		return image;
+	};
+	using Color = std::array<uint8_t, 4>;
+	const auto at = [](const Image& image, uint32_t x, uint32_t y)
+	{
+		const uint8_t* pixel = image.At(x, y);
+		return Color{pixel[0], pixel[1], pixel[2], pixel[3]};
+	};
+	constexpr Color Red{255, 0, 0, 255}, Blue{0, 0, 255, 255}, Clear{0, 255, 0, 0};
+
+	SUBCASE("of one colour")
+	{
+		const Color color{12, 130, 251, 255};
+		const Image plain = fill(100, 60, [&](uint32_t, uint32_t) { return color; });
+		for (const auto& [width, height] : {std::pair(37u, 91u), std::pair(1u, 1u), std::pair(260u, 11u)})
+		{
+			const Image other = Scaled(plain, width, height);
+			REQUIRE_EQ(other.Width, width);
+			REQUIRE_EQ(other.Height, height);
+			CHECK(Compare(other, fill(width, height, [&](uint32_t, uint32_t) { return color; }), 1).Share == 0);
+		}
+		CHECK(Scaled(plain, 100, 60).Pixels == plain.Pixels);
+		CHECK_EQ(at(Scaled(Image(), 3, 3), 1, 1)[3], Image(3, 3).At(1, 1)[3]);
+	}
+	SUBCASE("cut at the sides")
+	{
+		const Image halves = fill(200, 100, [&](uint32_t x, uint32_t) { return x < 100 ? Red : Blue; });
+		const Image left = Scaled(halves, 100, 100, 0), middle = Scaled(halves, 100, 100),
+					right = Scaled(halves, 50, 50, 1);
+		CHECK_EQ(at(left, 98, 50), Red);
+		CHECK_EQ(at(middle, 48, 50), Red);
+		CHECK_EQ(at(middle, 51, 50), Blue);
+		CHECK_EQ(at(right, 2, 25), Blue);
+	}
+	SUBCASE("cut above and below")
+	{
+		const Image halves = fill(100, 200, [&](uint32_t, uint32_t y) { return y < 100 ? Red : Blue; });
+		CHECK_EQ(at(Scaled(halves, 100, 100, 0.5f, 0), 50, 98), Red);
+		CHECK_EQ(at(Scaled(halves, 100, 100, 0.5f, 1), 50, 1), Blue);
+	}
+	SUBCASE("without the colour of what is clear")
+	{
+		const Image edge = fill(64, 64, [&](uint32_t x, uint32_t) { return x < 31 ? Red : Clear; });
+		for (const uint32_t side : {20u, 150u})
+		{
+			const Image other = Scaled(edge, side, side);
+			for (uint32_t x = 0; x < side; x++)
+				if (at(other, x, side / 2)[3] > 8)
+				{
+					CHECK_LE(at(other, x, side / 2)[1], 2);
+					CHECK_GE(at(other, x, side / 2)[0], 253);
+				}
+		}
+	}
+	SUBCASE("with all that was between the pixels that are left")
+	{
+		const Image board = fill(64, 64,
+			[](uint32_t x, uint32_t y)
+			{
+				const uint8_t light = (x + y) % 2 ? 255 : 0;
+				return Color{light, light, light, 255};
+			});
+		const Image small = Scaled(board, 16, 16);
+		for (uint32_t x = 2; x < 14; x++)
+			CHECK_LE(std::abs(int(at(small, x, 8)[0]) - 128), 3);
+	}
 }
 
 TEST_CASE("Pictures of light are read as they were written")

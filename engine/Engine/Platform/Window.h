@@ -19,6 +19,7 @@ struct WindowDesc
 	std::string Title;
 	uint32_t Width = 1280, Height = 720; // Of the picture in it, in screen units.
 	bool Visible = true;                 // False: it exists, but is never shown (tests).
+	bool Resizable = true;               // By the user.
 };
 
 class Window

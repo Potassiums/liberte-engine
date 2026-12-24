@@ -20,7 +20,7 @@ In this repository, in the editor (`editor/Fonts`), as they are in the release:
 
 | Font | Version | By | Licence |
 |---|---|---|---|
-| [Inter](https://github.com/rsms/inter), Regular and SemiBold | 4.1 | The Inter Project Authors | SIL Open Font License 1.1, `Inter-LICENSE.txt` beside it |
+| [Inter](https://github.com/rsms/inter), Regular, Medium and SemiBold | 4.1 | The Inter Project Authors | SIL Open Font License 1.1, `Inter-LICENSE.txt` beside it |
 
 In this repository, for the tests only (`tests/Assets/Skies`), as they were downloaded, 1024 x 512:
 
