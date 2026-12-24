@@ -207,6 +207,24 @@ TEST_CASE_FIXTURE(PhysicsFixture, "A model becomes solid as a whole or part by p
 	CHECK_FALSE(Editor->Scene().Has<Collider>(Find(table)));
 }
 
+TEST_CASE_FIXTURE(PhysicsFixture, "Copies of what is joined are joined to each other")
+{
+	const std::string frame = Make("Frame", R"({"Transform": {}, "Collider": {}})");
+	const std::string door =
+		Make("Door", With(R"({"Transform": {}, "Collider": {}, "Body": {}, "Joint": {"Other": $1}})", {frame}));
+	const std::string before = Text();
+	const Json copies = Run("Entity.Duplicate", With(R"({"Entities": [$1, $2]})", {door, frame}));
+	const std::string newFrame = copies.Find("Entities")->AsArray()[0].AsString(); // In the scene's order.
+	const std::string newDoor = copies.Find("Entities")->AsArray()[1].AsString();
+	CHECK_EQ(Get<Joint>(newDoor).Other.ToText(), newFrame);
+	CHECK_EQ(Get<Joint>(door).Other.ToText(), frame);
+	Run("Edit.Undo");
+	CHECK_EQ(Text(), before);
+	// The copy of the door alone hangs at the same frame.
+	const Json copy = Run("Entity.Duplicate", With(R"({"Entities": [$1]})", {door}));
+	CHECK_EQ(Get<Joint>(copy.Find("Entities")->AsArray()[0].AsString()).Other.ToText(), frame);
+}
+
 TEST_CASE_FIXTURE(PhysicsFixture, "What a joint holds can be read, and why it holds nothing")
 {
 	const std::string frame = Make("Frame", R"({"Transform": {}, "Collider": {}})");

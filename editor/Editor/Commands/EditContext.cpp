@@ -252,21 +252,25 @@ static std::string NextName(const World& world, Entity entity)
 			return next;
 }
 
-Entity EditContext::Duplicate(Entity entity)
+std::vector<Entity> EditContext::Duplicate(const std::vector<Entity>& entities)
 {
-	const std::vector<Entity> originals = m_World.InOrder(entity);
+	std::vector<Entity> originals, tops;
 	std::unordered_map<Entity, Entity> copies;
 	std::unordered_map<EntityId, EntityId> ids;
-	for (const Entity original : originals)
-	{
-		const bool isTop = original == entity;
-		const Entity parent = isTop ? m_World.ParentOf(entity) : copies.at(m_World.ParentOf(original));
-		const std::string name = isTop ? NextName(m_World, entity) : m_World.NameOf(original);
-		const Entity copy = m_World.Create(name, parent, isTop ? m_World.IndexOf(entity) + 1 : World::AtEnd);
-		m_Changes.Add(EntityCreated{m_World.IdOf(copy), name, PlaceOf(copy)});
-		copies[original] = copy;
-		ids[m_World.IdOf(original)] = m_World.IdOf(copy);
-	}
+	for (const Entity entity : entities)
+		for (const Entity original : m_World.InOrder(entity))
+		{
+			const bool isTop = original == entity;
+			const Entity parent = isTop ? m_World.ParentOf(entity) : copies.at(m_World.ParentOf(original));
+			const std::string name = isTop ? NextName(m_World, entity) : m_World.NameOf(original);
+			const Entity copy = m_World.Create(name, parent, isTop ? m_World.IndexOf(entity) + 1 : World::AtEnd);
+			m_Changes.Add(EntityCreated{m_World.IdOf(copy), name, PlaceOf(copy)});
+			originals.push_back(original);
+			copies[original] = copy;
+			ids[m_World.IdOf(original)] = m_World.IdOf(copy);
+			if (isTop)
+				tops.push_back(copy);
+		}
 	for (const Entity original : originals)
 		for (const std::string& name : m_World.ComponentsOf(original))
 		{
@@ -284,7 +288,7 @@ Entity EditContext::Duplicate(Entity entity)
 						});
 			Record(copy, name, {});
 		}
-	return copies.at(entity);
+	return tops;
 }
 
 Result<void> EditContext::SetProject(const Json& values)
