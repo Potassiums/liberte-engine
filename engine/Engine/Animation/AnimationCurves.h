@@ -41,6 +41,7 @@ struct CurveKey
 	float InValue = 0;
 	float OutSeconds = 0;
 	float OutValue = 0;
+	bool operator==(const CurveKey&) const = default;
 };
 void Describe(StructBuilder<CurveKey>& type);
 using Curve = std::vector<CurveKey>; // By time.

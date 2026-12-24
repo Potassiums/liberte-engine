@@ -123,6 +123,41 @@ TEST_CASE_FIXTURE(FigureFixture, "A clip of a model becomes a file whose keys ar
 	CHECK_EQ(removed.Find("Removed")->AsInteger(), 3);
 }
 
+TEST_CASE_FIXTURE(FigureFixture, "Whole curves are put in place of others, with their handles")
+{
+	const std::string walk = MakeClip("Walk.animation", Parts.at("Animation Walk"));
+	const std::string before = Joint(walk, "Head"), neck = Joint(walk, "Neck");
+	Run("Animation.SetCurves", With(R"({"Animation": $1, "Curves": [
+		{"Joint": "Head", "Curve": "Rotation.X", "Keys": [[0, 0, "Curve", "Flat", "Free", 0, 0, 0.1, 5], [1, 30]]},
+		{"Joint": "Head", "Curve": "Rotation.Y", "Keys": []}]})",
+								   {walk}));
+	const Json head = *ReadJson(Joint(walk, "Head"));
+	CHECK_EQ(WriteJson(*head.Find("Rotation")->Find("X"), JsonStyle::Compact),
+		R"([[0,0,"Curve","Flat","Free",0,0,0.1,5],[1,30]])");
+	CHECK(head.Find("Rotation")->Find("Y")->AsArray().empty());
+	CHECK_FALSE(head.Find("Rotation")->Find("Z")->AsArray().empty()); // It was not named.
+	CHECK_EQ(Joint(walk, "Neck"), neck);
+	Run("Edit.Undo");
+	CHECK_EQ(Joint(walk, "Head"), before);
+
+	const auto failure = [&](const char* curve)
+	{
+		return FailureOf(
+			"Animation.SetCurves", With(std::format(R"({{"Animation": $1, "Curves": [{}]}})", curve), {walk}));
+	};
+	CHECK_NE(
+		failure(R"({"Joint": "Head", "Curve": "Bend.X", "Keys": []})").find("Curves[0]: there is no curve 'Bend.X'"),
+		std::string::npos);
+	CHECK_NE(failure(R"({"Joint": "Head", "Curve": "Rotation.X", "Keys": [[0.5, 1], [0.2, 1]]})")
+				 .find("Keys[1] at 0.2 s has to come after the one before it"),
+		std::string::npos);
+	CHECK_NE(failure(R"({"Joint": "Head", "Curve": "Position.X", "Keys": [[0.5, 1, "Turn"]]})").find("only a Rotation"),
+		std::string::npos);
+	CHECK_NE(failure(R"({"Joint": "Tail", "Curve": "Position.X", "Keys": [[0.5, 1]]})").find("no joint 'Tail'"),
+		std::string::npos);
+	CHECK_EQ(Joint(walk, "Head"), before);
+}
+
 TEST_CASE_FIXTURE(FigureFixture, "A clip is made from nothing")
 {
 	const std::string nod =

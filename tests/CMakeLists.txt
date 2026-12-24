@@ -100,6 +100,7 @@ AddSuite(UnitTests Modelling PROCESSORS 4) # Both work on several threads themse
 AddSuite(UnitTests Forms PROCESSORS 4)
 AddSuite(UnitTests MeshCommands)
 AddSuite(UnitTests AssetCommands)
+AddSuite(UnitTests ClipDoc)
 AddSuite(UnitTests AnimationCommands)
 AddSuite(UnitTests AtmosphereCommands)
 AddSuite(UnitTests SpriteCommands)
