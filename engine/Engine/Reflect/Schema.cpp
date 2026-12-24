@@ -120,11 +120,25 @@ Json MakeWithoutNote(const Type& type, const Field* field)
 	return {};
 }
 
+// "Counts only with Kind Hinge or Slider"
+std::string DescribeConditions(const Field& field)
+{
+	std::string out;
+	for (const FieldCondition& condition : field.GoesWith)
+	{
+		out += (out.empty() ? "Counts only with " : " and with ") + condition.Field;
+		for (size_t i = 0; i < condition.Values.size(); i++)
+			out += (i == 0 ? " " : i + 1 == condition.Values.size() ? " or " : ", ") + condition.Values[i];
+	}
+	return out;
+}
+
 // What the schema's own words don't say.
 std::string DescribeMeaning(const Type& type, const Field* field)
 {
 	std::string out = field ? field->Note : "";
-	const auto add = [&](std::string_view text) { out += (out.empty() ? "" : ". ") + std::string(text); };
+	const auto add = [&](std::string_view text)
+	{ out += (out.empty() || text.empty() ? "" : ". ") + std::string(text); };
 	if (type.Kind == TypeKind::Rotation)
 		add("Three numbers are degrees around X, Y and Z, four a quaternion x, y, z, w");
 	if (type.Kind == TypeKind::Entity)
@@ -140,6 +154,8 @@ std::string DescribeMeaning(const Type& type, const Field* field)
 				add(std::format("{}: {}", value.Name, value.Note));
 	if (field && !field->Unit.empty())
 		add(std::format("In {}", field->Unit));
+	if (field)
+		add(DescribeConditions(*field));
 	return out;
 }
 
@@ -154,8 +170,12 @@ Json MakeSchema(const Type& type, const Field* field)
 		if (std::string meaning = DescribeMeaning(type, field); !meaning.empty())
 			out.Set("description", std::move(meaning));
 	}
-	else if (field && !field->Note.empty())
-		out.Set("description", field->Note);
+	else if (field)
+	{
+		const std::string when = DescribeConditions(*field);
+		if (!field->Note.empty() || !when.empty())
+			out.Set("description", field->Note + (field->Note.empty() || when.empty() ? "" : ". ") + when);
+	}
 	return out;
 }
 

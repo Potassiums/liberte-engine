@@ -54,6 +54,9 @@ struct ValueRef
 // "Position", "Position.y", "Color.r", "Keys[2].Time". `name` as above.
 Result<ValueRef> FindValue(const Type& type, void* value, std::string_view path, const std::string& name);
 
+// Whether a field of this struct counts, as its others are set: see FieldOptions::GoesWith.
+bool Counts(const Type& type, const Field& field, const void* value);
+
 // What a whole number of this type can be. The upper half of an unsigned one of 64 bits is left out: JSON has it not.
 std::pair<int64_t, int64_t> IntegerRange(const Type& type);
 

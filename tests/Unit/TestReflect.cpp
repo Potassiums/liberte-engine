@@ -53,6 +53,53 @@ void Describe(StructBuilder<Dot>& type)
 	type.Name("Dot").Row();
 	type.Field("At", &Dot::At, {.IsRequired = true}).Field("Size", &Dot::Size, {.Min = 0}).Field("Name", &Dot::Name);
 }
+enum class Sense
+{
+	Sight,
+	Smell,
+	Taste,
+};
+void Describe(EnumBuilder<Sense>& type)
+{
+	type.Name("Sense").Value("Sight", Sense::Sight).Value("Smell", Sense::Smell).Value("Taste", Sense::Taste);
+}
+struct Dependent
+{
+	Sense Way = Sense::Sight;
+	float Strength = 0;
+	bool HasEnd = false;
+	float End = 0;
+	float Beyond = 0;
+	int Always = 0;
+};
+void Describe(StructBuilder<Dependent>& type)
+{
+	type.Name("Dependent").Field("Way", &Dependent::Way);
+	type.Field("Strength", &Dependent::Strength, {.Note = "How much of it", .GoesWith = "Way: Taste, Smell"});
+	type.Field("HasEnd", &Dependent::HasEnd);
+	type.Field("End", &Dependent::End, {.GoesWith = "Way: Taste; HasEnd: true"});
+	type.Field("Beyond", &Dependent::Beyond, {.GoesWith = "Way: Taste; HasEnd: true"});
+	type.Field("Always", &Dependent::Always);
+}
+struct LooksDown
+{
+	float Size = 0;
+	Sense Kind = Sense::Sight;
+};
+void Describe(StructBuilder<LooksDown>& type)
+{
+	type.Name("LooksDown").Field("Size", &LooksDown::Size, {.GoesWith = "Kind: Taste"}).Field("Kind", &LooksDown::Kind);
+}
+struct LooksWrong
+{
+	Sense Kind = Sense::Sight;
+	float Size = 0;
+};
+void Describe(StructBuilder<LooksWrong>& type)
+{
+	type.Name("LooksWrong").Field("Kind", &LooksWrong::Kind);
+	type.Field("Size", &LooksWrong::Size, {.GoesWith = "Kind: Taste, Touch"});
+}
 struct WrongRow
 {
 	std::vector<int> All;
@@ -264,6 +311,35 @@ TEST_CASE("Descriptions that make no sense are refused")
 		"'' is no name for a type: it takes letters and digits, a letter first");
 	CHECK_EQ(CheckType(TypeOf<NoWayUp>()).GetError().Message,
 		"NoWayUp is at version 3, but there is not exactly one upgrade from version 2");
+	CHECK_EQ(CheckType(TypeOf<LooksDown>()).GetError().Message,
+		"LooksDown.Size goes with 'Kind', which is no field above it");
+	CHECK_EQ(
+		CheckType(TypeOf<LooksWrong>()).GetError().Message, "LooksWrong.Size goes with a value that Kind cannot have");
+}
+
+TEST_CASE("Some fields count only while others are set to something")
+{
+	const Type& type = TypeOf<Dependent>();
+	REQUIRE(CheckType(type).IsOk());
+	const auto counting = [&](const Dependent& value)
+	{
+		std::string out;
+		for (const Field& field : type.Fields)
+			if (Counts(type, field, &value))
+				out += field.Name + " ";
+		return out;
+	};
+	CHECK_EQ(counting({}), "Way HasEnd Always ");
+	CHECK_EQ(counting({.Way = Sense::Taste}), "Way Strength HasEnd Always ");
+	CHECK_EQ(counting({.Way = Sense::Taste, .HasEnd = true}), "Way Strength HasEnd End Beyond Always ");
+	CHECK_EQ(counting({.Way = Sense::Smell, .HasEnd = true}), "Way Strength HasEnd Always ");
+	CHECK_EQ(counting({.HasEnd = true}), "Way HasEnd Always ");
+
+	const Json schema = MakeSchema(type);
+	const auto noteOf = [&](const char* field)
+	{ return schema.Find("properties")->Find(field)->Find("description")->AsString(); };
+	CHECK_EQ(noteOf("Strength"), "How much of it. Counts only with Way Taste or Smell");
+	CHECK_EQ(noteOf("End"), "Counts only with Way Taste and with HasEnd true");
 }
 
 TEST_CASE("Rows are written as lists, without what has its default at their end")

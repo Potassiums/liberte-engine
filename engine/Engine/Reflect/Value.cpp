@@ -641,6 +641,20 @@ Result<ValueRef> FindValue(const Type& type, void* value, std::string_view path,
 	return at;
 }
 
+bool Counts(const Type& type, const Field& field, const void* value)
+{
+	return std::ranges::all_of(field.GoesWith,
+		[&](const FieldCondition& condition)
+		{
+			const Field& other = *type.FindField(condition.Field);
+			if (!Counts(type, other, value))
+				return false;
+			const Json now = ToJson(*other.ValueType, static_cast<const std::byte*>(value) + other.Offset);
+			const std::string text = now.IsBool() ? now.AsBool() ? "true" : "false" : now.AsString();
+			return std::ranges::find(condition.Values, text) != condition.Values.end();
+		});
+}
+
 void ForEachEntityId(const Type& type, void* value, const std::function<void(EntityId&)>& run)
 {
 	if (type.Kind == TypeKind::Entity)
