@@ -249,13 +249,14 @@ void ViewportPanel::MoveView(Workspace& workspace, bool isHovered)
 	const ImGuiIO& io = ImGui::GetIO();
 	ViewCamera& view = workspace.Edited.View();
 	const bool mayBegin = isHovered && !m_Drag && !workspace.HasGameInput && !SeesGame(workspace);
+	const bool wasFlying = m_IsLooking;
+	const bool wasOrbiting = m_IsOrbiting;
 	if (mayBegin && ImGui::IsMouseClicked(1))
 		m_IsLooking = true;
 	if (mayBegin && ImGui::IsMouseClicked(2))
 		m_IsSliding = true;
 	if (mayBegin && ImGui::IsMouseClicked(0) && io.KeyAlt)
 		m_IsOrbiting = true;
-	const bool wasFlying = m_IsLooking;
 	m_IsLooking &= io.MouseDown[1];
 	m_IsSliding &= io.MouseDown[2];
 	m_IsOrbiting &= io.MouseDown[0];
@@ -268,9 +269,11 @@ void ViewportPanel::MoveView(Workspace& workspace, bool isHovered)
 		workspace.Frame.WantsPointer = true;
 		workspace.StayAwake();
 	}
-	if (m_IsOrbiting || (m_IsLooking && view.IsOrthographic)) // Without a perspective one cannot see where one stands.
+	// On the press frame the motion includes the trip to the click.
+	const bool turn = wasFlying && m_IsLooking;
+	if ((wasOrbiting && m_IsOrbiting) || (turn && view.IsOrthographic))
 		view.Orbit(-motion * DegreesPerPixel);
-	else if (m_IsLooking)
+	else if (turn)
 		view.Look(-motion * DegreesPerPixel);
 	if (m_IsSliding)
 		view.Slide(motion, m_Seen.Size.y);
@@ -643,7 +646,7 @@ void ViewportPanel::Draw(Workspace& workspace)
 			Click(workspace, isHovered, !isOnGizmo);
 	}
 	MoveView(workspace, isHovered);
-	m_Navigation.Update(workspace, seesGame || m_IsLooking || m_IsSliding || m_Drag.has_value());
+	m_Navigation.Update(workspace, seesGame || m_IsLooking || m_IsOrbiting || m_IsSliding || m_Drag.has_value());
 	if (m_Drag) // It stands where the things are now, and nothing else is in the way.
 	{
 		m_Rings.reset();

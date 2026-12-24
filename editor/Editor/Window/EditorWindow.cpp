@@ -264,7 +264,7 @@ void EditorWindow::HoldPointer(bool isHeld)
 	if (isHeld == m_IsPointerHeld)
 		return;
 	m_IsPointerHeld = isHeld;
-	glfwSetInputMode(Native(), GLFW_CURSOR, isHeld ? GLFW_CURSOR_DISABLED : GLFW_CURSOR_NORMAL);
+	m_Window->HoldPointer(isHeld);
 }
 
 void EditorWindow::SavePreferences()

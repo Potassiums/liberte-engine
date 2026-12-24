@@ -32,6 +32,7 @@ public:
 
 	// Takes in what the system and the user did since the last call.
 	static void PollEvents();
+	void HoldPointer(bool isHeld);
 	bool ShouldClose() const;
 	uvec2 PixelSize() const; // Zero while it is minimized.
 
@@ -46,6 +47,7 @@ public:
 private:
 	explicit Window(GLFWwindow* window);
 	void ButtonChanged(InputControl control, int action);
+	void ResetPointerPosition();
 	void PointerMoved(vec2 pointer);
 	void ReadGamepad();
 
