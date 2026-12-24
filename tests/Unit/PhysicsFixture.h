@@ -7,7 +7,12 @@
 #include "Engine/World/Transform.h"
 #include "Engine/World/World.h"
 
+#include <doctest/doctest.h>
+
+#include <algorithm>
+#include <chrono>
 #include <format>
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -108,5 +113,21 @@ struct Physical
 
 inline const Collider s_Ball{.Shape = ColliderShape::Sphere};
 inline const Collider s_Box;
+
+// Says how long something took: mostly, and at most.
+inline void Measure(const std::string& what, int count, const std::function<void()>& run)
+{
+	using Clock = std::chrono::steady_clock;
+	std::vector<double> times;
+	for (int i = 0; i < count; i++)
+	{
+		const Clock::time_point start = Clock::now();
+		run();
+		times.push_back(std::chrono::duration<double, std::milli>(Clock::now() - start).count());
+	}
+	const size_t slowest = std::ranges::max_element(times) - times.begin();
+	std::ranges::sort(times);
+	MESSAGE(what, ": ", times[times.size() / 2], " ms, at most ", times.back(), " ms, in run ", slowest);
+}
 
 } // namespace Engine

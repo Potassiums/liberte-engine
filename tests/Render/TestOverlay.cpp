@@ -6,6 +6,8 @@
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <utility>
+#include <vector>
 
 using namespace Engine;
 using Tests::CheckAgainstReference;
@@ -324,6 +326,37 @@ TEST_CASE("What is solid is outlined")
 	stage.Eye.Rotation = quat(1, 0, 0, 0);
 	stage.Eye.Lens = {.Kind = Projection::Orthographic, .Height = 4};
 	CHECK_EQ(CheckAgainstReference("CollidersFlat", draw()), "");
+}
+
+TEST_CASE("A model is solid by its triangles, as one hull or part by part")
+{
+	Stage stage;
+	stage.SetSky({.Color = vec3(0.35f, 0.4f, 0.5f)});
+	stage.Scene->Add<DirectionalLight>(stage.Put("Sun", {0, 0, 0}, {-50, 30, 0}), {});
+	const Material warm{.Color = {0.7f, 0.4f, 0.2f, 1}};
+	const auto makeTable = [&](float x)
+	{
+		const Entity table = stage.Put("Table", {x, 0, 0}, {0, 20, 0});
+		const auto add = [&](const char* shape, const vec3& at, const vec3& size)
+		{
+			const Entity part = stage.Put("Part", shape, warm, at, vec3(0), size);
+			stage.Scene->SetParent(part, table);
+			return part;
+		};
+		std::vector<Entity> parts{add("Cube", {0, 1, 0}, {1.6f, 0.1f, 1})};
+		for (const vec2 leg : {vec2(-0.7f, -0.4f), {0.7f, -0.4f}, {-0.7f, 0.4f}, {0.7f, 0.4f}})
+			parts.push_back(add("Cylinder", {leg.x, 0.475f, leg.y}, {0.12f, 0.95f, 0.12f}));
+		return std::pair(table, parts);
+	};
+	stage.Scene->Add(makeTable(-2.2f).first, Collider{.Shape = ColliderShape::Mesh});
+	stage.Scene->Add(makeTable(0).first, Collider{.Shape = ColliderShape::Convex});
+	for (const Entity part : makeTable(2.2f).second)
+		stage.Scene->Add(part, Collider{.Shape = ColliderShape::Convex});
+	stage.Look({1.2f, 2.6f, 5.6f}, {0, 0.4f, 0});
+	Editor::SceneShapes shapes(stage.Assets);
+	const Image image = Draw(
+		stage, {.Lines = Editor::LinesOfColliders(*stage.Scene, shapes, stage.Renderer->Animations())}, {960, 540});
+	CHECK_EQ(CheckAgainstReference("CollidersOfMeshes", image), "");
 }
 
 TEST_SUITE_END();

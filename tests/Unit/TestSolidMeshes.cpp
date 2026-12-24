@@ -150,6 +150,24 @@ TEST_CASE_FIXTURE(Meshed, "A hull falls, rolls and rests as what it is around")
 	CHECK_EQ(cube->Meshes[0].Solid->Edges.size(), 12); // Without the diagonals of its sides.
 	CHECK_EQ(cube->Meshes[0].Solid->Thickness(vec3(1, 2, 3)), doctest::Approx(1));
 	CHECK_EQ(cube->Half.x, doctest::Approx(0.5));
+
+	// All the lines of what has corners are drawn, also where it is thin. Of the side of a pillar only some.
+	CHECK_EQ(cube->Meshes[0].Solid->Lines().size(), 12);
+	const Entity pole = Show("Pole", {8, 3, 0}, MakeBox({0, 0, 0}, {0.02f, 3, 0.02f}));
+	const Entity pillar = Show("Pillar", {12, 3, 0}, BuiltInMesh("Cylinder"));
+	Content.Add(pole, s_Hull);
+	Content.Add(pillar, s_Hull);
+	CHECK_EQ(MeasureOf(pole)->Meshes[0].Solid->Lines().size(), 12);
+	const Result<SolidShape> round = MeasureOf(pillar);
+	const SolidMesh& hull = *round->Meshes[0].Solid;
+	const size_t corners = hull.Points.size(); // Half of them around each end.
+	CHECK_EQ(hull.Edges.size(), corners + corners / 2);
+	CHECK_GT(hull.Lines().size(), corners + 6);
+	CHECK_LT(hull.Lines().size(), corners + 24);
+	Content.TryGet<Collider>(pillar)->Shape = ColliderShape::Mesh;
+	const size_t drawn = MeasureOf(pillar)->Meshes[0].Solid->Lines().size();
+	CHECK_GT(drawn, corners + 6);
+	CHECK_LT(drawn, corners * 2 + 72); // The lids are made of triangles, and are not joined to the side.
 }
 
 TEST_CASE_FIXTURE(Meshed, "Size, turn and mirroring count for hulls and for triangles")
@@ -642,6 +660,42 @@ TEST_CASE("Meshes make the same game the same to the last bit, whether they were
 	CHECK(first == play(nullptr));
 	CHECK(first == play(&assets));
 	CHECK(first == play(&assets));
+}
+
+// Measured by hand: TestStarter UnitTests --test-case="What * cost*" --no-skip
+TEST_CASE("What solid meshes cost" * doctest::skip())
+{
+	Meshed game;
+	const Entity land = game.Show("Land", vec3(0), MakeGrid(1000, 1, [](float x, float z) { return 5 * Hills(x, z); }));
+	game.Content.Add(land, s_Triangles);
+	Measure("A level of 2,000,000 triangles, for the first time", 1, [&] { game.Get(); });
+	const auto beginAgain = [&]
+	{
+		game.Physics.reset();
+		game.Get();
+	};
+	Measure("to begin again beside it", 20, beginAgain);
+	for (int i = 0; i < 1000; i++)
+		game.MakeBody("Ball", {i % 40 * 3 - 60, 6, i / 40 * 3 - 40}, s_Ball);
+	const Entity figure = game.MakeFigure({0, 7, 100});
+	Measure("1000 balls that roll on it and a figure, a step", 240, [&] { game.Walk(figure, 3, 1); });
+	Measure("a ray from above", 1000, [&] { CHECK(game.Get().CastRay({3, 50, 100}, {0, -1, 0}, 100)); });
+
+	Meshed crates;
+	crates.MakeFloor();
+	const auto make = [&](AssetId mesh, const Collider& collider)
+	{
+		for (int i = 0; i < 1000; i++)
+		{
+			const Entity crate = crates.Show("Crate", {i % 10 * 1.2f, 1 + i / 100 * 1.1f, i / 10 % 10 * 1.2f}, mesh);
+			crates.Content.Add(crate, collider);
+			crates.Content.Add(crate, Body());
+		}
+	};
+	make(BuiltInMesh("Cylinder"), s_Hull);
+	Measure("1000 equal hulls, for the first time", 1, [&] { crates.Get(); });
+	CHECK_EQ(crates.Kept().CountMade(), 1);
+	Measure("1000 of them that fall on a heap, a step", 180, [&] { crates.Step(); });
 }
 
 TEST_SUITE_END();

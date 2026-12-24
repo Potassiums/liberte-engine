@@ -12,9 +12,7 @@
 #include <doctest/doctest.h>
 
 #include <array>
-#include <chrono>
 #include <cmath>
-#include <functional>
 #include <limits>
 #include <random>
 
@@ -1120,27 +1118,13 @@ TEST_CASE("The same game is the same to the last bit")
 	CHECK(play() == play());
 }
 
-// Measured by hand: TestStarter UnitTests --test-case="What physics costs" --no-skip
+// Measured by hand: TestStarter UnitTests --test-case="What * cost*" --no-skip
 TEST_CASE("What physics costs" * doctest::skip())
 {
-	using Clock = std::chrono::steady_clock;
-	const auto measure = [](const std::string& what, int count, const std::function<void()>& run)
-	{
-		std::vector<double> times;
-		for (int i = 0; i < count; i++)
-		{
-			const Clock::time_point start = Clock::now();
-			run();
-			times.push_back(std::chrono::duration<double, std::milli>(Clock::now() - start).count());
-		}
-		const size_t slowest = std::ranges::max_element(times) - times.begin();
-		std::ranges::sort(times);
-		MESSAGE(what, ": ", times[times.size() / 2], " ms, at most ", times.back(), " ms, in run ", slowest);
-	};
 	{
 		Physical game;
 		game.MakeBody("Ball", vec3(0), s_Ball);
-		measure("The first body", 20,
+		Measure("The first body", 20,
 			[&]
 			{
 				game.Physics.reset();
@@ -1152,9 +1136,9 @@ TEST_CASE("What physics costs" * doctest::skip())
 		for (int i = 0; i < 10000; i++)
 			game.Make("Still", {i % 100 * 2, 0, i / 100 * 2}, s_Box);
 		const Entity figure = game.MakeFigure({5, 2, 5});
-		measure("10,000 still ones, to make them", 1, [&] { game.Get(); });
-		measure("and a figure that walks over them, a step", 200, [&] { game.Walk(figure, 3, 1); });
-		measure("and a bullet that comes and goes in each step", 200,
+		Measure("10,000 still ones, to make them", 1, [&] { game.Get(); });
+		Measure("and a figure that walks over them, a step", 200, [&] { game.Walk(figure, 3, 1); });
+		Measure("and a bullet that comes and goes in each step", 200,
 			[&]
 			{
 				const Entity bullet = game.MakeBody("Bullet", {5, 5, 5}, s_Ball);
@@ -1173,7 +1157,7 @@ TEST_CASE("What physics costs" * doctest::skip())
 				isFlat ? vec3(i % 30 - 15 + 0.01f * (i % 7), 1 + i / 30 * 1.1f, 0)
 					   : vec3(i % 10 + 0.01f * (i % 7), 1 + i / 100 * 1.1f, i / 10 % 10),
 				i % 2 ? s_Ball : s_Box);
-		measure(isFlat ? "1000 that fall on a heap in the plane, a step" : "1000 that fall on a heap, a step", 180,
+		Measure(isFlat ? "1000 that fall on a heap in the plane, a step" : "1000 that fall on a heap, a step", 180,
 			[&] { game.Step(); });
 	}
 	{
@@ -1184,10 +1168,10 @@ TEST_CASE("What physics costs" * doctest::skip())
 			rows[i * 7919 % 200][i * 104729 % 2000] = ' ';
 		const Entity tiles = game.MakeTiles(rows);
 		game.MakeBody("Ball", {5, 205, 0}, s_Ball);
-		measure("A map of 400,000 cells with holes", 1, [&] { game.Get(); });
-		measure("a step beside it", 100, [&] { game.Step(); });
+		Measure("A map of 400,000 cells with holes", 1, [&] { game.Get(); });
+		Measure("a step beside it", 100, [&] { game.Step(); });
 		int x = 0;
-		measure("a step in which one of its tiles changes", 100,
+		Measure("a step in which one of its tiles changes", 100,
 			[&]
 			{
 				game.Content.TryGet<TileMap>(tiles)->Put({x++, 5}, Tile::Nothing);

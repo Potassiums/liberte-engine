@@ -78,11 +78,14 @@ struct SolidMesh
 
 	// How thick a hull is where it is thinnest, when it is stretched like this.
 	float Thickness(const vec3& scale) const;
-	// The lines to show it by, the most telling ones first: those at a border and where it is bent the most.
+	// The lines to show it by, the most telling ones first: those at a border and where it is bent the most. Of long
+	// ones that lie close together where it is round there are only some.
 	const std::vector<Line>& Lines() const;
 
 private:
-	mutable std::vector<Line> m_Lines; // Of triangles. Made when they are first asked for.
+	std::vector<Line> LinesOfHull() const;
+
+	mutable std::vector<Line> m_Lines; // Made when they are first asked for.
 };
 
 struct PlacedMesh // Its points are first scaled, then turned, then moved.

@@ -12,6 +12,8 @@
 #include <bit>
 #include <cmath>
 #include <format>
+#include <limits>
+#include <set>
 
 namespace Engine
 {
@@ -376,12 +378,67 @@ float SolidMesh::Thickness(const vec3& scale) const
 	return least;
 }
 
+namespace
+{
+
+// Round things have many long edges close beside each other, where they are hardly bent. A line for each would run
+// together into one spot, so there are only as many as can be told apart.
+class LineBundles
+{
+public:
+	static constexpr float s_Bent = 0.94f; // The cosine of 20 degrees. What is bent more has all its lines.
+
+	bool HasRoom(const vec3& from, const vec3& to)
+	{
+		const float length = glm::distance(from, to);
+		if (!(length > 0))
+			return false;
+		const float cell = std::exp2(std::floor(std::log2(length))) / 4;
+		const glm::i64vec3 at(glm::floor((from + to) * 0.5f / cell));
+		return m_Taken.insert({at.x, at.y, at.z, std::ilogb(cell)}).second;
+	}
+
+private:
+	std::set<std::array<int64_t, 4>> m_Taken;
+};
+
+} // namespace
+
+std::vector<SolidMesh::Line> SolidMesh::LinesOfHull() const
+{
+	std::vector<float> ends; // How far each side is from the middle of all.
+	for (const vec4& side : Sides)
+	{
+		float end = std::numeric_limits<float>::lowest();
+		for (const vec3& point : Points)
+			end = std::max(end, glm::dot(vec3(side), point));
+		ends.push_back(end);
+	}
+	const float near = glm::length(Box.Max - Box.Min) * 1e-4f;
+	LineBundles bundles;
+	std::vector<Line> out;
+	for (const Line& edge : Edges)
+	{
+		std::vector<vec3> beside; // The two sides that meet there.
+		for (size_t i = 0; i < Sides.size(); i++)
+			if (glm::dot(vec3(Sides[i]), Points[edge[0]]) > ends[i] - near &&
+				glm::dot(vec3(Sides[i]), Points[edge[1]]) > ends[i] - near)
+				beside.emplace_back(Sides[i]);
+		const bool isBent = beside.size() != 2 || glm::dot(beside[0], beside[1]) < LineBundles::s_Bent;
+		if (isBent || bundles.HasRoom(Points[edge[0]], Points[edge[1]]))
+			out.push_back(edge);
+	}
+	return out;
+}
+
 const std::vector<SolidMesh::Line>& SolidMesh::Lines() const
 {
-	if (!Edges.empty() || Triangles.empty())
-		return Edges;
 	if (!m_Lines.empty())
 		return m_Lines;
+	if (Triangles.empty() && !Sides.empty())
+		return m_Lines = LinesOfHull();
+	if (Triangles.empty() || !Edges.empty())
+		return Edges;
 	struct Side
 	{
 		Line Between;
@@ -389,6 +446,7 @@ const std::vector<SolidMesh::Line>& SolidMesh::Lines() const
 	};
 	std::vector<Side> sides;
 	std::vector<vec3> normals;
+	std::vector<float> areas; // Twice that.
 	for (const std::array<uint32_t, 3>& triangle : Triangles)
 	{
 		const vec3 normal =
@@ -398,10 +456,17 @@ const std::vector<SolidMesh::Line>& SolidMesh::Lines() const
 			const uint32_t from = triangle[i], to = triangle[(i + 1) % 3];
 			sides.push_back({{std::min(from, to), std::max(from, to)}, static_cast<uint32_t>(normals.size())});
 		}
-		normals.push_back(normal / std::max(glm::length(normal), 1e-20f));
+		areas.push_back(glm::length(normal));
+		normals.push_back(normal / std::max(areas.back(), 1e-20f));
 	}
 	std::ranges::sort(sides, {}, [](const Side& side) { return std::pair(side.Between, side.Triangle); });
-	std::vector<std::pair<float, Line>> lines; // With how flat it is there: 1 is not bent at all.
+	struct Found
+	{
+		float Flatness; // 1: it is not bent at all there.
+		bool IsNarrow;  // What lies beside it is much shorter across than along.
+		Line Between;
+	};
+	std::vector<Found> lines;
 	for (size_t i = 0; i < sides.size();)
 	{
 		size_t next = i + 1;
@@ -409,12 +474,15 @@ const std::vector<SolidMesh::Line>& SolidMesh::Lines() const
 			next++;
 		const float flatness =
 			next - i == 2 ? glm::dot(normals[sides[i].Triangle], normals[sides[i + 1].Triangle]) : -2.0f;
-		lines.emplace_back(flatness, sides[i].Between);
+		const vec3 way = Points[sides[i].Between[1]] - Points[sides[i].Between[0]];
+		lines.push_back({flatness, areas[sides[i].Triangle] < glm::dot(way, way) / 4, sides[i].Between});
 		i = next;
 	}
-	std::ranges::stable_sort(lines, {}, &std::pair<float, Line>::first);
-	for (const auto& [flatness, line] : lines)
-		m_Lines.push_back(line);
+	std::ranges::stable_sort(lines, {}, &Found::Flatness);
+	LineBundles bundles;
+	for (const auto& [flatness, isNarrow, line] : lines)
+		if (flatness < LineBundles::s_Bent || !isNarrow || bundles.HasRoom(Points[line[0]], Points[line[1]]))
+			m_Lines.push_back(line);
 	return m_Lines;
 }
 
