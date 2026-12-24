@@ -231,6 +231,11 @@ TEST_CASE("Materials out of nodes alone")
 	CHECK_EQ(stage.Errors(), 0);
 }
 
+TEST_SUITE_END();
+
+// A suite of its own: with AddressSanitizer the compiler takes so long that all of them are too much for one.
+TEST_SUITE_BEGIN("ShaderChanges");
+
 TEST_CASE("One shader for several materials, and one that moves")
 {
 	GraphStage stage;

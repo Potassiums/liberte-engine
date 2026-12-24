@@ -116,6 +116,7 @@ elseif(EXISTS ${CMAKE_SOURCE_DIR}/.deps/validation/install/share/vulkan/explicit
 endif()
 AddSuite(RenderTests Render LABELS gpu ${renderEnvironment})
 AddSuite(RenderTests Shaders LABELS gpu ${renderEnvironment})
+AddSuite(RenderTests ShaderChanges LABELS gpu ${renderEnvironment})
 AddSuite(RenderTests Scenes LABELS gpu ${renderEnvironment})
 AddSuite(RenderTests Atmosphere LABELS gpu ${renderEnvironment})
 AddSuite(RenderTests Characters LABELS gpu ${renderEnvironment})
