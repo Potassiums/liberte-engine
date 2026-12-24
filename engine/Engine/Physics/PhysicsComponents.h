@@ -124,6 +124,55 @@ struct Character
 };
 void Describe(StructBuilder<Character>& type);
 
+enum class JointKind : uint8_t
+{
+	Fixed,
+	Hinge,
+	Slider,
+	Ball,
+	Distance,
+};
+void Describe(EnumBuilder<JointKind>& type);
+
+enum class JointMotor : uint8_t
+{
+	Off,
+	Speed,
+	Target,
+};
+void Describe(EnumBuilder<JointMotor>& type);
+
+// Holds the Body on it, or that of the nearest entity above it, to another one or to the world. How the two stand when
+// the game begins is what its limits and its motor count from.
+struct Joint
+{
+	JointKind Kind = JointKind::Hinge;
+	EntityId Other;
+	vec3 Position{0.0f};
+	vec3 Axis{0.0f, 1.0f, 0.0f};
+	vec3 OtherPosition{0.0f};
+	bool HasLimits = false;
+	float Least = 0;
+	float Most = 0;
+	float Frequency = 0;
+	float Damping = 0.5f;
+	JointMotor Motor = JointMotor::Off;
+	float Speed = 0;
+	float Target = 0;
+	float Strength = 100;
+	float BreakForce = 0;
+	float BreakTorque = 0;
+	bool Collides = false;
+
+	// --- while a game is played; not saved ---
+	bool IsBroken = false; // Set to true it lets go, and set back to false it holds again as the two stand then.
+	float Travel = 0;      // How far it has turned or gone, in degrees or metres; of a Distance how long it is.
+	float Force = 0;       // With how much it holds, in N and N m.
+	float Torque = 0;
+};
+void Describe(StructBuilder<Joint>& type);
+Result<void> CheckJoint(const Joint& joint);
+
 // One in a scene is enough.
 struct PhysicsRules
 {

@@ -277,6 +277,18 @@ TEST_CASE_FIXTURE(PluginFixture, "A plugin adds one of everything")
 	Run("Play.Stop");
 	Run("Edit.Undo");
 
+	// It is told which joint broke, and lets that buoy rise.
+	const std::string torn = Run("Entity.Create", R"({"Name": "Torn", "Components": {"Body": {}, "Collider": {},
+		"Joint": {"Kind": "Fixed", "BreakForce": 5}, "example.buoys/Buoy": {"Height": 0},
+		"Transform": {"Position": [9, 5, 0]}}})")
+								 .Find("Entity")
+								 ->AsString();
+	Run("Play.Start", R"({"Paused": true})");
+	Run("Play.Step", R"({"Frames": 60})");
+	CHECK_GT(heightOf(torn), 7);
+	Run("Play.Stop");
+	Run("Edit.Undo");
+
 	// The provider, whose assets cannot be changed but copied by nobody else either.
 	const AssetId cone = FindAsset("Mesh", "With 4 sides");
 	REQUIRE(cone);

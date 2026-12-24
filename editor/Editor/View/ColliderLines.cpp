@@ -1,6 +1,7 @@
 #include "Editor/View/ColliderLines.h"
 
 #include "Engine/Math/Outline.h"
+#include "Engine/Physics/JointShape.h"
 #include "Engine/Physics/PhysicsWorld.h"
 #include "Engine/Physics/SolidShape.h"
 #include "Engine/Physics/SolidTiles.h"
@@ -207,6 +208,140 @@ void AddMeshes(LineMaker& lines, const std::vector<MeshLines>& meshes)
 	}
 }
 
+// The middle of the body that a joint holds, or of what is solid without one.
+vec3 MiddleOf(const World& world, Entity entity, AnimationPlayer& animations)
+{
+	const Collider* collider = world.TryGet<Collider>(entity);
+	const bool hasCenter = collider && !IsOfMeshes(collider->Shape) && collider->Shape != ColliderShape::Tiles;
+	return vec3(WorldMatrix(world, entity, animations) * vec4(hasCenter ? collider->Center : vec3(0), 1));
+}
+
+void AddCross(LineMaker& lines, const vec3& at, float size, bool isFlat)
+{
+	for (int axis = 0; axis < (isFlat ? 2 : 3); axis++)
+	{
+		vec3 way(0);
+		way[axis] = size;
+		lines.Add(at - way, at + way);
+	}
+}
+
+// Part of a circle, from one angle to another.
+void AddArc(LineMaker& lines, const vec3& at, const vec3& axis, const vec3& from, float least, float most)
+{
+	const int count = std::max(static_cast<int>(std::ceil((most - least) / s_HalfTurn * s_HalfCircle)), 1);
+	const auto point = [&](int i)
+	{
+		return at +
+			   glm::angleAxis(least + (most - least) * static_cast<float>(i) / static_cast<float>(count), axis) * from;
+	};
+	for (int i = 0; i < count; i++)
+		lines.Add(point(i), point(i + 1));
+}
+
+void AddJoint(
+	LineMaker& lines, const World& world, Entity entity, const Joint& joint, AnimationPlayer& animations, bool isFlat)
+{
+	const mat4 place = WorldMatrix(world, entity, animations);
+	const Result<JointEnds> ends = FindEnds(world, entity, joint);
+	const mat4 hook = ends && ends->Hook != Entity::None ? WorldMatrix(world, ends->Hook, animations) : mat4(1);
+	const Result<JointShape> measured = MeasureJoint(joint, place, hook, isFlat);
+	if (!ends || !measured || joint.IsBroken)
+	{
+		lines.Begin(mat4(1), LooseColor);
+		AddCross(lines, vec3(place * vec4(joint.Position, 1)), 0.15f, isFlat);
+		return;
+	}
+	const JointShape& shape = *measured;
+	const auto beside = [&](vec3 point) // As everything in a flat scene, it is seen where its entity is.
+	{
+		if (isFlat)
+			point.z = shape.At.z;
+		return point;
+	};
+	const vec3 at = shape.At, own = beside(MiddleOf(world, ends->Own, animations));
+	const vec3 other = ends->Other == Entity::None ? shape.OtherAt : beside(MiddleOf(world, ends->Other, animations));
+	const float size =
+		std::clamp(std::max(glm::distance(at, own), glm::distance(shape.OtherAt, other)) * 0.9f, 0.12f, 1.0f);
+	lines.Begin(mat4(1), JointColor * vec4(1, 1, 1, 0.5f));
+	lines.Add(own, at);
+	lines.Add(shape.OtherAt, other);
+	lines.Begin(mat4(1), JointColor);
+	AddCross(lines, at, size * 0.15f, isFlat);
+
+	// Its limits belong to the other side, so they stay where they are while this one moves.
+	const vec3& axis = shape.Axis;
+	const vec3 toOwn = own - at, aside = toOwn - axis * glm::dot(toOwn, axis);
+	const vec3 now = (glm::length(aside) > size * 0.05f ? glm::normalize(aside) : shape.Normal) * size;
+	switch (shape.Kind)
+	{
+	case JointKind::Fixed:
+		for (const float side : {-1.0f, 1.0f})
+			AddArc(lines, at + (isFlat ? vec3(0) : axis * (side * size * 0.1f)), isFlat ? vec3(0, 0, 1) : axis,
+				(isFlat ? vec3(1, 0, 0) : shape.Normal) * (size * (isFlat && side < 0 ? 0.15f : 0.25f)), 0,
+				2 * s_HalfTurn);
+		break;
+	case JointKind::Hinge:
+	{
+		if (!isFlat)
+			lines.Add(at - axis * size, at + axis * size);
+		if (!shape.HasLimits)
+		{
+			AddArc(lines, at, axis, now * 0.4f, 0, 2 * s_HalfTurn);
+			break;
+		}
+		const float travel = glm::radians(joint.Travel);
+		AddArc(lines, at, axis, now, shape.Least - travel, shape.Most - travel);
+		for (const float end : {shape.Least, shape.Most})
+			lines.Add(at, at + glm::angleAxis(end - travel, axis) * now);
+		break;
+	}
+	case JointKind::Slider:
+	{
+		const float travel = shape.HasLimits ? joint.Travel : 0;
+		const vec3 across = shape.Normal * (size * 0.3f), over = glm::cross(axis, across);
+		const float least = shape.HasLimits ? shape.Least : -size, most = shape.HasLimits ? shape.Most : size;
+		lines.Add(at + axis * (least - travel), at + axis * (most - travel));
+		for (const float end : {least, most})
+		{
+			const vec3 tip = at + axis * (end - travel);
+			// Where it ends there is a bar, and where it goes on an arrow.
+			const vec3 back = shape.HasLimits ? vec3(0) : axis * (end * -0.3f);
+			for (const vec3& way : {across, over})
+				if (!isFlat || std::abs(way.z) < size * 0.01f)
+					for (const float side : {-1.0f, 1.0f})
+						lines.Add(tip, tip + back + way * side);
+		}
+		break;
+	}
+	case JointKind::Ball:
+	{
+		// While a game is played its own axis has gone from the middle of the cone, which nobody keeps for this.
+		if (!shape.HasLimits || joint.Travel != 0)
+		{
+			AddArc(lines, at, axis, shape.Normal * (size * 0.25f), 0, 2 * s_HalfTurn);
+			if (!isFlat)
+			{
+				AddArc(lines, at, shape.Normal, axis * (size * 0.25f), 0, 2 * s_HalfTurn);
+				AddArc(lines, at, glm::cross(axis, shape.Normal), axis * (size * 0.25f), 0, 2 * s_HalfTurn);
+			}
+			break;
+		}
+		const vec3 along = axis * (glm::dot(toOwn, axis) < 0 ? -size : size);
+		const vec3 rim = glm::angleAxis(shape.Most, glm::cross(shape.Normal, axis)) * along;
+		const vec3 middle = axis * glm::dot(rim, axis);
+		AddArc(lines, at + middle, axis, rim - middle, 0, 2 * s_HalfTurn);
+		for (int i = 0; i < 4; i++)
+			lines.Add(at, at + glm::angleAxis(s_HalfTurn / 2 * static_cast<float>(i), axis) * rim);
+		break;
+	}
+	case JointKind::Distance:
+		lines.Add(at, shape.OtherAt);
+		AddCross(lines, shape.OtherAt, size * 0.15f, isFlat);
+		break;
+	}
+}
+
 } // namespace
 
 std::vector<RenderLine> LinesOfColliders(const World& world, SceneShapes& shapes, AnimationPlayer& animations)
@@ -249,6 +384,8 @@ std::vector<RenderLine> LinesOfColliders(const World& world, SceneShapes& shapes
 			}
 		});
 	AddMeshes(lines, meshes);
+	world.Each<Joint>(
+		[&](Entity entity, const Joint& joint) { AddJoint(lines, world, entity, joint, animations, isFlat); });
 	return out;
 }
 

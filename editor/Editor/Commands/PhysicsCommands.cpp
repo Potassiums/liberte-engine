@@ -3,6 +3,7 @@
 #include "Editor/Commands/Answers.h"
 #include "Editor/Session.h"
 #include "Engine/Math/Outline.h"
+#include "Engine/Physics/JointShape.h"
 #include "Engine/Physics/PhysicsWorld.h"
 #include "Engine/Physics/SolidShape.h"
 
@@ -218,15 +219,26 @@ Result<Json> ReadPhysics(Session& session, const ReadArguments& arguments)
 	if (!arguments.Entity)
 	{
 		const PhysicsCounts counts = asked.Physics().Counts();
-		return Json::MakeObject({{"Things", counts.Things}, {"Awake", counts.Awake}, {"Touches", counts.Touches}});
+		Json breaks = Json::MakeArray();
+		for (const JointBreak& broken : asked.Physics().Breaks())
+		{
+			Json one = asked.Name(broken.Joint);
+			one.Set("Position", ToJson(broken.Position));
+			one.Set("Force", broken.Force);
+			one.Set("Torque", broken.Torque);
+			breaks.Append(std::move(one));
+		}
+		return Json::MakeObject({{"Things", counts.Things}, {"Awake", counts.Awake}, {"Touches", counts.Touches},
+			{"Joints", counts.Joints}, {"Breaks", std::move(breaks)}});
 	}
 	const Entity entity = world.Find(arguments.Entity);
 	if (entity == Entity::None)
 		return Error{std::format("there is no entity with the id {}", arguments.Entity.ToText())};
 	const Body* body = world.TryGet<Body>(entity);
 	const Character* character = world.TryGet<Character>(entity);
-	if (!body && !character && !world.Has<Collider>(entity))
-		return Error{std::format("\"{}\" has no Body, no Character and no Collider", world.NameOf(entity))};
+	const Joint* joint = world.TryGet<Joint>(entity);
+	if (!body && !character && !joint && !world.Has<Collider>(entity))
+		return Error{std::format("\"{}\" has no Body, no Character, no Collider and no Joint", world.NameOf(entity))};
 	Json out = Json::MakeObject();
 	if (character)
 	{
@@ -244,6 +256,19 @@ Result<Json> ReadPhysics(Session& session, const ReadArguments& arguments)
 		out.Set("Velocity", ToJson(body->Velocity));
 		out.Set("AngularVelocity", ToJson(body->AngularVelocity));
 		out.Set("IsAsleep", body->IsAsleep);
+	}
+	if (joint)
+	{
+		Json held = Json::MakeObject({{"IsBroken", joint->IsBroken}, {"Travel", joint->Travel}, {"Force", joint->Force},
+			{"Torque", joint->Torque}});
+		if (const Result<JointEnds> ends = FindEnds(world, entity, *joint); !ends)
+			held.Set("Problem", ends.GetError().Message);
+		else
+		{
+			held.Set("Holds", asked.Name(ends->Own));
+			held.Set("To", ends->Other == Entity::None ? Json("the world") : asked.Name(ends->Other));
+		}
+		out.Set("Joint", std::move(held));
 	}
 	Json touches = Json::MakeArray();
 	asked.Physics().EachTouch(entity,
@@ -531,9 +556,8 @@ void AddPhysicsCommands(CommandRegistry& commands, Session& session)
 		{"Collider.Fit", "Fit collider",
 			"Makes entities solid: gives each a Collider as large as what it shows with all that is below it, or makes "
 			"the one it has that large. What of a sprite is empty does not count. For it to fall it needs a Body as "
-			"well. Things of a simple form do best with a Box, Sphere or Capsule. A model of many parts that stays "
-			"where "
-			"it is becomes solid as a whole with the Shape Mesh on its topmost entity; one that falls takes Convex. "
+			"well. Things of a simple form do best with a Box, Sphere or Capsule. A model of many parts that stays in "
+			"its place becomes solid as a whole with the Shape Mesh on its topmost entity; to fall it takes Convex. "
 			"Render.Screenshot with Colliders shows them."},
 		[&](EditContext& edit, const FitArguments& arguments) { return FitAll(session, edit, arguments); });
 	commands.AddQuery<RayArguments>(
@@ -550,7 +574,9 @@ void AddPhysicsCommands(CommandRegistry& commands, Session& session)
 	commands.AddQuery<ReadArguments>(
 		{"Physics.Read", "Read physics",
 			"What a body or a character in the game does: how fast it is, whether it is asleep or on the ground, and "
-			"what it touched in the last step. A Normal points from the other thing towards it."},
+			"what it touched in the last step. A Normal points from the other thing towards it. Of a Joint how far it "
+			"has gone, whom it holds with how much force, and why it holds nothing if it does not. Without an Entity: "
+			"how much there is altogether, and which joints broke in the last step."},
 		[&](const ReadArguments& arguments) { return ReadPhysics(session, arguments); });
 }
 

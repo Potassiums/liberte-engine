@@ -185,6 +185,7 @@ constexpr Telling s_Tellings[] = {
 	{"Splines", Icon::DrawSpline, "Spline"},
 	{"Body", Icon::Target, "Body"},
 	{"Collider", Icon::Region, "Collider"},
+	{"Joint", Icon::Pin, "Joint"},
 	{"PhysicsRules", Icon::Gear, "Physics Rules"},
 	{"Transform", Icon::Axes, "Place"},
 };

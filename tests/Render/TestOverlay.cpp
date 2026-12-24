@@ -359,4 +359,57 @@ TEST_CASE("A model is solid by its triangles, as one hull or part by part")
 	CHECK_EQ(CheckAgainstReference("CollidersOfMeshes", image), "");
 }
 
+TEST_CASE("Joints show whom they hold and how far they can go")
+{
+	Stage stage;
+	stage.SetSky({.Color = vec3(0.35f, 0.4f, 0.5f)});
+	stage.Scene->Add<DirectionalLight>(stage.Put("Sun", {0, 0, 0}, {-50, 30, 0}), {});
+	const Material grey{.Color = {0.5f, 0.5f, 0.5f, 1}, .Roughness = 0.7f}, warm{.Color = {0.7f, 0.4f, 0.2f, 1}};
+	World& scene = *stage.Scene;
+	const auto make = [&](const char* name, const char* shape, const vec3& at, const vec3& size, bool moves)
+	{
+		const Entity entity = stage.Put(name, shape, moves ? warm : grey, at, vec3(0), size);
+		scene.Add(entity, Collider());
+		if (moves)
+			scene.Add(entity, Body());
+		return entity;
+	};
+	const auto hold = [&](Entity entity, Joint joint, Entity other = Entity::None)
+	{
+		if (other != Entity::None)
+			joint.Other = scene.IdOf(other);
+		scene.Add(entity, joint);
+	};
+	const Entity frame = make("Frame", "Cube", {-4, 1, 0}, {0.2f, 2, 0.2f}, false);
+	hold(make("Door", "Cube", {-3.3f, 1, 0}, {1.2f, 2, 0.06f}, true),
+		{.Position = {-0.5f, 0, 0}, .HasLimits = true, .Least = -20, .Most = 100}, frame);
+	const Entity rail = make("Rail", "Cube", {-1.4f, 2.6f, 0}, {1.4f, 0.1f, 0.1f}, false);
+	hold(make("Lift", "Cube", {-1.4f, 0.4f, 0}, {1, 0.1f, 1}, true),
+		{.Kind = JointKind::Slider, .HasLimits = true, .Least = -0.3f, .Most = 1.5f}, rail);
+	const Entity axle = make("Axle", "Cube", {0.6f, 0.5f, 0}, {0.3f, 0.2f, 0.8f}, true);
+	hold(make("Wheel", "Sphere", {0.6f, 0.5f, 0.8f}, vec3(0.8f), true), {.Axis = {0, 0, 1}}, axle);
+	const Entity beam = make("Beam", "Cube", {2.6f, 2.6f, 0}, {3, 0.1f, 0.1f}, false);
+	hold(make("Lamp", "Cube", {1.8f, 1.9f, 0}, {0.1f, 1, 0.1f}, true),
+		{.Kind = JointKind::Ball, .Position = {0, 0.5f, 0}, .HasLimits = true, .Most = 35}, beam);
+	hold(make("Weight", "Sphere", {2.7f, 1.3f, 0}, vec3(0.4f), true),
+		{.Kind = JointKind::Distance, .OtherPosition = {0.1f, 0, 0}}, beam);
+	hold(make("Sign", "Cube", {3.7f, 2.2f, 0}, {0.7f, 0.5f, 0.05f}, true),
+		{.Kind = JointKind::Fixed, .Position = {0, 0.5f, 0}}, beam);
+	hold(make("Loose", "Cube", {3.7f, 0.4f, 0}, vec3(0.5f), false), {.Position = {0, 0.8f, 0}}, beam); // Has no Body.
+	stage.Look({0.8f, 3, 8}, {0, 1.2f, 0});
+	Editor::SceneShapes shapes(stage.Assets);
+	const auto draw = [&]
+	{
+		return Draw(
+			stage, {.Lines = Editor::LinesOfColliders(*stage.Scene, shapes, stage.Renderer->Animations())}, {960, 540});
+	};
+	CHECK_EQ(CheckAgainstReference("Joints", draw()), "");
+
+	scene.Add(stage.Put("Physics", vec3(0)), PhysicsRules{.IsFlat = true});
+	stage.Eye.Position = {0, 1.3f, 20};
+	stage.Eye.Rotation = quat(1, 0, 0, 0);
+	stage.Eye.Lens = {.Kind = Projection::Orthographic, .Height = 5};
+	CHECK_EQ(CheckAgainstReference("JointsFlat", draw()), "");
+}
+
 TEST_SUITE_END();

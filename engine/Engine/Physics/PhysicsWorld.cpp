@@ -3,6 +3,7 @@
 #include "Engine/Assets/Texture.h"
 #include "Engine/Core/Log.h"
 #include "Engine/Physics/CollisionLayers.h"
+#include "Engine/Physics/PhysicsJoints.h"
 #include "Engine/Physics/PhysicsShapes.h"
 #include "Engine/Render/SpriteShape.h"
 #include "Engine/World/Transform.h"
@@ -163,18 +164,23 @@ JPH::RMat44 CenterOfMassPlace(const JPH::Shape& shape, const vec3& at, const qua
 
 } // namespace
 
-class PhysicsWorld::Bodies final : public JPH::ContactListener, public JPH::CharacterContactListener
+class PhysicsWorld::Bodies final : public JPH::ContactListener,
+								   public JPH::CharacterContactListener,
+								   private PhysicsJoints::Host
 {
 public:
 	Bodies(World& world, AssetView& assets, const std::vector<CollisionLayer>& layers)
 		: m_World(world),
 		  m_Assets(assets),
-		  m_Layers(layers)
+		  m_Layers(layers),
+		  m_Joints(world, *this)
 	{
 		PrepareJolt();
 		Refresh(0);
-		if (m_System)
-			m_System->OptimizeBroadPhase();
+		if (!m_System)
+			return;
+		m_Joints.Update(*m_System, m_Rules.IsFlat, 0);
+		m_System->OptimizeBroadPhase();
 	}
 	~Bodies() override
 	{
@@ -193,6 +199,7 @@ public:
 	std::vector<Entity> Overlap(
 		const Collider& shape, const vec3& at, const quat& rotation, const PhysicsFilter& filter) const;
 	std::span<const Touch> Touches() const { return m_Touches; }
+	std::span<const JointBreak> Breaks() const { return m_Joints.Breaks(); }
 
 private:
 	class Filter;
@@ -337,7 +344,18 @@ private:
 		SolidTiles Solids;
 	};
 	const Sheet& SheetOf(AssetId texture);
-	void Say(Entity entity, std::string_view what); // Once.
+	void Say(Entity entity, std::string_view what) override; // Once.
+
+	// --- what joints ask ---
+	Side SideOf(Entity thing) override
+	{
+		const auto found = m_ByEntity.find(thing);
+		if (found == m_ByEntity.end())
+			return {};
+		const Pose pose = PoseOf(thing);
+		return {found->second->Solid, pose.Position(), pose.Rotation};
+	}
+	mat4 PlaceOf(Entity entity) override { return PoseOf(entity).Matrix; }
 
 	World& m_World;
 	AssetView& m_Assets;
@@ -361,6 +379,7 @@ private:
 	std::optional<World::Lookup<TileMap>> m_TileMaps;
 	std::optional<MeshFinder> m_Meshes;
 	std::vector<MeshSource> m_FoundMeshes;
+	PhysicsJoints m_Joints;
 
 	float m_Seconds = 0;
 	std::vector<Contact> m_Noted;        // In this step, as they came.
@@ -683,6 +702,7 @@ void PhysicsWorld::Bodies::Refresh(float seconds)
 	if (m_WorldRevision != m_World.Revision())
 	{
 		Regroup();
+		m_Joints.Gather();
 		m_WorldRevision = m_World.Revision();
 	}
 	for (const std::unique_ptr<Thing>& thing : m_Things)
@@ -1092,6 +1112,8 @@ void PhysicsWorld::Bodies::MakeFigure(Thing& thing, const Pose& pose, JPH::BodyC
 
 void PhysicsWorld::Bodies::Unmake(Thing& thing)
 {
+	if (thing.Solid)
+		m_Joints.LetGo(*thing.Solid);
 	if (thing.Figure)
 	{
 		if (thing.Solid)
@@ -1130,10 +1152,12 @@ void PhysicsWorld::Bodies::Step(float seconds)
 	for (const std::unique_ptr<Thing>& thing : m_Things)
 		if (thing->Bearer != Entity::None)
 			Update(*thing, seconds);
+	m_Joints.Update(*m_System, m_Rules.IsFlat, seconds);
 	// Longer steps than these make stacks shake.
-	const int parts = static_cast<int>(std::ceil(seconds * 60 - 0.01f));
-	if (m_System->Update(seconds, std::max(parts, 1), m_Memory.get(), m_Jobs.get()) != JPH::EPhysicsUpdateError::None)
+	const int parts = std::max(static_cast<int>(std::ceil(seconds * 60 - 0.01f)), 1);
+	if (m_System->Update(seconds, parts, m_Memory.get(), m_Jobs.get()) != JPH::EPhysicsUpdateError::None)
 		Say(Entity::None, "too many things touch each other at once, so some go through others");
+	m_Joints.Tell(seconds / static_cast<float>(parts));
 	for (const std::unique_ptr<Thing>& thing : m_Things)
 		if (thing->Figure)
 			Settle(*thing);
@@ -1656,6 +1680,7 @@ PhysicsCounts PhysicsWorld::Bodies::Counts() const
 	PhysicsCounts counts;
 	counts.Things = static_cast<uint32_t>(m_Things.size());
 	counts.Touches = static_cast<uint32_t>(m_Contacts.size());
+	counts.Joints = m_Joints.CountHeld();
 	for (const std::unique_ptr<Thing>& thing : m_Things)
 		counts.Awake += thing->How != Motion::Still && thing->Solid && thing->Solid->IsActive() ? 1 : 0;
 	return counts;
@@ -1720,6 +1745,11 @@ std::vector<Entity> PhysicsWorld::Overlap(
 std::span<const Touch> PhysicsWorld::Touches() const
 {
 	return m_Bodies->Touches();
+}
+
+std::span<const JointBreak> PhysicsWorld::Breaks() const
+{
+	return m_Bodies->Breaks();
 }
 
 } // namespace Engine

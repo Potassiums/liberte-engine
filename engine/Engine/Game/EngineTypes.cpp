@@ -31,6 +31,7 @@ void AddEngineComponents(ComponentRegistry& components)
 	Add<Collider>(components);
 	Add<Body>(components);
 	Add<Character>(components);
+	Add<Joint>(components);
 	Add<PhysicsRules>(components);
 }
 

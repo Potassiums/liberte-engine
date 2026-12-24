@@ -1,6 +1,6 @@
 #pragma once
-// What can be asked about the bodies of a game that runs: what a ray or a shape would hit, what is somewhere, and what
-// touches what. The answers are as of the end of the last step.
+// What can be asked about the bodies of a game that runs: what a ray or a shape would hit, what is somewhere, what
+// touches what and which joints broke. The answers are as of the end of the last step.
 //
 // What moves them is in their components: Engine/Physics/PhysicsComponents.h.
 #include "Engine/Physics/PhysicsComponents.h"
@@ -51,6 +51,15 @@ struct Touch
 	float Speed = 0;        // How fast they came together, when it Begins: for sounds and damage. In m/s.
 };
 
+// A joint that had to hold more than it can.
+struct JointBreak
+{
+	Entity Joint = Entity::None; // With the Joint, which IsBroken from now on.
+	vec3 Position{0.0f};         // Where it held.
+	float Force = 0;             // What it had to hold, in N and N m.
+	float Torque = 0;
+};
+
 class PhysicsView
 {
 public:
@@ -70,6 +79,8 @@ public:
 
 	// All that began, stayed or ended in the last step, in an order that is the same in every run.
 	virtual std::span<const Touch> Touches() const = 0;
+	// All that broke in the last step, in the order of the scene.
+	virtual std::span<const JointBreak> Breaks() const = 0;
 	// Calls run(touch) for those of one thing.
 	template <class Run>
 	void EachTouch(Entity thing, Run&& run) const

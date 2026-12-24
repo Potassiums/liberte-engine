@@ -56,7 +56,8 @@ void Describe(StructBuilder<ScreenshotArguments>& type)
 	type.Field("Colliders", &ScreenshotArguments::Colliders,
 		{.Note = "True: lines around everything that has a Collider, green for what is solid and yellow for triggers. "
 				 "They are weaker where something hides them. What IsOneWay has an arrow the way it lets things "
-				 "through"});
+				 "through. A Joint is blue, with a line to each of the two it holds and an arc or a bar as far as it "
+				 "can go. One that holds nothing is a red cross"});
 	type.Field("Path", &ScreenshotArguments::Path,
 		{.Note = "Writes the picture to this file, ending in .png, instead of returning it. In a folder of the project "
 				 "whose name begins with a dot, as in .Pictures/Hall.png, it does not become an asset"});
