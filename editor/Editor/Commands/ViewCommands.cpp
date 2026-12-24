@@ -162,6 +162,10 @@ Result<Json> FrameEntities(Session& session, const FrameArguments& arguments)
 		if (wanted.contains(thing.Source))
 			if (const Bounds box = session.Shapes().BoundsOf(scene, thing); !box.IsEmpty())
 				bounds.Add(box);
+	for (const RenderFlat& flat : scene.Flats)
+		if (wanted.contains(flat.Source))
+			if (const Bounds box = session.Shapes().BoundsOf(flat); !box.IsEmpty())
+				bounds.Add(box);
 	if (bounds.IsEmpty()) // Lamps, cameras and what only holds others together: as if they were a metre large.
 		for (const Entity entity : *entities)
 		{
@@ -180,7 +184,7 @@ Json Pick(Session& session, const PickArguments& arguments)
 	const vec2 size(static_cast<float>(arguments.Width), static_cast<float>(arguments.Height));
 	const RenderCamera eye = session.View().Eye(session.Shapes().BoundsOf(scene));
 	const std::optional<SurfaceHit> hit =
-		session.Shapes().Hit(scene, RayThrough(eye, size.x / size.y, arguments.At / size));
+		session.Shapes().Hit(scene, RayThrough(eye, size.x / size.y, arguments.At / size), eye.Rotation);
 	session.Assets().CloseFiles();
 	if (!hit)
 		return Json::MakeObject({{"Entity", Json()}});

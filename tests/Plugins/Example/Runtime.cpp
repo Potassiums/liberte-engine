@@ -3,6 +3,7 @@
 #include "Engine/Core/File.h"
 #include "Engine/PluginApi/PluginExport.h"
 #include "Engine/Reflect/Value.h"
+#include "Engine/Render/SpriteComponents.h"
 #include "Engine/World/Transform.h"
 
 #include <cmath>
@@ -146,6 +147,11 @@ private:
 				const float before = std::sin(s_Circle * (time - step.Seconds) / seconds);
 				transform.Position.y += buoy.Height * (std::sin(s_Circle * time / seconds) - before);
 			});
+		// One that is flat turns round with every wave, and one with a map leaves a tile on it for every second.
+		step.World.Each<Buoy, SpriteRenderer>([&](Entity, const Buoy&, SpriteRenderer& sprite)
+			{ sprite.IsFlippedX = std::cos(s_Circle * time / usual) < 0; });
+		step.World.Each<Buoy, TileMap>([&](Entity, const Buoy&, TileMap& map)
+			{ map.Put(ivec2(static_cast<int>(time), 0), Tile{.Frame = 3}.Pack()); });
 	}
 
 	PluginHost* m_Host = nullptr;

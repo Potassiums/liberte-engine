@@ -34,6 +34,28 @@ static const uint MaterialIsUnlit = 4;
 static const uint MaterialUsesSecondUv = 8; // For the occlusion.
 static const uint MaterialIsMissing = 16;
 
+static const uint SmoothClampedSampler = 8; // Of the samplers: it goes on at the edges with what is there.
+static const uint TilesAcross = 16;			// Of a square of a map.
+static const uint NoTile = 0xffffffff;
+static const uint MissingTile = 0xfffffffe; // The texture has no such frame.
+static const uint TileFrame = 0xffffff;
+static const uint TileIsFlippedX = 0x1000000;
+static const uint TileIsFlippedY = 0x2000000;
+static const uint TileIsTurned = 0x4000000;
+static const float LeastSolid = 0.1f; // What is less opaque than this is not part of a sprite's shape.
+
+static const uint FrameLastMip = 0xff;
+static const uint FrameIsPixelated = 0x100;
+static const uint FrameIsPlain = 0x200; // Without a picture: white.
+static const uint FrameIsMissing = 0x400;
+
+static const uint SpriteIsTiles = 1;
+static const uint SpriteIsTiled = 2;
+static const uint SpriteIsSliced = 4;
+static const uint SpriteIsLit = 8;
+static const uint SpriteAddsLight = 16;
+static const uint SpriteOutlineShift = 8; // Above that: as in Instance.Outline.
+
 static const uint ShowOcclusion = 1;
 static const uint ShowNormals = 2;
 
@@ -158,6 +180,29 @@ struct MaterialData
 	uint NormalTexture;
 	uint OcclusionTexture;
 	uint EmissionTexture;
+};
+
+struct FrameData // A part of a picture. In pixels, two numbers of 16 bits in each: X or left, and above it Y or top.
+{
+	uint At;
+	uint Size;
+	uint2 Border; // Left and top, right and bottom.
+	uint Texture;
+	uint PictureSize;
+	uint Flags;
+	uint Unused;
+};
+
+struct SpriteData // A sprite, or a square of the tiles of a map.
+{
+	float3 Corner; // Of the picture or the whole map: the lower left one.
+	uint Frame;	   // In the buffer of frames. Of tiles: the first one of their texture.
+	float3 Right;  // Along its lower side; of tiles along that of one cell.
+	uint Flags;
+	float3 Up;
+	uint FirstTile; // In the buffer of tiles.
+	uint2 Color;	// Four numbers of 16 bits.
+	uint2 Extent;	// Two floats: how many pixels it is long and high. Of tiles two integers: its first cell.
 };
 
 struct LightData

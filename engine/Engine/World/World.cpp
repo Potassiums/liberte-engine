@@ -112,6 +112,29 @@ std::vector<Entity> World::InOrder(Entity from) const
 	return out;
 }
 
+const std::vector<World::OutlineEntry>& World::Outline() const
+{
+	if (!m_IsOutlineOld)
+		return m_Outline;
+	m_Outline.clear();
+	std::vector<OutlineEntry> open;
+	const auto push = [&](const std::vector<Entity>& entities, uint32_t depth)
+	{
+		for (auto it = entities.rbegin(); it != entities.rend(); ++it)
+			open.push_back({*it, depth});
+	};
+	push(m_Roots, 0);
+	while (!open.empty())
+	{
+		const OutlineEntry next = open.back();
+		open.pop_back();
+		m_Outline.push_back(next);
+		push(ChildrenOf(next.At), next.Depth + 1);
+	}
+	m_IsOutlineOld = false;
+	return m_Outline;
+}
+
 void* World::Add(Entity entity, const ComponentType& type)
 {
 	assert(IsAlive(entity));

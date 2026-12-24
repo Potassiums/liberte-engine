@@ -3,6 +3,7 @@
 // again. It holds JSON and names, never a pointer or a function, so it outlives the plugin whose component was changed.
 #include "Engine/Assets/AssetDatabase.h"
 #include "Engine/Game/Project.h"
+#include "Engine/Math/Math.h"
 #include "Engine/World/World.h"
 
 #include <map>
@@ -62,6 +63,18 @@ struct ComponentChanged
 	std::optional<ComponentData> Before, After;
 };
 
+// Of a TileMap. Not the whole component, because a map may be huge and a brush changes it many times a second.
+struct TileChange
+{
+	ivec2 Cell{0};
+	int Before = 0, After = 0;
+};
+struct TilesChanged
+{
+	EntityId Id;
+	std::vector<TileChange> Cells; // Each cell once, row by row from the lowest.
+};
+
 struct ProjectChanged
 {
 	Json Before, After; // The settings.
@@ -74,8 +87,8 @@ struct AssetChanged
 	Json Before, After;
 };
 
-using Change = std::variant<EntityCreated, EntityDeleted, EntityRenamed, EntityMoved, ComponentChanged, ProjectChanged,
-	AssetChanged>;
+using Change = std::variant<EntityCreated, EntityDeleted, EntityRenamed, EntityMoved, ComponentChanged, TilesChanged,
+	ProjectChanged, AssetChanged>;
 
 // Changes in the order they were made. Dragging something for a minute changes the same component thousands of times:
 // only where it began and where it is now is remembered.
@@ -94,6 +107,8 @@ public:
 	void Redo(const Document& document) const; // It has to be as it was before them.
 
 private:
+	void FindLatest();
+
 	std::vector<Change> m_Changes;
 	std::map<std::pair<EntityId, std::string>, size_t> m_LatestOfComponent; // Which change can take in a further one.
 };

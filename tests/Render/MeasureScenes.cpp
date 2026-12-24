@@ -1,6 +1,7 @@
 // How long pictures take. Skipped by the tests, because a busy computer says nothing about it; docs/RENDERER.md says
 // how to run it, and what came out.
 #include "Engine/Assets/BuiltIn.h"
+#include "Engine/Assets/Texture.h"
 #include "Render/Stage.h"
 
 #include <doctest/doctest.h>
@@ -9,9 +10,11 @@
 #include <chrono>
 #include <format>
 #include <iostream>
+#include <random>
 
 using namespace Engine;
 using Tests::Stage;
+using Color = std::array<uint8_t, 4>;
 
 TEST_SUITE_BEGIN("Scenes");
 
@@ -41,15 +44,19 @@ static void Measure(Stage& stage, const char* name, uvec2 size)
 	std::vector<float> frames, processor, gathering;
 	std::vector<std::pair<std::string, std::vector<float>>> passes;
 	const RenderCamera start = stage.Eye;
+	RenderScene scene;
 	constexpr int Warmup = 60, Count = 600;
 	Clock::time_point last = Clock::now();
 	for (int i = 0; i < Warmup + Count; i++)
 	{
-		const float turn = 15 * std::sin(static_cast<float>(i) * 0.02f);
-		stage.Eye.Rotation = FromEulerDegrees({0, turn, 0}) * start.Rotation;
+		const float way = std::sin(static_cast<float>(i) * 0.02f);
+		if (start.Lens.Kind == Projection::Orthographic) // A flat scene: along it.
+			stage.Eye.Position = start.Position + vec3(way, 0, 0);
+		else
+			stage.Eye.Rotation = FromEulerDegrees({0, 15 * way, 0}) * start.Rotation;
 		const Clock::time_point begin = Clock::now();
 		MoveClocks(*stage.Scene, 1.0 / 60);
-		const RenderScene scene = GatherScene(*stage.Scene, stage.Renderer->Animations());
+		GatherScene(*stage.Scene, stage.Renderer->Animations(), scene);
 		const Clock::time_point gathered = Clock::now();
 		commands->open();
 		stage.Renderer->Render(commands, target, scene, {.Eye = stage.Eye, .Seconds = 1.0f / 60}, *buffers);
@@ -140,6 +147,81 @@ TEST_CASE("How long pictures of 1920 x 1080 take" * doctest::skip())
 			stage.Put("Box", vec3((i % 200) - 100, 4 + i % 7, (i / 200) - 50), vec3(0, i, 0), vec3(0.4f)),
 			{BuiltInMesh("Cube"), {}, true});
 	Measure(stage, "With 20,000 boxes above", {1920, 1080});
+	CHECK_EQ(stage.Errors(), 0);
+}
+
+TEST_CASE("How long 100,000 sprites take" * doctest::skip())
+{
+	Stage stage;
+	MESSAGE(stage.Card->Adapter().Name);
+	stage.SetSky({.Color = vec3(0.1f)});
+	stage.Scene->Add<PostEffects>(
+		stage.Put("Effects", vec3(0)), {.Tone = Tonemapper::None, .Bloom = 0, .Occlusion = 0, .AntiAliasing = false});
+	stage.Eye.Position = {0, 0, 10};
+	stage.Eye.Lens.Kind = Projection::Orthographic;
+	stage.Eye.Lens.Height = 33.75f; // 32 pixels of the screen for a metre: two for each of a picture's.
+	Measure(stage, "Nothing", {1920, 1080});
+
+	// Eight pictures of 256 discs each, 16 pixels wide.
+	std::vector<AssetId> sheets;
+	for (int s = 0; s < 8; s++)
+	{
+		Image sheet(256, 256);
+		for (uint32_t y = 0; y < 256; y++)
+			for (uint32_t x = 0; x < 256; x++)
+			{
+				const float away = glm::length(vec2(x % 16, y % 16) - vec2(7.5f));
+				const Color color{uint8_t(x), uint8_t(y), uint8_t(s * 30), uint8_t(away < 7 ? 255 : 0)};
+				std::ranges::copy(color, sheet.At(x, y));
+			}
+		const std::string name = std::format("Sheet{}.png", s);
+		REQUIRE(SavePng(stage.Folder / name, sheet).IsOk());
+		REQUIRE(stage.Assets.Refresh().empty());
+		sheets.push_back(stage.Id(name));
+		AnyValue values = stage.Assets.ReadValues(sheets.back()).Take();
+		TextureSettings& settings = *static_cast<TextureSettings*>(values.Data());
+		settings.Filter = TextureFilter::Pixelated;
+		settings.Sheet = {.PixelsPerMetre = 16, .CellSize = {16, 16}};
+		REQUIRE(stage.Assets.WriteValues(sheets.back(), values).IsOk());
+	}
+	const Entity ground = stage.Put("Ground", vec3(-500, -500, 0));
+	TileMap map{.Texture = sheets[0], .Layer = -1};
+	for (int y = 0; y < 1000; y++)
+		for (int x = 0; x < 1000; x++)
+			map.Put({x, y}, (x * 7 + y * 13) % 256);
+	stage.Scene->Add<TileMap>(ground, map);
+	Measure(stage, "A map of 1000 x 1000 tiles", {1920, 1080});
+	stage.Eye.Lens.Height = 1000;
+	Measure(stage, "All of it", {1920, 1080});
+	stage.Eye.Lens.Height = 33.75f;
+	stage.Scene->Remove<TileMap>(ground);
+
+	// All of them in the picture, first with a pixel of the screen for each of theirs, then with four.
+	std::vector<Entity> sprites;
+	std::minstd_rand random(1);
+	const auto share = [&] { return static_cast<float>(random() % 65536) / 65536 - 0.5f; };
+	for (int i = 0; i < 100'000; i++)
+	{
+		sprites.push_back(stage.Put("Sprite", vec3(share() * 58, share() * 32, 0)));
+		stage.Scene->Add<SpriteRenderer>(
+			sprites.back(), {.Texture = sheets[random() % 8], .Frame = int(random() % 256)});
+	}
+	const auto changeAll = [&](auto&& change)
+	{
+		for (const Entity sprite : sprites)
+			change(*stage.Scene->TryGet<Transform>(sprite), *stage.Scene->TryGet<SpriteRenderer>(sprite));
+	};
+	changeAll([](Transform& at, SpriteRenderer&) { at.Position *= 2; });
+	stage.Eye.Lens.Height = 67.5f;
+	Measure(stage, "100,000 sprites 16 pixels wide, 12 deep", {1920, 1080});
+	CHECK_EQ(stage.Renderer->Statistics().Sprites, 100'000);
+	changeAll([](Transform&, SpriteRenderer& sprite) { sprite.SortsByHeight = true; });
+	Measure(stage, "The same sorted by height", {1920, 1080});
+	changeAll([](Transform& at, SpriteRenderer&) { at.Position /= 2; });
+	stage.Eye.Lens.Height = 33.75f;
+	Measure(stage, "32 pixels wide, 49 deep", {1920, 1080});
+	stage.Eye.Lens.Height = 3.375f;
+	Measure(stage, "With one of 100 in the picture", {1920, 1080});
 	CHECK_EQ(stage.Errors(), 0);
 }
 

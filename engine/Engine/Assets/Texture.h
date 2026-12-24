@@ -1,5 +1,6 @@
 #pragma once
 #include "Engine/Assets/Asset.h"
+#include "Engine/Assets/SpriteSheet.h"
 #include "Engine/Core/HdrImage.h"
 #include "Engine/Core/Image.h"
 #include "Engine/Reflect/Type.h"
@@ -27,6 +28,7 @@ struct TextureSettings
 	TextureFilter Filter = TextureFilter::Smooth;
 	TextureWrap WrapU = TextureWrap::Repeat;
 	TextureWrap WrapV = TextureWrap::Repeat;
+	SpriteSheet Sheet;
 };
 void Describe(StructBuilder<TextureSettings>& type);
 
@@ -40,6 +42,7 @@ struct Texture
 	TextureSettings Settings;
 
 	bool IsHdr() const { return Light.Width > 0; }
+	uvec2 Size() const { return IsHdr() ? uvec2(Light.Width, Light.Height) : uvec2(Picture.Width, Picture.Height); }
 };
 
 AssetImporter MakePictureImporter(); // PNG, JPEG and Radiance.

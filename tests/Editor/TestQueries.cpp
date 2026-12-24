@@ -2,6 +2,9 @@
 #include "Engine/Assets/BuiltIn.h"
 #include "Engine/Core/File.h"
 
+#include <map>
+#include <set>
+
 using namespace Engine;
 using namespace Engine::Editor;
 
@@ -120,7 +123,7 @@ TEST_CASE_FIXTURE(QueryFixture, "The state says what is open and what can be und
 TEST_CASE_FIXTURE(QueryFixture, "A query changes nothing")
 {
 	const std::string entity =
-		Run("Entity.Create", R"({"Name": "Tree", "Components": {"Animator": {}, "Atmosphere": {}}})")
+		Run("Entity.Create", R"({"Name": "Tree", "Components": {"Animator": {}, "Atmosphere": {}, "TileMap": {}}})")
 			.Find("Entity")
 			->AsString();
 	const std::map<std::string, std::string> arguments{
@@ -129,6 +132,8 @@ TEST_CASE_FIXTURE(QueryFixture, "A query changes nothing")
 		{"Atmosphere.Read", With(R"({"Entity": $1})", {entity})},
 		{"Asset.Read", With(R"({"Assets": [$1]})", {BuiltInMesh("Cube").ToText()})},
 		{"Animation.Read", With(R"({"Animation": $1})", {BuiltInMesh("Cube").ToText()})},
+		{"Sheet.Read", With(R"({"Texture": $1})", {BuiltInMesh("Cube").ToText()})},
+		{"TileMap.Read", With(R"({"Entity": $1})", {entity})},
 		{"View.Pick", R"({"At": [640, 360]})"},
 	};
 	const std::string before = Text();
@@ -141,9 +146,9 @@ TEST_CASE_FIXTURE(QueryFixture, "A query changes nothing")
 			const auto given = arguments.find(command->Id);
 			const Result<Json> result =
 				Editor->Run(command->Id, *ReadJson(given == arguments.end() ? "{}" : given->second));
-			// There is neither a project here nor an animation nor a plugin.
-			CHECK_EQ(result.IsOk(),
-				command->Id != "Project.Read" && command->Id != "Animation.Read" && command->Id != "Plugin.Read");
+			// There is neither a project here nor an animation, a texture or a plugin.
+			const std::set<std::string> failing{"Project.Read", "Animation.Read", "Sheet.Read", "Plugin.Read"};
+			CHECK_EQ(result.IsOk(), !failing.contains(command->Id));
 			count++;
 		}
 	CHECK_GE(count, 10);

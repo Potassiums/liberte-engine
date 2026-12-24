@@ -5,6 +5,7 @@
 #include "Engine/Core/File.h"
 #include "Engine/Core/Log.h"
 #include "Engine/PluginApi/Key.h"
+#include "Engine/Render/SpriteComponents.h"
 #include "TemporaryFolder.h"
 
 #include <algorithm>
@@ -234,12 +235,20 @@ TEST_CASE_FIXTURE(PluginFixture, "A plugin adds one of everything")
 		"10"));
 
 	// The system: a quarter of a wave later one is on its crest, the other, whose wave is faster, down again.
+	Run("Component.Add", With(R"({"Entities": [$1], "Component": "SpriteRenderer"})", {first}));
+	Run("Component.Add", With(R"({"Entities": [$1], "Component": "TileMap"})", {first}));
 	Run("Play.Start", R"({"Paused": true})");
 	Run("Play.Step", R"({"Frames": 60})");
 	const auto heightOf = [&](const std::string& id)
 	{ return Editor->Shown().TryGet<Transform>(Editor->Shown().Find(*EntityId::Parse(id)))->Position.y; };
 	CHECK_EQ(heightOf(first), doctest::Approx(0.5));
 	CHECK_EQ(heightOf(second), doctest::Approx(0).epsilon(0.001));
+	Run("Play.Step", R"({"Frames": 30})");
+	const Entity flat = Editor->Shown().Find(*EntityId::Parse(first));
+	CHECK(Editor->Shown().TryGet<SpriteRenderer>(flat)->IsFlippedX);
+	const TileMap& marks = *Editor->Shown().TryGet<TileMap>(flat);
+	CHECK_EQ(marks.At({1, 0}), 3);
+	CHECK_EQ(marks.At({2, 0}), Tile::Nothing);
 	Run("Play.Stop");
 	CHECK_EQ(Get<Transform>(first).Position.y, 0);
 

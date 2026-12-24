@@ -48,6 +48,8 @@ struct RenderStatistics
 {
 	uint32_t Parts = 0;     // Of meshes, in the picture.
 	uint32_t DrawCalls = 0; // For everything, shadows as well.
+	uint32_t Sprites = 0;
+	uint32_t TileSquares = 0; // Of 16 x 16 tiles.
 	uint64_t Triangles = 0;
 	uint32_t Skinned = 0; // Meshes that were moved with the joints of a character.
 	uint32_t Lamps = 0;

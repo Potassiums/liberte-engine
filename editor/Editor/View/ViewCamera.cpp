@@ -86,10 +86,21 @@ void ViewCamera::LookAt(vec3 from, vec3 at)
 void ViewCamera::Frame(const Bounds& bounds, float aspect)
 {
 	const bool isEmpty = bounds.IsEmpty();
-	const float radius = isEmpty ? 5.0f : std::max(glm::length(bounds.HalfSize()), 0.05f);
 	const float half = glm::radians(FieldOfView) * 0.5f;
-	const float narrow = std::atan(std::tan(half) * std::min(aspect, 1.0f));
-	Distance = std::clamp(radius / std::sin(narrow), NearestCenter, FarthestCenter);
+	float wanted = 0;
+	if (IsOrthographic && !isEmpty) // Just as large as it is seen from there, with a little room around it.
+	{
+		const vec3 size = bounds.HalfSize();
+		const float right = glm::dot(glm::abs(Rotation() * vec3(1, 0, 0)), size);
+		const float up = glm::dot(glm::abs(Rotation() * vec3(0, 1, 0)), size);
+		wanted = std::max({up, right / aspect, 0.05f}) * 1.1f / std::tan(half);
+	}
+	else
+	{
+		const float radius = isEmpty ? 5.0f : std::max(glm::length(bounds.HalfSize()), 0.05f);
+		wanted = radius / std::sin(std::atan(std::tan(half) * std::min(aspect, 1.0f)));
+	}
+	Distance = std::clamp(wanted, NearestCenter, FarthestCenter);
 	Position = (isEmpty ? vec3(0) : bounds.Center()) - Ahead() * Distance;
 }
 

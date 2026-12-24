@@ -44,5 +44,7 @@ struct Frustum
 // Of a matrix that leads to clip space with depth from 0 to 1, either way around. A plane that lies infinitely far away
 // is left out.
 Frustum FrustumOf(const mat4& clipFromWorld);
+// Only its first four planes, which do not depend on how far one sees.
+Frustum SidesOf(const mat4& clipFromWorld);
 
 } // namespace Engine

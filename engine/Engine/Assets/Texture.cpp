@@ -23,6 +23,7 @@ void Describe(StructBuilder<TextureSettings>& type)
 		{.Note = "How it looks from close by: Smooth, or Pixelated with a square for each pixel"});
 	type.Field("WrapU", &TextureSettings::WrapU, {.Note = "What is to the left and right of the picture"});
 	type.Field("WrapV", &TextureSettings::WrapV, {.Note = "What is above and below the picture"});
+	type.Field("Sheet", &TextureSettings::Sheet, {.Note = "How it is cut into frames, for sprites and tiles"});
 }
 
 namespace

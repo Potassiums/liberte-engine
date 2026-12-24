@@ -116,6 +116,39 @@ TEST_CASE_FIXTURE(SessionFixture, "An agent sees the scene, from a camera, from 
 	CHECK(FailureOf("Render.Screenshot", R"({"Width": 0})").starts_with("Render.Screenshot.Width has to be"));
 }
 
+TEST_CASE_FIXTURE(SessionFixture, "A flat scene without a camera is seen from straight before it")
+{
+	Tests::TemporaryFolder folder;
+	Run("Project.Create", WriteJson(Json::MakeObject({{"Folder", PathToUtf8(folder / "Game")}})));
+	const std::string wide = Run("Entity.Create",
+		R"({"Name": "Wide", "Components": {"Transform": {"Position": [30, 7, 0]}, "SpriteRenderer": {"Size": [8, 4], "Color": [1, 0, 0, 1]}}})")
+								 .Find("Entity")
+								 ->AsString();
+	const auto take = [&](const char* name)
+	{
+		Run("Render.Screenshot",
+			WriteJson(Json::MakeObject({{"Path", std::string(name)}, {"Width", 210}, {"Height", 105}})));
+		const Result<Image> picture = LoadPng(folder / "Game" / name);
+		REQUIRE(picture.IsOk());
+		return *picture;
+	};
+	const auto countRed = [](const Image& picture)
+	{
+		int count = 0;
+		for (uint32_t y = 0; y < picture.Height; y++)
+			for (uint32_t x = 0; x < picture.Width; x++)
+				count += picture.At(x, y)[0] > 128 && picture.At(x, y)[1] < 80;
+		return count;
+	};
+	// With a border of a twentieth: 200 x 100 of 210 x 105 pixels.
+	CHECK_EQ(countRed(take("Before.png")), doctest::Approx(200 * 100).epsilon(0.02));
+
+	// One that lies on the ground could not be seen from there.
+	Run("Component.Set",
+		With(R"({"Entities": [$1], "Component": "Transform", "Values": {"Rotation": [-90, 0, 0]}})", {wide}));
+	CHECK_GT(countRed(take("Lying.png")), 1000);
+}
+
 TEST_CASE_FIXTURE(SessionFixture, "A screenshot shows characters as they will stand in a while, and changes nothing")
 {
 	Tests::TemporaryFolder folder;

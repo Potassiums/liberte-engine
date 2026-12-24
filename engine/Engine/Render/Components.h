@@ -35,6 +35,7 @@ struct Camera // Looks along -Z.
 	Projection Kind = Projection::Perspective;
 	float FieldOfView = 60;
 	float Height = 10;
+	float PixelsPerMetre = 0;
 	float Near = 0.1f;
 	int Priority = 0;
 };
@@ -105,6 +106,6 @@ struct PostEffects
 };
 void Describe(StructBuilder<PostEffects>& type);
 
-void AddRenderComponents(ComponentRegistry& components);
+void AddRenderComponents(ComponentRegistry& components); // With those of SpriteComponents.h.
 
 } // namespace Engine

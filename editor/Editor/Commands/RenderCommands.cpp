@@ -2,6 +2,7 @@
 
 #include "Editor/Commands/Answers.h"
 #include "Editor/Session.h"
+#include "Engine/Animation/SpriteAnimator.h"
 #include "Engine/Core/Base64.h"
 #include "Engine/Core/File.h"
 
@@ -74,10 +75,13 @@ Result<RenderCamera> ChooseCamera(
 	}
 	if (!arguments.Camera)
 	{
-		const Entity found = FindCamera(world);
-		return found != Entity::None ? CameraOf(world, found, session.Animations())
-									 : CameraAround(session.Shapes().BoundsOf(scene),
-										   static_cast<float>(arguments.Width) / static_cast<float>(arguments.Height));
+		if (const Entity found = FindCamera(world); found != Entity::None)
+			return CameraOf(world, found, session.Animations());
+		const bool isFlat = scene.Things.empty() && !scene.Flats.empty() &&
+							std::ranges::all_of(scene.Flats, [](const RenderFlat& flat)
+								{ return flat.WorldFromLocal[0].z == 0 && flat.WorldFromLocal[1].z == 0; });
+		return (isFlat ? CameraBefore : CameraAround)(session.Shapes().BoundsOf(scene),
+			static_cast<float>(arguments.Width) / static_cast<float>(arguments.Height));
 	}
 	const Entity entity = world.Find(arguments.Camera);
 	if (entity == Entity::None)
@@ -117,6 +121,9 @@ Result<Json> TakeScreenshot(Session& session, const ScreenshotArguments& argumen
 				for (float left = arguments.Seconds; left > 0; left -= Step)
 					(*renderer)->Animations().Advance(animator, std::min(left, Step), 0);
 			});
+		SpritePlayer sprites(session.Assets());
+		for (float left = arguments.Seconds; left > 0; left -= Step)
+			sprites.Advance(*later, std::min(left, Step));
 	}
 	const World& world = later ? *later : session.Shown();
 	const RenderScene scene = GatherScene(world, (*renderer)->Animations());
@@ -131,8 +138,9 @@ Result<Json> TakeScreenshot(Session& session, const ScreenshotArguments& argumen
 	const RenderStatistics& statistics = (*renderer)->Statistics();
 	Json out = Json::MakeObject({{"Width", arguments.Width}, {"Height", arguments.Height},
 		{"From", ToJson(camera->Position)}, {"Degrees", ToJson(ToEulerDegrees(camera->Rotation))},
-		{"MeshParts", statistics.Parts}, {"DrawCalls", statistics.DrawCalls}, {"Triangles", statistics.Triangles},
-		{"Lamps", statistics.Lamps}, {"LampsWithoutTheirShadow", statistics.LampsWithoutTheirShadow}});
+		{"MeshParts", statistics.Parts}, {"Sprites", statistics.Sprites}, {"TileSquares", statistics.TileSquares},
+		{"DrawCalls", statistics.DrawCalls}, {"Triangles", statistics.Triangles}, {"Lamps", statistics.Lamps},
+		{"LampsWithoutTheirShadow", statistics.LampsWithoutTheirShadow}});
 	const std::vector<std::byte> png = EncodePng(*image);
 	if (path.empty())
 		out.Set("Picture", Json::MakeObject({{"MimeType", "image/png"}, {"Data", EncodeBase64(png)}}));

@@ -96,6 +96,53 @@ TEST_CASE_FIXTURE(Fixture, "Entities form a tree that keeps its order")
 	CHECK_FALSE(world.IsAlive(a));
 }
 
+TEST_CASE_FIXTURE(Fixture, "The outline is what the tree is at the moment")
+{
+	World world(Registry);
+	const auto check = [&]
+	{
+		std::vector<Entity> order;
+		for (const auto& [entity, depth] : world.Outline())
+		{
+			order.push_back(entity);
+			uint32_t above = 0;
+			for (Entity at = world.ParentOf(entity); at != Entity::None; at = world.ParentOf(at))
+				above++;
+			CHECK_EQ(depth, above);
+		}
+		CHECK(order == world.InOrder());
+	};
+	check();
+	std::vector<Entity> all{Entity::None};
+	std::minstd_rand random(3);
+	const auto any = [&] { return all[random() % all.size()]; };
+	for (int i = 0; i < 300; i++)
+	{
+		if (random() % 3 != 0)
+			all.push_back(world.Create("Thing", any(), random() % 2 == 0 ? 0 : World::AtEnd));
+		else if (const Entity moved = any(); moved != Entity::None && random() % 2 == 0)
+		{
+			if (const Entity to = any(); to == Entity::None || !world.IsInside(to, moved))
+				world.SetParent(moved, to);
+		}
+		else if (moved != Entity::None)
+		{
+			for (const Entity gone : world.InOrder(moved))
+				std::erase(all, gone);
+			world.Destroy(moved);
+		}
+		check();
+	}
+	CHECK_EQ(world.Copy()->Outline().size(), world.Outline().size());
+
+	const World::Lookup<Transform> before(world);
+	const Entity last = all.back();
+	CHECK_EQ(before.TryGet(last), nullptr);
+	world.Add<Transform>(last);
+	CHECK_EQ(World::Lookup<Transform>(world).TryGet(last), world.TryGet<Transform>(last));
+	CHECK_EQ(World::Lookup<Transform>(world).TryGet(all[1]), nullptr);
+}
+
 TEST_CASE_FIXTURE(Fixture, "Components are stored, found, visited and removed")
 {
 	World world(Registry);

@@ -34,16 +34,38 @@ struct SrgbTables
 	}
 };
 
-void AverageColor(const std::array<const uint8_t*, 4>& from, uint8_t* to)
+const SrgbTables& Tables()
 {
 	static const SrgbTables s_Tables;
+	return s_Tables;
+}
+
+uint8_t FromLight(float light)
+{
+	return Tables().FromLight[static_cast<size_t>(std::min(light, 1.0f) * s_LightSteps + 0.5f)];
+}
+
+void AverageSprite(const std::array<const uint8_t*, 4>& from, uint8_t* to)
+{
+	for (size_t c = 0; c < 3; c++)
+	{
+		float sum = 0;
+		for (const uint8_t* pixel : from)
+			sum += Tables().ToLight[pixel[c]];
+		to[c] = FromLight(sum / 4);
+	}
+	to[3] = static_cast<uint8_t>((from[0][3] + from[1][3] + from[2][3] + from[3][3] + 2) / 4);
+}
+
+void AverageColor(const std::array<const uint8_t*, 4>& from, uint8_t* to)
+{
 	float sum[3] = {}, plain[3] = {};
 	uint32_t opacity = 0;
 	for (const uint8_t* pixel : from)
 	{
 		for (size_t c = 0; c < 3; c++)
 		{
-			const float light = s_Tables.ToLight[pixel[c]];
+			const float light = Tables().ToLight[pixel[c]];
 			plain[c] += light;
 			sum[c] += light * pixel[3];
 		}
@@ -52,7 +74,7 @@ void AverageColor(const std::array<const uint8_t*, 4>& from, uint8_t* to)
 	for (size_t c = 0; c < 3; c++)
 	{
 		const float light = opacity > 0 ? sum[c] / static_cast<float>(opacity) : plain[c] / 4;
-		to[c] = s_Tables.FromLight[static_cast<size_t>(std::min(light, 1.0f) * s_LightSteps + 0.5f)];
+		to[c] = FromLight(light);
 	}
 	to[3] = static_cast<uint8_t>((opacity + 2) / 4);
 }
@@ -77,10 +99,21 @@ void AverageNormal(const std::array<const uint8_t*, 4>& from, uint8_t* to)
 
 } // namespace
 
+void MultiplyOpacity(Image& image)
+{
+	for (size_t i = 0; i < image.Pixels.size(); i += 4)
+	{
+		const uint8_t opacity = image.Pixels[i + 3];
+		for (size_t c = i; c < i + 3 && opacity < 255; c++)
+			image.Pixels[c] = FromLight(Tables().ToLight[image.Pixels[c]] * static_cast<float>(opacity) / 255);
+	}
+}
+
 std::vector<Image> MakeMips(const Image& image, TextureUse use)
 {
 	const auto average = use == TextureUse::Color    ? AverageColor
 						 : use == TextureUse::Normal ? AverageNormal
+						 : use == TextureUse::Sprite ? AverageSprite
 													 : AverageData;
 	std::vector<Image> mips;
 	const auto levels = static_cast<size_t>(std::log2(std::max({image.Width, image.Height, 1u})));

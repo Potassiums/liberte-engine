@@ -9,6 +9,7 @@
 #include "Engine/Render/Mips.h"
 #include "Engine/Render/Passes.h"
 #include "Engine/Render/Shaders/SharedTypes.hlsli"
+#include "Engine/Render/SpriteShape.h"
 
 #include <unordered_map>
 #include <unordered_set>
@@ -37,6 +38,15 @@ struct MaterialOnCard
 	bool IsTwoSided = false;
 };
 
+struct SheetOnCard // A texture as sprites and tiles use it.
+{
+	uint32_t FirstFrame = 0; // In the buffer of frames.
+	std::vector<FrameShape> Frames;
+	float PixelsPerMetre = 1;
+	bool IsPlain = false;                // There is no texture: every frame is the same, a white square.
+	std::vector<SpriteClip> MovingTiles; // Those that are played wherever their first frame is a tile.
+};
+
 struct SkyPicture
 {
 	nvrhi::TextureHandle Picture; // Null: there is none.
@@ -56,8 +66,18 @@ public:
 	const MeshOnCard& GetMesh(AssetId id);
 	MaterialOnCard GetMaterial(AssetId id); // No id: the engine's grey one.
 	SkyPicture GetSkyPicture(AssetId id);
+	const SheetOnCard& GetSheet(AssetId id); // No id: a plain one.
+	// Which of the frames in the buffer it is, and its shape. If the sheet has none of this number, that is said once
+	// and it is the one that nobody overlooks.
+	struct FrameOnCard
+	{
+		uint32_t Index = 0;
+		FrameShape Shape;
+	};
+	FrameOnCard GetFrame(AssetId id, const SheetOnCard& sheet, int number);
 
 	nvrhi::IBuffer* Materials() const { return m_Materials.Get(); }
+	nvrhi::IBuffer* Frames() const { return m_Frames.Get(); }
 	nvrhi::IBindingLayout* TextureLayout() const { return m_TextureLayout; }
 	nvrhi::IDescriptorTable* Textures() const { return m_Table; }
 	const std::vector<nvrhi::SamplerHandle>& Samplers() const { return m_Samplers; }
@@ -101,6 +121,10 @@ private:
 	std::vector<Shaders::MaterialData> m_MaterialData;
 	GrowingBuffer m_Materials{"Materials", sizeof(Shaders::MaterialData)};
 	bool m_MaterialsChanged = false;
+	std::unordered_map<AssetId, SheetOnCard> m_Sheets;
+	std::vector<Shaders::FrameData> m_FrameData;
+	GrowingBuffer m_Frames{"Frames", sizeof(Shaders::FrameData)};
+	bool m_FramesChanged = false;
 	std::unordered_set<AssetId> m_Complained;
 
 	nvrhi::BindingLayoutHandle m_TextureLayout;

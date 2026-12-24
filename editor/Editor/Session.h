@@ -4,6 +4,7 @@
 #include "Editor/Commands/CommandRegistry.h"
 #include "Editor/Commands/History.h"
 #include "Editor/Plugin/EditorPlugins.h"
+#include "Editor/SceneStart.h"
 #include "Editor/View/SceneShapes.h"
 #include "Editor/View/ViewCamera.h"
 #include "Engine/Game/Simulation.h"
@@ -86,14 +87,16 @@ public:
 	bool WantsToQuit() const { return m_WantsToQuit; }
 
 	// --- what the commands for projects, scenes, history and playing do ---
-	// Makes the folder if need be, and opens the project.
-	Result<void> CreateProject(const std::filesystem::path& folder, const std::string& name);
+	// Makes the folder if need be, and opens the project. Its start scene, if it is to begin with one, is a file
+	// already.
+	Result<void> CreateProject(
+		const std::filesystem::path& folder, const std::string& name, SceneStart start = SceneStart::Empty);
 	// The folder, or the project file in it. Returns what could not be read of the start scene.
 	Result<std::vector<Error>> OpenProject(const std::filesystem::path& path);
 	Result<void> SaveProject();
 	// Loads a plugin anew, with those that need it, and whatever else the project uses and could not be loaded before.
 	Result<std::vector<Error>> ReloadPlugin(const std::string& id);
-	Result<void> NewScene();
+	Result<void> NewScene(SceneStart start = SceneStart::Empty);
 	// Returns what could not be read and was kept.
 	Result<std::vector<Error>> OpenScene(const std::filesystem::path& path);
 	Result<void> SaveScene(const std::filesystem::path& path);
@@ -119,6 +122,8 @@ public:
 
 private:
 	void Reset(std::unique_ptr<World> world);
+	// To where one looks at a scene from first: at a flat one as its camera does.
+	void ResetView();
 	// Has the plugins loaded that the project names now. Returns what went wrong.
 	std::vector<Error> SyncPlugins();
 	Result<void> CheckNoPluginIsRunning(std::string_view before) const;

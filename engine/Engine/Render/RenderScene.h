@@ -4,6 +4,7 @@
 #include "Engine/Animation/AnimationPlayer.h"
 #include "Engine/Math/Bounds.h"
 #include "Engine/Render/Components.h"
+#include "Engine/Render/SpriteComponents.h"
 #include "Engine/Sky/Atmosphere.h"
 #include "Engine/World/Entity.h"
 
@@ -21,6 +22,16 @@ struct RenderThing
 	mat4 WorldFromLocal{1.0f};
 	const MeshRenderer* Renderer = nullptr; // In the world, so good only until that changes.
 	int Character = -1;                     // The one it belongs to: it follows its joints if it is bound to any.
+	uint32_t Order = 0;                     // In the outliner, counted together with what is flat.
+};
+
+struct RenderFlat // One of the two.
+{
+	Entity Source = Entity::None;
+	mat4 WorldFromLocal{1.0f};
+	const SpriteRenderer* Sprite = nullptr; // In the world, as above.
+	const TileMap* Map = nullptr;
+	uint32_t Order = 0;
 };
 
 struct RenderCharacter
@@ -53,6 +64,7 @@ struct RenderLight
 struct RenderScene
 {
 	std::vector<RenderThing> Things;
+	std::vector<RenderFlat> Flats; // In their order in the outliner, as the things.
 	std::vector<RenderCharacter> Characters;
 	std::vector<RenderLight> Lights;
 	Sky Background;
@@ -62,6 +74,9 @@ struct RenderScene
 
 // The world must not change while the scene is used.
 RenderScene GatherScene(const World& world, AnimationPlayer& player);
+// The same into one that is used again for every picture: asking the system for megabytes takes longer than filling
+// them.
+void GatherScene(const World& world, AnimationPlayer& player, RenderScene& scene);
 
 struct RenderCamera
 {
@@ -70,10 +85,14 @@ struct RenderCamera
 	Camera Lens;
 };
 RenderCamera CameraOf(const World& world, Entity entity, AnimationPlayer& player); // It has to have a Camera.
+// If it has a PixelsPerMetre: moved and widened by as little as it takes for that. `size` is that of the picture.
+RenderCamera AlignToPixels(const RenderCamera& camera, uvec2 size);
 // The one with the highest priority; of several, the first in the outliner.
 Entity FindCamera(const World& world);
 // Everything in the picture, seen from above to the front right: for a scene that has no camera.
 RenderCamera CameraAround(const Bounds& bounds, float aspect);
+// The same for one in which everything is flat: straight from the front and without a perspective.
+RenderCamera CameraBefore(const Bounds& bounds, float aspect);
 
 mat4 ViewMatrix(const RenderCamera& camera);
 // `farthest` is only used by an orthographic one: how far it sees.

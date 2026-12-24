@@ -12,6 +12,7 @@
 #include "Editor/Commands/ProjectCommands.h"
 #include "Editor/Commands/RenderCommands.h"
 #include "Editor/Commands/SessionCommands.h"
+#include "Editor/Commands/SpriteCommands.h"
 #include "Editor/Commands/ViewCommands.h"
 #include "Engine/Core/File.h"
 #include "Engine/Core/Log.h"
@@ -20,6 +21,7 @@
 #include "Engine/World/Scene.h"
 
 #include <algorithm>
+#include <cmath>
 #include <format>
 #include <unordered_set>
 
@@ -43,6 +45,7 @@ Session::Session(ComponentRegistry& components, std::vector<System> systems, Plu
 	AddAssetCommands(m_Commands, *this);
 	AddAnimationCommands(m_Commands, *this);
 	AddAtmosphereCommands(m_Commands, *this);
+	AddSpriteCommands(m_Commands, *this);
 	AddPlayCommands(m_Commands, *this);
 	AddRenderCommands(m_Commands, *this);
 	AddPluginCommands(m_Commands, *this);
@@ -158,6 +161,23 @@ void Session::Reset(std::unique_ptr<World> world)
 	m_Selected.clear();
 	m_History.Clear();
 	m_SavedState = m_History.State();
+	ResetView();
+}
+
+void Session::ResetView()
+{
+	m_View = {};
+	const Entity found = FindCamera(*m_World);
+	if (found == Entity::None)
+		return;
+	const RenderCamera camera = CameraOf(*m_World, found, m_Animations);
+	const vec3 ahead = camera.Rotation * vec3(0, 0, -1);
+	if (camera.Lens.Kind != Projection::Orthographic || ahead.z > -0.999f)
+		return;
+	m_View.IsOrthographic = true;
+	const float distance = camera.Lens.Height * 0.5f / std::tan(glm::radians(m_View.FieldOfView) * 0.5f);
+	const vec3 center(camera.Position.x, camera.Position.y, 0);
+	m_View.LookAt(center + vec3(0, 0, distance), center);
 }
 
 // --- plugins ---
@@ -204,7 +224,7 @@ void Session::Poll()
 
 // --- projects ---
 
-Result<void> Session::CreateProject(const std::filesystem::path& folder, const std::string& name)
+Result<void> Session::CreateProject(const std::filesystem::path& folder, const std::string& name, SceneStart start)
 {
 	if (const Result<void> good = CheckNotPlaying("creating a project"); !good)
 		return good;
@@ -215,7 +235,20 @@ Result<void> Session::CreateProject(const std::filesystem::path& folder, const s
 	const std::filesystem::path file = whole / s_ProjectFileName;
 	if (std::filesystem::exists(file, code))
 		return Error{"there is a project already. Project.Open opens it", PathToUtf8(file)};
-	const ProjectSettings settings{.Name = name.empty() ? PathToUtf8(whole.filename()) : name};
+	ProjectSettings settings{.Name = name.empty() ? PathToUtf8(whole.filename()) : name};
+	if (start != SceneStart::Empty)
+	{
+		// The folder may have been there before, with a scene in it.
+		constexpr const char* Path = "Scenes/Main.scene";
+		const std::filesystem::path scene = whole / Path;
+		if (std::filesystem::exists(scene, code))
+			return Error{"is there already, so the project cannot begin with a new one", PathToUtf8(scene)};
+		World world(m_Components);
+		Begin(world, start);
+		if (const Result<void> good = SaveSceneFile(scene, world); !good)
+			return good;
+		settings.StartScene = Path;
+	}
 	if (const Result<void> good = SaveProjectFile(file, settings); !good)
 		return good;
 	const Result<std::vector<Error>> opened = OpenProject(whole);
@@ -306,11 +339,13 @@ std::string Session::NameFile(const std::filesystem::path& path) const
 
 // --- scenes ---
 
-Result<void> Session::NewScene()
+Result<void> Session::NewScene(SceneStart start)
 {
 	if (const Result<void> good = CheckNotPlaying("beginning a new scene"); !good)
 		return good;
-	Reset(std::make_unique<World>(m_Components));
+	auto world = std::make_unique<World>(m_Components);
+	Begin(*world, start);
+	Reset(std::move(world));
 	return {};
 }
 

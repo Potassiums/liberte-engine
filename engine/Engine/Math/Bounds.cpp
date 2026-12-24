@@ -35,7 +35,7 @@ bool Frustum::Touches(const Bounds& bounds) const
 	return true;
 }
 
-Frustum FrustumOf(const mat4& clipFromWorld)
+Frustum SidesOf(const mat4& clipFromWorld)
 {
 	const mat4 rows = glm::transpose(clipFromWorld);
 	Frustum frustum;
@@ -43,6 +43,13 @@ Frustum FrustumOf(const mat4& clipFromWorld)
 	frustum.Add(rows[3] - rows[0]);
 	frustum.Add(rows[3] + rows[1]);
 	frustum.Add(rows[3] - rows[1]);
+	return frustum;
+}
+
+Frustum FrustumOf(const mat4& clipFromWorld)
+{
+	const mat4 rows = glm::transpose(clipFromWorld);
+	Frustum frustum = SidesOf(clipFromWorld);
 	frustum.Add(rows[2]);
 	frustum.Add(rows[3] - rows[2]);
 	return frustum;

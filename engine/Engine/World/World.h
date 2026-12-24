@@ -72,6 +72,14 @@ public:
 	void SetParent(Entity entity, Entity parent, size_t index = AtEnd);
 	// The entity and everything below it, parents first, in the order of the outliner. None: the whole world.
 	std::vector<Entity> InOrder(Entity from = Entity::None) const;
+	struct OutlineEntry
+	{
+		Entity At = Entity::None;
+		uint32_t Depth = 0; // How many entities are above it.
+	};
+	// The whole world in the same order. Remembered until the tree changes, for what goes through it in every picture.
+	// Good until then, and not to be asked for from several threads at once.
+	const std::vector<OutlineEntry>& Outline() const;
 
 	// --- components, by C++ type ---
 	// The type has to be registered. A component stays where it is until it or another of its type is removed.
@@ -103,6 +111,26 @@ public:
 	{
 		Remove(entity, TypeFor<T>());
 	}
+	// Looks for one type of component on many entities, in a fraction of the time that asking the world each time
+	// takes. Good until a component is added of which there were none.
+	template <class T>
+	class Lookup
+	{
+	public:
+		explicit Lookup(const World& world)
+			: m_Pool(world.PoolOf(world.TypeFor<T>()))
+		{
+			if (m_Pool && m_Pool->Count() == 0)
+				m_Pool = nullptr;
+		}
+		const T* TryGet(Entity entity) const
+		{
+			return m_Pool ? static_cast<const T*>(m_Pool->TryGet(entity)) : nullptr;
+		}
+
+	private:
+		const ComponentPool* m_Pool;
+	};
 	// Calls run(entity, first&, rest&...) for every entity that has all of them. It may add components and
 	// remove those of the entity it was called with, but not of others, and it must not destroy entities.
 	template <class First, class... Rest, class Run>
@@ -158,8 +186,9 @@ private:
 		assert(IsAlive(entity));
 		return m_Nodes.get(entity);
 	}
-	std::vector<Entity>& SiblingsUnder(Entity parent)
+	std::vector<Entity>& SiblingsUnder(Entity parent) // To change them.
 	{
+		m_IsOutlineOld = true;
 		return parent == Entity::None ? m_Roots : Get(parent).Children;
 	}
 	template <class T>
@@ -203,6 +232,8 @@ private:
 	entt::basic_storage<Node, Entity> m_Nodes;
 	std::unordered_map<EntityId, Entity> m_Ids;
 	std::vector<Entity> m_Roots;
+	mutable std::vector<OutlineEntry> m_Outline;
+	mutable bool m_IsOutlineOld = true;
 	std::vector<std::unique_ptr<ComponentPool>> m_Pools; // By ComponentType::Index; empty until the first is added.
 };
 

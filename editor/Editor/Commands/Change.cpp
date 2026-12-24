@@ -2,6 +2,7 @@
 
 #include "Engine/Core/Log.h"
 #include "Engine/Reflect/Value.h"
+#include "Engine/Render/SpriteComponents.h"
 
 #include <algorithm>
 
@@ -30,6 +31,23 @@ void SetComponent(World& world, EntityId id, const std::string& name, const std:
 		static_cast<void>(world.Write(Find(world, id), name, *data));
 	else
 		world.Remove(Find(world, id), name);
+}
+
+// That of a component whose changes are told apart by their cells.
+constexpr const char* s_TileMap = "TileMap";
+
+void SetTiles(World& world, const TilesChanged& change, int TileChange::* to)
+{
+	TileMap* map = world.TryGet<TileMap>(Find(world, change.Id));
+	assert(map);
+	for (const TileChange& cell : change.Cells)
+		map->Put(cell.Cell, cell.*to);
+	map->DropEmpty();
+}
+
+bool IsBefore(const TileChange& a, const TileChange& b)
+{
+	return std::pair(a.Cell.y, a.Cell.x) < std::pair(b.Cell.y, b.Cell.x);
 }
 
 void SetProject(ProjectSettings* project, const Json& settings)
@@ -76,6 +94,7 @@ struct Redoer
 	{
 		SetComponent(Target, change.Id, change.Name, change.After);
 	}
+	void operator()(const TilesChanged& change) const { SetTiles(Target, change, &TileChange::After); }
 	void operator()(const ProjectChanged& change) const { SetProject(Project, change.After); }
 	void operator()(const AssetChanged& change) const { SetAsset(Assets, change.Id, change.Before, change.After); }
 };
@@ -96,6 +115,7 @@ struct Undoer
 	{
 		SetComponent(Target, change.Id, change.Name, change.Before);
 	}
+	void operator()(const TilesChanged& change) const { SetTiles(Target, change, &TileChange::Before); }
 	void operator()(const ProjectChanged& change) const { SetProject(Project, change.Before); }
 	void operator()(const AssetChanged& change) const { SetAsset(Assets, change.Id, change.After, change.Before); }
 };
@@ -106,12 +126,37 @@ void ChangeList::Add(Change change)
 {
 	if (auto* component = std::get_if<ComponentChanged>(&change))
 	{
-		// What lies between the two does not matter: nothing but the entity's own coming and going touches a component.
+		// What lies between the two does not matter: nothing but the entity's own coming and going, and the tiles
+		// below, touches a component.
 		const auto [latest, isFirst] =
 			m_LatestOfComponent.try_emplace({component->Id, component->Name}, m_Changes.size());
 		if (!isFirst)
 		{
 			std::get<ComponentChanged>(m_Changes[latest->second]).After = std::move(component->After);
+			return;
+		}
+	}
+	else if (auto* tiles = std::get_if<TilesChanged>(&change))
+	{
+		// Only what follows the tiles may say how the whole component was before and after it.
+		m_LatestOfComponent.erase({tiles->Id, s_TileMap});
+		auto* last = m_Changes.empty() ? nullptr : std::get_if<TilesChanged>(&m_Changes.back());
+		if (last && last->Id == tiles->Id)
+		{
+			std::vector<TileChange> all;
+			all.reserve(last->Cells.size() + tiles->Cells.size());
+			auto earlier = last->Cells.cbegin();
+			for (const TileChange& later : tiles->Cells)
+			{
+				for (; earlier != last->Cells.cend() && IsBefore(*earlier, later); ++earlier)
+					all.push_back(*earlier);
+				const bool isSame = earlier != last->Cells.cend() && earlier->Cell == later.Cell;
+				all.push_back({later.Cell, isSame ? earlier->Before : later.Before, later.After});
+				if (isSame)
+					++earlier;
+			}
+			all.insert(all.end(), earlier, last->Cells.cend());
+			last->Cells = std::move(all);
 			return;
 		}
 	}
@@ -156,8 +201,13 @@ bool ChangeList::TouchesScene() const
 void ChangeList::RemoveUnchanged()
 {
 	std::erase_if(m_Changes,
-		[](const Change& change)
+		[](Change& change)
 		{
+			if (auto* tiles = std::get_if<TilesChanged>(&change))
+			{
+				std::erase_if(tiles->Cells, [](const TileChange& cell) { return cell.Before == cell.After; });
+				return tiles->Cells.empty();
+			}
 			if (const auto* component = std::get_if<ComponentChanged>(&change))
 				return component->Before == component->After;
 			if (const auto* renamed = std::get_if<EntityRenamed>(&change))
@@ -170,11 +220,18 @@ void ChangeList::RemoveUnchanged()
 				return asset->Before == asset->After;
 			return false;
 		});
+	FindLatest();
+}
+
+void ChangeList::FindLatest()
+{
 	m_LatestOfComponent.clear();
 	for (size_t i = 0; i < m_Changes.size(); i++)
 	{
 		if (const auto* component = std::get_if<ComponentChanged>(&m_Changes[i]))
 			m_LatestOfComponent[{component->Id, component->Name}] = i;
+		else if (const auto* tiles = std::get_if<TilesChanged>(&m_Changes[i]))
+			m_LatestOfComponent.erase({tiles->Id, s_TileMap});
 	}
 }
 

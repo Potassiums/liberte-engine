@@ -4,6 +4,8 @@
 // fails.
 #include "Editor/Commands/Change.h"
 
+#include <span>
+
 namespace Engine::Editor
 {
 
@@ -50,6 +52,9 @@ public:
 			m_World.Add<T>(entity, value);
 		Record(entity, type.Name, before);
 	}
+	// Puts tiles into cells of its TileMap, and returns how many changed. Of a cell that is named twice the last one
+	// counts.
+	Result<size_t> PutTiles(Entity entity, std::span<const std::pair<ivec2, int>> tiles);
 	// For a value that comes from a plugin: it is checked as one from a file would be.
 	Result<void> SetComponent(Entity entity, const ComponentType& type, const void* value);
 	// Copies it and everything below it, right after it among its siblings. References between the copied entities

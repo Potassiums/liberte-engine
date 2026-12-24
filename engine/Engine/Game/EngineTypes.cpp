@@ -1,7 +1,9 @@
 #include "Engine/Game/EngineTypes.h"
 
 #include "Engine/Animation/AnimationPlayer.h"
+#include "Engine/Animation/SpriteAnimator.h"
 #include "Engine/Render/Components.h"
+#include "Engine/Render/SpriteComponents.h"
 #include "Engine/Sky/Atmosphere.h"
 #include "Engine/World/Transform.h"
 #include "Engine/World/World.h"
@@ -22,6 +24,7 @@ void AddEngineComponents(ComponentRegistry& components)
 	AddRenderComponents(components);
 	Add<Atmosphere>(components);
 	AddAnimationComponents(components);
+	AddSpriteAnimator(components);
 }
 
 std::vector<System> MakeEngineSystems()
@@ -34,7 +37,13 @@ std::vector<System> MakeEngineSystems()
 				player = std::make_shared<AnimationPlayer>(context.Assets);
 			player->Advance(context.Content, context.Seconds, context.Step);
 		}};
-	return {clock, animation}; // Scripts and physics come with milestone 5.
+	System sprites{"Sprites", "", [player = std::shared_ptr<SpritePlayer>()](StepContext& context) mutable
+		{
+			if (!player)
+				player = std::make_shared<SpritePlayer>(context.Assets);
+			player->Advance(context.Content, context.Seconds);
+		}};
+	return {clock, animation, sprites}; // Scripts and physics come with milestone 5.
 }
 
 } // namespace Engine

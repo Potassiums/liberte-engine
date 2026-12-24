@@ -6,7 +6,10 @@
 #include <glm/gtc/packing.hpp>
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
+#include <format>
+#include <iterator>
 
 namespace Engine
 {
@@ -23,6 +26,14 @@ struct VertexAttributes
 	uint32_t Color;
 };
 static_assert(sizeof(VertexAttributes) == s_VertexAttributesSize);
+
+// Of the frames; Sprite.hlsl knows it too. The first one is plain.
+constexpr uint32_t s_MissingFrame = 1;
+
+uint32_t PackPixels(vec2 pixels)
+{
+	return static_cast<uint32_t>(pixels.x) | static_cast<uint32_t>(pixels.y) << 16;
+}
 
 int16_t PackUnit(float value)
 {
@@ -100,10 +111,19 @@ void RenderAssets::DropWhatChanged()
 	m_MaterialsOnCard.clear();
 	m_MaterialData.clear();
 	m_MaterialsChanged = true;
+	m_Sheets.clear();
+	m_FrameData.clear();
+	m_FrameData.push_back({0, 1 | 1 << 16, uvec2(0), 0, 1 | 1 << 16, Shaders::FrameIsPlain, 0});
+	m_FrameData.push_back(m_FrameData[0]);
+	m_FrameData[s_MissingFrame].Flags |= Shaders::FrameIsMissing;
+	m_FramesChanged = true;
 }
 
 void RenderAssets::End()
 {
+	if (m_FramesChanged)
+		m_Frames.Write(m_Device, m_Commands, m_FrameData.data(), m_FrameData.size());
+	m_FramesChanged = false;
 	if (m_MaterialsChanged)
 		m_Materials.Write(m_Device, m_Commands, m_MaterialData.data(), m_MaterialData.size());
 	m_MaterialsChanged = false;
@@ -194,14 +214,19 @@ nvrhi::TextureHandle RenderAssets::Upload(const Texture& texture, TextureUse use
 		m_Commands->writeTexture(out, 0, 0, pixels.data(), size_t(light.Width) * sizeof(uint64_t));
 		return out;
 	}
-	const std::vector<Image> mips = MakeMips(texture.Picture, use);
+	Image multiplied;
+	if (use == TextureUse::Sprite)
+		MultiplyOpacity(multiplied = texture.Picture);
+	const Image& picture = use == TextureUse::Sprite ? multiplied : texture.Picture;
+	const std::vector<Image> mips = MakeMips(picture, use);
 	desc.setWidth(texture.Picture.Width).setHeight(texture.Picture.Height);
 	desc.setMipLevels(static_cast<uint32_t>(mips.size()) + 1);
-	desc.setFormat(use == TextureUse::Color ? nvrhi::Format::SRGBA8_UNORM : nvrhi::Format::RGBA8_UNORM);
+	const bool isColor = use == TextureUse::Color || use == TextureUse::Sprite;
+	desc.setFormat(isColor ? nvrhi::Format::SRGBA8_UNORM : nvrhi::Format::RGBA8_UNORM);
 	const nvrhi::TextureHandle out = m_Device->createTexture(desc);
 	for (uint32_t mip = 0; mip <= mips.size(); mip++)
 	{
-		const Image& image = mip == 0 ? texture.Picture : mips[mip - 1];
+		const Image& image = mip == 0 ? picture : mips[mip - 1];
 		m_Commands->writeTexture(out, 0, mip, image.Pixels.data(), size_t(image.Width) * 4);
 	}
 	return out;
@@ -297,6 +322,59 @@ MaterialOnCard RenderAssets::GetMaterial(AssetId id)
 	}
 	m_MaterialsOnCard[id] = out;
 	return out;
+}
+
+const SheetOnCard& RenderAssets::GetSheet(AssetId id)
+{
+	if (const auto found = m_Sheets.find(id); found != m_Sheets.end())
+		return found->second;
+	SheetOnCard& out = m_Sheets[id];
+	// Held on to while GetTexture asks for it as well, so that the file is read only once.
+	const Result<std::shared_ptr<const Texture>> loaded = id ? m_Assets.Load<Texture>(id) : Error{};
+	bool hasFailed = false;
+	const uint32_t place = GetTexture(id, TextureUse::Sprite, hasFailed);
+	if (!id || hasFailed || !loaded)
+	{
+		out.IsPlain = true;
+		out.FirstFrame = id ? s_MissingFrame : 0;
+		out.Frames.emplace_back();
+		return out;
+	}
+	const Texture& texture = **loaded;
+	const SpriteSheet& sheet = texture.Settings.Sheet;
+	const uvec2 size = texture.Size();
+	out.FirstFrame = static_cast<uint32_t>(m_FrameData.size());
+	out.Frames = ShapesOf(texture);
+	out.PixelsPerMetre = sheet.PixelsPerMetre;
+	std::ranges::copy_if(sheet.Clips, std::back_inserter(out.MovingTiles), &SpriteClip::MovesTiles);
+	const uint32_t flags =
+		(texture.IsHdr() ? 0u : static_cast<uint32_t>(std::bit_width(std::max(size.x, size.y))) - 1) |
+		(texture.Settings.Filter == TextureFilter::Pixelated ? Shaders::FrameIsPixelated : 0u);
+	for (size_t i = 0; i < out.Frames.size(); i++)
+	{
+		const std::optional<SpriteFrame> frame = sheet.FrameAt(static_cast<int>(i), size);
+		if (!frame)
+		{
+			m_FrameData.push_back(m_FrameData[s_MissingFrame]);
+			continue;
+		}
+		m_FrameData.push_back({PackPixels(frame->At), PackPixels(frame->Size),
+			uvec2(
+				PackPixels(vec2(frame->Border.x, frame->Border.y)), PackPixels(vec2(frame->Border.z, frame->Border.w))),
+			place & 0xffffff, PackPixels(vec2(size)), flags, 0});
+	}
+	m_FramesChanged = true;
+	return out;
+}
+
+RenderAssets::FrameOnCard RenderAssets::GetFrame(AssetId id, const SheetOnCard& sheet, int number)
+{
+	if (sheet.IsPlain)
+		return {sheet.FirstFrame, sheet.Frames[0]};
+	const Result<void> good = CheckFrame(sheet.Frames, number, m_Assets.Find(id)->Name);
+	if (!good)
+		Complain(id, good.GetError());
+	return {good ? sheet.FirstFrame + static_cast<uint32_t>(number) : s_MissingFrame, ShownShape(sheet.Frames, number)};
 }
 
 SkyPicture RenderAssets::GetSkyPicture(AssetId id)

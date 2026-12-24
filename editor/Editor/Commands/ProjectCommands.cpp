@@ -21,6 +21,7 @@ struct CreateProjectArguments
 {
 	std::string Folder;
 	std::string Name;
+	SceneStart Scene = SceneStart::Empty;
 	bool DiscardChanges = false;
 };
 void Describe(StructBuilder<CreateProjectArguments>& type)
@@ -29,6 +30,8 @@ void Describe(StructBuilder<CreateProjectArguments>& type)
 	type.Field("Folder", &CreateProjectArguments::Folder,
 		{.Note = "Its whole path. It is made if it is not there", .IsRequired = true});
 	type.Field("Name", &CreateProjectArguments::Name, {.Note = "Empty: the folder's name"});
+	type.Field("Scene", &CreateProjectArguments::Scene,
+		{.Note = "What it begins with. All but Empty are saved as its start scene, Scenes/Main.scene"});
 	type.Field("DiscardChanges", &CreateProjectArguments::DiscardChanges, {.Note = s_DiscardNote});
 }
 
@@ -59,11 +62,14 @@ void Describe(StructBuilder<SetProjectArguments>& type)
 
 struct NewSceneArguments
 {
+	SceneStart Start = SceneStart::Empty;
 	bool DiscardChanges = false;
 };
 void Describe(StructBuilder<NewSceneArguments>& type)
 {
-	type.Name("NewSceneArguments").Field("DiscardChanges", &NewSceneArguments::DiscardChanges, {.Note = s_DiscardNote});
+	type.Name("NewSceneArguments");
+	type.Field("Start", &NewSceneArguments::Start, {.Note = "What it begins with"});
+	type.Field("DiscardChanges", &NewSceneArguments::DiscardChanges, {.Note = s_DiscardNote});
 }
 
 struct OpenSceneArguments
@@ -103,7 +109,9 @@ Result<Json> CreateProject(Session& session, const CreateProjectArguments& argum
 {
 	if (const Result<void> good = CheckNothingIsLost(session, arguments.DiscardChanges, "Project.Create"); !good)
 		return good.GetError();
-	if (const Result<void> good = session.CreateProject(PathFromUtf8(arguments.Folder), arguments.Name); !good)
+	if (const Result<void> good =
+			session.CreateProject(PathFromUtf8(arguments.Folder), arguments.Name, arguments.Scene);
+		!good)
 		return good.GetError();
 	return Json::MakeObject({{"Folder", PathToUtf8(session.ProjectFolder())}});
 }
@@ -178,7 +186,7 @@ Result<void> CheckNothingIsLost(const Session& session, bool mayDiscard, std::st
 void AddProjectCommands(CommandRegistry& commands, Session& session)
 {
 	commands.AddAction<CreateProjectArguments>({"Project.Create", "New project",
-												   "Makes a project in a folder and opens it with an empty scene. "
+												   "Makes a project in a folder and opens it with a new scene. "
 												   "Everything of a project lies in its folder."},
 		[&](const CreateProjectArguments& arguments) { return CreateProject(session, arguments); });
 	commands.AddAction<OpenProjectArguments>(
@@ -202,12 +210,12 @@ void AddProjectCommands(CommandRegistry& commands, Session& session)
 		[](const NoArguments&) -> Result<Json>
 		{ return Json::MakeObject({{"Schema", MakeSchema(TypeOf<ProjectSettings>())}}); });
 
-	commands.AddAction<NewSceneArguments>({"Scene.New", "New scene", "Starts an empty scene."},
+	commands.AddAction<NewSceneArguments>({"Scene.New", "New scene", "Starts a new scene, empty or for a 2D game."},
 		[&](const NewSceneArguments& arguments) -> Result<Json>
 		{
 			if (const Result<void> good = CheckSceneIsSaved(session, arguments.DiscardChanges, "Scene.New"); !good)
 				return good.GetError();
-			return EmptyOr(session.NewScene());
+			return EmptyOr(session.NewScene(arguments.Start));
 		});
 	commands.AddAction<OpenSceneArguments>(
 		{"Scene.Open", "Open scene",

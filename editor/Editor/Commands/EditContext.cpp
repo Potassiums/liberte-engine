@@ -3,6 +3,7 @@
 #include "Engine/Assets/Material.h"
 #include "Engine/Core/Text.h"
 #include "Engine/Reflect/Value.h"
+#include "Engine/Render/SpriteComponents.h"
 
 #include <algorithm>
 #include <format>
@@ -148,6 +149,40 @@ Result<void> EditContext::SetComponent(Entity entity, const ComponentType& type,
 	type.Description.MoveAssign(component ? component : m_World.Add(entity, type), checked.Data());
 	Record(entity, type.Name, before);
 	return {};
+}
+
+Result<size_t> EditContext::PutTiles(Entity entity, std::span<const std::pair<ivec2, int>> tiles)
+{
+	TileMap* map = m_World.TryGet<TileMap>(entity);
+	if (!map)
+		return NoSuchComponent(entity, "TileMap");
+	std::vector<TileChange> cells;
+	cells.reserve(tiles.size());
+	for (const auto& [cell, tile] : tiles)
+	{
+		if (std::min(cell.x, cell.y) < -Tile::FarthestCell || std::max(cell.x, cell.y) >= Tile::FarthestCell)
+			return Error{std::format("the cell {}, {} is too far away: a map reaches {} cells to each side", cell.x,
+				cell.y, Tile::FarthestCell)};
+		cells.push_back({cell, Tile::Nothing, tile});
+	}
+	const auto place = [](const TileChange& change) { return std::pair(change.Cell.y, change.Cell.x); };
+	std::ranges::stable_sort(cells, {}, place);
+	size_t count = 0;
+	for (size_t i = 0; i < cells.size(); i++)
+		if (i + 1 == cells.size() || cells[i].Cell != cells[i + 1].Cell)
+			cells[count++] = cells[i];
+	cells.resize(count);
+	for (TileChange& change : cells)
+		change.Before = map->At(change.Cell);
+	std::erase_if(cells, [](const TileChange& change) { return change.Before == change.After; });
+	count = cells.size();
+	if (count == 0)
+		return count;
+	for (const TileChange& change : cells)
+		map->Put(change.Cell, change.After);
+	map->DropEmpty();
+	m_Changes.Add(TilesChanged{m_World.IdOf(entity), std::move(cells)});
+	return count;
 }
 
 Result<void> EditContext::RemoveComponent(Entity entity, const std::string& name)

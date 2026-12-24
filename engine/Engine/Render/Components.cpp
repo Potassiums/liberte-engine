@@ -1,5 +1,6 @@
 #include "Engine/Render/Components.h"
 
+#include "Engine/Render/SpriteComponents.h"
 #include "Engine/World/ComponentRegistry.h"
 
 namespace Engine
@@ -29,6 +30,10 @@ void Describe(StructBuilder<Camera>& type)
 		{.Note = "From top to bottom, of a perspective camera", .Unit = "degrees", .Min = 1, .Max = 170});
 	type.Field("Height", &Camera::Height,
 		{.Note = "How much an orthographic camera sees from top to bottom", .Unit = "m", .Min = 0.001});
+	type.Field("PixelsPerMetre", &Camera::PixelsPerMetre,
+		{.Note = "For pixel art, with an orthographic camera: that of the pictures' Sheet. Height and place are then "
+				 "rounded so that each of their pixels covers whole pixels of the screen. 0: off",
+			.Min = 0});
 	type.Field("Near", &Camera::Near, {.Note = "Nothing closer than this is seen", .Unit = "m", .Min = 0.001});
 	type.Field("Priority", &Camera::Priority);
 }
@@ -160,6 +165,8 @@ void AddRenderComponents(ComponentRegistry& components)
 	Add<SpotLight>(components);
 	Add<Sky>(components);
 	Add<PostEffects>(components);
+	Add<SpriteRenderer>(components);
+	Add<TileMap>(components);
 }
 
 } // namespace Engine

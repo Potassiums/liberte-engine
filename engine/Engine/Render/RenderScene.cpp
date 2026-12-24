@@ -19,30 +19,53 @@ static vec3 Ahead(const mat4& matrix)
 RenderScene GatherScene(const World& world, AnimationPlayer& player)
 {
 	RenderScene scene;
-	// Where the entities above the present one are, so that each has only its own place to add.
+	GatherScene(world, player, scene);
+	return scene;
+}
+
+void GatherScene(const World& world, AnimationPlayer& player, RenderScene& scene)
+{
+	scene.Things.clear();
+	scene.Flats.clear();
+	scene.Characters.clear();
+	scene.Lights.clear();
+	scene.Background = {};
+	scene.Air.reset();
+	scene.Effects = {};
+	// Where the entities above the present one are, so that each has only its own place to add. The first is the world.
 	struct Above
 	{
-		Entity At = Entity::None;
 		mat4 Place{1.0f};
 		int Character = -1;
 	};
-	std::vector<Above> path{Above()};
+	std::vector<Above> path(1);
+	const World::Lookup<Transform> transforms(world);
+	const World::Lookup<Animator> animators(world);
+	const World::Lookup<MeshRenderer> renderers(world);
+	const World::Lookup<DirectionalLight> suns(world);
+	const World::Lookup<PointLight> points(world);
+	const World::Lookup<SpotLight> spots(world);
+	const World::Lookup<TileMap> maps(world);
+	const World::Lookup<SpriteRenderer> sprites(world);
+	const World::Lookup<Sky> skies(world);
+	const World::Lookup<Atmosphere> atmospheres(world);
+	const World::Lookup<PostEffects> allEffects(world);
 	// By the order of the outliner, so that the same scene gives the same picture whatever was done to get there.
 	bool hasSky = false, hasEffects = false;
-	for (const Entity entity : world.InOrder())
+	uint32_t order = 0;
+	for (const auto& [entity, depth] : world.Outline())
 	{
-		while (path.back().At != world.ParentOf(entity))
-			path.pop_back();
-		Above here = path.back();
-		here.At = entity;
+		path.resize(depth + 2);
+		Above& here = path[depth + 1];
+		here = path[depth];
 		const RenderCharacter* above =
 			here.Character < 0 ? nullptr : &scene.Characters[static_cast<size_t>(here.Character)];
 		const int joint = above ? player.JointOf(world, entity, *above->Joints) : -1;
 		if (joint >= 0)
 			here.Place = MultiplyPlaces(above->WorldFromModel, above->Places[static_cast<size_t>(joint)]);
-		else if (const Transform* transform = world.TryGet<Transform>(entity))
-			here.Place = MultiplyPlaces(here.Place, LocalMatrix(*transform));
-		if (const Animator* animator = world.TryGet<Animator>(entity))
+		else if (const Transform* transform = transforms.TryGet(entity))
+			here.Place = depth == 0 ? LocalMatrix(*transform) : MultiplyPlaces(here.Place, LocalMatrix(*transform));
+		if (const Animator* animator = animators.TryGet(entity))
 		{
 			RenderCharacter character{.WorldFromModel = here.Place};
 			character.Joints = player.PlaceJoints(*animator, character.Places);
@@ -50,18 +73,17 @@ RenderScene GatherScene(const World& world, AnimationPlayer& player)
 			if (character.Joints)
 				scene.Characters.push_back(std::move(character));
 		}
-		path.push_back(here);
 
-		const auto* renderer = world.TryGet<MeshRenderer>(entity);
-		const auto* sun = world.TryGet<DirectionalLight>(entity);
-		const auto* point = world.TryGet<PointLight>(entity);
-		const auto* spot = world.TryGet<SpotLight>(entity);
+		const auto* renderer = renderers.TryGet(entity);
+		const auto* sun = suns.TryGet(entity);
+		const auto* point = points.TryGet(entity);
+		const auto* spot = spots.TryGet(entity);
 		if (renderer || sun || point || spot)
 		{
 			const mat4& place = here.Place;
 			const vec3 position(place[3]);
 			if (renderer && renderer->Mesh)
-				scene.Things.push_back({entity, place, renderer, here.Character});
+				scene.Things.push_back({entity, place, renderer, here.Character, order++});
 			if (sun)
 			{
 				RenderLight light;
@@ -98,21 +120,24 @@ RenderScene GatherScene(const World& world, AnimationPlayer& player)
 				scene.Lights.push_back(light);
 			}
 		}
-		if (const auto* sky = world.TryGet<Sky>(entity); sky && !hasSky)
+		if (const auto* map = maps.TryGet(entity); map && !map->Chunks.empty())
+			scene.Flats.push_back({.Source = entity, .WorldFromLocal = here.Place, .Map = map, .Order = order++});
+		if (const auto* sprite = sprites.TryGet(entity))
+			scene.Flats.push_back({.Source = entity, .WorldFromLocal = here.Place, .Sprite = sprite, .Order = order++});
+		if (const auto* sky = skies.TryGet(entity); sky && !hasSky)
 		{
 			scene.Background = *sky;
 			hasSky = true;
 		}
-		if (const auto* atmosphere = world.TryGet<Atmosphere>(entity); atmosphere && !scene.Air)
+		if (const auto* atmosphere = atmospheres.TryGet(entity); atmosphere && !scene.Air)
 			scene.Air = *atmosphere;
-		if (const auto* effects = world.TryGet<PostEffects>(entity); effects && !hasEffects)
+		if (const auto* effects = allEffects.TryGet(entity); effects && !hasEffects)
 		{
 			scene.Effects = *effects;
 			hasEffects = true;
 		}
 	}
 	std::erase_if(scene.Lights, [](const RenderLight& light) { return light.Color == vec3(0); });
-	return scene;
 }
 
 RenderCamera CameraOf(const World& world, Entity entity, AnimationPlayer& player)
@@ -121,14 +146,37 @@ RenderCamera CameraOf(const World& world, Entity entity, AnimationPlayer& player
 	return {place.Position, place.Rotation, *world.TryGet<Camera>(entity)};
 }
 
+RenderCamera AlignToPixels(const RenderCamera& camera, uvec2 size)
+{
+	RenderCamera out = camera;
+	if (camera.Lens.Kind != Projection::Orthographic || camera.Lens.PixelsPerMetre <= 0 || size.x == 0 || size.y == 0)
+		return out;
+	const float whole = static_cast<float>(size.y) / (camera.Lens.Height * camera.Lens.PixelsPerMetre);
+	const float step = 1 / (std::max(std::round(whole), 1.0f) * camera.Lens.PixelsPerMetre); // Metres to a pixel.
+	out.Lens.Height = static_cast<float>(size.y) * step;
+	// An odd number of pixels has the middle of one in its middle, an even one the edge between two.
+	const auto align = [&](vec3 axis, uint32_t pixels)
+	{
+		const float at = glm::dot(camera.Position, axis), odd = pixels % 2 == 1 ? 0.5f : 0.0f;
+		out.Position += axis * ((std::round(at / step - odd) + odd) * step - at);
+	};
+	align(camera.Rotation * vec3(1, 0, 0), size.x);
+	align(camera.Rotation * vec3(0, 1, 0), size.y);
+	return out;
+}
+
 Entity FindCamera(const World& world)
 {
 	Entity best = Entity::None;
-	for (const Entity entity : world.InOrder())
+	int priority = 0;
+	const World::Lookup<Camera> cameras(world);
+	for (const auto& [entity, _] : world.Outline())
 	{
-		const Camera* camera = world.TryGet<Camera>(entity);
-		if (camera && (best == Entity::None || camera->Priority > world.TryGet<Camera>(best)->Priority))
-			best = entity;
+		const Camera* camera = cameras.TryGet(entity);
+		if (!camera || (best != Entity::None && camera->Priority <= priority))
+			continue;
+		best = entity;
+		priority = camera->Priority;
 	}
 	return best;
 }
@@ -143,6 +191,18 @@ RenderCamera CameraAround(const Bounds& bounds, float aspect)
 	const float distance = radius / std::sin(narrow);
 	camera.Position = (bounds.IsEmpty() ? vec3(0) : bounds.Center()) + camera.Rotation * vec3(0, 0, distance);
 	camera.Lens.Near = std::clamp((distance - radius) * 0.5f, 0.001f, 0.1f);
+	return camera;
+}
+
+RenderCamera CameraBefore(const Bounds& bounds, float aspect)
+{
+	RenderCamera camera;
+	camera.Lens.Kind = Projection::Orthographic;
+	if (bounds.IsEmpty())
+		return camera;
+	const vec3 size = bounds.HalfSize() * 2.0f;
+	camera.Lens.Height = std::max({size.y, size.x / aspect, 0.01f}) * 1.05f;
+	camera.Position = vec3(vec2(bounds.Center()), bounds.Max.z + 1);
 	return camera;
 }
 
