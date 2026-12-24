@@ -29,7 +29,9 @@ does; the meshes below it follow its joints.
 - **Fading**: whoever sets `Playing` gets that motion faded in over `FadeSeconds`, whatever is being played. Up to four
   motions are in one fade. `Next` follows by itself when a motion that does not loop has ended.
 - **Events** are told once, in the step in which the clip gets to them: by the newest motion only, and of mixed clips by the
-  heavier one. An animator remembers the latest 32 with the number of their step, for whoever looks.
+  heavier one. An animator remembers the latest 32 with the number of their step, for whoever looks. A system that comes
+  after "Animation" finds those of its own step in `Animator::Events`, where `Step` is the context's `Step`: a footstep is
+  heard in the step in which the foot comes down.
 - All of it moves in the steps of the game, so the same game played twice stands the same. How a character stands follows
   from its Animator and the assets alone: the renderer asks a player of its own, also in a scene that is not played.
 - What cannot be read, or fits nothing, leaves the character as it rests. The log says so once.
@@ -85,7 +87,7 @@ A state with a `Clip` in `Add` gets the node that plays it as well. An Animator 
 are played, for how long and with which share.
 
 **A new kind of node** needs a value of `GraphNodeKind`, a row in the table of `GraphNodes.cpp` and a case in
-`GraphPlayer::RunGraph`. The commands and the canvas follow from the table.
+`GraphPlayer::RunGraph`. The commands, the menus and the canvas follow from the table.
 
 ## Editing
 
@@ -131,6 +133,38 @@ In the code, `ClipDoc` (`Editor/Animation`) is a clip while it is edited, withou
 and thinning. `AnimationDesk` holds one that runs ahead of the asset while something is dragged; when the mouse is let go, the
 curves that became others go through `Animation.SetCurves` in one step.
 
+## The Animation Graph and the State Machine
+
+The two other panels of the page. Both show one graph: that of the character that is selected, or the one that was clicked last
+in the Content Browser. Without one, **New Graph** makes it, and **New from What It Does** makes one with a state for each
+motion of the character. The first shows nodes, the second the states of a machine; a double click leads from one into the
+other, Backspace and the path at the top left lead back out.
+
+The character at the side plays the graph all the time. The box **Parameters** says what they are now: whatever is set there
+tries the graph out and changes nothing. *Make This the Start Value* does. The panels show what comes of it: how much of each
+node and state is seen, how long the machine has been in it, which transition is under way and whether its condition holds.
+Space halts it, Right goes on by one step, Shift+Left begins anew. While a game is played they show the character of the game,
+and nothing can be edited.
+
+| | |
+|---|---|
+| Add | Shift+A or a right click in the open; type to search. Double-click in the State Machine. A clip can be dragged in, a parameter as well |
+| Nodes | Wires, picking, moving, copying, folding and cutting go as in the Shader Editor (`SHADERS.md`) |
+| Blends | The poses lie on a line or a plane in the node, where they are dragged. The point among them is where the character is now. At the side are their numbers |
+| Transitions | Drag from the edge of a state to another. Into the open: a new state with it. The head of an arrow can be led elsewhere, Entry's arrow says where it begins |
+| Conditions | At the side, typed or put together from the menu beside them. A parameter that is let go on an arrow is asked for as well |
+| A clip on a state | The state plays it, if there is one clip in it or none. Else it becomes a state of its own |
+| Try | *Go to This State Now* and *Take It Now* in the menus, and the button beside the name at the side |
+| M | A transition is off, or on again |
+
+What does not work yet is told at the bottom, with a click that leads there, and at the node or the arrow itself.
+
+In the code, `GraphDesk` holds a copy of the graph that runs ahead of the asset, and the character that plays it. `Commit` finds
+out what became different and has the commands of `AnimationGraph` do the same, all of a gesture as one step of the history.
+`GraphFrame` is what both panels have around the canvas: header, path, parameters, character. The canvas is
+`Canvas` (`WINDOW.md`), with nodes in `GraphPanel` and with states in `StatesPanel`. `StateArrows` works out where the arrows
+run, and `GraphCopy` takes parts out of a graph and puts them into another; neither needs a window.
+
 ## Limits
 
 | | |
@@ -167,6 +201,7 @@ So they cost 0.7 ms of processor time. The goal was 2 ms.
 
 - *Unit*: `Animation` (files, curves, baking) and `Animator` (loops, fades, mixtures, events, what hangs on joints); `Formula`,
   `AnimationGraph` (what is refused, what is told, removing, renaming) and `GraphPlayer` (every kind of node, transitions, fades).
-- *Editor*: `AnimationCommands`, `AnimationGraphCommands`; `ClipDoc`, what is done to keys; `Timeline`, the panel, with a made-up mouse.
+- *Editor*: `AnimationCommands`, `AnimationGraphCommands`; `ClipDoc`, what is done to keys; `GraphParts`, copies and arrows;
+  `Timeline`, `GraphPanels` and `StatesPanel`, the panels, with a made-up mouse.
 - *Drawn*: `Characters`. The character is `tests/Assets/Mannequin`, 60 joints and four clips, made by
   `tools/MakeMannequin.py`. The page itself is in suite `Interface`. One test needs no picture: a mesh moved by a joint looks exactly like one moved by its entity.

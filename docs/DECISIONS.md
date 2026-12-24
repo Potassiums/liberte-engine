@@ -535,3 +535,36 @@ Nested files would have needed paths for that.
 **102. A state that is entered while it still fades out stands still in what fades.** Its clips can only be at one place, and
 that belongs to the state as it is now. Playing it twice would need two of everything in it, for a fifth of a second that
 nobody looks at closely. Nothing jumps, and that is what one sees.
+
+**103. The Animation Graph and the State Machine share one open graph and one character.** Whoever looks at a state in one
+sees its nodes in the other, both show the same moment, and a parameter that is tried out moves both. Two that can be set
+apart would need two characters, and one would always wonder which of them is meant.
+
+**104. What is tried out is no step of the history.** The values in the box Parameters belong to the character of the panels
+alone, which stands in no scene; "Make This the Start Value" is the step. While a game is played the panels show the
+character of the game, a value there goes to the game, and the graph cannot be edited, as nothing can then.
+
+**105. Priorities are asked from the lowest number up**, as Unreal does and as lists are read: 0 comes before 1. Of the same
+number the state's own transitions come before those from any state.
+
+**106. States are made and joined by the mouse alone.** An arrow comes out of a state's edge, its middle moves it. Let go in the
+open it makes the state it leads to, both in one step, for that is what one wanted. The head of an arrow can be led elsewhere,
+and Entry's arrow says where the machine begins, so that no setting has to be looked for.
+
+**107. A clip that is let go on a state is what the state plays**, if there is one clip in it or none. Where a graph has been
+built inside, a clip would destroy something nobody sees from there: then it becomes a state of its own beside it. The
+outline under the pointer says which of the two it will be.
+
+**108. A node that leads nowhere is no mistake.** It has no effect, and the panels do not count it among what does not work: it
+is how somebody puts a thing aside while they try another.
+
+**109. The canvas is one for all**: `Canvas` for what lies on paper, `NodeCanvas` for nodes with sockets and wires. The Shader
+Editor and both panels stand on them, so picking, dragging, copying and the keys are the same everywhere. A panel says what
+lies there and what becomes of it. Rejected: a library for node editors, which would have been one more to keep, and whose
+looks and keys are its own.
+
+**110. The panel that was seen last is in front again** when its page comes back. The three of the page Animation lie in one
+place, and Dear ImGui by itself would show the first of them each time.
+
+**111. There are no nodes for layers and for clips that are added on top.** The brief asks for neither. They need a mask of
+joints and clips that are kept as differences, which is a step of its own (`ANIMATION.md`, "Limits").

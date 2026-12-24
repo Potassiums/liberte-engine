@@ -1,10 +1,15 @@
 #include "Engine/Animation/AnimationCurves.h"
 #include "Engine/Animation/AnimationPlayer.h"
 #include "Engine/Core/Log.h"
+#include "Engine/Game/EngineTypes.h"
+#include "Engine/Game/Simulation.h"
 #include "Unit/GltfMaker.h"
 #include "Unit/GraphMaker.h"
 
 #include <doctest/doctest.h>
+
+#include <algorithm>
+#include <format>
 
 using namespace Engine;
 
@@ -23,6 +28,7 @@ struct Stage : Tests::Opened
 		  Player(Assets)
 	{
 		Log::SetEcho(false);
+		AddEngineComponents(Components);
 		Character.Skeleton = Find("Skeleton", "Skeleton");
 	}
 
@@ -103,6 +109,7 @@ struct Stage : Tests::Opened
 	AnimationPlayer Player;
 	Animator Character;
 	Tests::GraphMaker Make;
+	ComponentRegistry Components;
 	uint64_t Step = 0;
 	uint64_t FirstEntry = Log::LastNumber();
 };
@@ -543,6 +550,36 @@ TEST_CASE_FIXTURE(Stage, "Events are told by what the character does now")
 	Character.Set("Share", 0.8f);
 	After(1.1f);
 	CHECK_EQ(TakeEvents(), "Fast:Foot");
+}
+
+TEST_CASE_FIXTURE(Stage, "A system of a game that runs after the animation hears each event in its step")
+{
+	const uint32_t machine = Make.Add(GraphNodeKind::StateMachine);
+	State(machine, "Walk", 1, 0, 1, {}, {{0.255f, "Left"}, {0.755f, "Right"}});
+	Into(machine);
+	Use();
+	auto world = std::make_unique<World>(Components);
+	world->Add<Animator>(world->Create("Walker"), Character);
+
+	std::string heard; // As a system for footsteps would play them.
+	std::vector<System> systems = MakeEngineSystems();
+	const auto animation = std::ranges::find(systems, "Animation", &System::Name);
+	REQUIRE(animation != systems.end());
+	systems.insert(animation + 1, System{"Steps", "", [&](StepContext& context)
+									  {
+										  context.Content.Each<Animator>(
+											  [&](Entity, const Animator& walker)
+											  {
+												  for (const MotionEvent& event : walker.Events)
+													  if (event.Step == context.Step)
+														  heard += std::format("{} {:.2f} ", event.Name,
+															  float(context.Step) * context.Seconds);
+											  });
+									  }});
+	Simulation game(std::move(world), Assets, ProjectSettings{.StepsPerSecond = 100}, std::move(systems));
+	for (int i = 0; i < 200; i++)
+		game.Step();
+	CHECK_EQ(heard, "Left 0.26 Right 0.76 Left 1.26 Right 1.76 ");
 }
 
 TEST_CASE_FIXTURE(Stage, "A node that goes into two others is played once")

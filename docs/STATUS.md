@@ -2,9 +2,9 @@
 
 **Milestones 0, Foundations, 1, Core, 2, Automation, 3, Renderer, 3A, skeletal animation, and 3B, the atmosphere: done on
 Windows.** Linux and macOS are postponed. Of milestone 4, the editor, the interface for plugins is done, and of the window
-viewport, Outliner, Details, Lighting, Content Browser, log, history, playing in it, the Modelling Mode and the Shader Editor.
-Of milestone 4A, 2D, everything is done that needs no brushes. Of milestone 5, gameplay, physics is done but for meshes and
-joints.
+viewport, Outliner, Details, Lighting, Content Browser, log, history, playing in it, the Modelling Mode, the Shader Editor and
+the Animation page. Of milestone 4A, 2D, everything is done that needs no brushes. Of milestone 5, gameplay, physics is done
+but for meshes and joints.
 
 ## What works
 
@@ -70,6 +70,13 @@ Measured in release: 50,000 entities are saved in 0.3 s and loaded in 0.6 s; one
   numbers, copying to other joints, few keys out of many, and the character in that pose beside it. Everything is a step of the
   history, a drag as a whole. 10 tests click and type through it, and one new reference picture was looked at before it was
   accepted. **Nobody has used it with a real mouse yet.**
+- Animation Graphs: an asset with nodes, blends by one number or two, and states with transitions and conditions, that any
+  number of characters play in a game and in the viewport. A game sets its parameters. Characters without one are as before.
+- The Animation Graph and the State Machine, the other two panels of the page, on the canvas the Shader Editor has too: the
+  graph is built with the mouse while a character plays it at the side, with parameters to try it out and what is played
+  shown at nodes, states and arrows. 20 tests build graphs and machines in them; three new reference pictures were looked at
+  before they were accepted. **Nobody has used them with a real mouse yet.**
+- An agent makes the same graphs with ten commands, and is told what does not work yet.
 - `Render.Screenshot` shows a character at any time from now, without playing.
 - A hundred characters of 60 joints take 0.7 ms of processor time, for a picture and a step of the game together.
 - Three new reference pictures were looked at before they were accepted. A mesh that is moved by a joint looks exactly like
@@ -188,9 +195,9 @@ Measured in release: 50,000 entities are saved in 0.3 s and loaded in 0.6 s; one
 Of the brief's list for the automation interface, these come with what they are about: scripts and their errors (5), sounds
 and other assets (5), export (6).
 
-- **Of the window**: the Animation page, wireframe, a game in a window of its own, small pictures of assets, brushes for tile
-  maps, and what plugins can add to it. None of these has a button until it works. A game cannot say itself yet whether it
-  wants the pointer: it is held when the game asks how far the mouse moves.
+- **Of the window**: wireframe, a game in a window of its own, small pictures of assets, brushes for tile maps, and what
+  plugins can add to it. None of these has a button until it works. A game cannot say itself yet whether it wants the
+  pointer: it is held when the game asks how far the mouse moves.
 - **Of modelling**: imported meshes cannot be changed. The brief does not ask for it; an editable copy of one would be a small
   command.
 - **Of shaders**: groups of nodes, frames, nodes and kinds of materials from plugins, moving vertices, anything the engine's
@@ -203,8 +210,7 @@ and other assets (5), export (6).
 - **The tests that start the editor as a program** run on Windows only: `Tests::ChildProcess` is not written for other
   systems.
 - **Of animation**: layers for a part of the body, clips that are added on top, inverse kinematics, morph targets. The brief
-  asks for none of them; `ANIMATION.md` lists them as limits. The Animation page itself is the editor's (4), and Lua's way to
-  an `Animator` comes with Lua (5).
+  asks for none of them; `ANIMATION.md` lists them as limits. Lua's way to an `Animator` comes with Lua (5).
 - **Of the atmosphere**: thick clouds, shafts of light, fog in hollows. The brief asks for none of them; `ATMOSPHERE.md` lists
   them as limits. Lua's way to it comes with Lua (5), its place in the feature test project and in exported games with those
   (5, 6).
@@ -218,7 +224,7 @@ and other assets (5), export (6).
 
 ## Next
 
-1. The rest of milestone 4: the Animation page and what plugins can add to the window.
+1. The rest of milestone 4: what plugins can add to the window, and what is listed above.
 2. The rest of 4A: painting tiles and cutting sheets in that window.
 3. The rest of milestone 5, gameplay: Lua, sound, prefabs, the interface inside a game, and of physics colliders from meshes and
    joints.
