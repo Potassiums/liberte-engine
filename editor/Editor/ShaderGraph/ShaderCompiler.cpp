@@ -22,6 +22,7 @@
 #include <Embedded/Graph.h>
 #include <Embedded/GraphParts.h>
 #include <Embedded/Lighting.h>
+#include <Embedded/NodePicture.h>
 #include <Embedded/Scene.h>
 #include <Embedded/SharedTypes.h>
 #include <Embedded/ShownSurface.h>
@@ -106,6 +107,7 @@ std::optional<std::string_view> SourceOf(std::string_view name)
 		{"ShownSurface.hlsli", Embedded::s_ShownSurface},
 		{"Graph.hlsli", Embedded::s_GraphParts},
 		{"Graph.hlsl", Embedded::s_Graph},
+		{"NodePicture.hlsl", Embedded::s_NodePicture},
 	};
 	for (const auto& [file, bytes] : sources)
 		if (file == name)

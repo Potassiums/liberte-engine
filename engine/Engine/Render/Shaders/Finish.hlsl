@@ -15,11 +15,6 @@ ScreenVertex ScreenMain(uint index : SV_VertexID)
 	return output;
 }
 
-float3 ToSrgb(float3 color)
-{
-	return select(color <= 0.0031308, color * 12.92, 1.055 * pow(max(color, 0), 1 / 2.4) - 0.055);
-}
-
 // The film-like curve of ACES in the short form by Stephen Hill: soft highlights, deep shadows.
 float3 Filmic(float3 color)
 {

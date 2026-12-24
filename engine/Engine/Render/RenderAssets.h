@@ -59,6 +59,7 @@ class RenderAssets
 {
 public:
 	RenderAssets(nvrhi::IDevice* device, AssetDatabase& assets);
+	bool IsQuiet = false; // Then nothing is written to the log.
 
 	// Between these two anything may be asked for; `commands` takes it to the card. Returns whether assets have changed
 	// since the last time: what was remembered of a mesh may be of one that is gone.
@@ -66,9 +67,13 @@ public:
 	void End();
 
 	const MeshOnCard& GetMesh(AssetId id);
-	MaterialOnCard GetMaterial(AssetId id); // No id: the engine's grey one.
+	// No id: the engine's grey one. That of a shader: a material that has it and is plain otherwise.
+	MaterialOnCard GetMaterial(AssetId id);
+	// Where it is, as SampleTexture in Scene.hlsli takes it.
+	uint32_t GetTexture(AssetId id, TextureUse use, bool& hasFailed);
 	SkyPicture GetSkyPicture(AssetId id);
-	const SheetOnCard& GetSheet(AssetId id); // No id: a plain one.
+	SkyPicture GetSkyPicture(const std::shared_ptr<const Texture>& own); // One that is no asset.
+	const SheetOnCard& GetSheet(AssetId id);                             // No id: a plain one.
 	// Which of the frames in the buffer it is, and its shape. If the sheet has none of this number, that is said once
 	// and it is the one that nobody overlooks.
 	struct FrameOnCard
@@ -108,7 +113,6 @@ private:
 	void Complain(AssetId id, const Error& error);
 	void DropWhatChanged();
 	MeshOnCard Upload(const Mesh& mesh);
-	uint32_t GetTexture(AssetId id, TextureUse use, bool& hasFailed);
 	nvrhi::TextureHandle Upload(const Texture& texture, TextureUse use, const std::string& name);
 	uint32_t AddMaterial(const Material& material);
 	MaterialOnCard AddWithShader(const Material& material);
@@ -123,6 +127,7 @@ private:
 	std::unordered_map<TextureKey, TextureOnCard, HashKey> m_TexturesOnCard;
 	std::unordered_map<AssetId, MaterialOnCard> m_MaterialsOnCard;
 	std::unordered_map<AssetId, std::pair<SkyPicture, uint32_t>> m_SkyPictures; // With their versions.
+	std::pair<std::shared_ptr<const Texture>, SkyPicture> m_OwnSky;             // The last one.
 	std::vector<Shaders::MaterialData> m_MaterialData;
 	GrowingBuffer m_Materials{"Materials", sizeof(Shaders::MaterialData)};
 	bool m_MaterialsChanged = false;

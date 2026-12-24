@@ -1,6 +1,7 @@
 #include "Editor/ShaderGraph/ShaderMaker.h"
 #include "Engine/Assets/BuiltIn.h"
 #include "Engine/Core/Log.h"
+#include "Engine/Render/NodePictures.h"
 #include "Engine/ShaderGraph/ShaderNodes.h"
 #include "Render/ReferenceImage.h"
 #include "Render/Stage.h"
@@ -328,6 +329,65 @@ TEST_CASE("What is shown while a shader is made, and when that fails")
 	const std::array<int, 3> missing = played();
 	CHECK((missing == std::array{255, 0, 255} || missing[1] == 0));
 	Log::SetEcho(true);
+	CHECK_EQ(stage.Errors(), 0);
+}
+
+TEST_CASE("What comes out of single nodes is drawn into squares of one texture")
+{
+	GraphStage stage;
+	ShaderGraph graph;
+	const uint32_t place = Add(graph, ShaderNodeKind::TextureCoordinate),
+				   paint = Add(graph, ShaderNodeKind::Color, {{"Color", Json::MakeArray({0, 1, 0})}}),
+				   own = Add(graph, ShaderNodeKind::MaterialValues), time = Add(graph, ShaderNodeKind::Time);
+	const AssetId material = stage.Add("Red", {.Color = vec4(1, 0, 0, 1)});
+	nvrhi::IDevice* device = stage.Card->Nvrhi();
+	const nvrhi::TextureHandle texture = device->createTexture(nvrhi::TextureDesc()
+			.setWidth(128)
+			.setHeight(64)
+			.setFormat(nvrhi::Format::RGBA8_UNORM)
+			.setIsRenderTarget(true)
+			.enableAutomaticStateTracking(nvrhi::ResourceStates::RenderTarget));
+	const nvrhi::FramebufferHandle target =
+		device->createFramebuffer(nvrhi::FramebufferDesc().addColorAttachment(texture));
+	const nvrhi::CommandListHandle commands = device->createCommandList();
+	const auto draw = [&](std::initializer_list<uint32_t> nodes, AssetId of, double clock)
+	{
+		std::vector<WrittenShader> written;
+		std::vector<Editor::ShaderOutcome> made;
+		for (const uint32_t node : nodes)
+		{
+			written.push_back(WriteShader(graph, {node, 0}));
+			made.push_back(Editor::CompileGraph("NodePicture.hlsl", "PicturePixel", written.back()));
+			REQUIRE(made.back().Problems.empty());
+		}
+		std::vector<NodePicture> pictures;
+		for (uint32_t i = 0; i < written.size(); i++)
+			pictures.push_back(
+				{.Code = made[i].Code, .Graph = &graph, .Written = &written[i], .Corner = {i * 32, 16}, .Size = 32});
+		commands->open();
+		commands->clearTextureFloat(texture, nvrhi::AllSubresources, nvrhi::Color(0, 0, 1, 1));
+		stage.Renderer->DrawNodes(commands, target, pictures, of, clock);
+		commands->close();
+		device->executeCommandList(commands);
+		return stage.Card->ReadBack(texture).Take();
+	};
+	const auto at = [](const Image& image, uint32_t x, uint32_t y)
+	{ return std::array<int, 3>{image.At(x, y)[0], image.At(x, y)[1], image.At(x, y)[2]}; };
+
+	const Image image = draw({place, paint, own}, material, 0);
+	// The place on the mesh, from the upper left corner on: 1.5 / 32 is 61 of 255 on a screen, and 30.5 / 32 is 250.
+	CHECK(at(image, 1, 17) == std::array{61, 61, 0});
+	CHECK(at(image, 30, 17) == std::array{250, 61, 0});
+	CHECK(at(image, 1, 46) == std::array{61, 250, 0});
+	CHECK(at(image, 40, 30) == std::array{0, 255, 0});
+	CHECK(at(image, 80, 30) == std::array{255, 0, 0}); // Of the material it is shown for.
+	for (const auto& [x, y] : {std::pair{0u, 15u}, {0u, 48u}, {96u, 30u}})
+		CHECK(at(image, x, y) == std::array{0, 0, 255}); // Nothing beside the squares.
+
+	// For a shader without a material, everything a material has of its own is plain.
+	CHECK(at(draw({own}, stage.AddShader("Alone", graph), 0), 10, 30) == std::array{255, 255, 255});
+	CHECK(at(draw({time}, material, 0), 10, 30) == std::array{0, 0, 0});
+	CHECK(at(draw({time}, material, 3), 10, 30) == std::array{255, 255, 255});
 	CHECK_EQ(stage.Errors(), 0);
 }
 

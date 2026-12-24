@@ -15,6 +15,7 @@ namespace Engine
 {
 
 class World;
+struct Texture;
 
 struct RenderThing
 {
@@ -69,6 +70,8 @@ struct RenderScene
 	std::vector<RenderCharacter> Characters;
 	std::vector<RenderLight> Lights;
 	Sky Background;
+	// In place of the background's Texture: one that is no asset, for a picture that belongs to no scene.
+	std::shared_ptr<const Texture> Surroundings;
 	std::optional<Atmosphere> Air; // In place of the background and of all suns.
 	PostEffects Effects;
 };

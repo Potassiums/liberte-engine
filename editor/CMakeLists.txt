@@ -17,6 +17,7 @@ foreach(name Common SharedTypes Scene Surface Lighting ShownSurface)
 endforeach()
 EmbedFile(editor_core ${shaders}/Graph.hlsli GraphParts)
 EmbedFile(editor_core ${shaders}/Graph.hlsl Graph)
+EmbedFile(editor_core ${shaders}/NodePicture.hlsl NodePicture)
 if(DXC_LIBRARY)
 	list(JOIN SHADER_FLAGS " " flags)
 	set_source_files_properties(Editor/ShaderGraph/ShaderCompiler.cpp PROPERTIES

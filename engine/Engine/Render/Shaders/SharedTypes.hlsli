@@ -241,6 +241,17 @@ struct ShadowPush
 	float Clock;
 };
 
+struct NodePicturePush
+{
+	float2 Corner; // Of its square in the target, in pixels.
+	float Size;
+	float Clock; // As FrameConstants.Clock.
+	uint FirstValue;
+	uint Material;
+	uint Unused0;
+	uint Unused1;
+};
+
 struct OcclusionPush
 {
 	float Radius;

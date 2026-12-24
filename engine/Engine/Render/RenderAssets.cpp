@@ -70,7 +70,7 @@ RenderAssets::RenderAssets(nvrhi::IDevice* device, AssetDatabase& assets)
 
 void RenderAssets::Complain(AssetId id, const Error& error)
 {
-	if (m_Complained.insert(id).second)
+	if (!IsQuiet && m_Complained.insert(id).second)
 		Log::Error("Render", "{}", error.Describe());
 }
 
@@ -329,6 +329,13 @@ MaterialOnCard RenderAssets::GetMaterial(AssetId id)
 		id = defaultId;
 	if (const auto found = m_MaterialsOnCard.find(id); found != m_MaterialsOnCard.end())
 		return found->second;
+	const AssetEntry* entry = m_Assets.Find(id);
+	if (entry && entry->Kind == ShaderGraph::s_AssetKind)
+	{
+		Material plain;
+		plain.Shader = id;
+		return m_MaterialsOnCard[id] = AddWithShader(plain);
+	}
 	const Result<std::shared_ptr<const Material>> material = m_Assets.Load<Material>(id);
 	MaterialOnCard out;
 	if (material && (*material)->Shader)
@@ -416,6 +423,13 @@ SkyPicture RenderAssets::GetSkyPicture(AssetId id)
 	}
 	m_SkyPictures[id] = {out, entry ? entry->Version : 0};
 	return out;
+}
+
+SkyPicture RenderAssets::GetSkyPicture(const std::shared_ptr<const Texture>& own)
+{
+	if (m_OwnSky.first != own)
+		m_OwnSky = {own, {Upload(*own, TextureUse::Color, "Surroundings"), false}};
+	return m_OwnSky.second;
 }
 
 } // namespace Engine

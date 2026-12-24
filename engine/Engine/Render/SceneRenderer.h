@@ -73,6 +73,7 @@ struct RenderStatistics
 // What has to be kept from one picture of a view to the next. One for each viewport.
 class ViewBuffers;
 class CompiledShaders;
+struct NodePicture;
 
 class SceneRenderer
 {
@@ -88,7 +89,12 @@ public:
 		const RenderView& view, ViewBuffers& buffers);
 	// Shaders made of nodes are taken from there, and not only from what was compiled before.
 	void TakeShadersFrom(CompiledShaders& compiled);
+	// Nothing is written to the log about assets that cannot be drawn: another renderer draws the same ones.
+	void LeaveRemarksToOthers();
 	const RenderStatistics& Statistics() const { return m_Statistics; } // Of the last picture.
+	// What comes out of single nodes of a shader (NodePictures.h), with the textures it uses anyway.
+	void DrawNodes(nvrhi::ICommandList* commands, nvrhi::IFramebuffer* target, std::span<const NodePicture> pictures,
+		AssetId material, double clock);
 
 	// A single picture, for a file. Waits for the card.
 	Result<Image> Picture(

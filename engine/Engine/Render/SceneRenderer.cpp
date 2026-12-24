@@ -5,6 +5,7 @@
 #include "Engine/Render/Cascades.h"
 #include "Engine/Render/FlatPainter.h"
 #include "Engine/Render/LightGrid.h"
+#include "Engine/Render/NodePictures.h"
 #include "Engine/Render/RenderAssets.h"
 #include "Engine/Render/SkyMaps.h"
 #include "Engine/Sky/Daylight.h"
@@ -333,6 +334,7 @@ struct SceneRenderer::Parts
 	AtmosphereMaps Air;
 	DaylightMaker Day;
 	FlatPainter Flats;
+	NodePictures Nodes;
 
 	nvrhi::ShaderHandle ShadowVertex, ShadowCutoutVertex, ShadowCutoutPixel, PrepassVertex, PrepassPixel,
 		PrepassCutoutPixel, SurfaceVertex, SurfacePixel, SkyVertex, SkyPixel, AtmospherePixel, MaskVertex, MaskPixel,
@@ -369,6 +371,7 @@ struct SceneRenderer::Parts
 	}
 
 	Result<void> Create();
+	void BeginAssets(nvrhi::ICommandList* commands);
 	void MakeShadowMaps(
 		nvrhi::TextureHandle& texture, std::vector<nvrhi::FramebufferHandle>& targets, uint32_t size, uint32_t slices);
 	nvrhi::BindingSetDesc SceneResources(bool isShadow) const;
@@ -435,6 +438,7 @@ Result<void> SceneRenderer::Parts::Create()
 			 Sky.Create(Device),
 			 Air.Create(Device),
 			 Flats.Create(Device),
+			 Nodes.Create(Device),
 			 MoveSkins.Create(Device, {"SkinMain", s_SkinSkinMain}),
 			 MakeDistances.Create(Device, {"DistanceMain", s_OcclusionDistanceMain}),
 			 ShrinkDistances.Create(Device, {"ShrinkMain", s_OcclusionShrinkMain}),
@@ -789,6 +793,29 @@ void SceneRenderer::TakeShadersFrom(CompiledShaders& compiled)
 	m_Parts->Assets.Shaders().TakeFrom(compiled);
 }
 
+void SceneRenderer::LeaveRemarksToOthers()
+{
+	m_Parts->Assets.IsQuiet = true;
+}
+
+void SceneRenderer::Parts::BeginAssets(nvrhi::ICommandList* commands)
+{
+	if (!Assets.Begin(commands))
+		return;
+	const std::vector<uint32_t> dropped = Assets.Shaders().TakeDropped();
+	std::erase_if(Pipelines,
+		[&](const auto& pipeline) { return std::ranges::find(dropped, pipeline.first.Shader) != dropped.end(); });
+	SkinSets.clear();
+	Bindings.clear();
+}
+
+void SceneRenderer::DrawNodes(nvrhi::ICommandList* commands, nvrhi::IFramebuffer* target,
+	std::span<const NodePicture> pictures, AssetId material, double clock)
+{
+	m_Parts->BeginAssets(commands);
+	m_Parts->Nodes.Draw(commands, target, pictures, material, static_cast<float>(clock), m_Parts->Assets);
+}
+
 std::shared_ptr<ViewBuffers> SceneRenderer::MakeBuffers() const
 {
 	return std::make_shared<ViewBuffers>();
@@ -818,18 +845,13 @@ void SceneRenderer::Render(nvrhi::ICommandList* commands, nvrhi::IFramebuffer* t
 
 	// --- what there is ---
 
-	if (parts.Assets.Begin(commands))
-	{
-		const std::vector<uint32_t> dropped = parts.Assets.Shaders().TakeDropped();
-		std::erase_if(parts.Pipelines,
-			[&](const auto& pipeline) { return std::ranges::find(dropped, pipeline.first.Shader) != dropped.end(); });
-		parts.SkinSets.clear();
-		parts.Bindings.clear();
-	}
+	parts.BeginAssets(commands);
 	parts.Gather(scene, view.Overlay, eye, aspect);
 	const std::vector<DrawItem>& items = parts.Items;
 	const Daylight* day = scene.Air ? &parts.Day.Of(*scene.Air) : nullptr;
-	const SkyPicture sky = day ? SkyPicture{} : parts.Assets.GetSkyPicture(scene.Background.Texture);
+	const SkyPicture sky = day                  ? SkyPicture{}
+						   : scene.Surroundings ? parts.Assets.GetSkyPicture(scene.Surroundings)
+												: parts.Assets.GetSkyPicture(scene.Background.Texture);
 	parts.Assets.GetMaterial({}); // So that there is at least one: an empty buffer cannot be bound.
 	parts.Assets.End();
 	buffers.Timer.Begin(commands, "SkyMaps");
