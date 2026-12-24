@@ -18,21 +18,29 @@ World::~World() = default;
 std::unique_ptr<World> World::Copy() const
 {
 	auto copy = std::make_unique<World>(m_Registry);
+	copy->TakeOver(*this);
+	return copy;
+}
+
+void World::TakeOver(const World& other)
+{
+	assert(&other != this && &other.m_Registry == &m_Registry);
+	while (!m_Roots.empty())
+		Destroy(m_Roots.back());
 	std::unordered_map<Entity, Entity> copies = {{Entity::None, Entity::None}};
 	const std::vector<const ComponentType*> types = m_Registry.All();
-	for (const Entity entity : InOrder())
+	for (const Entity entity : other.InOrder())
 	{
-		const Entity to = copy->Create(NameOf(entity), copies.at(ParentOf(entity)), AtEnd, IdOf(entity));
+		const Entity to = Create(other.NameOf(entity), copies.at(other.ParentOf(entity)), AtEnd, other.IdOf(entity));
 		copies[entity] = to;
-		copy->Get(to).Kept = Get(entity).Kept;
+		Get(to).Kept = other.Get(entity).Kept;
 		for (const ComponentType* type : types)
-			if (const void* component = TryGet(entity, *type))
+			if (const void* component = other.TryGet(entity, *type))
 			{
 				AnyValue value(type->Description, component);
-				type->Description.MoveAssign(copy->Add(to, *type), value.Data());
+				type->Description.MoveAssign(Add(to, *type), value.Data());
 			}
 	}
-	return copy;
 }
 
 Entity World::Create(std::string name, Entity parent, size_t index, EntityId id)

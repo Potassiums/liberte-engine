@@ -7,6 +7,7 @@
 #include "Engine/Physics/PhysicsComponents.h"
 #include "Engine/Render/Components.h"
 #include "Engine/Render/SpriteComponents.h"
+#include "Engine/Script/Script.h"
 #include "Engine/Sky/Atmosphere.h"
 #include "Engine/World/Transform.h"
 #include "Engine/World/World.h"
@@ -36,11 +37,14 @@ void AddEngineComponents(ComponentRegistry& components)
 	Add<PhysicsRules>(components);
 	Add<SoundSource>(components);
 	Add<SoundListener>(components);
+	AddScriptComponents(components);
 }
 
 std::vector<System> MakeEngineSystems()
 {
 	System clock{"Clock", "", [](StepContext& context) { MoveClocks(context.Content, context.Seconds); }};
+	// Before all that moves something, so that what scripts decide is seen in the same step.
+	System fixedUpdate{"FixedUpdate", "", [](StepContext& context) { context.Scripts.StepBefore(context.Step); }};
 	// Each game makes its own player in its first step: what is copied from here has none yet.
 	System animation{"Animation", "", [player = std::shared_ptr<AnimationPlayer>()](StepContext& context) mutable
 		{
@@ -56,9 +60,11 @@ std::vector<System> MakeEngineSystems()
 		}};
 	// After all that moves something: what the others have set in this step has its effect at once.
 	System physics{"Physics", "", [](StepContext& context) { context.Physics.Step(context.Seconds); }};
+	// Everything is where it is now, and what touched is known.
+	System update{"Update", "", [](StepContext& context) { context.Scripts.StepAfter(context.Step); }};
 	// The last: everything is where it is heard from now.
 	System sound{"Sound", "", [](StepContext& context) { context.Audio.Step(); }};
-	return {clock, animation, sprites, physics, sound}; // Scripts come with milestone 5.
+	return {clock, fixedUpdate, animation, sprites, physics, update, sound};
 }
 
 } // namespace Engine

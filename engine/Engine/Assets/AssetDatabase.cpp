@@ -9,6 +9,7 @@
 #include "Engine/Audio/Sound.h"
 #include "Engine/Core/File.h"
 #include "Engine/Core/Log.h"
+#include "Engine/Script/Script.h"
 #include "Engine/ShaderGraph/ShaderGraph.h"
 
 #include <algorithm>
@@ -52,6 +53,7 @@ AssetDatabase::AssetDatabase()
 	AddImporter(MakeAnimationGraphImporter());
 	AddImporter(MakeShaderGraphImporter());
 	AddImporter(MakeSoundImporter());
+	AddImporter(MakeScriptImporter());
 	ListBuiltIn();
 }
 
@@ -635,15 +637,7 @@ Result<void> AssetDatabase::WriteValues(AssetId id, const AnyValue& values)
 	{
 		if (const Result<void> good = file.Importer->WriteContent(file.Path, values.Data()); !good)
 			return good;
-		std::error_code code;
-		file.Changed = std::filesystem::last_write_time(file.Path, code);
-		file.IsYoung = true;
-		file.Size = std::filesystem::file_size(file.Path, code);
-		file.Hash = HashFile(file.Path);
-		// Only needed to find the file again should somebody move it. So failing is no reason to say that nothing was
-		// set.
-		if (const Result<void> good = WriteLabel(file); !good)
-			Log::Warning("Assets", "{}", good.GetError().Describe());
+		NoteContent(file);
 	}
 	else
 	{
@@ -654,6 +648,24 @@ Result<void> AssetDatabase::WriteValues(AssetId id, const AnyValue& values)
 			return good;
 		}
 	}
+	Renew(id);
+	return {};
+}
+
+void AssetDatabase::NoteContent(File& file)
+{
+	std::error_code code;
+	file.Changed = std::filesystem::last_write_time(file.Path, code);
+	file.IsYoung = true;
+	file.Size = std::filesystem::file_size(file.Path, code);
+	file.Hash = HashFile(file.Path);
+	// Only needed to find the file again should somebody move it. So failing is no reason to say that nothing was set.
+	if (const Result<void> good = WriteLabel(file); !good)
+		Log::Warning("Assets", "{}", good.GetError().Describe());
+}
+
+void AssetDatabase::Renew(AssetId id)
+{
 	m_Revision++;
 	m_OpenFiles.erase(id);
 	AssetEntry& entry = m_Entries.at(id);
@@ -662,7 +674,43 @@ Result<void> AssetDatabase::WriteValues(AssetId id, const AnyValue& values)
 	if (const auto parts = m_Parts.find(id); parts != m_Parts.end())
 		for (const AssetId part : parts->second)
 			m_Entries.at(part).Version = entry.Version;
-	return {};
+}
+
+bool AssetDatabase::FollowChanges(std::string_view kind, size_t most)
+{
+	bool hasChanged = false;
+	auto at = m_Files.upper_bound(m_Followed);
+	for (size_t left = m_Files.size(); left > 0 && most > 0; left--, ++at)
+	{
+		if (at == m_Files.end())
+			at = m_Files.begin();
+		File& file = at->second;
+		if (file.Importer->Kind != kind)
+			continue;
+		most--;
+		m_Followed = at->first;
+		std::error_code code;
+		const auto changed = std::filesystem::last_write_time(file.Path, code);
+		const uintmax_t size = code ? 0 : std::filesystem::file_size(file.Path, code);
+		if (code) // It is gone, or is just being replaced. Refresh finds out.
+			continue;
+		if (changed == file.Changed && size == file.Size && !file.IsYoung)
+			continue;
+		// A file is mostly emptied first and then written. Only when it has come to rest it is what was meant.
+		const auto age = std::filesystem::file_time_type::clock::now() - changed;
+		if (age > std::chrono::seconds(0) && age < std::chrono::milliseconds(100))
+			continue;
+		if (HashFile(file.Path) != file.Hash)
+		{
+			NoteContent(file);
+			Renew(file.Id);
+			hasChanged = true;
+		}
+		file.Changed = changed;
+		file.Size = size;
+		file.IsYoung = age > std::chrono::seconds(0) && age < std::chrono::seconds(2);
+	}
+	return hasChanged;
 }
 
 Result<std::filesystem::path> AssetDatabase::PlaceOf(const std::string& path) const

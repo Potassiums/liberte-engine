@@ -6,7 +6,7 @@ add_library(engine STATIC ${sources})
 ApplyProjectOptions(engine)
 configure_file(Engine/Core/Product.h.in ${CMAKE_CURRENT_BINARY_DIR}/Generated/Engine/Core/Product.h @ONLY)
 target_include_directories(engine PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_BINARY_DIR}/Generated)
-target_link_libraries(engine PUBLIC engine_base engine_plugin_api entt_headers nvrhi PRIVATE nvrhi_vk Vulkan::Headers glfw Jolt miniaudio
+target_link_libraries(engine PUBLIC engine_base engine_plugin_api entt_headers nvrhi PRIVATE nvrhi_vk Vulkan::Headers glfw Jolt miniaudio lua
 	stb_headers ${CMAKE_DL_LIBS})
 
 set(shaders Engine/Render/Shaders)

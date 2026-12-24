@@ -8,6 +8,7 @@
 #include "Engine/Audio/AudioWorld.h"
 #include "Engine/Game/Project.h"
 #include "Engine/Physics/PhysicsWorld.h"
+#include "Engine/Script/ScriptWorld.h"
 #include "Engine/World/World.h"
 
 #include <functional>
@@ -23,6 +24,7 @@ struct StepContext
 	const InputReader& Input;
 	PhysicsWorld& Physics;
 	AudioWorld& Audio;
+	ScriptWorld& Scripts;
 	float Seconds = 0; // How long the step is.
 	uint64_t Step = 0; // From 1.
 };
@@ -40,7 +42,7 @@ class Simulation
 public:
 	// The systems run in the order given.
 	Simulation(std::unique_ptr<World> content, AssetDatabase& assets, const ProjectSettings& settings,
-		std::vector<System> systems);
+		std::vector<System> systems, ScriptOptions scripts = {});
 
 	void Push(const InputEvent& event) { m_Input.Push(event); }
 	void Step();
@@ -55,6 +57,9 @@ public:
 	const PhysicsWorld& Physics() const { return m_Physics; }
 	const AudioWorld& Audio() const { return m_Audio; }
 	AudioWorld& Audio() { return m_Audio; } // For whoever plays it: to turn the music down.
+	const ScriptWorld& Scripts() const { return m_Scripts; }
+	ScriptWorld& Scripts() { return m_Scripts; }
+	bool WantsToQuit() const { return m_Scripts.WantsToQuit(); }
 	uint64_t StepCount() const { return m_StepCount; }
 	double Seconds() const { return static_cast<double>(m_StepCount) * m_StepSeconds; } // Of the game's own time.
 
@@ -68,6 +73,7 @@ private:
 	AudioWorld m_Audio;
 	std::vector<System> m_Systems;
 	InputReader m_Input;
+	ScriptWorld m_Scripts;
 	double m_StepSeconds = 0;
 	double m_Left = 0;
 	uint64_t m_StepCount = 0;

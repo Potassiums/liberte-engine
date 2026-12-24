@@ -37,6 +37,7 @@ public:
 
 	void Step(float seconds);
 	PhysicsCounts Counts() const;
+	const std::vector<std::string>& LayerNames() const { return m_LayerNames; }
 
 	std::optional<PhysicsHit> CastRay(
 		const vec3& from, const vec3& direction, float length, const PhysicsFilter& filter = {}) const override;
@@ -50,6 +51,7 @@ public:
 private:
 	class Bodies;
 	std::unique_ptr<Bodies> m_Bodies;
+	std::vector<std::string> m_LayerNames;
 };
 
 } // namespace Engine

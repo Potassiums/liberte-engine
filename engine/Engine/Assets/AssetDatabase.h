@@ -39,6 +39,10 @@ public:
 	// Told while Open looks at files, of which a large project has many: how many it has seen, and how many there are.
 	void FollowOpening(std::function<void(size_t done, size_t all)> follower) { m_Follower = std::move(follower); }
 	std::vector<Error> Refresh(); // The same again: finds what was added, changed, moved and deleted.
+	// Takes over what other programs saved into files of one kind, which has to be one that has a Content. Quick enough
+	// to be called all the time: each time it looks at no more than `most` files and goes on with the others the next
+	// time. True: something changed.
+	bool FollowChanges(std::string_view kind, size_t most);
 	void Close();
 	const std::filesystem::path& Folder() const { return m_Folder; }
 	// Another number whenever anything may have changed.
@@ -96,10 +100,13 @@ private:
 	const File* FindWhole(AssetId file) const;
 	void List(File& file, uint32_t version, std::vector<Error>& problems);
 	void ListBuiltIn();
+	void NoteContent(File& file); // What it is like now, also in its label.
+	void Renew(AssetId file);     // It and its parts have to be read again.
 
 	std::list<AssetImporter> m_Importers; // Files point at them.
 	std::filesystem::path m_Folder;
 	uint64_t m_Revision = 1;
+	std::string m_Followed;              // The last file that FollowChanges looked at.
 	std::map<std::string, File> m_Files; // By their path in the project.
 	std::unordered_map<AssetId, AssetEntry> m_Entries;
 	std::unordered_map<AssetId, std::vector<AssetId>> m_Parts;

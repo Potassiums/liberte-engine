@@ -1714,6 +1714,8 @@ FoundRules FindRules(const World& world)
 PhysicsWorld::PhysicsWorld(World& world, AssetView& assets, const std::vector<CollisionLayer>& layers)
 	: m_Bodies(std::make_unique<Bodies>(world, assets, layers))
 {
+	for (const CollisionLayer& layer : layers)
+		m_LayerNames.push_back(layer.Name);
 }
 
 PhysicsWorld::~PhysicsWorld() = default;

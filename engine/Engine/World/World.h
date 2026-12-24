@@ -46,6 +46,8 @@ public:
 	const ComponentRegistry& Registry() const { return m_Registry; }
 	// Another world with the same entities, ids and components. Handles of entities are not the same in it.
 	std::unique_ptr<World> Copy() const;
+	// Everything in here goes, and the entities of the other world come in its place, with their ids and components.
+	void TakeOver(const World& other);
 
 	// --- entities ---
 	// Without a parent it is a root. `index` is its place among its siblings. Without an id it gets a new one.
@@ -111,6 +113,12 @@ public:
 	bool Has(Entity entity) const
 	{
 		return TryGet<T>(entity) != nullptr;
+	}
+	template <class T>
+	bool HasAny() const // Whether any entity has one.
+	{
+		const ComponentPool* pool = PoolOf(TypeFor<T>());
+		return pool && pool->Count() > 0;
 	}
 	template <class T>
 	void Remove(Entity entity)

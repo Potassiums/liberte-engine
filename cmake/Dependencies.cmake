@@ -62,12 +62,20 @@ DeclareDependency(miniaudio # 0.11.26
 	https://github.com/mackron/miniaudio/archive/877ea4a7c2601c7b0f2a44e83dfac42e6470fea6.tar.gz
 	b142cefa199ec27cfe77c5da7514d4a82fdc208444dd0abef947efeada14b60d NO_BUILD_SCRIPT)
 
+# --- scripts ---
+DeclareDependency(lua # 5.4.9
+	https://github.com/lua/lua/archive/312b9efaa1061c2c4cad08554dbc1351c3270eef.tar.gz
+	037711bab2600009d396dd83df7c64e51eb402447196e71b56ee9d70ae022115 NO_BUILD_SCRIPT)
+DeclareDependency(sol2 # 3.5.0
+	https://github.com/ThePhD/sol2/archive/c1f95a773c6f8f4fde8ca3efe872e7286afe4444.tar.gz
+	f3b7bff03c260c74c74bd55f812f7e174d5c357f576430ffaf12a206462d6356 NO_BUILD_SCRIPT)
+
 # --- tests ---
 DeclareDependency(doctest # 2.5.3
 	https://github.com/doctest/doctest/archive/2d0a9359a60c51affe2a9bebb1be1dca47868151.tar.gz
 	e64542c4ea68e9f381ccf6eae924cfdd652567c87c142d76fe92644fb4608149 NO_BUILD_SCRIPT)
 
-FetchContent_MakeAvailable(vulkan_headers nvrhi glfw imgui entt miniaudio doctest)
+FetchContent_MakeAvailable(vulkan_headers nvrhi glfw imgui entt miniaudio lua sol2 doctest)
 
 # Only the editor links it, so no game contains it.
 add_library(imgui STATIC EXCLUDE_FROM_ALL
@@ -94,6 +102,19 @@ target_include_directories(miniaudio SYSTEM PUBLIC ${miniaudio_SOURCE_DIR})
 target_compile_definitions(miniaudio PUBLIC MA_NO_ENCODING MA_NO_GENERATION MA_NO_ENGINE MA_NO_NODE_GRAPH MA_NO_RESOURCE_MANAGER
 	MA_ENABLE_ONLY_SPECIFIC_BACKENDS MA_ENABLE_WASAPI MA_ENABLE_COREAUDIO MA_ENABLE_PULSEAUDIO MA_ENABLE_ALSA MA_ENABLE_NULL)
 set_target_properties(miniaudio PROPERTIES FOLDER Dependencies)
+
+# Built as C++, so that an error in a script goes through our own functions like any exception. What could reach the
+# computer (io, os, package, debug) is not even built.
+set(luaSources lapi lauxlib lbaselib lcode lcorolib lctype ldebug ldo ldump lfunc lgc llex lmathlib lmem lobject lopcodes
+	lparser lstate lstring lstrlib ltable ltablib ltm lundump lutf8lib lvm lzio)
+list(TRANSFORM luaSources REPLACE "(.+)" "${lua_SOURCE_DIR}/\\1.c")
+set_source_files_properties(${luaSources} PROPERTIES LANGUAGE CXX)
+add_library(lua STATIC EXCLUDE_FROM_ALL ${luaSources})
+target_include_directories(lua SYSTEM PUBLIC ${lua_SOURCE_DIR} ${sol2_SOURCE_DIR}/include)
+target_include_directories(lua PUBLIC ${CMAKE_CURRENT_LIST_DIR}/../engine)
+target_compile_definitions(lua PUBLIC LUA_USER_H="Engine/Script/LuaSetup.h" SOL_USING_CXX_LUA=1 SOL_ALL_SAFETIES_ON=1
+	SOL_PRINT_ERRORS=0)
+set_target_properties(lua PROPERTIES FOLDER Dependencies)
 
 add_library(doctest_headers INTERFACE)
 target_include_directories(doctest_headers SYSTEM INTERFACE ${doctest_SOURCE_DIR})
