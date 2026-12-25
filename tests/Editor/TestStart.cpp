@@ -10,7 +10,14 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <thread>
+
+#ifdef _WIN32
+// clang-format off
+#include <windows.h>
+// clang-format on
+#endif
 
 using namespace Engine;
 using namespace Engine::Editor;
@@ -182,7 +189,9 @@ TEST_CASE("The splash screen says what the editor is doing")
 	const auto check = [&](const LoadProgress& progress, const std::string& step, const std::string& count)
 	{
 		motion.Follow(progress);
-		const Ui::SplashMoment moment = motion.Move(0.01f);
+		Ui::SplashMoment moment;
+		for (int i = 0; i < 400; i++) // Until the lines are there, too.
+			moment = motion.Move(0.02f);
 		CHECK_EQ(moment.Step, step);
 		CHECK_EQ(moment.Count, count);
 	};
@@ -205,8 +214,9 @@ TEST_CASE("The splash screen moves on smoothly and never back")
 		{
 			const Ui::SplashMoment moment = motion.Move(0.02f);
 			CHECK(moment.Share >= last);
-			CHECK(moment.Share - last < 0.08f);
+			CHECK(moment.Share - last < 0.0095f); // All of it in no less than two seconds.
 			CHECK(moment.Glow == 0);
+			CHECK(motion.Place() == Ui::SplashPlace());
 			last = moment.Share;
 		}
 	};
@@ -233,36 +243,116 @@ TEST_CASE("The splash screen moves on smoothly and never back")
 	CHECK_FALSE(motion.IsOver());
 }
 
-TEST_CASE("Once everything is there the splash screen is over within 0.8 seconds")
+TEST_CASE("However fast the editor is, all of the splash screen is seen")
 {
 	Ui::SplashMotion motion;
-	motion.Follow({.Step = LoadStep::Graphics});
-	motion.Move(0.1f);
+	motion.Follow({.Step = LoadStep::Graphics, .Detail = "Vulkan 1.3"});
+	motion.Follow({.Step = LoadStep::Shaders});
+	motion.Follow({.Step = LoadStep::Assets, .Done = 40, .All = 40}); // There are no plugins.
+	motion.Follow({.Step = LoadStep::Scene, .Detail = "Main"});
 	motion.Follow({.Step = LoadStep::Ready});
-	float glow = 0;
-	for (int i = 0; i < 81; i++)
+	std::vector<std::string> told;
+	float share = 0, glow = 0, seconds = 0, grown = 0, lit = 0, highest = 0, down = 0;
+	for (; !motion.IsOver() && seconds < 60; seconds += 0.01f)
 	{
-		CHECK_FALSE(motion.IsOver());
 		const Ui::SplashMoment moment = motion.Move(0.01f);
-		// The eye waits for the last line.
-		if (moment.Share < 1)
-			CHECK(moment.Glow == 0);
+		const Ui::SplashPlace place = motion.Place();
+		CHECK(moment.Share >= share);
+		CHECK(moment.Share - share < 0.006f);
 		CHECK(moment.Glow >= glow);
+		if (moment.Share < 1)
+			CHECK(moment.Glow == 0); // The eye waits for the last line.
+		else if (grown == 0)
+			grown = seconds;
+		if (moment.Glow < 1)
+			CHECK(place == Ui::SplashPlace()); // And the window for the eye.
+		else if (lit == 0)
+			lit = seconds;
+		CHECK(std::abs(place.Down - down) < 5); // It does not jump.
+		if (place.Down < 0)
+			CHECK(place.Opacity > 0.9f);
+		highest = std::min(highest, place.Down);
+		share = moment.Share;
 		glow = moment.Glow;
-		if (motion.IsOver())
-			break;
+		down = place.Down;
+		const std::string text = moment.Step + "/" + moment.Count;
+		if (moment.Step == "Loading assets" ? told.empty() || !told.back().starts_with("Loading assets")
+											: told.empty() || told.back() != text)
+			told.push_back(text);
 	}
-	CHECK(motion.IsOver());
-	const Ui::SplashMoment end = motion.Move(5);
-	CHECK(end.Share == 1);
-	CHECK(end.Glow == 1);
+	CHECK(told == std::vector<std::string>{"Starting graphics/Vulkan 1.3", "Preparing shaders/",
+					  "Loading assets/0 of 40", "Opening the scene/Main", "Ready/"});
+	CHECK(grown > 2);
+	CHECK(lit - grown > 0.4f);
+	// A small swing upward, and then it falls out of sight.
+	CHECK(highest < -10);
+	CHECK(highest > -30);
+	CHECK(down > 100);
+	CHECK(motion.Place().Opacity == 0);
+	CHECK(seconds > 3);
+	CHECK(seconds < 4); // Nobody wants to wait for it much longer than that.
+	CHECK(motion.Move(5).Share == 1);
+	CHECK(motion.Place().Opacity == 0);
+}
+
+TEST_CASE("Without a project the splash screen says that it is ready while the last lines grow")
+{
+	Ui::SplashMotion motion;
+	motion.Follow({.Step = LoadStep::Shaders, .Done = 6, .All = 6});
+	motion.Follow({.Step = LoadStep::Ready});
+	CHECK_EQ(motion.Move(0.1f).Count, "2 of 6");
+	Ui::SplashMoment moment;
+	while (moment.Share < 0.47f)
+		moment = motion.Move(0.01f);
+	CHECK_EQ(moment.Step, "Ready");
+	CHECK_EQ(moment.Count, "");
+	CHECK(moment.Glow == 0);
+}
+
+TEST_CASE("Whoever has seen enough of the splash screen does not wait for the rest")
+{
+	const auto secondsLeft = [](Ui::SplashMotion& motion)
+	{
+		float seconds = 0;
+		for (; !motion.IsOver() && seconds < 60; seconds += 0.01f)
+			motion.Move(0.01f);
+		return seconds;
+	};
+	Ui::SplashMotion motion;
+	SUBCASE("While it is loading")
+	{
+		motion.Follow({.Step = LoadStep::Assets, .Done = 0, .All = 10});
+		motion.Skip();
+		motion.Follow({.Step = LoadStep::Assets, .Done = 5, .All = 10});
+		for (int i = 0; i < 100; i++)
+			motion.Move(0.01f);
+		CHECK(motion.Move(0).Share == doctest::Approx(0.71f).epsilon(0.01)); // As far as the editor.
+		CHECK_FALSE(motion.IsLeaving());                                     // There is nothing else to see yet.
+		motion.Follow({.Step = LoadStep::Ready});
+		CHECK(secondsLeft(motion) < 0.9f);
+	}
+	SUBCASE("When everything is ready")
+	{
+		motion.Follow({.Step = LoadStep::Graphics});
+		motion.Follow({.Step = LoadStep::Ready});
+		for (int i = 0; i < 50; i++)
+			motion.Move(0.01f);
+		const float share = motion.Move(0).Share;
+		motion.Skip();
+		motion.Move(0.01f);
+		CHECK(motion.IsLeaving());
+		CHECK(secondsLeft(motion) < 0.9f);
+		CHECK(motion.Move(0).Share == share); // The lines do not jump to their end.
+	}
 }
 
 TEST_CASE("A project that is opened later begins at its own step")
 {
 	Ui::SplashMotion motion;
 	motion.Follow({.Step = LoadStep::Plugins});
-	CHECK(motion.Move(0).Share == doctest::Approx(0.45f));
+	const Ui::SplashMoment moment = motion.Move(0);
+	CHECK(moment.Share == doctest::Approx(0.45f));
+	CHECK_EQ(moment.Step, "Loading plugins");
 }
 
 TEST_CASE("Without motion the splash screen changes only when something has been done, and nobody waits for it")
@@ -271,13 +361,17 @@ TEST_CASE("Without motion the splash screen changes only when something has been
 	motion.Follow({.Step = LoadStep::Graphics});
 	CHECK(motion.Move(3).Share == 0);
 	motion.Follow({.Step = LoadStep::Assets, .Done = 1, .All = 2});
-	CHECK(motion.Move(0.01f).Share == doctest::Approx(0.71f));
+	const Ui::SplashMoment half = motion.Move(0.01f);
+	CHECK(half.Share == doctest::Approx(0.71f));
+	CHECK_EQ(half.Step, "Loading assets");
+	CHECK_EQ(half.Count, "1 of 2");
 	CHECK(motion.Move(3).Share == doctest::Approx(0.71f));
 	motion.Follow({.Step = LoadStep::Ready});
 	CHECK(motion.IsOver());
 	const Ui::SplashMoment end = motion.Move(0.01f);
 	CHECK(end.Share == 1);
 	CHECK(end.Glow == 1);
+	CHECK(motion.Place() == Ui::SplashPlace());
 }
 
 TEST_CASE("The splash screen's pictures lie beside the program and fit each other")
@@ -314,6 +408,36 @@ TEST_CASE("The splash screen goes by itself when everything is ready")
 	screen->Follow({.Step = LoadStep::Ready});
 	CHECK(GoesWithin(*screen, std::chrono::seconds(10)));
 	screen->KeepInFront(); // Nothing is there any more, and nobody waits.
+}
+
+TEST_CASE("The splash screen goes when somebody clicks on it or presses a key")
+{
+	for (const UINT message : {WM_LBUTTONDOWN, WM_KEYDOWN})
+	{
+		CAPTURE(message);
+		const std::unique_ptr<Ui::SplashScreen> screen = Ui::SplashScreen::Open(Pictures(), {}, {}, false);
+		REQUIRE(screen);
+		screen->KeepInFront();
+		HWND window = nullptr;
+		for (int i = 0; i < 400 && !window; i++)
+		{
+			std::this_thread::sleep_for(std::chrono::milliseconds(5));
+			while ((window = FindWindowExW(nullptr, window, L"EditorSplashScreen", nullptr)))
+				if (DWORD program = 0; GetWindowThreadProcessId(window, &program), program == GetCurrentProcessId())
+					break;
+		}
+		REQUIRE(window);
+		CHECK_FALSE(IsWindowVisible(window));
+		// A key that has been held since before does not count: it started the program.
+		SendMessageW(window, WM_KEYDOWN, VK_RETURN, (1 << 30) | 1);
+		CHECK_FALSE(GoesWithin(*screen, std::chrono::milliseconds(300)));
+		SendMessageW(window, message, VK_RETURN, 1);
+		CHECK_FALSE(GoesWithin(*screen, std::chrono::milliseconds(300))); // Something is still being loaded.
+		const auto begin = std::chrono::steady_clock::now();
+		screen->Follow({.Step = LoadStep::Ready});
+		CHECK(GoesWithin(*screen, std::chrono::seconds(10)));
+		CHECK(std::chrono::steady_clock::now() - begin < std::chrono::milliseconds(2500)); // Less than the lines take.
+	}
 }
 
 TEST_CASE("The splash screen goes at once when it has to, and nobody misses it when it cannot be shown")

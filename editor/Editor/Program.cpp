@@ -24,6 +24,7 @@
 #include <future>
 #include <optional>
 #include <thread>
+#include <utility>
 
 namespace Engine::Editor
 {
@@ -114,6 +115,8 @@ public:
 
 	void Follow(const LoadProgress& progress)
 	{
+		if (!m_IsLoading)
+			m_Splash.reset(); // One that is about to go tells of what was loaded before.
 		if (m_Splash)
 			m_Splash->Follow(progress);
 		else
@@ -132,6 +135,12 @@ public:
 	{
 		m_Splash.reset();
 		m_IsLoading = false;
+	}
+	void Finish() // Nothing more is loaded for now. It shows the rest and goes by itself.
+	{
+		if (m_IsLoading)
+			Follow({.Step = LoadStep::Ready});
+		m_IsInFront = false; // The next one has a window of its own to come up with.
 	}
 	void KeepInFront() // Of the editor's window, from now on.
 	{
@@ -171,6 +180,10 @@ Result<std::optional<size_t>> ChooseProject(Session& session, LoadingScreen& loa
 		return opened.GetError();
 	Ui::ProjectsWindow& menu = **opened;
 	menu.Contents().Say(problem);
+	// The first time it comes up behind the splash screen. What went wrong is to be read at once.
+	bool isBehind = problem.empty();
+	if (isBehind)
+		loading.KeepInFront();
 	while (true)
 	{
 		const Ui::ProjectWish wish = menu.Run(
@@ -181,7 +194,13 @@ Result<std::optional<size_t>> ChooseProject(Session& session, LoadingScreen& loa
 				return !session.WantsToQuit() && !session.Project() && !session.IsModified() &&
 					   session.ScenePath().empty();
 			},
-			[&] { loading.Drop(); });
+			[&]
+			{
+				if (std::exchange(isBehind, false))
+					loading.Finish();
+				else
+					loading.Drop();
+			});
 		if (session.WantsToQuit() || wish.What == Ui::ProjectWish::Kind::Close)
 			return std::optional<size_t>();
 		if (wish.What == Ui::ProjectWish::Kind::None)

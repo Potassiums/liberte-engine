@@ -447,6 +447,11 @@ then goes in jumps. Each step has a share by what was measured, within a step th
 back. The steps and the counts below them are the real ones. Whoever has motion turned off in Windows sees it change only when
 something has been done.
 
+They also never grow faster than somebody can follow, 2.2 seconds for all of them, and the window then swings up a little and
+falls away (the user, 24 December 2026: the editor had become so fast that nobody saw the animation). Nobody has to wait for
+it: the window behind it is there and working, and a click on the splash screen or a key ends it as soon as everything is
+loaded. While the lines are behind, the words below tell once more what has been done meanwhile, so that both belong together.
+
 **84. The projects menu is a window of its own until there is a project, and lies in front of the editor after that.** An empty
 editor behind a question helps nobody. Both are the same code. Other programs can use the editor while the menu is open; when one
 of them opens a project or begins a scene, the menu makes room.

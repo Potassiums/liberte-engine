@@ -8,10 +8,12 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <format>
 #include <future>
 #include <mutex>
 #include <thread>
+#include <utility>
 // clang-format off
 #include <windows.h>
 #include <dwmapi.h>
@@ -30,6 +32,9 @@ constexpr const wchar_t* s_ClassName = L"EditorSplashScreen";
 constexpr WORD s_Arrow = 32512; // IDC_ARROW, which exists for narrow text only here.
 constexpr UINT s_ToFront = WM_APP + 1;
 constexpr DWORD s_Pause = 15; // Milliseconds between two pictures, besides what drawing them takes.
+constexpr float s_LongestStep =
+	0.1f; // Seconds. When the computer is busy it goes on where it was, and leaves nothing out.
+constexpr LPARAM s_WasDown = 1 << 30; // Of a key that has been held since before.
 
 class SystemSplashScreen final : public SplashScreen
 {
@@ -82,6 +87,15 @@ private:
 			return 1; // The picture covers all of it.
 		case WM_CLOSE:
 			return 0; // It goes when the editor is there.
+		case WM_LBUTTONDOWN:
+		case WM_RBUTTONDOWN:
+		case WM_MBUTTONDOWN:
+			self->m_Motion.Skip();
+			return 0;
+		case WM_KEYDOWN:
+			if (!(longer & s_WasDown)) // It may be the one that started the editor.
+				self->m_Motion.Skip();
+			return 0;
 		case s_ToFront:
 			self->BringToFront();
 			return 0;
@@ -94,6 +108,31 @@ private:
 	{
 		if (m_IsVisible)
 			SetWindowPos(m_Window, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+	}
+
+	// So that no key gets through to the window behind, which cannot be seen yet. Once only: whoever clicks on that one
+	// wants to use it.
+	void TakeKeyboard()
+	{
+		const HWND front = GetForegroundWindow();
+		DWORD program = 0;
+		GetWindowThreadProcessId(front, &program);
+		if (!m_IsVisible || !m_IsInFront || m_Behind || front == m_Window || program != GetCurrentProcessId())
+			return;
+		m_Behind = front;
+		SetForegroundWindow(m_Window);
+	}
+	void GiveKeyboardBack() const
+	{
+		if (m_Behind && GetForegroundWindow() == m_Window)
+			SetForegroundWindow(m_Behind);
+	}
+
+	void MoveTo(const SplashPlace& place, float scale) const
+	{
+		SetLayeredWindowAttributes(m_Window, 0, static_cast<BYTE>(std::lround(place.Opacity * 255)), LWA_ALPHA);
+		SetWindowPos(m_Window, nullptr, m_Left, m_Top + int(std::lround(place.Down * scale)), 0, 0,
+			SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
 	}
 
 	void Show(HDC into) const
@@ -127,16 +166,17 @@ private:
 			.lpszClassName = s_ClassName};
 		RegisterClassW(&type); // It may be there from the last time.
 		// No button in the taskbar: the editor's window gets one soon enough.
-		m_Window = CreateWindowExW(
-			WS_EX_TOOLWINDOW, s_ClassName, L"", WS_POPUP, room.left, room.top, 1, 1, nullptr, nullptr, program, this);
+		m_Window = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_LAYERED, s_ClassName, L"", WS_POPUP, room.left, room.top, 1,
+			1, nullptr, nullptr, program, this);
 		if (!m_Window)
 			return 0;
 		const float width = float(room.right - room.left), height = float(room.bottom - room.top);
 		const float scale = std::min(
 			{float(GetDpiForWindow(m_Window)) / 96, width / float(s_SplashSize.x), height / float(s_SplashSize.y)});
 		const uvec2 size = SplashPixels(scale);
-		SetWindowPos(m_Window, nullptr, room.left + (int(width) - int(size.x)) / 2,
-			room.top + (int(height) - int(size.y)) / 2, int(size.x), int(size.y), SWP_NOZORDER | SWP_NOACTIVATE);
+		m_Left = room.left + (int(width) - int(size.x)) / 2;
+		m_Top = room.top + (int(height) - int(size.y)) / 2;
+		SetWindowPos(m_Window, nullptr, m_Left, m_Top, int(size.x), int(size.y), SWP_NOZORDER | SWP_NOACTIVATE);
 		const DWM_WINDOW_CORNER_PREFERENCE corners = DWMWCP_ROUND;
 		DwmSetWindowAttribute(m_Window, DWMWA_WINDOW_CORNER_PREFERENCE, &corners, sizeof(corners));
 		return scale;
@@ -175,11 +215,12 @@ private:
 
 		BOOL isMoving = TRUE;
 		SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &isMoving, 0);
-		SplashMotion motion(!isMoving);
+		m_Motion = SplashMotion(!isMoving);
+		MoveTo({}, scale);
 		SplashMoment last{.Share = -1};
-		bool isShown = false;
+		bool isShown = false, wasLeaving = false;
 		auto before = std::chrono::steady_clock::now();
-		while (!m_HasToGo && !motion.IsOver())
+		while (!m_HasToGo && !m_Motion.IsOver())
 		{
 			bool isNew = false;
 			if (lights.valid() && lights.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
@@ -192,10 +233,12 @@ private:
 			}
 			{
 				const std::scoped_lock lock(m_Mutex);
-				motion.Follow(m_Progress);
+				m_Motion.Follow(m_Progress);
 			}
 			const auto now = std::chrono::steady_clock::now();
-			SplashMoment moment = motion.Move(std::chrono::duration<float>(now - before).count());
+			const float passed = std::min(std::chrono::duration<float>(now - before).count(), s_LongestStep);
+			SplashMoment moment =
+				m_Motion.Move(lights.valid() ? 0 : passed); // Without the lines it would miss their beginning.
 			before = now;
 			if (isNew || moment != last)
 			{
@@ -210,7 +253,17 @@ private:
 				SetWindowPos(m_Window, m_IsInFront ? HWND_TOPMOST : HWND_TOP, 0, 0, 0, 0,
 					SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
 			isShown = true;
-			MsgWaitForMultipleObjects(0, nullptr, FALSE, s_Pause, QS_ALLINPUT);
+			if (m_Motion.IsLeaving())
+			{
+				if (!std::exchange(wasLeaving, true))
+					GiveKeyboardBack();
+				MoveTo(m_Motion.Place(), scale);
+			}
+			else
+				TakeKeyboard();
+			// What moves across the screen does so with every picture that this shows.
+			if (!wasLeaving || !m_IsVisible || FAILED(DwmFlush()))
+				MsgWaitForMultipleObjects(0, nullptr, FALSE, s_Pause, QS_ALLINPUT);
 			for (MSG message; PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE);)
 				DispatchMessageW(&message);
 		}
@@ -225,8 +278,13 @@ private:
 	LoadProgress m_Progress;
 	std::atomic<bool> m_HasToGo = false, m_IsInFront = false, m_IsOver = false;
 	std::atomic<HWND> m_Window = nullptr;
-	const Image* m_Shown = nullptr; // Used by the thread alone.
-	std::thread m_Thread;           // The last one, because it uses all the others.
+	// Used by the thread alone.
+	const Image* m_Shown = nullptr;
+	SplashMotion m_Motion;
+	int m_Left = 0, m_Top = 0;
+	HWND m_Behind = nullptr;
+
+	std::thread m_Thread; // The last one, because it uses all the others.
 };
 
 } // namespace
