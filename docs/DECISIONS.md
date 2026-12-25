@@ -448,8 +448,8 @@ back. The steps and the counts below them are the real ones. Whoever has motion 
 something has been done.
 
 They grow as fast as the editor loads, with no time added so that somebody sees more of them. When all is ready the splash
-screen stays for half a second, in which the last lines are drawn and the eye lights up, swings up a little and falls away (the
-user, 24 December 2026). The window behind it is there and working all that time.
+screen stays for half a second, in which the last lines are drawn and the eye lights up, and then falls apart in small squares
+from the right to the left, in another half (the user, 24 December 2026). The window behind it is there and working all that time.
 
 **84. The projects menu is a window of its own until there is a project, and lies in front of the editor after that.** An empty
 editor behind a question helps nobody. Both are the same code. Other programs can use the editor while the menu is open; when one

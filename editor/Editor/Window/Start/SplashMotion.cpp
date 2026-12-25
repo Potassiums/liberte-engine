@@ -22,8 +22,7 @@ constexpr std::array<StepLook, 6> s_Steps{{{"Starting graphics", 0.3f}, {"Prepar
 // How long it stays when everything is there.
 constexpr float s_HoldSeconds = 0.5f;
 constexpr float s_FinishSeconds = 0.2f; // Of these, for the lines that are still missing. The rest is the eye's.
-constexpr float s_SwingSeconds = 0.22f, s_FallSeconds = 0.43f;
-constexpr float s_SwingPoints = 16, s_FallPoints = 130;
+constexpr float s_GoingSeconds = 0.5f;
 
 float Smooth(float x)
 {
@@ -86,6 +85,7 @@ SplashMoment SplashMotion::Move(float seconds)
 		const float since = m_IsStill ? s_HoldSeconds : m_InStep;
 		m_Share = std::lerp(m_ReadyFrom, 1.0f, std::min(since / s_FinishSeconds, 1.0f));
 		moment.Glow = Smooth(std::clamp((since - s_FinishSeconds) / (s_HoldSeconds - s_FinishSeconds), 0.0f, 1.0f));
+		moment.Gone = std::clamp((since - s_HoldSeconds) / s_GoingSeconds, 0.0f, 1.0f);
 	}
 	else
 	{
@@ -96,29 +96,9 @@ SplashMoment SplashMotion::Move(float seconds)
 	return moment;
 }
 
-SplashPlace SplashMotion::Place() const
-{
-	if (!IsLeaving())
-		return {};
-	// Up a little before it goes, as somebody does who is about to jump, and then ever faster. It stands still for a
-	// moment in between.
-	const float leaving = m_InStep - s_HoldSeconds;
-	if (leaving < s_SwingSeconds)
-		return {.Down = -s_SwingPoints * Smooth(leaving / s_SwingSeconds)};
-	const float fallen = std::min((leaving - s_SwingSeconds) / s_FallSeconds, 1.0f);
-	return {.Down = -s_SwingPoints + s_FallPoints * fallen * fallen,
-		.Opacity = 1 - Smooth(std::clamp((fallen - 0.25f) / 0.75f, 0.0f, 1.0f))};
-}
-
-bool SplashMotion::IsLeaving() const
-{
-	return m_Progress.Step == LoadStep::Ready && !m_IsStill && m_InStep > s_HoldSeconds;
-}
-
 bool SplashMotion::IsOver() const
 {
-	return m_Progress.Step == LoadStep::Ready &&
-		   (m_IsStill || m_InStep >= s_HoldSeconds + s_SwingSeconds + s_FallSeconds);
+	return m_Progress.Step == LoadStep::Ready && (m_IsStill || m_InStep >= s_HoldSeconds + s_GoingSeconds);
 }
 
 } // namespace Engine::Editor::Ui

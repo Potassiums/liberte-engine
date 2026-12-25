@@ -17,6 +17,7 @@ namespace
 constexpr vec2 s_Eye{685, 240};
 constexpr float s_FirstRadius = 45, s_LastRadius = 390;
 constexpr glm::u8vec3 s_Ink{0x0A, 0x17, 0x30}, s_Accent{0x4F, 0xE3, 0xF7}, s_Fog{224, 232, 237};
+constexpr float s_CornerRadius = 8, s_SquarePoints = 10;
 constexpr float s_TextLeft = 37, s_TextWidth = 181; // From there on it would stand on hair.
 
 // 0 below `from`, 1 above `to`.
@@ -49,6 +50,60 @@ void DrawFog(Image& image, float scale)
 			if (far < 1)
 				Cover(image.At(x, y), s_Fog,
 					far < 0.45f ? 0.78f + (0.5f - 0.78f) * far / 0.45f : 0.5f * (1 - far) / 0.55f);
+		}
+}
+
+void RoundCorners(Image& image, float radius)
+{
+	const auto reach = static_cast<uint32_t>(std::ceil(radius));
+	for (uint32_t y = 0; y < reach; y++)
+		for (uint32_t x = 0; x < reach; x++)
+		{
+			const float far = glm::length(vec2(radius) - (vec2(x, y) + 0.5f));
+			const auto cover = static_cast<uint8_t>(std::clamp(radius - far + 0.5f, 0.0f, 1.0f) * 255 + 0.5f);
+			const uint32_t right = image.Width - 1 - x, below = image.Height - 1 - y;
+			for (const uvec2 at : {uvec2(x, y), uvec2(right, y), uvec2(x, below), uvec2(right, below)})
+				image.At(at.x, at.y)[3] = cover;
+		}
+}
+
+// Always the same number for the same square, from 0 to 1.
+float LotOf(uvec2 square)
+{
+	uint32_t mixed = square.x * 0x9E3779B1u ^ square.y * 0x85EBCA77u;
+	mixed = (mixed ^ mixed >> 15) * 0x2C1B3C6Du;
+	mixed = (mixed ^ mixed >> 12) * 0x297A2D39u;
+	return float((mixed ^ mixed >> 15) >> 8) / float(0xFFFFFF);
+}
+
+// In small squares, which shine up, shrink and are gone. That runs through the picture from the right to the left, some
+// of them a little before their neighbours.
+void BreakUp(Image& image, float gone, float scale)
+{
+	constexpr float ragged = 0.3f, shrinking = 0.14f; // Shares of the time it takes.
+	const float side = s_SquarePoints * scale;
+	const uvec2 count = uvec2(ceil(vec2(image.Width, image.Height) / side));
+	for (uint32_t row = 0; row < count.y; row++)
+		for (uint32_t column = 0; column < count.x; column++)
+		{
+			const float across = 1 - (float(column) + 0.5f) / float(count.x);
+			const float begin = across * (1 - ragged - shrinking) + LotOf({column, row}) * ragged;
+			const float age = std::clamp((gone - begin) / shrinking, 0.0f, 1.0f);
+			if (age <= 0)
+				continue;
+			const vec2 low = vec2(column, row) * side, middle = low + side / 2;
+			const float left = side / 2 * (1 - age);
+			const uvec2 from(low + 0.5f), to = min(uvec2(low + side + 0.5f), uvec2(image.Width, image.Height));
+			for (uint32_t y = from.y; y < to.y; y++)
+				for (uint32_t x = from.x; x < to.x; x++)
+				{
+					uint8_t* const pixel = image.At(x, y);
+					const vec2 far = abs(vec2(x, y) + 0.5f - middle);
+					if (age >= 1 || std::max(far.x, far.y) > left)
+						pixel[3] = 0;
+					else
+						Cover(pixel, s_Accent, std::min(age * 1.5f, 0.85f));
+				}
 		}
 }
 
@@ -112,6 +167,7 @@ void SplashPicture::Add(SplashLayers layers)
 	m_Layers.Wireframe = std::move(layers.Wireframe);
 	m_Layers.WireframeLight = std::move(layers.WireframeLight);
 	m_Layers.EyeGlow = std::move(layers.EyeGlow);
+	m_Drawn.reset();
 	FindLines();
 }
 
@@ -201,6 +257,20 @@ std::string SplashPicture::Shortened(std::string text, const Lettering& font, co
 
 const Image& SplashPicture::Draw(const SplashMoment& moment)
 {
+	SplashMoment whole = moment;
+	whole.Gone = 0;
+	if (m_Drawn != whole)
+		DrawWhole(whole);
+	m_Drawn = std::move(whole);
+	if (moment.Gone <= 0)
+		return m_Picture;
+	m_Broken = m_Picture;
+	BreakUp(m_Broken, moment.Gone, m_Scale);
+	return m_Broken;
+}
+
+void SplashPicture::DrawWhole(const SplashMoment& moment)
+{
 	m_Picture = m_Layers.Ground;
 	const float share = std::clamp(moment.Share, 0.0f, 1.0f);
 	if (m_Lines.z > 0)
@@ -225,7 +295,7 @@ const Image& SplashPicture::Draw(const SplashMoment& moment)
 			Cover(pixel, s_Ink, 0.55f);
 			Cover(pixel, s_Accent, std::clamp(done - float(x), 0.0f, 1.0f));
 		}
-	return m_Picture;
+	RoundCorners(m_Picture, s_CornerRadius * m_Scale);
 }
 
 } // namespace Engine::Editor::Ui

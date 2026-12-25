@@ -7,17 +7,8 @@
 namespace Engine::Editor::Ui
 {
 
-// Where the splash screen's window is, and how much of it can be seen.
-struct SplashPlace
-{
-	float Down = 0; // Points, from where it came up. Less than 0: above that.
-	float Opacity = 1;
-
-	bool operator==(const SplashPlace&) const = default;
-};
-
 // Goes as fast as the editor loads. Then it stays for half a second, in which the last lines are drawn and the eye
-// lights up, takes a small swing upward and falls away.
+// lights up, and falls apart from the right to the left.
 class SplashMotion
 {
 public:
@@ -31,9 +22,7 @@ public:
 	// Begins where the first step it hears of begins: a project opened later has no graphics card to start.
 	void Follow(LoadProgress progress);
 	SplashMoment Move(float seconds); // What is seen so much later than last time.
-	SplashPlace Place() const;        // The same.
-	bool IsLeaving() const;
-	bool IsOver() const; // Everything is there, and it has fallen.
+	bool IsOver() const;              // Everything is there, and nothing of it is left.
 
 private:
 	float Goal() const;

@@ -8,7 +8,6 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
-#include <cmath>
 #include <format>
 #include <future>
 #include <mutex>
@@ -33,6 +32,61 @@ constexpr UINT s_ToFront = WM_APP + 1;
 constexpr DWORD s_Pause = 15; // Milliseconds between two pictures, besides what drawing them takes.
 // Seconds. When the computer is busy it goes on where it was, and leaves nothing out.
 constexpr float s_LongestStep = 0.1f;
+
+// Pictures for a window that can be transparent at each pixel.
+class Canvas
+{
+public:
+	explicit Canvas(uvec2 size)
+		: m_Size(size)
+	{
+		BITMAPINFO about{};
+		about.bmiHeader = {.biSize = sizeof(about.bmiHeader),
+			.biWidth = static_cast<LONG>(size.x),
+			.biHeight = -static_cast<LONG>(size.y), // The first row is the upper one.
+			.biPlanes = 1,
+			.biBitCount = 32,
+			.biCompression = BI_RGB};
+		m_Context = CreateCompatibleDC(nullptr);
+		m_Bitmap = CreateDIBSection(m_Context, &about, DIB_RGB_COLORS, &m_Pixels, nullptr, 0);
+		m_Before = SelectObject(m_Context, m_Bitmap);
+	}
+	~Canvas()
+	{
+		SelectObject(m_Context, m_Before);
+		DeleteObject(m_Bitmap);
+		DeleteDC(m_Context);
+	}
+	Canvas(const Canvas&) = delete;
+	Canvas& operator=(const Canvas&) = delete;
+
+	void Show(HWND window, const Image& image)
+	{
+		if (!m_Pixels || image.Width != m_Size.x || image.Height != m_Size.y)
+			return;
+		// Windows wants blue first, and each colour as much weaker as it is transparent.
+		auto* to = static_cast<uint8_t*>(m_Pixels);
+		for (size_t i = 0; i < image.Pixels.size(); i += 4)
+		{
+			const uint8_t* const from = &image.Pixels[i];
+			const uint32_t cover = from[3];
+			for (size_t c = 0; c < 3; c++)
+				to[i + c] = static_cast<uint8_t>((from[2 - c] * cover + 127) / 255);
+			to[i + 3] = from[3];
+		}
+		SIZE size{static_cast<LONG>(m_Size.x), static_cast<LONG>(m_Size.y)};
+		POINT corner{};
+		BLENDFUNCTION blend{.BlendOp = AC_SRC_OVER, .SourceConstantAlpha = 255, .AlphaFormat = AC_SRC_ALPHA};
+		UpdateLayeredWindow(window, nullptr, nullptr, &size, m_Context, &corner, 0, &blend, ULW_ALPHA);
+	}
+
+private:
+	uvec2 m_Size;
+	HDC m_Context = nullptr;
+	HBITMAP m_Bitmap = nullptr;
+	HGDIOBJ m_Before = nullptr;
+	void* m_Pixels = nullptr;
+};
 
 class SystemSplashScreen final : public SplashScreen
 {
@@ -74,15 +128,6 @@ private:
 		auto* self = reinterpret_cast<SystemSplashScreen*>(GetWindowLongPtrW(window, GWLP_USERDATA));
 		switch (message)
 		{
-		case WM_PAINT:
-		{
-			PAINTSTRUCT paint;
-			self->Show(BeginPaint(window, &paint));
-			EndPaint(window, &paint);
-			return 0;
-		}
-		case WM_ERASEBKGND:
-			return 1; // The picture covers all of it.
 		case WM_CLOSE:
 			return 0; // It goes when the editor is there.
 		case s_ToFront:
@@ -97,30 +142,6 @@ private:
 	{
 		if (m_IsVisible)
 			SetWindowPos(m_Window, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-	}
-
-	void MoveTo(const SplashPlace& place, float scale) const
-	{
-		SetLayeredWindowAttributes(m_Window, 0, static_cast<BYTE>(std::lround(place.Opacity * 255)), LWA_ALPHA);
-		SetWindowPos(m_Window, nullptr, m_Left, m_Top + int(std::lround(place.Down * scale)), 0, 0,
-			SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
-	}
-
-	void Show(HDC into) const
-	{
-		if (!m_Shown)
-			return;
-		BITMAPV4HEADER header{.bV4Size = sizeof(header)};
-		header.bV4Width = static_cast<LONG>(m_Shown->Width);
-		header.bV4Height = -static_cast<LONG>(m_Shown->Height); // The first row is the upper one.
-		header.bV4Planes = 1;
-		header.bV4BitCount = 32;
-		header.bV4V4Compression = BI_BITFIELDS;
-		header.bV4RedMask = 0x000000FF;
-		header.bV4GreenMask = 0x0000FF00;
-		header.bV4BlueMask = 0x00FF0000;
-		SetDIBitsToDevice(into, 0, 0, m_Shown->Width, m_Shown->Height, 0, 0, 0, m_Shown->Height, m_Shown->Pixels.data(),
-			reinterpret_cast<const BITMAPINFO*>(&header), DIB_RGB_COLORS);
 	}
 
 	// Makes the window in the middle of its screen. Returns how many pixels a point has there.
@@ -145,11 +166,8 @@ private:
 		const float scale = std::min(
 			{float(GetDpiForWindow(m_Window)) / 96, width / float(s_SplashSize.x), height / float(s_SplashSize.y)});
 		const uvec2 size = SplashPixels(scale);
-		m_Left = room.left + (int(width) - int(size.x)) / 2;
-		m_Top = room.top + (int(height) - int(size.y)) / 2;
-		SetWindowPos(m_Window, nullptr, m_Left, m_Top, int(size.x), int(size.y), SWP_NOZORDER | SWP_NOACTIVATE);
-		const DWM_WINDOW_CORNER_PREFERENCE corners = DWMWCP_ROUND;
-		DwmSetWindowAttribute(m_Window, DWMWA_WINDOW_CORNER_PREFERENCE, &corners, sizeof(corners));
+		SetWindowPos(m_Window, nullptr, room.left + (int(width) - int(size.x)) / 2,
+			room.top + (int(height) - int(size.y)) / 2, int(size.x), int(size.y), SWP_NOZORDER | SWP_NOACTIVATE);
 		return scale;
 	}
 
@@ -187,7 +205,7 @@ private:
 		BOOL isMoving = TRUE;
 		SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &isMoving, 0);
 		SplashMotion motion(!isMoving);
-		MoveTo({}, scale);
+		Canvas canvas(SplashPixels(scale));
 		SplashMoment last{.Share = -1};
 		bool isShown = false;
 		auto before = std::chrono::steady_clock::now();
@@ -213,26 +231,20 @@ private:
 			before = now;
 			if (isNew || moment != last)
 			{
-				m_Shown = &picture.Draw(moment);
+				canvas.Show(m_Window, picture.Draw(moment));
 				last = std::move(moment);
-				const HDC into = GetDC(m_Window);
-				Show(into);
-				ReleaseDC(m_Window, into);
 			}
 			if (m_IsVisible && !isShown)
 				// Not ShowWindow, which would do as the shortcut says that started the editor: maximized, for instance.
 				SetWindowPos(m_Window, m_IsInFront ? HWND_TOPMOST : HWND_TOP, 0, 0, 0, 0,
 					SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
 			isShown = true;
-			if (motion.IsLeaving())
-				MoveTo(motion.Place(), scale);
 			// What moves across the screen does so with every picture that this shows.
-			if (!motion.IsLeaving() || !m_IsVisible || FAILED(DwmFlush()))
+			if (last.Gone <= 0 || !m_IsVisible || FAILED(DwmFlush()))
 				MsgWaitForMultipleObjects(0, nullptr, FALSE, s_Pause, QS_ALLINPUT);
 			for (MSG message; PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE);)
 				DispatchMessageW(&message);
 		}
-		m_Shown = nullptr;
 	}
 
 	const std::filesystem::path m_Pictures;
@@ -243,9 +255,6 @@ private:
 	LoadProgress m_Progress;
 	std::atomic<bool> m_HasToGo = false, m_IsInFront = false, m_IsOver = false;
 	std::atomic<HWND> m_Window = nullptr;
-	// Used by the thread alone.
-	const Image* m_Shown = nullptr;
-	int m_Left = 0, m_Top = 0;
 	std::thread m_Thread; // The last one, because it uses all the others.
 };
 

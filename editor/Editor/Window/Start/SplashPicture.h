@@ -4,6 +4,7 @@
 #include "Editor/Window/Start/Lettering.h"
 
 #include <filesystem>
+#include <optional>
 #include <string>
 
 namespace Engine::Editor::Ui
@@ -32,6 +33,7 @@ struct SplashMoment
 	std::string Count; // "1,786 of 3,870"
 	float Share = 0;   // How far it has come, from 0 to 1.
 	float Glow = 0;    // Of the eye, once everything is there.
+	float Gone = 0;    // How much of the picture has fallen apart. At 1 there is nothing left.
 
 	bool operator==(const SplashMoment&) const = default;
 };
@@ -43,19 +45,22 @@ public:
 
 	// Those that were left out before.
 	void Add(SplashLayers layers);
-	const Image& Draw(const SplashMoment& moment); // Good until the next one.
+	// With round corners, and transparent where it is gone. Good until the next one.
+	const Image& Draw(const SplashMoment& moment);
 
 private:
 	void FindLines();
+	void DrawWhole(const SplashMoment& moment);
 	void DrawLines(float share);
 	void DrawGlow(float strength);
 	std::string Shortened(std::string text, const Lettering& font, const Lettering::Look& look) const;
 
 	Lettering m_Medium, m_Strong;
 	SplashLayers m_Layers;
-	float m_Scale = 1; // Pixels for each point.
-	Image m_Picture;
-	glm::uvec4 m_Lines{0}; // Where there are any: left, top, right, bottom.
+	float m_Scale = 1;                   // Pixels for each point.
+	Image m_Picture, m_Broken;           // Before it falls apart, and then.
+	std::optional<SplashMoment> m_Drawn; // In m_Picture.
+	glm::uvec4 m_Lines{0};               // Where there are any: left, top, right, bottom.
 };
 
 } // namespace Engine::Editor::Ui

@@ -10,7 +10,6 @@
 
 #include <algorithm>
 #include <chrono>
-#include <cmath>
 #include <thread>
 
 using namespace Engine;
@@ -177,6 +176,52 @@ TEST_CASE("The splash screen does without what is not read yet")
 	CHECK(At(picture.Draw({.Share = 1}), 685, 240) == s_Ground);
 }
 
+TEST_CASE("The splash screen falls apart in small squares, from the right to the left")
+{
+	Ui::SplashPicture picture(MakeLayers(), "");
+	const Ui::SplashMoment whole{.Step = "Ready", .Share = 1, .Glow = 1};
+	const auto draw = [&](float gone)
+	{
+		Ui::SplashMoment moment = whole;
+		moment.Gone = gone;
+		return picture.Draw(moment);
+	};
+	const auto seenIn = [](const Image& image, uint32_t from, uint32_t to)
+	{
+		size_t seen = 0;
+		for (uint32_t y = 0; y < image.Height; y++)
+			for (uint32_t x = from; x < to; x++)
+				seen += image.At(x, y)[3] > 0;
+		return seen;
+	};
+	const Image before = draw(0);
+	// Only its corners are round.
+	CHECK(before.At(0, 0)[3] == 0);
+	CHECK(before.At(959, 539)[3] == 0);
+	CHECK(before.At(0, 8)[3] == 255);
+	CHECK(before.At(8, 0)[3] == 255);
+	CHECK(before.At(480, 270)[3] == 255);
+	size_t last = seenIn(before, 0, 960);
+	CHECK(last > 960 * 540 - 100);
+	for (float gone = 0.1f; gone < 0.95f; gone += 0.1f)
+	{
+		CAPTURE(gone);
+		const size_t seen = seenIn(draw(gone), 0, 960);
+		CHECK(seen < last);
+		last = seen;
+	}
+	const Image half = draw(0.5f);
+	CHECK(seenIn(half, 860, 960) == 0);
+	CHECK(seenIn(half, 400, 500) > seenIn(half, 600, 700));
+	bool isSame = true; // Where it has not come to yet.
+	for (uint32_t y = 0; y < half.Height; y++)
+		for (uint32_t x = 0; x < 100; x++)
+			isSame = isSame && std::equal(half.At(x, y), half.At(x, y) + 4, before.At(x, y));
+	CHECK(isSame);
+	CHECK(seenIn(draw(1), 0, 960) == 0);
+	CHECK(draw(0).Pixels == before.Pixels);
+}
+
 TEST_CASE("The splash screen says what the editor is doing")
 {
 	Ui::SplashMotion motion;
@@ -234,45 +279,34 @@ TEST_CASE("The splash screen moves on smoothly and never back")
 	CHECK_FALSE(motion.IsOver());
 }
 
-TEST_CASE("Once everything is there the splash screen stays for half a second, swings up and falls away")
+TEST_CASE("Once everything is there the splash screen stays for half a second and falls apart")
 {
 	Ui::SplashMotion motion;
 	motion.Follow({.Step = LoadStep::Graphics});
 	motion.Move(0.02f); // However fast the editor was.
-	CHECK_FALSE(motion.IsLeaving());
 	motion.Follow({.Step = LoadStep::Ready});
-	float seconds = 0, glow = 0, highest = 0, down = 0, opacity = 1;
-	for (; !motion.IsOver() && seconds < 10; seconds += 0.01f)
+	float seconds = 0;
+	Ui::SplashMoment last;
+	while (!motion.IsOver() && seconds < 10)
 	{
 		const Ui::SplashMoment moment = motion.Move(0.01f);
-		const Ui::SplashPlace place = motion.Place();
+		seconds += 0.01f;
 		CAPTURE(seconds);
-		// The eye waits for the last line.
+		// The eye waits for the last line, and the rest for the eye.
 		if (moment.Share < 1)
 			CHECK(moment.Glow == 0);
-		CHECK(moment.Glow >= glow);
-		// And the window for the eye.
 		if (moment.Glow < 1)
-			CHECK(place == Ui::SplashPlace());
-		CHECK(motion.IsLeaving() == (seconds > 0.4951f));
-		CHECK(std::abs(place.Down - down) < 7); // It does not jump.
-		CHECK(place.Opacity <= opacity);
-		if (place.Down < -12)
-			CHECK(place.Opacity == 1); // On its way up it can still be seen whole.
-		glow = moment.Glow;
-		highest = std::min(highest, place.Down);
-		down = place.Down;
-		opacity = place.Opacity;
+			CHECK(moment.Gone == 0);
+		CHECK(moment.Glow >= last.Glow);
+		CHECK(moment.Gone >= last.Gone);
+		CHECK((moment.Gone > 0) == (seconds > 0.504f));
+		last = moment;
 	}
-	CHECK(glow == 1);
-	CHECK(highest == doctest::Approx(-16).epsilon(0.01));
-	CHECK(down > 100);
-	CHECK(opacity == 0);
-	CHECK(seconds < 1.2f);
-	const Ui::SplashMoment end = motion.Move(5);
-	CHECK(end.Share == 1);
-	CHECK(end.Glow == 1);
-	CHECK(motion.Place().Opacity == 0);
+	CHECK(last.Share == 1);
+	CHECK(last.Glow == 1);
+	CHECK(last.Gone == 1);
+	CHECK(seconds < 1.05f);
+	CHECK(motion.Move(5) == last);
 }
 
 TEST_CASE("A project that is opened later begins at its own step")
@@ -295,7 +329,7 @@ TEST_CASE("Without motion the splash screen changes only when something has been
 	const Ui::SplashMoment end = motion.Move(0.01f);
 	CHECK(end.Share == 1);
 	CHECK(end.Glow == 1);
-	CHECK(motion.Place() == Ui::SplashPlace());
+	CHECK(end.Gone == 0);
 }
 
 TEST_CASE("The splash screen's pictures lie beside the program and fit each other")
