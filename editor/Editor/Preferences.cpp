@@ -19,6 +19,8 @@ void Describe(StructBuilder<ViewportOverlays>& type)
 	type.Field("Colliders", &ViewportOverlays::Colliders, {.Note = "Green for what is solid, yellow for triggers"});
 	type.Field("NavigationGizmo", &ViewportOverlays::NavigationGizmo);
 	type.Field("Compass", &ViewportOverlays::Compass);
+	type.Field("CameraPreview", &ViewportOverlays::CameraPreview,
+		{.Note = "In a corner of the viewport, what the selected camera sees"});
 	type.Field("FrameTime", &ViewportOverlays::FrameTime);
 }
 

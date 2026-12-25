@@ -242,6 +242,18 @@ TEST_CASE("The whole window")
 	CHECK(stage.Card->ErrorCount() == 0);
 }
 
+TEST_CASE("What the selected camera sees, in the corner of the viewport")
+{
+	WindowStage stage;
+	stage.MakeProject();
+	FillScene(stage);
+	for (const World::OutlineEntry& entry : stage.Editor->Scene().Outline())
+		if (stage.Editor->Scene().Has<Camera>(entry.At))
+			stage.Shared().Select({stage.Editor->Scene().IdOf(entry.At)});
+	CHECK(Tests::CheckAgainstReference("WindowCameraPreview", stage.Picture()) == "");
+	CHECK(stage.Card->ErrorCount() == 0);
+}
+
 TEST_CASE("A sound in the scene, with its distances and the row to listen to it")
 {
 	WindowStage stage;

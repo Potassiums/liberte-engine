@@ -17,6 +17,7 @@ struct ViewportOverlays // What lies over the picture of the scene.
 	bool Colliders = false;
 	bool NavigationGizmo = true;
 	bool Compass = true;
+	bool CameraPreview = true;
 	bool FrameTime = false;
 };
 void Describe(StructBuilder<ViewportOverlays>& type);

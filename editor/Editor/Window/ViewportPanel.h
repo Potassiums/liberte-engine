@@ -19,6 +19,7 @@ public:
 	void DrawPicture(Workspace& workspace, nvrhi::ICommandList* commands)
 	{
 		m_Picture.Draw(workspace.Edited, commands, workspace.ModelTools().Preview());
+		m_CameraPicture.Draw(workspace.Edited, commands, nullptr);
 	}
 
 	// So that all of them are in the picture; none: the whole scene.
@@ -70,11 +71,14 @@ private:
 	void DrawSnapMenu(Workspace& workspace);
 	void DrawTools(Workspace& workspace);
 	void DrawCompass(Workspace& workspace);
+	// What the camera that is selected sees.
+	void FindCameraPreview(Workspace& workspace);
+	void DrawCameraPreview(Workspace& workspace);
 	void DrawSpeed(Workspace& workspace);
 	void DrawPlaying(Workspace& workspace);
 	ImVec2 SizeOfTools() const;
 
-	ViewportPicture m_Picture;
+	ViewportPicture m_Picture, m_CameraPicture;
 	double m_Clock = 0; // Of shaders, as long as nothing is played.
 	NavigationGizmo m_Navigation;
 	ViewPicture m_Seen; // The eye it is drawn from now, and its size.
@@ -102,7 +106,9 @@ private:
 	float m_BarsEnd = 0;                      // From the upper edge.
 	ImVec4 m_LeftBar, m_GizmoBar, m_RightBar; // Of the picture's corner: low x and y, high x and y.
 	std::optional<ImVec2> m_NavigationAt, m_CompassAt;
-	float m_ShownSpeed = -1; // Share of the bar.
+	Entity m_PreviewedCamera = Entity::None; // None: there is no preview.
+	ImVec4 m_CameraPreview;                  // As the bars.
+	float m_ShownSpeed = -1;                 // Share of the bar.
 	float m_ShownTime = 0;
 };
 

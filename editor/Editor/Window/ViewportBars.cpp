@@ -171,6 +171,7 @@ void ViewportPanel::DrawOverlaysMenu(Workspace& workspace)
 		MenuHeading("In the Viewport");
 		item("Navigation Gizmo", Icon::Perspective, shown.NavigationGizmo, "The six sides to look from");
 		item("Compass", Icon::Compass, shown.Compass, "Where north is, and the sun");
+		item("Camera Preview", Icon::Camera, shown.CameraPreview, "What the selected camera sees");
 		item("Frame Time", Icon::Clock, shown.FrameTime, "How long the picture takes");
 		ImGui::PopItemFlag();
 		EndPopupMenu();
@@ -455,6 +456,72 @@ void ViewportPanel::DrawCompass(Workspace& workspace)
 	Hint(std::format("Looking {} ({:.0f}\xC2\xB0 from north){}", NameOfBearing(degrees), degrees, note));
 }
 
+// Of the camera that was selected last. Not while the game's own camera is looked through, nor beside a tool, whose
+// buttons need the place.
+void ViewportPanel::FindCameraPreview(Workspace& workspace)
+{
+	m_PreviewedCamera = Entity::None;
+	m_CameraPreview = {};
+	const ImVec2 room(m_High.x - m_Low.x, m_High.y - m_Low.y);
+	if (!workspace.Settings().Overlays.CameraPreview || SeesGame(workspace) ||
+		workspace.ModelTools().InUse() != ToolId::None || room.x < Pixels(480) || room.y < Pixels(300))
+		return;
+	const World& world = workspace.Edited.Shown();
+	for (const EntityId id : workspace.Selected())
+		if (const Entity entity = world.Find(id); entity != Entity::None && world.Has<Camera>(entity))
+			m_PreviewedCamera = entity;
+	if (m_PreviewedCamera == Entity::None)
+		return;
+	// As wide for its height as the viewport: so does the game look when it is played there, and so are the camera's
+	// lines.
+	const float share = std::min(0.28f, Pixels(420) / room.x);
+	const ImVec2 size(std::floor(room.x * share), std::floor(room.y * share));
+	const float left = Pixels(Edge), bottom = room.y - Pixels(Edge);
+	m_CameraPreview = {left, bottom - size.y, left + size.x, bottom};
+}
+
+void ViewportPanel::DrawCameraPreview(Workspace& workspace)
+{
+	Session& session = workspace.Edited;
+	const World& world = session.Shown();
+	const ImVec2 low(m_Low.x + m_CameraPreview.x, m_Low.y + m_CameraPreview.y),
+		high(m_Low.x + m_CameraPreview.z, m_Low.y + m_CameraPreview.w);
+	ImDrawList* list = ImGui::GetWindowDrawList();
+	const ImTextureID picture = workspace.Frame.HasCard ? m_CameraPicture.Prepare(session,
+															  uvec2(uint32_t(high.x - low.x), uint32_t(high.y - low.y)))
+														: ImTextureID_Invalid;
+	if (picture != ImTextureID_Invalid)
+	{
+		// One that keeps to whole pixels does so for the size of the game, not for that of this small picture.
+		RenderCamera eye = AlignToPixels(CameraOf(world, m_PreviewedCamera, session.Animations()), uvec2(m_Seen.Size));
+		eye.Lens.PixelsPerMetre = 0;
+		m_CameraPicture.View = {.Eye = eye, .Seconds = m_Picture.View.Seconds, .Clock = m_Picture.View.Clock};
+		list->AddImage(ImTextureRef(picture), low, high);
+		if (m_CameraPicture.LastCost().Statistics.HasMotion && !m_Picture.LastCost().Statistics.HasMotion)
+		{
+			m_Clock += static_cast<double>(ImGui::GetIO().DeltaTime); // Else the viewport has moved it already.
+			workspace.StayAwake();
+		}
+	}
+	else
+		list->AddRectFilled(low, high, s_Colors.Well);
+	list->AddRect({low.x - 1, low.y - 1}, {high.x + 1, high.y + 1}, IM_COL32(10, 10, 12, 200), 0, Pixels(2));
+	list->AddRect(low, high, IM_COL32(255, 255, 255, 90), 0, 1.0f);
+
+	const std::string& name = world.NameOf(m_PreviewedCamera);
+	const float pad = Pixels(6), glyph = Pixels(14), height = Pixels(20);
+	const ImVec2 from(low.x + pad, low.y + pad);
+	const float width = std::min(glyph + 3 * pad + TextWidth(name), high.x - low.x - 2 * pad);
+	list->AddRectFilled(from, {from.x + width, from.y + height}, s_Colors.Glass, height / 2);
+	DrawIcon(list, Icon::Camera, {from.x + pad, from.y + std::floor((height - glyph) / 2)}, glyph, s_Colors.Bright);
+	TextIn(list, {from.x + 1.5f * pad + glyph, from.y}, {from.x + width - pad, from.y + height}, name, s_Colors.Bright);
+
+	ImGui::SetCursorScreenPos(low);
+	ImGui::InvisibleButton(
+		"camera preview", {high.x - low.x, high.y - low.y}); // A click is not for what lies behind it.
+	Hint(std::format("What {} sees\nOverlays > Camera Preview turns this off", name));
+}
+
 // How fast one flies: a bar at the left, for a moment after it was changed. Each notch of the wheel is as long on it.
 void ViewportPanel::DrawSpeed(Workspace& workspace)
 {
@@ -477,7 +544,9 @@ void ViewportPanel::DrawSpeed(Workspace& workspace)
 	const float glyph = Pixels(17), pad = Pixels(9), gap = Pixels(6), height = Pixels(26), thick = Pixels(10);
 	// As wide whatever it says.
 	const float width = std::ceil(2 * pad + glyph + gap + std::max(TextWidth(text), TextWidth("88.8 m/s")));
-	const float top = m_Low.y + Pixels(BarTop + 8) + SizeOfTools().y, bottom = m_High.y - Pixels(Edge);
+	const float top = m_Low.y + Pixels(BarTop + 8) + SizeOfTools().y,
+				bottom = m_PreviewedCamera == Entity::None ? m_High.y - Pixels(Edge)
+														   : m_Low.y + m_CameraPreview.y - Pixels(Edge);
 	const float room = bottom - top - height - Pixels(8);
 	if (m_High.x - m_Low.x >= width + Pixels(16) && bottom - top >= height)
 	{

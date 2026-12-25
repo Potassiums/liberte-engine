@@ -102,7 +102,7 @@ Measured in release: 50,000 entities are saved in 0.3 s and loaded in 0.6 s; one
 **The editor's window**
 - `editor` without an option opens it. It asks for a project or makes one, and other programs can use it at the same time.
 - The viewport: flying, turning, sliding, looking through cameras; picking by a click; the gizmo to move, turn and scale, with
-  steps; a gizmo that turns the view, a compass, icons for lamps and cameras, lines for what they reach. The mouse is asked
+  steps; a gizmo that turns the view, a compass, icons for lamps and cameras, lines for what they reach. A small picture shows what the selected camera sees. The mouse is asked
   as late as possible, so that the view does not lag behind it (`RENDERER.md`, "How old a picture is").
 - The Outliner with a search, an eye for each row, dragging, and blue dots for what is not saved. Details for every described
   type, several entities at once, and materials. Lighting for the sun and the sky.

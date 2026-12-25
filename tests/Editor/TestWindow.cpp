@@ -448,6 +448,55 @@ TEST_CASE_FIXTURE(UseFixture, "The viewport selects what is clicked and pulls it
 	CHECK(SelectedNames() == "Crate");
 }
 
+TEST_CASE_FIXTURE(UseFixture, "What the selected camera sees is shown in a corner of the viewport")
+{
+	MakeProject();
+	const auto put = [&](const char* values) { return Run("Entity.Create", values).Find("Entity")->AsString(); };
+	const std::string crate = put(R"({"Name": "Crate", "Components": {"Transform": {}}})"),
+					  eye = put(R"({"Name": "Eye", "Components": {"Transform": {}, "Camera": {}}})");
+	const auto select = [&](const std::string& entities)
+	{
+		Run("Selection.Set", R"({"Entities": [)" + entities + "]}");
+		Rest();
+	};
+	const std::string quotedCrate = '"' + crate + '"', quotedEye = '"' + eye + '"';
+	const char* preview = "Viewport/camera preview";
+	select(quotedCrate);
+	CHECK(!Has(preview));
+	select(quotedEye);
+	REQUIRE(Has(preview));
+	const ImRect picture = Item("Viewport/picture").Place, small = Item(preview).Place;
+	CHECK(picture.Contains(small));
+	CHECK(small.GetWidth() < picture.GetWidth() * 0.3f);
+	CHECK(small.GetWidth() / small.GetHeight() ==
+		  doctest::Approx(picture.GetWidth() / picture.GetHeight()).epsilon(0.02));
+
+	// It lies on the scene: a click on it does not reach what is behind, which would select nothing.
+	ClickAt(small.GetCenter());
+	CHECK(SelectedNames() == "Eye");
+	select(quotedEye + ", " + quotedCrate);
+	CHECK(Has(preview));
+
+	Shared().Settings().Overlays.CameraPreview = false;
+	Rest();
+	CHECK(!Has(preview));
+	Shared().Settings().Overlays.CameraPreview = true;
+	Rest();
+	CHECK(Has(preview));
+
+	// The viewport itself shows what the camera sees while the game is played in it.
+	Shared().Played = PlayMode::Viewport;
+	Run("Play.Start");
+	Rest();
+	CHECK(!Has(preview));
+	Run("Play.Stop");
+	Rest();
+	CHECK(Has(preview));
+	Run("Entity.Delete", R"({"Entities": [)" + quotedEye + "]}");
+	Rest();
+	CHECK(!Has(preview));
+}
+
 TEST_CASE_FIXTURE(UseFixture, "The right button looks around, and with it the keys fly")
 {
 	Run("View.Set", R"({"From": [0, 1, 6], "At": [0, 1, 0]})");
