@@ -5,6 +5,7 @@
 #include "Engine/Game/Project.h"
 #include "Engine/Math/Math.h"
 #include "Engine/Modelling/ModellingComponents.h"
+#include "Engine/World/PrefabBook.h"
 #include "Engine/World/World.h"
 
 #include <map>
@@ -19,6 +20,7 @@ struct Document
 {
 	World& Scene;
 	AssetDatabase& Assets;
+	PrefabBook& Prefabs;
 	ProjectSettings* Project = nullptr; // Null: no project is open.
 };
 
@@ -84,6 +86,14 @@ struct MeshChanged
 	Shared<EditMesh> Before, After;
 };
 
+// An entity became the copy of a prefab, or another one, or none any more: then its parts are ordinary entities. As
+// DescribeCopy gives it. Whatever is changed about the parts of a copy is a change of its own, as it is with others.
+struct CopyChanged
+{
+	EntityId Id;
+	std::optional<PrefabLink> Before, After;
+};
+
 struct ProjectChanged
 {
 	Json Before, After; // The settings.
@@ -97,7 +107,7 @@ struct AssetChanged
 };
 
 using Change = std::variant<EntityCreated, EntityDeleted, EntityRenamed, EntityMoved, ComponentChanged, TilesChanged,
-	MeshChanged, ProjectChanged, AssetChanged>;
+	MeshChanged, CopyChanged, ProjectChanged, AssetChanged>;
 
 // Changes in the order they were made. Dragging something for a minute changes the same component thousands of times:
 // only where it began and where it is now is remembered.
@@ -115,8 +125,10 @@ public:
 	void RemoveUnchanged();
 	void Clear();
 
-	void Undo(const Document& document) const; // It has to be as it was after them.
-	void Redo(const Document& document) const; // It has to be as it was before them.
+	// It has to be as it was after them, except that prefabs may have changed since: then parts of copies may be gone
+	// or have other values.
+	void Undo(const Document& document) const;
+	void Redo(const Document& document) const; // As it was before them.
 
 private:
 	void FindLatest();

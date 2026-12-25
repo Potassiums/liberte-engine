@@ -3,6 +3,7 @@
 #include "Editor/Window/Modelling/Modeller.h"
 #include "Engine/Core/File.h"
 #include "Engine/Script/Script.h"
+#include "Engine/World/Prefab.h"
 #include "Engine/World/Transform.h"
 
 #include <algorithm>
@@ -98,6 +99,31 @@ void Workspace::OpenScript(AssetId script, int line)
 	Dialogs.OpenText(file, line);
 }
 
+Workspace::NewPlace Workspace::PlaceOfNew(const Transform& inWorld) const
+{
+	const World& world = Edited.Scene();
+	const std::vector<Entity>& tops = world.ChildrenOf(Entity::None);
+	if (tops.size() != 1 || !Edited.OpenPrefab())
+		return {{}, inWorld};
+	const mat4 root = WorldMatrix(world, tops[0]);
+	Transform local = inWorld;
+	local.Position = vec3(glm::inverse(root) * vec4(inWorld.Position, 1));
+	local.Rotation = glm::normalize(glm::conjugate(FromMatrix(root).Rotation) * inWorld.Rotation);
+	return {world.IdOf(tops[0]), local};
+}
+
+std::string FreePath(const Session& session, const std::string& folder, const std::string& name)
+{
+	const std::filesystem::path file = PathFromUtf8(name);
+	const std::string stem = PathToUtf8(file.stem()), ending = PathToUtf8(file.extension()),
+					  before = folder.empty() ? "" : folder + "/";
+	std::string path = before + name;
+	std::error_code code;
+	for (int i = 2; std::filesystem::exists(session.ProjectFolder() / PathFromUtf8(path), code); i++)
+		path = std::format("{}{} {}{}", before, stem, i, ending);
+	return path;
+}
+
 std::string FreeName(const World& world, const std::string& name)
 {
 	std::unordered_set<std::string_view> taken;
@@ -155,6 +181,7 @@ constexpr AssetLook s_AssetLooks[] = {
 	{"Sound", Icon::Sound, IM_COL32(201, 176, 85, 255)},
 	{"Script", Icon::Script, IM_COL32(147, 174, 88, 255)},
 	{"Scene", Icon::World, IM_COL32(140, 121, 206, 255)},
+	{"Prefab", Icon::Prefab, IM_COL32(186, 122, 198, 255)},
 };
 
 const AssetLook* LookOfAsset(std::string_view kind)
@@ -239,6 +266,8 @@ Icon IconOfEntity(const World& world, Entity entity)
 
 std::string KindOfEntity(const World& world, Entity entity)
 {
+	if (const PrefabLink* const link = world.LinkOf(entity))
+		return link->Content ? link->Content->Name : "Missing Prefab";
 	const Telling* telling = TellingOf(world, entity);
 	if (telling && telling->Component != "Transform")
 		return telling->Kind;

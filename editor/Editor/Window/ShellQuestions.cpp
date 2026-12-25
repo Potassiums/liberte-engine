@@ -89,7 +89,9 @@ void Shell::DrawUnsavedQuestion()
 		return;
 	const Session& session = m_Workspace.Edited;
 	if (session.IsModified())
-		ImGui::TextUnformatted(std::format("The scene {} has changes that are not saved.", NameOfScene()).c_str());
+		ImGui::TextUnformatted(std::format(
+			"The {} {} has changes that are not saved.", session.OpenPrefab() ? "prefab" : "scene", NameOfScene())
+				.c_str());
 	if (session.IsProjectModified())
 		ImGui::TextUnformatted("The project's settings have changes that are not saved.");
 	const Modeller& tools = m_Workspace.ModelTools();
@@ -127,22 +129,24 @@ void Shell::DrawSaveAs()
 {
 	if (std::exchange(m_AsksForName, false))
 		ImGui::OpenPopup("save as");
-	if (!BeginQuestion("save as", "Save the scene as", 460))
-		return;
 	Session& session = m_Workspace.Edited;
+	const bool isPrefab = session.OpenPrefab() != AssetId();
+	if (!BeginQuestion("save as", isPrefab ? "Save the prefab as" : "Save the scene as", 460))
+		return;
 	if (ImGui::IsWindowAppearing())
 		ImGui::SetKeyboardFocusHere();
-	Field(session.Project() ? "In the project's folder" : "Its whole path", m_SceneName, "Scenes/Main.scene");
+	Field(session.Project() ? "In the project's folder" : "Its whole path", m_SceneName,
+		isPrefab ? "Prefabs/Lamp.prefab" : "Scenes/Main.scene");
 	std::string path = m_SceneName;
-	if (!path.empty() && !path.ends_with(".scene"))
-		path += ".scene";
+	if (!path.empty() && !path.ends_with(".scene") && !path.ends_with(".prefab"))
+		path += isPrefab ? ".prefab" : ".scene";
 	const Result<std::filesystem::path> whole = session.FindFile(path);
 	std::error_code code;
 	const bool isOther = whole && *whole != session.ScenePath() && std::filesystem::exists(*whole, code);
 	if (isOther)
 	{
 		ImGui::PushStyleColor(ImGuiCol_Text, s_Colors.Warning);
-		ImGui::TextUnformatted("There is a scene with this name already. It would be replaced.");
+		ImGui::TextUnformatted("There is a file with this name already. It would be replaced.");
 		ImGui::PopStyleColor();
 	}
 	ProblemLine(m_Problem);
@@ -169,7 +173,13 @@ void Shell::OpenScene(const std::string& path)
 	WhenSaved(
 		[this, path]
 		{
-			if (m_Workspace.Run("Scene.Open", Json::MakeObject({{"Path", path}, {"DiscardChanges", true}})))
+			Session& session = m_Workspace.Edited;
+			const bool isBack = session.OpenPrefab() && m_SceneSeen.Path == path;
+			if (!m_Workspace.Run("Scene.Open", Json::MakeObject({{"Path", path}, {"DiscardChanges", true}})))
+				return;
+			if (isBack) // From a prefab, to what one was at before.
+				session.View() = m_SceneSeen.From;
+			else
 				m_WantsToFrame = true;
 		});
 }
@@ -209,8 +219,12 @@ void Shell::FollowProject()
 {
 	KnownProject* known = m_Workspace.Known();
 	const Session& session = m_Workspace.Edited;
-	if (known && !session.ScenePath().empty())
-		known->LastScene = session.NameFile(session.ScenePath());
+	if (!session.ScenePath().empty() && !session.OpenPrefab())
+	{
+		m_SceneSeen = {session.NameFile(session.ScenePath()), session.View()};
+		if (known)
+			known->LastScene = m_SceneSeen.Path;
+	}
 	if (known)
 		known->Name = session.Project()->Name;
 	if (!m_Workspace.SceneToOpen.empty())

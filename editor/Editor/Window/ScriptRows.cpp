@@ -45,6 +45,13 @@ Json OfScript(const std::vector<EntityId>& entities, AssetId script)
 	return Json::MakeObject({{"Entities", ToJson(entities)}, {"Script", script.ToText()}});
 }
 
+// Where the component Scripts has a script, or one of its values.
+std::string PathOf(AssetId script, std::string_view value = {})
+{
+	const std::string path = std::format("List[{}]", script.ToText());
+	return value.empty() ? path : std::format("{}.Values[{}]", path, value);
+}
+
 void DrawFaintLine(const char* text)
 {
 	const ImGuiWindow* window = ImGui::GetCurrentWindow();
@@ -139,20 +146,38 @@ std::vector<ScriptRows::Listed> ScriptRows::Gather(
 	return found;
 }
 
-size_t ScriptRows::Draw(Workspace& workspace, const std::vector<Entity>& entities, PropertyRows& rows,
-	const PropertyRows::Filter& filter, bool isShown)
+size_t ScriptRows::Draw(Workspace& workspace, const std::vector<Entity>& entities, const PropertySource& scripts,
+	PropertyRows& rows, const PropertyRows::Filter& filter, bool isShown)
 {
 	size_t listed = 0;
 	const bool isFiltered = !filter.Words.empty() || filter.HasOnlyChanged;
 	const bool isAllFound = HasWords("Scripts", filter.Words);
-	for (const Listed& script : Gather(workspace, entities))
+	for (Listed& script : Gather(workspace, entities))
 	{
+		const ScriptUse* original = nullptr;
+		if (scripts.Copy)
+		{
+			const std::vector<ScriptUse>& all = static_cast<const Scripts*>(scripts.Standard)->List;
+			if (const auto found = std::ranges::find(all, script.Id, &ScriptUse::Script); found != all.end())
+				original = &*found;
+		}
+		script.Copy = original ? scripts.Copy : nullptr;
 		const ScriptForm form(workspace.Edited.Scripts().Read(script.Id).Values);
 		std::vector<ScriptForm::Filled> filled;
-		const ScriptForm::Filled standard = form.Fill(nullptr);
+		const ScriptForm::Filled standard = form.Fill(original);
 		PropertySource source{.Name = std::format("{} {}", script.Name, script.Id.ToText()),
 			.What = &form.Description(),
 			.Standard = standard.get()};
+		PrefabFields copy;
+		if (script.Copy)
+		{
+			for (const Field& field : form.Description().Fields)
+				if (script.Copy->Has(PathOf(script.Id, field.Name)))
+					copy.Own.push_back(field.Name);
+			copy.Run = [run = script.Copy->Run, id = script.Id](const char* command, const std::string& path)
+			{ run(command, PathOf(id, path.substr(0, path.find_first_of(".[")))); };
+			source.Copy = &copy;
+		}
 		for (const ScriptUse* use : script.Uses)
 			source.Values.push_back(filled.emplace_back(form.Fill(use)).get());
 		source.Set = [&workspace, owners = script.Owners, id = script.Id](const PropertyChange& change)
@@ -176,7 +201,11 @@ size_t ScriptRows::Draw(Workspace& workspace, const std::vector<Entity>& entitie
 		if (!isShown)
 			continue;
 		ImGui::PushID(script.Id.ToText().c_str());
-		DrawHead(workspace, script, rows, PropertyRows::CountChanged(source));
+		const size_t changed = PropertyRows::CountChanged(source);
+		script.Remark = scripts.Copy && !original ? "not in the prefab"
+						: changed                 ? std::format("{} changed", changed)
+												  : "";
+		DrawHead(workspace, script, rows, changed);
 		if (!m_Folded.contains(script.Id))
 		{
 			DrawProblems(workspace, script);
@@ -234,8 +263,7 @@ void ScriptRows::DrawHead(Workspace& workspace, const Listed& script, PropertyRo
 	}
 	Hint("Off, it is not called at all");
 	const float x = left + Pixels(50);
-	const std::string remark = changed ? std::format("{} changed", changed) : "";
-	const float beside = remark.empty() ? 0 : TextWidth(remark) + Pixels(10);
+	const float beside = script.Remark.empty() ? 0 : TextWidth(script.Remark) + Pixels(10);
 	const float end = right - buttons - Pixels(4);
 	PushFace(Face::Strong);
 	TextIn(list, {x, at.y}, {end - beside, at.y + height - 1}, script.Name,
@@ -243,7 +271,7 @@ void ScriptRows::DrawHead(Workspace& workspace, const Listed& script, PropertyRo
 		: isOnAtMain             ? s_Colors.Bright
 								 : s_Colors.Faint);
 	PopFace();
-	TextIn(list, {end - beside, at.y}, {end, at.y + height - 1}, remark, s_Colors.Dim, 1);
+	TextIn(list, {end - beside, at.y}, {end, at.y + height - 1}, script.Remark, s_Colors.Dim, 1);
 
 	const AlwaysEnabled scope;
 	if (canOpen)
@@ -288,7 +316,18 @@ void ScriptRows::DrawMenu(Workspace& workspace, const Listed& script, PropertyRo
 		move(-1);
 	if (MenuItem("Call It Later", Icon::Down, nullptr, false, isEditing && &all.back() != script.Uses.back()))
 		move(1);
-	if (MenuItem("Back to the Script's Own Values", Icon::Reset, nullptr, false, isEditing && changed > 0))
+	if (script.Copy)
+	{
+		const std::string path = PathOf(script.Id);
+		const auto choose = [&](const char* name, Icon icon, const char* command)
+		{
+			if (MenuItem(name, icon, nullptr, false, isEditing && script.Copy->Has(path)))
+				rows.Later([take = script.Copy->Run, command, path] { take(command, path); });
+		};
+		choose("Back to the Prefab's", Icon::Reset, "Prefab.Revert");
+		choose("Apply to the Prefab", Icon::Check, "Prefab.Apply");
+	}
+	else if (MenuItem("Back to the Script's Own Values", Icon::Reset, nullptr, false, isEditing && changed > 0))
 	{
 		Json values = Json::MakeObject();
 		for (const ScriptUse* use : script.Uses)

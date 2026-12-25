@@ -1,6 +1,7 @@
 // The buttons that lie on the viewport's picture, and what they open.
 #include "Editor/Window/ViewportPanel.h"
 #include "Editor/Window/Widgets.h"
+#include "Engine/Core/File.h"
 #include "Engine/Sky/Heavens.h"
 #include "Engine/World/World.h"
 
@@ -104,6 +105,29 @@ void ViewportPanel::DrawBars(Workspace& workspace)
 	m_LeftBar = {edge, edge, left - gap - m_Low.x, edge + FieldHeight()};
 	const float right = DrawFrameTime(workspace, m_High.x - edge);
 	DrawGizmoBar(workspace, left, right);
+	DrawWayBack(workspace);
+}
+
+// While a prefab is open: to the scene that was open before, in the middle below the others.
+void ViewportPanel::DrawWayBack(Workspace& workspace)
+{
+	m_BackBar = {};
+	if (!workspace.IsEditing() || !workspace.Edited.OpenPrefab())
+		return;
+	const std::string scene = workspace.Known() ? workspace.Known()->LastScene : "";
+	if (scene.empty())
+		return;
+	const std::string words = std::format("Back to {}", PathToUtf8(PathFromUtf8(scene).stem()));
+	const float width = PillWidth(Icon::Back, words);
+	if (width > m_High.x - m_Low.x - 2 * Pixels(Edge) || m_BarsEnd + FieldHeight() > m_High.y - m_Low.y)
+		return;
+	ImGui::SetCursorScreenPos({std::floor((m_Low.x + m_High.x - width) / 2), m_Low.y + m_BarsEnd});
+	if (Pill("back to scene", Icon::Back, words, {},
+			std::format("A prefab is open. What is changed in it is changed in all of its copies\nBack to {}", scene)))
+		workspace.SceneToOpen = scene;
+	const ImVec2 low = ImGui::GetItemRectMin(), high = ImGui::GetItemRectMax();
+	ImGui::GetWindowDrawList()->AddRect(low, high, s_Colors.Prefab, (high.y - low.y) / 2, 1.0f);
+	m_BackBar = {low.x - m_Low.x, low.y - m_Low.y, high.x - m_Low.x, high.y - m_Low.y};
 }
 
 void ViewportPanel::DrawViewMenu(Workspace& workspace)

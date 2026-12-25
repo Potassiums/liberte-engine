@@ -11,10 +11,11 @@ namespace Engine::Editor::Ui
 class ScriptRows
 {
 public:
-	// The scripts that all of these entities have; the main one is the last. Returns how many values and scripts are
-	// listed. With `isShown` false they are only counted.
-	size_t Draw(Workspace& workspace, const std::vector<Entity>& entities, PropertyRows& rows,
-		const PropertyRows::Filter& filter, bool isShown = true);
+	// The scripts that all of these entities have; the main one is the last. `scripts`: the component they are in, and
+	// if it is one of a copy of a prefab what is different there. Returns how many values and scripts are listed. With
+	// `isShown` false they are only counted.
+	size_t Draw(Workspace& workspace, const std::vector<Entity>& entities, const PropertySource& scripts,
+		PropertyRows& rows, const PropertyRows::Filter& filter, bool isShown = true);
 	// To give them another one, or a new one.
 	void DrawAdding(Workspace& workspace, const std::vector<Entity>& entities, PropertyRows& rows);
 
@@ -25,6 +26,8 @@ private:
 		std::string Name;
 		std::vector<EntityId> Owners;
 		std::vector<const ScriptUse*> Uses; // One for each of them.
+		const PrefabFields* Copy = nullptr; // Of the component, if the prefab has the script too.
+		std::string Remark;                 // Beside its name.
 	};
 
 	std::vector<Listed> Gather(const Workspace& workspace, const std::vector<Entity>& entities) const;

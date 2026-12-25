@@ -89,7 +89,8 @@ private:
 	void ReadKeys(Workspace& workspace, int across);
 	// Of the last item: a click, a double click, a drag, a right click.
 	void Behave(Workspace& workspace, size_t index);
-	void AcceptFiles(Workspace& workspace, int folder); // Onto the last item.
+	void AcceptFiles(Workspace& workspace, int folder);  // Onto the last item.
+	void AcceptThings(Workspace& workspace, int folder); // Of the scene, which become prefabs.
 	void DrawFacts(const Workspace& workspace, const File& file) const;
 
 	// --- doing ---
@@ -105,7 +106,6 @@ private:
 	void PutInto(Workspace& workspace, const std::vector<std::string>& keys, const std::string& folder, bool isMoved);
 	void MakeAsset(Workspace& workspace, const AssetImporter& importer);
 	void Import(Workspace& workspace, const std::vector<std::filesystem::path>& files);
-	std::string FreePath(const Workspace& workspace, const std::string& folder, const std::string& name) const;
 	void BeginNaming(const std::string& key, bool isInTree = false);
 	void DrawNameField(Workspace& workspace, ImVec2 at, float width);
 	bool IsNamed(const std::string& key, bool isInTree) const

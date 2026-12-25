@@ -4,6 +4,7 @@
 #include "Engine/Animation/AnimationPlayer.h"
 #include "Engine/Core/Text.h"
 #include "Engine/Reflect/Schema.h"
+#include "Engine/World/Prefab.h"
 #include "Engine/World/Transform.h"
 #include "Engine/World/World.h"
 
@@ -116,9 +117,13 @@ Result<Json> FindEntities(const World& world, const FindArguments& arguments)
 		if (!std::ranges::all_of(
 				arguments.Components, [&](const std::string& name) { return Contains(components, name); }))
 			continue;
-		if (++count <= arguments.Most)
-			entities.Append(Json::MakeObject({{"Entity", world.IdOf(entity).ToText()}, {"Name", world.NameOf(entity)},
-				{"Parent", IdOrNull(world, world.ParentOf(entity))}, {"Components", ToList(components)}}));
+		if (++count > arguments.Most)
+			continue;
+		Json out = Json::MakeObject({{"Entity", world.IdOf(entity).ToText()}, {"Name", world.NameOf(entity)},
+			{"Parent", IdOrNull(world, world.ParentOf(entity))}, {"Components", ToList(components)}});
+		if (const PrefabLink* link = world.LinkOf(entity))
+			out.Set("Prefab", link->Prefab.ToText());
+		entities.Append(std::move(out));
 	}
 	return Json::MakeObject({{"Entities", std::move(entities)}, {"Count", count}});
 }
@@ -154,6 +159,9 @@ Result<Json> ReadEntities(const World& world, AssetDatabase& assets, const ReadA
 			{"Components", std::move(components)}, {"InWorld", ReadPlace(world, *entity, player)}});
 		if (!unreadable.AsObject().empty())
 			out.Set("Unreadable", std::move(unreadable));
+		if (const Entity copy = FindCopy(world, *entity); copy != Entity::None)
+			out.Set("Copy", Json::MakeObject({{"Entity", world.IdOf(copy).ToText()},
+								{"Prefab", world.LinkOf(copy)->Prefab.ToText()}}));
 		entities.Append(std::move(out));
 	}
 	assets.CloseFiles();
@@ -186,15 +194,16 @@ void AddEntityQueries(CommandRegistry& commands, Session& session)
 {
 	commands.AddQuery<FindArguments>(
 		{"Entity.Find", "Find entities",
-			"Entities in the order of the outliner, each with its id, name, parent and the names of its components. "
+			"Entities in the order of the outliner, each with its id, name, parent and the names of its components, "
+			"and with the Prefab if a copy of one begins there. "
 			"Without arguments: the whole scene. Count says how many there are, also beyond Most. While a game is "
 			"played it is the game's world that is searched."},
 		[&](const FindArguments& arguments) { return FindEntities(session.Shown(), arguments); });
 	commands.AddQuery<ReadArguments>(
 		{"Entity.Read", "Read entities",
 			"Everything about entities: the fields of their components, their children, and InWorld, where they are "
-			"with all their parents counted in. Unreadable says why a component could not be understood. While a game "
-			"is played these are the values of that moment."},
+			"with all their parents counted in. Unreadable says why a component could not be understood. Copy says to "
+			"which copy of which prefab it belongs. While a game is played these are the values of that moment."},
 		[&](const ReadArguments& arguments) { return ReadEntities(session.Shown(), session.Assets(), arguments); });
 	commands.AddQuery<TypesArguments>(
 		{"Component.Types", "Component types",

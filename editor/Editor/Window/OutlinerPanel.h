@@ -54,6 +54,7 @@ private:
 	std::vector<Line> m_Lines;
 	Stamp m_Stamp;
 	bool m_IsOld = true;
+	bool m_IsPrefab = false;               // What is open, in place of a scene.
 	std::unordered_set<EntityId> m_Turned; // Those that are not open or closed as they would be by themselves.
 	std::unordered_set<EntityId> m_Selected, m_PartlyHidden;
 	std::vector<EntityId> m_LastSelected;

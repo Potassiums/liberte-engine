@@ -19,6 +19,7 @@ All of it is in `editor/Editor/Window`, namespace `Engine::Editor::Ui`.
 | `SoundPlayer` | The row in Details with which a sound is listened to (`AUDIO.md`) |
 | `Modelling` | The Modelling Mode: its panel and its tools (`MODELLING.md`) |
 | `PropertyRows` | A row for each field of any described type. Details, Lighting and materials are made of them |
+| `PrefabParts` | The row in Details that says what something is a copy of, the list of what is different about it, and the menu Prefab (`PREFABS.md`) |
 | `ScriptRows` | The scripts of an entity in Details, with the values each wants to be given (`LUA.md`) |
 | `CodeView` | A script's text to read, with coloured words and the places of mistakes, where a material shows its values |
 | `SettingRows` | The same look for values that belong to no component: the settings of a tool |
@@ -109,7 +110,7 @@ above it, like menus and hints, is `Unzoomed`.
 - `WindowFixture` is the whole interface with a mouse and a keyboard that a test moves: `Click("Outliner/Crate")`,
   `Press(ImGuiMod_Ctrl | ImGuiKey_S)`. It needs neither a window nor a card, and has a clipboard of its own, for the other
   one belongs to whoever works on the computer. `UnitTests`, suites `Window`, `ModellingMode`, `ShaderEditor`, `Timeline`,
-  `GraphPanels`, `StatesPanel` and `ScriptPanels`.
+  `GraphPanels`, `StatesPanel`, `ScriptPanels` and `PrefabWindow`.
 - `RenderTests`, suite `Interface`, draws it into a texture and compares; suite `EditorWindow` makes the real window, which is
   never shown, and starts the whole program with `--hidden`.
 - The start: `UnitTests`, suite `Start`, for the splash screen and for the menu with a made-up mouse; `RenderTests`, suite

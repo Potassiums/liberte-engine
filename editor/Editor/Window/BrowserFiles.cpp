@@ -4,6 +4,7 @@
 #include "Editor/Window/SoundPlayer.h"
 #include "Editor/Window/Widgets.h"
 #include "Engine/Core/File.h"
+#include "Engine/World/Prefab.h"
 
 #include <imgui_internal.h>
 #include <imgui_stdlib.h>
@@ -114,7 +115,7 @@ void BrowserPanel::OpenEntry(Workspace& workspace, Entry entry)
 		return;
 	}
 	const File& file = m_Files[static_cast<size_t>(entry.Index)];
-	if (file.Kind == "Scene")
+	if (file.Kind == "Scene" || (file.Kind == Prefab::s_AssetKind && !file.Path.empty()))
 		workspace.SceneToOpen = file.Path;
 	else if (file.Inside >= 0)
 		Go(file.Inside);
@@ -158,17 +159,6 @@ std::string BrowserPanel::WhyNot(Deed deed, const std::vector<std::string>& keys
 	return "";
 }
 
-std::string BrowserPanel::FreePath(const Workspace& workspace, const std::string& folder, const std::string& name) const
-{
-	const std::filesystem::path file = PathFromUtf8(name);
-	const std::string stem = PathToUtf8(file.stem()), ending = PathToUtf8(file.extension());
-	std::string path = Joined(folder, name);
-	std::error_code code;
-	for (int i = 2; std::filesystem::exists(workspace.Edited.ProjectFolder() / PathFromUtf8(path), code); i++)
-		path = Joined(folder, std::format("{} {}{}", stem, i, ending));
-	return path;
-}
-
 void BrowserPanel::PutInto(
 	Workspace& workspace, const std::vector<std::string>& keys, const std::string& folder, bool isMoved)
 {
@@ -182,7 +172,7 @@ void BrowserPanel::PutInto(
 		if (isMoved && FolderOf(path) == folder)
 			continue; // It is there.
 		const std::string name = path.substr(path.rfind('/') + 1),
-						  to = isMoved ? Joined(folder, name) : FreePath(workspace, folder, name);
+						  to = isMoved ? Joined(folder, name) : FreePath(workspace.Edited, folder, name);
 		if (!workspace.Run(isMoved ? "File.Move" : "File.Copy", Json::MakeObject({{"Path", path}, {"To", to}})))
 			break;
 		// How the user marked a folder goes along with it.
@@ -216,7 +206,7 @@ void BrowserPanel::Do(Workspace& workspace, Deed deed, const std::vector<std::st
 	{
 	case Deed::NewFolder:
 	{
-		const std::string path = FreePath(workspace, m_Folders[static_cast<size_t>(into)].Path, "New Folder");
+		const std::string path = FreePath(workspace.Edited, m_Folders[static_cast<size_t>(into)].Path, "New Folder");
 		if (!workspace.Run("File.MakeFolder", Json::MakeObject({{"Path", path}})))
 			break;
 		Gather(workspace);
@@ -281,7 +271,7 @@ void BrowserPanel::ReadDeedKeys(Workspace& workspace)
 
 void BrowserPanel::MakeAsset(Workspace& workspace, const AssetImporter& importer)
 {
-	const std::string path = FreePath(workspace, m_Folders[static_cast<size_t>(m_Here)].Path,
+	const std::string path = FreePath(workspace.Edited, m_Folders[static_cast<size_t>(m_Here)].Path,
 		std::format("New {}{}", WordsOf(importer.Kind), importer.Extensions.front()));
 	const std::optional<Json> made = workspace.Run("Asset.Create", Json::MakeObject({{"Path", path}}));
 	if (!made)
@@ -468,8 +458,7 @@ void BrowserPanel::DrawEntryMenu(Workspace& workspace)
 				workspace.Dialogs.OpenWith(workspace.Edited.ProjectFolder() / PathFromUtf8(file->Path));
 		}
 		else if (MenuItem("Put into the Scene", Icon::CreateNew, nullptr, false,
-					 workspace.IsEditing() && (file->Kind == "Model" || file->Kind == "Mesh" ||
-												  file->Kind == "Texture" || file->Kind == "Sound")))
+					 file->Kind != "Material" && CanPlaceAsset(workspace, file->Asset)))
 			workspace.AssetToPlace = file->Asset;
 		if (KnownProject* known = workspace.Known())
 		{

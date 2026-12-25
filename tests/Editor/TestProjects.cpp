@@ -123,7 +123,7 @@ TEST_CASE_FIXTURE(ProjectFixture, "Files are written inside the project, and non
 	CHECK_EQ(FailureOf("Scene.Save", R"({"Path": "../Main.scene"})"), "../Main.scene: " + inside);
 	CHECK_EQ(FailureOf("Scene.Open", R"({"Path": "../Main.scene"})"), "../Main.scene: " + inside);
 	CHECK_EQ(FailureOf("Scene.Save", R"({"Path": "Project.json", "Overwrite": true})"),
-		"Project.json: the name of a scene's file has to end in .scene");
+		"Project.json: the name of a scene's file has to end in .scene, that of a prefab's in .prefab");
 	Run("Scene.Save", R"({"Path": "A.scene"})");
 	Run("Scene.Save", R"({"Path": "B.scene"})");
 	Run("Scene.Save", R"({"Path": "B.scene"})"); // The one that is open.

@@ -126,10 +126,12 @@ void SelectMade(Workspace& workspace, const Json& answer)
 
 void MakeEntity(Workspace& workspace, const std::string& name, Json components, const std::optional<Transform>& place)
 {
+	const Workspace::NewPlace at = workspace.PlaceOfNew(place.value_or(Transform()));
 	if (place)
-		components.Set("Transform", ToJson(*place));
-	const std::optional<Json> made = workspace.Run("Entity.Create",
-		Json::MakeObject({{"Name", FreeName(workspace.Edited.Scene(), name)}, {"Components", std::move(components)}}));
+		components.Set("Transform", ToJson(at.At));
+	const std::optional<Json> made =
+		workspace.Run("Entity.Create", Json::MakeObject({{"Name", FreeName(workspace.Edited.Scene(), name)},
+										   {"Parent", ToJson(at.Parent)}, {"Components", std::move(components)}}));
 	if (made)
 		SelectMade(workspace, *made);
 }
@@ -294,10 +296,27 @@ bool CanPlaceAsset(const Workspace& workspace, AssetId asset)
 	const AssetEntry* entry = workspace.Edited.Assets().Find(asset);
 	if (!entry || !workspace.IsEditing())
 		return false;
-	for (const std::string_view kind : {"Model", "Mesh", "Texture", "Material", "Sound", "Script"})
+	for (const std::string_view kind : {"Prefab", "Model", "Mesh", "Texture", "Material", "Sound", "Script"})
 		if (entry->Kind == kind)
 			return true;
 	return false;
+}
+
+void PlacePrefab(Workspace& workspace, AssetId prefab, EntityId parent, const Transform& at)
+{
+	const AssetEntry* const entry = workspace.Edited.Assets().Find(prefab);
+	if (!entry)
+		return;
+	const std::optional<Json> made = workspace.Run("Prefab.Place",
+		Json::MakeObject({{"Prefab", prefab.ToText()}, {"Name", FreeName(workspace.Edited.Scene(), entry->Name)},
+			{"Parent", ToJson(parent)}, {"Position", ToJson(at.Position)}, {"Rotation", ToJson(at.Rotation)}}));
+	if (!made)
+		return;
+	SelectMade(workspace, *made);
+	if (const size_t problems = made->Find("Problems")->AsArray().size())
+		workspace.Say(std::format("{} in the prefab could not be read. The Output Log says more",
+						  problems == 1 ? "Something" : std::format("{} things", problems)),
+			LogLevel::Warning);
 }
 
 void GiveScript(Workspace& workspace, const std::vector<EntityId>& entities, AssetId script)
@@ -328,11 +347,17 @@ void PlaceAsset(Workspace& workspace, AssetId asset, const ScenePlace& place, En
 	workspace.ModelTools().Begin(ToolId::None);
 	const World& world = workspace.Edited.Scene();
 	workspace.NoteUse(asset);
-	if (entry.Kind == "Model")
+	if (entry.Kind == "Prefab")
 	{
+		const Workspace::NewPlace at = workspace.PlaceOfNew({.Position = place.Position});
+		PlacePrefab(workspace, asset, at.Parent, at.At);
+	}
+	else if (entry.Kind == "Model")
+	{
+		const Workspace::NewPlace at = workspace.PlaceOfNew({.Position = place.Position});
 		const std::optional<Json> made = workspace.Run(
 			"Model.Place", Json::MakeObject({{"Model", asset.ToText()}, {"Name", FreeName(world, entry.Name)},
-							   {"Position", ToJson(place.Position)}}));
+							   {"Parent", ToJson(at.Parent)}, {"Position", ToJson(at.At.Position)}}));
 		if (made)
 			SelectMade(workspace, *made);
 	}

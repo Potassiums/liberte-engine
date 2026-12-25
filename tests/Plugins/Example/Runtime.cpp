@@ -4,6 +4,7 @@
 #include "Engine/PluginApi/PluginExport.h"
 #include "Engine/Reflect/Value.h"
 #include "Engine/Render/SpriteComponents.h"
+#include "Engine/World/PrefabAsset.h"
 #include "Engine/World/Transform.h"
 
 #include <cmath>
@@ -47,7 +48,33 @@ private:
 	std::filesystem::path m_Path;
 };
 
-// Cones with three sides, four sides, ... None of them is in a file: they are calculated when somebody wants one.
+// Four cones around a buoy, written as in a file. The versions are those that this was written for, so the engine can
+// bring it up to date when its components change.
+Prefab MakeRing()
+{
+	const std::string ring = "00000000000000a0", cone = ProvidedId("example.buoys", "Cones", "Mesh", "4").ToText();
+	Prefab prefab;
+	prefab.Versions = Json::MakeObject({{"Transform", 1}, {"MeshRenderer", 1}, {"example.buoys/Buoy", 2}});
+	prefab.Entities.Append(Json::MakeObject({{"id", ring}, {"name", "Ring"}, {"components", Json::MakeObject()}}));
+	const auto add = [&](const char* name, vec3 position, Json components)
+	{
+		components.Set("Transform", Json::MakeObject({{"Position", ToJson(position)}}));
+		prefab.Entities.Append(
+			Json::MakeObject({{"id", std::format("{:016x}", 0xa0 + prefab.Entities.AsArray().size())}, {"name", name},
+				{"parent", ring}, {"components", std::move(components)}}));
+	};
+	add("Buoy", vec3(0), Json::MakeObject({{"example.buoys/Buoy", ToJson(Buoy())}}));
+	for (int i = 0; i < 4; i++)
+	{
+		const float angle = s_Circle * static_cast<float>(i) / 4;
+		add("Cone", {3 * std::cos(angle), 0, 3 * std::sin(angle)},
+			Json::MakeObject({{"MeshRenderer", Json::MakeObject({{"Mesh", cone}})}}));
+	}
+	return prefab;
+}
+
+// Cones with three sides, four sides, ... and some of them as a prefab. None of them is in a file: they are calculated
+// when somebody wants one.
 class Cones final : public AssetProvider
 {
 public:
@@ -59,13 +86,15 @@ public:
 	bool MayExport() const override { return true; }
 	Result<std::vector<ProvidedAsset>> List() override
 	{
-		std::vector<ProvidedAsset> all;
+		std::vector<ProvidedAsset> all = {{"Ring", "Prefab", "Cones/Ring"}};
 		for (int sides = 3; sides <= m_Most(); sides++)
 			all.push_back({std::to_string(sides), "Mesh", std::format("Cones/With {} sides", sides)});
 		return all;
 	}
 	Result<std::shared_ptr<const void>> Read(const ProvidedAsset& asset) override
 	{
+		if (asset.Kind == Prefab::s_AssetKind)
+			return std::shared_ptr<const void>(std::make_shared<Prefab>(MakeRing()));
 		const auto mesh = std::make_shared<Mesh>();
 		const uint32_t sides = static_cast<uint32_t>(std::stoi(asset.Key));
 		mesh->Positions = {{0, 1, 0}, {0, 0, 0}};

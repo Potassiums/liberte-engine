@@ -315,6 +315,62 @@ return Player
 	CHECK(stage.Card->ErrorCount() == 0);
 }
 
+TEST_CASE("Copies of a prefab, what is different about one of them, and the prefab when it is open")
+{
+	WindowStage stage;
+	stage.MakeProject();
+	FillScene(stage);
+	stage.Run("Scene.Save", R"({"Path": "Scenes/Yard.scene"})");
+	const auto make = [&](const char* name, const std::string& parent, const std::string& components)
+	{
+		return stage
+			.Run("Entity.Create", std::format(R"({{"Name": "{}", "Parent": {}, "Components": {}}})", name,
+									  parent.empty() ? "null" : "\"" + parent + "\"", components))
+			.Find("Entity")
+			->AsString();
+	};
+	const auto shape = [](const char* mesh, const char* place)
+	{
+		return std::format(
+			R"({{"Transform": {}, "MeshRenderer": {{"Mesh": "{}"}}}})", place, BuiltInMesh(mesh).ToText());
+	};
+	const std::string lamp = make("Garden Lamp", "", R"({"Transform": {"Position": [-0.6, 0, 1.6]}})");
+	make("Post", lamp, shape("Cylinder", R"({"Position": [0, 0.5, 0], "Scale": [0.08, 1, 0.08]})"));
+	const std::string bulb =
+		make("Bulb", lamp, shape("Sphere", R"({"Position": [0, 1.1, 0], "Scale": [0.25, 0.25, 0.25]})"));
+	stage.Run("Component.Add",
+		std::format(R"({{"Entities": ["{}"], "Component": "PointLight", "Fields": {{"Intensity": 5}}}})", bulb));
+	stage.Run("Prefab.Create", std::format(R"({{"Entity": "{}", "Path": "Prefabs/Garden Lamp.prefab"}})", lamp));
+	const std::string prefab =
+		stage.Run("Asset.List", R"({"Kind": "Prefab"})").Find("Assets")->AsArray()[0].Find("Asset")->AsString();
+	for (const char* place :
+		{R"("Garden Lamp 2", "Position": [1, 0, 2])", R"("Garden Lamp 3", "Position": [-2, 0, 0.8])"})
+		stage.Run("Prefab.Place", std::format(R"({{"Prefab": "{}", "Name": {}}})", prefab, place));
+
+	// The second one shines blue and has lost its post's mesh.
+	const World& world = stage.Editor->Scene();
+	const std::vector<Entity>& tops = world.ChildrenOf(Entity::None);
+	const std::vector<Entity>& parts = world.ChildrenOf(tops[tops.size() - 2]);
+	const std::string post = world.IdOf(parts[0]).ToText(), other = world.IdOf(parts[1]).ToText();
+	stage.Run("Component.Set",
+		std::format(
+			R"({{"Entities": ["{}"], "Component": "PointLight", "Values": {{"Color": [0.3, 0.5, 1], "Range": 4}}}})",
+			other));
+	stage.Run("Component.Add", std::format(R"({{"Entities": ["{}"], "Component": "Collider"}})", other));
+	stage.Run("Component.Remove", std::format(R"({{"Entities": ["{}"], "Component": "MeshRenderer"}})", post));
+	stage.Run("Selection.Set", std::format(R"({{"Entities": ["{}"]}})", other));
+	CHECK(Tests::CheckAgainstReference("WindowPrefabs", stage.Picture()) == "");
+	stage.Click("Details/changes");
+	CHECK(Tests::CheckAgainstReference("WindowPrefabChanges", stage.Picture()) == "");
+	stage.Press(ImGuiKey_Escape);
+
+	stage.Run("Scene.Save");
+	stage.Rest();
+	stage.Click("Details/Open");
+	CHECK(Tests::CheckAgainstReference("WindowPrefabOpen", stage.Picture()) == "");
+	CHECK(stage.Card->ErrorCount() == 0);
+}
+
 TEST_CASE("The Shader Editor")
 {
 	WindowStage stage;

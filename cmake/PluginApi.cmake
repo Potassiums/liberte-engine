@@ -8,7 +8,7 @@ file(GLOB pluginHeaders CONFIGURE_DEPENDS ${engineRoot}/engine/Engine/Core/*.h $
 	${engineRoot}/engine/Engine/Reflect/*.h ${engineRoot}/engine/Engine/Input/*.h
 	${engineRoot}/engine/Engine/PluginApi/*.h ${engineRoot}/editor/Editor/PluginApi/*.h)
 list(APPEND pluginHeaders ${engineRoot}/editor/Editor/Commands/CommandText.h)
-foreach(name World/Entity World/Transform Assets/Asset Assets/Mesh Assets/Material Assets/Texture
+foreach(name World/Entity World/PrefabAsset World/Transform Assets/Asset Assets/Mesh Assets/Material Assets/Texture
 	Assets/SpriteSheet Assets/Model Animation/Animation Animation/Animator Animation/GraphPlay
 	Animation/Skeleton Animation/SpriteAnimator
 	Modelling/EditMesh Modelling/ModellingComponents Render/Components Render/SpriteComponents Sky/Atmosphere

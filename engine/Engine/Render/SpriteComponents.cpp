@@ -96,7 +96,8 @@ void Describe(StructBuilder<TileMap>& type)
 	type.Field("Layer", &TileMap::Layer, {.Note = s_LayerNote});
 	type.Field("IsLit", &TileMap::IsLit, {.Note = s_LitNote});
 	type.Field("Chunks", &TileMap::Chunks,
-		{.Note = "Squares of cells, only those with something in them, in the order of their Y and then X"});
+		{.Note = "Squares of cells, only those with something in them, in the order of their Y and then X",
+			.IsWhole = true});
 	type.Check(
 		[](const TileMap& map) -> Result<void>
 		{

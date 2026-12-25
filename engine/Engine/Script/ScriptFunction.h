@@ -16,6 +16,7 @@ class AssetDatabase;
 class AudioWorld;
 class InputReader;
 class PhysicsWorld;
+class PrefabBook;
 class World;
 struct Type;
 
@@ -26,6 +27,7 @@ struct ScriptParts // Of a game. They have to be there for as long as its script
 	const InputReader& Input;
 	const PhysicsWorld& Physics;
 	AudioWorld& Audio;
+	PrefabBook& Prefabs;
 };
 
 struct ScriptFunction

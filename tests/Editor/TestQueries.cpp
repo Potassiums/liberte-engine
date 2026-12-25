@@ -139,6 +139,7 @@ TEST_CASE_FIXTURE(QueryFixture, "A query changes nothing")
 		{"TileMap.Read", With(R"({"Entity": $1})", {entity})},
 		{"Mesh.Read", With(R"({"Entity": $1})", {entity})},
 		{"View.Pick", R"({"At": [640, 360]})"},
+		{"Prefab.Changes", With(R"({"Entity": $1})", {entity})},
 		{"Physics.CastRay", R"({"From": [0, 9, 0], "To": [0, 0, 0]})"},
 		{"Physics.Overlap", R"({"At": [0, 0, 0]})"},
 		{"Script.Read", R"({"Script": "Scripts/Player.lua"})"},
@@ -153,10 +154,10 @@ TEST_CASE_FIXTURE(QueryFixture, "A query changes nothing")
 			const auto given = arguments.find(command->Id);
 			const Result<Json> result =
 				Editor->Run(command->Id, *ReadJson(given == arguments.end() ? "{}" : given->second));
-			// There is neither a project here nor an animation, a graph, a texture, a shader, a plugin or a game that
-			// runs.
+			// There is neither a project here nor an animation, a graph, a texture, a shader, a prefab, a plugin or a
+			// game that runs.
 			const std::set<std::string> failing{"Project.Read", "Animation.Read", "AnimationGraph.Read", "Sheet.Read",
-				"Shader.Read", "Plugin.Read", "Sound.Levels", "Script.Read", "Script.Problems"};
+				"Shader.Read", "Prefab.Changes", "Plugin.Read", "Sound.Levels", "Script.Read", "Script.Problems"};
 			CHECK_EQ(result.IsOk(), !failing.contains(command->Id));
 			count++;
 		}

@@ -33,14 +33,55 @@ void World::TakeOver(const World& other)
 	{
 		const Entity to = Create(other.NameOf(entity), copies.at(other.ParentOf(entity)), AtEnd, other.IdOf(entity));
 		copies[entity] = to;
-		Get(to).Kept = other.Get(entity).Kept;
-		for (const ComponentType* type : types)
-			if (const void* component = other.TryGet(entity, *type))
-			{
-				AnyValue value(type->Description, component);
-				type->Description.MoveAssign(Add(to, *type), value.Data());
-			}
+		CopyComponents(other, entity, to, types);
+		if (const auto link = other.m_Links.find(entity); link != other.m_Links.end())
+			m_Links[to] = link->second;
 	}
+}
+
+void World::CopyComponents(const World& other, Entity from, Entity to, const std::vector<const ComponentType*>& types)
+{
+	Get(to).Kept = std::vector(other.Get(from).Kept);
+	for (const ComponentType* type : types)
+		if (const void* component = other.TryGet(from, *type))
+		{
+			AnyValue value(type->Description, component);
+			type->Description.MoveAssign(Add(to, *type), value.Data());
+		}
+}
+
+Entity World::CopyFrom(
+	const World& from, Entity entity, Entity parent, const std::function<EntityId(EntityId id)>& idOf)
+{
+	assert(&from.m_Registry == &m_Registry);
+	std::unordered_map<Entity, Entity> copies;
+	std::unordered_map<EntityId, EntityId> ids;
+	std::vector<Entity> made;
+	const std::vector<const ComponentType*> types = m_Registry.All();
+	for (const Entity original : from.InOrder(entity))
+	{
+		const EntityId id = from.IdOf(original);
+		const Entity above = original == entity ? parent : copies.at(from.ParentOf(original));
+		const Entity copy = Create(std::string(from.NameOf(original)), above, AtEnd, idOf(id));
+		copies[original] = copy;
+		ids[id] = IdOf(copy);
+		made.push_back(copy);
+		CopyComponents(from, original, copy, types);
+	}
+	for (const ComponentType* type : types)
+	{
+		if (!CanNameEntities(type->Description))
+			continue;
+		for (const Entity copy : made)
+			if (void* component = TryGet(copy, *type))
+				ForEachEntityId(type->Description, component,
+					[&](EntityId& id)
+					{
+						if (const auto found = ids.find(id); found != ids.end())
+							id = found->second;
+					});
+	}
+	return made.front();
 }
 
 Entity World::Create(std::string name, Entity parent, size_t index, EntityId id)
@@ -67,6 +108,7 @@ void World::Destroy(Entity entity)
 			if (pool && pool->Has(*it))
 				pool->Remove(*it);
 		m_Ids.erase(IdOf(*it));
+		m_Links.erase(*it);
 		m_Nodes.erase(*it);
 		m_Entities.erase(*it);
 		NoteChange(*it);
@@ -234,6 +276,22 @@ bool World::Remove(Entity entity, std::string_view name)
 			return true;
 		}
 	return std::erase_if(Get(entity).Kept, [&](const KeptComponent& kept) { return kept.Name == name; }) > 0;
+}
+
+const PrefabLink* World::LinkOf(Entity entity) const
+{
+	assert(IsAlive(entity));
+	const auto found = m_Links.find(entity);
+	return found == m_Links.end() ? nullptr : found->second.get();
+}
+
+void World::SetLink(Entity entity, std::shared_ptr<const PrefabLink> link)
+{
+	assert(IsAlive(entity));
+	if (link)
+		m_Links[entity] = std::move(link);
+	else
+		m_Links.erase(entity);
 }
 
 void World::EachOfType(const ComponentType& type, const std::function<void(Entity, void*)>& run)

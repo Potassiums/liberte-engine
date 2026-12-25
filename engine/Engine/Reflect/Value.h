@@ -23,11 +23,20 @@ Result<void> FromJson(
 Result<void> FromVersionedJson(const Type& type, void* value, int version, const Json& json, const std::string& name);
 
 // Changes fields of a struct, all or none. `values` is an object: the path of each field, as in FindValue below, with
-// its new value: {"Position.y": 2, "Scale": [1, 1, 1]}.
+// its new value: {"Position.y": 2, "Scale": [1, 1, 1]}. A path to an element that is found by its key makes one that is
+// not there yet, and null takes it away.
 Result<void> SetFields(const Type& type, void* value, const Json& values, const std::string& name);
 
 // Exactly equal, as opposed to nearly.
 bool AreEqual(const Type& type, const void* a, const void* b);
+
+// What of a struct is not as it was, as SetFields takes it: {"Position": [0, 2, 0], "List[1].IsOn": false}. As little
+// as possible, but a list that got longer or shorter counts as a whole if its elements have no keys, and so do numbers
+// that belong together.
+Json FindChanges(const Type& type, const void* before, const void* now);
+// The same for changes that were found in an older version of the type. Only fields of the struct itself are brought to
+// the present one: upgrades know nothing of paths.
+Result<Json> UpgradeChanges(const Type& type, int version, const Json& changes, const std::string& name);
 
 template <class T>
 Json ToJson(const T& value)
@@ -51,7 +60,8 @@ struct ValueRef
 	const Field* Limits = nullptr; // The field it is, or is a part of.
 };
 
-// "Position", "Position.y", "Color.r", "Keys[2].Time". `name` as above.
+// "Position", "Position.y", "Color.r", "Keys[2].Time", and "Values[Speed]" where FieldOptions::KeyedBy allows it.
+// `name` as above.
 Result<ValueRef> FindValue(const Type& type, void* value, std::string_view path, const std::string& name);
 
 // Whether a field of this struct counts, as its others are set: see FieldOptions::GoesWith.
@@ -60,6 +70,8 @@ bool Counts(const Type& type, const Field& field, const void* value);
 // What a whole number of this type can be. The upper half of an unsigned one of 64 bits is left out: JSON has it not.
 std::pair<int64_t, int64_t> IntegerRange(const Type& type);
 
+// Whether a value of this type can have any for the next function.
+bool CanNameEntities(const Type& type);
 // Every reference to an entity anywhere in it, except inside Json values, whose meaning only their owner knows.
 void ForEachEntityId(const Type& type, void* value, const std::function<void(EntityId&)>& run);
 

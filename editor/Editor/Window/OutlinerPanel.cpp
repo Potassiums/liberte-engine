@@ -2,6 +2,7 @@
 
 #include "Editor/Window/CreateMenu.h"
 #include "Editor/Window/ItemBook.h"
+#include "Editor/Window/PrefabParts.h"
 #include "Editor/Window/Widgets.h"
 
 #include <imgui_internal.h>
@@ -20,10 +21,14 @@ constexpr float EyePoints = 26, IndentPoints = 14;
 
 } // namespace
 
-// A group is there to be looked into; what a model consists of is only in the way.
+// A group is there to be looked into; what a model or a copy of a prefab consists of is only in the way. In a prefab
+// that is open that is just what one wants to see.
 bool OutlinerPanel::IsOpen(const World& world, Entity entity, EntityId id) const
 {
-	return world.ComponentsOf(entity).empty() != m_Turned.contains(id);
+	const bool isByItself = m_IsPrefab && world.ParentOf(entity) == Entity::None
+								? true
+								: world.ComponentsOf(entity).empty() && !world.LinkOf(entity);
+	return isByItself != m_Turned.contains(id);
 }
 
 void OutlinerPanel::SetOpen(const World& world, Entity entity, bool isOpen)
@@ -43,6 +48,7 @@ void OutlinerPanel::Arrange(Workspace& workspace)
 	const Stamp now{&world, world.Revision(), workspace.IsPlaying() ? 0 : workspace.Edited.GetHistory().State()};
 	if (!m_IsOld && m_Stamp == now)
 		return;
+	m_IsPrefab = !workspace.IsPlaying() && workspace.Edited.OpenPrefab();
 	m_Stamp = now;
 	m_IsOld = false;
 	m_Lines.clear();
@@ -354,6 +360,11 @@ void OutlinerPanel::AcceptDrop(Workspace& workspace, const Line& line, ImVec2 lo
 		if (entry && (entry->Kind == "Material" || entry->Kind == "Script") &&
 			ImGui::AcceptDragDropPayload(s_AssetPayload))
 			m_Later.push_back([&workspace, asset, thing = line.At] { PlaceAsset(workspace, asset, {}, thing); });
+		else if (entry && entry->Kind == "Prefab" && ImGui::AcceptDragDropPayload(s_AssetPayload))
+		{
+			m_Later.push_back([&workspace, asset, parent = line.Id] { PlacePrefab(workspace, asset, parent); });
+			SetOpen(world, line.At, true);
+		}
 	}
 	ImGui::EndDragDropTarget();
 }
@@ -420,10 +431,16 @@ void OutlinerPanel::DrawLine(Workspace& workspace, size_t index, float left, flo
 	const ImU32 ink = Fade(isMain || (line.IsFound && !m_Search.empty()) ? s_Colors.Bright : s_Colors.Text, opacity);
 	const float x = indent + fold, y = at.y + std::floor((height - glyph) / 2);
 	const std::string kind = KindOfEntity(world, line.At);
-	if (kind == "Group")
+	// What belongs to a copy of a prefab can be told by its colour, and best the one that all of the copy is below.
+	const PrefabLink* const link = world.LinkOf(line.At);
+	const bool isInCopy = link || FindCopy(world, line.At) != Entity::None;
+	const ImU32 mark = !isInCopy                ? ink
+					   : link && !link->Content ? s_Colors.Warning
+												: Mixed(ink, Fade(s_Colors.Prefab, opacity), link ? 1.0f : 0.55f);
+	if (kind == "Group" && !isInCopy)
 		DrawFolder(list, {x, y}, glyph, {.IsOpen = line.IsOpen});
 	else
-		DrawIcon(list, IconOfEntity(world, line.At), {x, y}, glyph, ink);
+		DrawIcon(list, link ? Icon::Prefab : IconOfEntity(world, line.At), {x, y}, glyph, mark);
 	TextIn(
 		list, {split + Pixels(6), at.y}, {right - Pixels(4), end.y}, kind, isSelected ? s_Colors.Text : s_Colors.Dim);
 
@@ -452,7 +469,7 @@ void OutlinerPanel::DrawLine(Workspace& workspace, size_t index, float left, flo
 			list->AddCircleFilled({to - Pixels(3), std::floor(at.y + height / 2)}, Pixels(3), s_Colors.AccentHot);
 			to -= Pixels(12);
 		}
-		const bool isCut = TextIn(list, {from, at.y}, {to, end.y}, name, ink);
+		const bool isCut = TextIn(list, {from, at.y}, {to, end.y}, name, link && !isMain ? mark : ink);
 		if (isCut && isOver)
 			Hint(name);
 	}
@@ -480,6 +497,8 @@ void OutlinerPanel::DrawMenu(Workspace& workspace)
 		CreateItems(workspace);
 		EndMenu();
 	}
+	if (std::function<void()> chosen = PrefabMenu(workspace))
+		m_Later.push_back(std::move(chosen));
 	if (MenuItem("Put into a Group", Icon::Folder, nullptr, false, workspace.IsEditing() && !selected.empty()))
 		m_Later.push_back(
 			[&workspace, selected]
@@ -586,8 +605,9 @@ void OutlinerPanel::Draw(Workspace& workspace)
 			world.Outline().empty() ? "Nothing here yet" : "Nothing is called that",
 			world.Outline().empty() ? "Shift+A puts something into the scene" : nullptr);
 
-	// Below them all: to select nothing, and to take something out of whatever it is below.
-	const float below = ImGui::GetCursorScreenPos().y, rest = body->InnerRect.Max.y - below;
+	// Below them all: to select nothing, and to take something out of whatever it is below. Together they are as high
+	// as what can be seen. Measured from where it is scrolled to, a list that got short would stay scrolled away.
+	const float rest = body->InnerRect.GetHeight() - ImGui::GetCursorPosY();
 	if (rest > 0)
 	{
 		ImGui::InvisibleButton("below", {std::max(1.0f, body->InnerRect.GetWidth()), rest},
@@ -605,6 +625,11 @@ void OutlinerPanel::Draw(Workspace& workspace)
 						workspace.Run(
 							"Entity.Reparent", Json::MakeObject({{"Entities", ToJson(dragged)}, {"Parent", Json()}}));
 					});
+			const ImGuiPayload* held = ImGui::GetDragDropPayload();
+			if (held && held->IsDataType(s_AssetPayload))
+				if (const AssetId asset = *static_cast<const AssetId*>(held->Data);
+					CanPlaceAsset(workspace, asset) && ImGui::AcceptDragDropPayload(s_AssetPayload))
+					workspace.AssetToPlace = asset; // Where the viewport looks.
 			ImGui::EndDragDropTarget();
 		}
 	}

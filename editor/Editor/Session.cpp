@@ -13,6 +13,7 @@
 #include "Editor/Commands/PhysicsCommands.h"
 #include "Editor/Commands/PlayCommands.h"
 #include "Editor/Commands/PluginCommands.h"
+#include "Editor/Commands/PrefabCommands.h"
 #include "Editor/Commands/ProjectCommands.h"
 #include "Editor/Commands/RenderCommands.h"
 #include "Editor/Commands/ScriptCommands.h"
@@ -56,6 +57,7 @@ Session::Session(ComponentRegistry& components, std::vector<System> systems, Plu
 	AddViewCommands(m_Commands, *this);
 	AddProjectCommands(m_Commands, *this);
 	AddAssetCommands(m_Commands, *this);
+	AddPrefabCommands(m_Commands, *this);
 	AddFileCommands(m_Commands, *this);
 	AddAnimationCommands(m_Commands, *this);
 	AddAnimationGraphCommands(m_Commands, *this);
@@ -76,6 +78,8 @@ Session::Session(ComponentRegistry& components, std::vector<System> systems, Plu
 Session::~Session()
 {
 	m_Game.reset(); // It may have components of plugins.
+	m_World->ForgetLinks();
+	m_Prefabs.Forget(); // So may these.
 	m_Plugins.reset();
 }
 
@@ -130,6 +134,8 @@ Result<Json> Session::Run(const Command& command, const AnyValue& arguments, con
 	Result<Json> result = command.Kind == CommandKind::Edit ? RunEdit(command, arguments, options)
 															: RunGuarded(command, nullptr, arguments.Data());
 	// After a plugin's command whoever ran it still holds the arguments, which need its code: Poll comes later.
+	if (!m_IsEditing)
+		FollowPrefabs();
 	if (--m_RunDepth == 0 && !isOfPlugin)
 		if (const std::vector<Error> problems = SyncPlugins(); result && result->IsObject() && !problems.empty())
 			result->Set("Problems", ToAnswer(problems));
@@ -219,9 +225,45 @@ std::vector<Error> Session::SyncPlugins()
 	if (m_Game || m_PluginDepth > 0 || wanted == m_SyncedPlugins)
 		return {};
 	m_SyncedPlugins = wanted;
+	return ExchangePlugins();
+}
+
+std::vector<Error> Session::ExchangePlugins(const std::string& reloaded)
+{
+	// Only the place holders stay meanwhile. What is made of a prefab, and the prefab itself, may hold things that only
+	// a plugin can take apart, or that another one brings in another form.
+	std::vector<EntityId> copies;
+	for (const Entity entity : m_World->InOrder())
+		if (m_World->LinkOf(entity))
+			copies.push_back(m_World->IdOf(entity));
+	const auto makeAnew = [&](bool isWhole)
+	{
+		for (const EntityId id : copies)
+		{
+			const Entity copy = m_World->Find(id);
+			PrefabLink link = DescribeCopy(*m_World, copy);
+			const Result<std::shared_ptr<const PrefabContent>> content = m_Prefabs.Get(link.Prefab);
+			// It was one a moment ago, so its ids are free. What cannot be read is told of the prefab.
+			static_cast<void>(MakeCopy(*m_World, copy, std::move(link), isWhole && content ? *content : nullptr));
+		}
+	};
+	makeAnew(false);
+	m_Prefabs.Forget();
+	if (!reloaded.empty())
+		m_Plugins->Forget(reloaded);
 	std::vector<Error> problems = m_Plugins->Sync(m_ProjectFolder, m_SyncedPlugins);
 	m_Scripts.Forget(); // One may name a plugin that has come or gone.
+	makeAnew(true);
 	return problems;
+}
+
+void Session::FollowPrefabs()
+{
+	if (m_SeenAssets == m_Assets.Revision())
+		return;
+	m_SeenAssets = m_Assets.Revision();
+	for (const Error& problem : RefreshCopies(*m_World, m_Prefabs))
+		Log::Warning("Scene", "{}", problem.Describe());
 }
 
 Result<std::vector<Error>> Session::ReloadPlugin(const std::string& id)
@@ -234,11 +276,8 @@ Result<std::vector<Error>> Session::ReloadPlugin(const std::string& id)
 		return Error{std::string(NoProjectIsOpen)};
 	if (std::ranges::find(m_Project->Plugins, id, &PluginUse::Id) == m_Project->Plugins.end())
 		return Error{std::format("the project does not use a plugin '{}'. Plugin.Use adds one", id)};
-	m_Plugins->Forget(id);
 	m_SyncedPlugins = m_Project->Plugins;
-	std::vector<Error> problems = m_Plugins->Sync(m_ProjectFolder, m_SyncedPlugins);
-	m_Scripts.Forget();
-	return problems;
+	return ExchangePlugins(id);
 }
 
 Result<void> Session::CheckNoPluginIsRunning(std::string_view before) const
@@ -256,6 +295,9 @@ void Session::Poll()
 	FollowSounds();
 	// Scripts are written in other programs, and a game that runs shall take them over by itself.
 	m_Assets.FollowChanges(Script::s_AssetKind, 8);
+	m_Assets.FollowChanges(Prefab::s_AssetKind, 8);
+	if (!m_IsEditing)
+		FollowPrefabs();
 	if (m_RunDepth == 0)
 		static_cast<void>(SyncPlugins()); // What went wrong is in the log.
 }
@@ -324,6 +366,7 @@ Result<std::vector<Error>> Session::OpenProject(const std::filesystem::path& pat
 	// The plugins of the last one go before its folder does, and the new ones come before files are read that need
 	// them.
 	m_Assets.Close();
+	m_Prefabs.Forget();
 	m_Plugins->UnloadAll();
 	m_SyncedPlugins.clear();
 	m_LoadFollower({.Step = LoadStep::Plugins});
@@ -500,6 +543,11 @@ Result<void> Session::DeleteFiles(const std::vector<std::string>& paths)
 
 // --- scenes ---
 
+static bool IsPrefab(const std::filesystem::path& path)
+{
+	return path.extension() == ".prefab";
+}
+
 Result<void> Session::NewScene(SceneStart start)
 {
 	if (const Result<void> good = CheckNotPlaying("beginning a new scene"); !good)
@@ -536,23 +584,65 @@ Result<std::vector<Error>> Session::OpenScene(const std::filesystem::path& path)
 {
 	if (const Result<void> good = CheckNotPlaying("opening a scene"); !good)
 		return good.GetError();
-	Result<LoadedScene> scene = LoadSceneFile(path, m_Components);
-	if (!scene)
-		return scene.GetError();
-	Reset(std::move(scene->Content));
+	if (!IsPrefab(path))
+	{
+		Result<LoadedScene> scene = LoadSceneFile(path, m_Components, &m_Prefabs);
+		return scene ? ShowScene(scene.Take(), path) : scene.GetError();
+	}
+	const AssetEntry* const entry = m_Assets.FindFile(NameFile(path));
+	if (!entry)
+		return Error{"there is no such prefab in the project", PathToUtf8(path)};
+	const Result<std::shared_ptr<const Prefab>> prefab = m_Assets.Load<Prefab>(entry->Id);
+	if (!prefab)
+		return prefab.GetError();
+	Result<LoadedScene> scene = LoadPrefab(m_Components, **prefab, PathToUtf8(path), &m_Prefabs);
+	return scene ? ShowScene(scene.Take(), path) : scene.GetError();
+}
+
+Result<std::vector<Error>> Session::ShowScene(LoadedScene scene, const std::filesystem::path& path)
+{
+	Reset(std::move(scene.Content));
 	m_ScenePath = path;
-	FindMissingAssets(*m_World, m_Assets, PathToUtf8(path), scene->Problems);
-	for (const Error& problem : scene->Problems)
+	FindMissingAssets(*m_World, m_Assets, PathToUtf8(path), scene.Problems);
+	for (const Error& problem : scene.Problems)
 		Log::Warning("Scene", "{}", problem.Describe());
 	Log::Info("Scene", "Opened {} ({} entities)", PathToUtf8(path), m_World->Count());
-	return std::move(scene->Problems);
+	return std::move(scene.Problems);
+}
+
+AssetId Session::OpenPrefab() const
+{
+	const AssetEntry* const entry = IsPrefab(m_ScenePath) ? m_Assets.FindFile(NameFile(m_ScenePath)) : nullptr;
+	return entry ? entry->Id : AssetId();
+}
+
+Result<void> Session::SavePrefabFile(const std::filesystem::path& path)
+{
+	const std::vector<Entity>& tops = m_World->ChildrenOf(Entity::None);
+	if (tops.size() != 1)
+		return Error{tops.empty() ? "a prefab has one entity above all others, and there is none"
+								  : std::format("a prefab has one entity above all others, and here \"{}\" and \"{}\" "
+												"stand side by side. Put one below the other, or both below a new one",
+										m_World->NameOf(tops[0]), m_World->NameOf(tops[1])),
+			PathToUtf8(path)};
+	AnyValue content(TypeOf<Prefab>());
+	*static_cast<Prefab*>(content.Data()) = SavePrefab(*m_World);
+	const AssetEntry* const there = m_Assets.FindFile(NameFile(path));
+	if (!there)
+	{
+		const Result<AssetId> made = m_Assets.Create(NameFile(path), content);
+		return made ? Result<void>() : made.GetError();
+	}
+	if (Uses(*m_World, there->Id))
+		return Error{std::format("the prefab {} would contain itself", there->Name), PathToUtf8(path)};
+	return m_Assets.WriteValues(there->Id, content);
 }
 
 Result<void> Session::SaveScene(const std::filesystem::path& path)
 {
 	if (const Result<void> good = CheckNoGroupIsOpen("saving"); !good)
 		return good;
-	if (const Result<void> good = SaveSceneFile(path, *m_World); !good)
+	if (const Result<void> good = IsPrefab(path) ? SavePrefabFile(path) : SaveSceneFile(path, *m_World); !good)
 		return good;
 	m_ScenePath = path;
 	m_History.EndMerging();
@@ -673,6 +763,16 @@ bool Session::IsHidden(Entity entity) const
 void Session::GatherShown(RenderScene& scene)
 {
 	GatherScene(Shown(), m_Animations, scene);
+	const bool hasSun = std::ranges::count(scene.Lights, RenderLight::LightKind::Sun, &RenderLight::Kind) > 0;
+	if (!m_Game && !hasSun && !scene.Air && IsPrefab(m_ScenePath))
+	{
+		const DirectionalLight light;
+		scene.Lights.push_back({.Direction = FromEulerDegrees({-50, 30, 0}) * vec3(0, 0, -1),
+			.Color = light.Color * light.Intensity,
+			.CastsShadows = light.CastsShadows,
+			.ShadowSoftness = light.ShadowSoftness,
+			.ShadowDistance = light.ShadowDistance});
+	}
 	if (m_Hidden.empty() || m_Game)
 		return;
 	std::erase_if(scene.Things, [&](const RenderThing& thing) { return IsHidden(thing.Source); });
@@ -695,7 +795,7 @@ ScriptOptions Session::OptionsOfScripts(uint64_t seed)
 			const Result<std::filesystem::path> file = FindFile(path);
 			if (!file)
 				return file.GetError();
-			Result<LoadedScene> loaded = LoadSceneFile(*file, m_Components);
+			Result<LoadedScene> loaded = LoadSceneFile(*file, m_Components, &m_Prefabs);
 			if (!loaded)
 				return loaded.GetError();
 			for (const Error& problem : loaded->Problems)

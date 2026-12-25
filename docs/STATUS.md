@@ -3,8 +3,8 @@
 **Milestones 0, Foundations, 1, Core, 2, Automation, 3, Renderer, 3A, skeletal animation, and 3B, the atmosphere: done on
 Windows.** Linux and macOS are postponed. Of milestone 4, the editor, the interface for plugins is done, and of the window
 viewport, Outliner, Details, Lighting, Content Browser, log, history, playing in it, the Modelling Mode, the Shader Editor and
-the Animation page. Of milestone 4A, 2D, everything is done that needs no brushes. Of milestone 5, gameplay, physics, sound and
-scripts in Lua are done.
+the Animation page. Of milestone 4A, 2D, everything is done that needs no brushes. Of milestone 5, gameplay, physics, sound,
+scripts in Lua and prefabs are done.
 
 ## What works
 
@@ -231,6 +231,18 @@ Measured in release: 50,000 entities are saved in 0.3 s and loaded in 0.6 s; one
   loops inside Lua's own functions, all memory taken, tables that refuse to be read. The program goes on after each of them. **Nobody has written one by hand in the window
   yet.**
 
+**Prefabs** (`PREFABS.md` says how they work)
+- Something is built once, kept in a file and placed any number of times. Changing the file changes all copies, except for what
+  is different about them: values, components, names, and parts that were deleted. Prefabs have copies of other prefabs in them.
+- What is different is taken back or put into the prefab, by itself or all at once. Everything is a step of the history, also what
+  is written into the prefab's file.
+- Without its file a copy waits, and nothing of what was changed on it is lost.
+- In the window: made and placed by dragging, opened like a scene with a way back to where one was, a list of what is different
+  about a copy. **Nobody has used it with a real mouse yet.**
+- Scripts make copies while a game runs, with `World.Spawn`. A plugin can bring prefabs, such as a level of another program.
+- Six commands. A test does hundreds of things in random order with prefabs, copies and copies in prefabs, and takes them all
+  back and does them again.
+
 ## What is missing from milestones 0 to 3B
 
 Of the brief's list for the automation interface, export comes with what it is about (6).
@@ -267,7 +279,7 @@ Of the brief's list for the automation interface, export comes with what it is a
 
 1. The rest of milestone 4: what plugins can add to the window, and what is listed above.
 2. The rest of 4A: painting tiles and cutting sheets in that window.
-3. The rest of milestone 5, gameplay: prefabs and the interface inside a game, both also for scripts.
+3. The rest of milestone 5, gameplay: the interface inside a game, also for scripts.
 
 ## Questions for the user
 

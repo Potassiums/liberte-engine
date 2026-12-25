@@ -1,5 +1,6 @@
 #pragma once
 // The components of entities, each under a heading that folds, with what can be done to all of it at the right.
+#include "Editor/Window/PrefabParts.h"
 #include "Editor/Window/PropertyRows.h"
 #include "Editor/Window/ScriptRows.h"
 #include "Editor/Window/SoundPlayer.h"
@@ -12,8 +13,11 @@ class ComponentSections
 public:
 	// One of a type that all of these entities have; the main one is the last. Returns how many of its fields are
 	// listed; with a filter that leaves none there is no heading either.
+	// `part`: if it is one entity in a copy of a prefab.
 	size_t Draw(Workspace& workspace, const std::vector<Entity>& entities, const ComponentType& type,
-		const PropertyRows::Filter& filter, const std::string& heading = {});
+		const PropertyRows::Filter& filter, const std::string& heading = {}, const PrefabPart* part = nullptr);
+	// One that only its original in the prefab has.
+	void DrawRemoved(Workspace& workspace, const PrefabPart& part, const std::string& component);
 	// What could not be understood of an entity.
 	void DrawKept(Workspace& workspace, Entity entity, const KeptComponent& kept);
 	void CarryOut() { m_Rows.CarryOut(); } // After all of them.
@@ -24,8 +28,8 @@ public:
 		const std::string& name, const std::string& heading, Icon icon, const std::string& remark, bool hasMenu);
 
 private:
-	void DrawMenu(Workspace& workspace, const std::vector<EntityId>& ids, const ComponentType& type, const void* value,
-		const void* standard, bool isChanged);
+	void DrawMenu(Workspace& workspace, const std::vector<EntityId>& ids, const ComponentType& type,
+		const PropertySource& source, bool isChanged, bool isNew);
 
 	PropertyRows m_Rows;
 	SoundPlayer m_SoundPlayer; // Above the values of a SoundSource.

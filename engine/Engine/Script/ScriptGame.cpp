@@ -28,7 +28,7 @@ ScriptGame::ScriptGame(const ScriptParts& parts, double secondsPerStep, uint64_t
 			const Result<std::filesystem::path> file = FindInside(Assets().Folder(), PathFromUtf8(path));
 			if (!file)
 				return file.GetError();
-			Result<LoadedScene> scene = LoadSceneFile(*file, Content().Registry());
+			Result<LoadedScene> scene = LoadSceneFile(*file, Content().Registry(), &m_Parts.Prefabs);
 			if (!scene)
 				return scene.GetError();
 			for (const Error& problem : scene->Problems)
@@ -576,39 +576,26 @@ void ScriptGame::ExpectRoom(size_t entities) const
 
 Entity ScriptGame::Copy(Entity entity, Entity parent)
 {
-	World& world = Content();
-	std::unordered_map<EntityId, EntityId> ids;
-	std::vector<std::pair<Entity, Entity>> pairs;
-	std::unordered_map<Entity, Entity> copies;
-	const std::vector<const ComponentType*> types = world.Registry().All();
-	const std::vector<Entity> all = world.InOrder(entity);
-	ExpectRoom(all.size());
-	for (const Entity from : all)
-	{
-		const Entity to = world.Create(
-			world.NameOf(from), from == entity ? parent : copies.at(world.ParentOf(from)), World::AtEnd, NewId());
-		copies[from] = to;
-		pairs.push_back({from, to});
-		ids[world.IdOf(from)] = world.IdOf(to);
-		for (const ComponentType* type : types)
-			if (const void* component = world.TryGet(from, *type))
-			{
-				AnyValue value(type->Description, component);
-				type->Description.MoveAssign(world.Add(to, *type), value.Data());
-			}
-	}
-	for (const auto& [from, to] : pairs)
-		for (const ComponentType* type : types)
-			if (void* component = world.TryGet(to, *type))
-				ForEachEntityId(type->Description, component,
-					[&](EntityId& id)
-					{
-						if (const auto found = ids.find(id); found != ids.end())
-							id = found->second;
-					});
-	const Entity copy = copies.at(entity);
+	ExpectRoom(Content().InOrder(entity).size());
+	const Entity copy = Content().CopyFrom(Content(), entity, parent, [this](EntityId) { return NewId(); });
 	Begin(copy);
 	return copy;
+}
+
+Entity ScriptGame::Spawn(AssetId prefab, Entity parent, const std::function<void(Entity made)>& place)
+{
+	const Result<std::shared_ptr<const PrefabContent>> content = m_Parts.Prefabs.Get(prefab);
+	if (!content)
+		FailScript(content.GetError().Describe());
+	ExpectRoom((*content)->Entities->Count());
+	if (m_Spawned.insert(prefab).second)
+		for (const Error& problem : (*content)->Problems)
+			Log::Warning("Script", "{}", problem.Describe());
+	const Entity made =
+		Content().CopyFrom(*(*content)->Entities, (*content)->Root, parent, [this](EntityId) { return NewId(); });
+	place(made);
+	Begin(made);
+	return made;
 }
 
 // --- files that change while the game is played ----------------------------------------------------------------------
@@ -1091,6 +1078,7 @@ void ScriptGame::ChangeScene()
 			Remove(*instance, false);
 	m_ByEntity.clear();
 	Content().TakeOver(*next.Content);
+	Content().ForgetLinks();
 	m_Options.Scene = next.Path;
 	m_IsOld = true;
 	Log::Info("Script", "Began {}", next.Path.empty() ? "the scene anew" : next.Path);

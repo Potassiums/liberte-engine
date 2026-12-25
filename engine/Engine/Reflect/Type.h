@@ -70,6 +70,15 @@ struct FieldOptions
 	// For which values of fields above it this one counts: "Kind: Hinge, Slider; HasLimits: true". They are enums or
 	// true and false. Otherwise it keeps what is in it, and the inspector leaves it out.
 	std::string_view GoesWith = {};
+	// Of a list: its elements only make sense together, as the tiles of a map do. A copy of a prefab in which one is
+	// different then has a list of its own.
+	bool IsWhole = false;
+	// Of a list of structs: the field that tells them apart, a text or an asset. A path can then name one of them,
+	// "List[that]", and what is different about a copy of a prefab is found for each by itself.
+	std::string_view KeyedBy = {};
+	// With KeyedBy: they are kept in the order of their keys, which means nothing, and each of them is one value,
+	// whatever it consists of.
+	bool IsSet = false;
 };
 // Where an asset of every kind is right.
 inline constexpr std::string_view AnyAssetKind = "Any";
@@ -93,6 +102,9 @@ struct Field
 	bool IsRequired = false;
 	std::string AssetKind;
 	std::vector<FieldCondition> GoesWith; // All of them have to be met.
+	bool IsWhole = false;
+	std::string KeyedBy;
+	bool IsSet = false;
 };
 
 struct EnumValue
@@ -237,7 +249,8 @@ private:
 		const size_t offset = reinterpret_cast<const char*>(&part) - reinterpret_cast<const char*>(&sample);
 		m_Type.Fields.push_back({std::string(name), &TypeOf<V>(), offset, std::string(options.Note),
 			std::string(options.Unit), options.Min, options.Max, options.IsColor, options.IsRequired,
-			std::string(options.AssetKind), Detail::ReadConditions(options.GoesWith)});
+			std::string(options.AssetKind), Detail::ReadConditions(options.GoesWith), options.IsWhole,
+			std::string(options.KeyedBy), options.IsSet});
 		return *this;
 	}
 

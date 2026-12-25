@@ -90,6 +90,11 @@ void DetailsPanel::DrawEntities(Workspace& workspace)
 	}
 	at.y += FieldHeight() + Pixels(6);
 	ImGui::SetCursorScreenPos(at);
+	const bool isInCopy = isOne && m_Prefab.Draw(workspace, main, m_Sections.Rows());
+	const PrefabPart* const part = isInCopy ? m_Prefab.Part() : nullptr;
+	if (isInCopy)
+		at.y += FieldHeight() + Pixels(6);
+	ImGui::SetCursorScreenPos(at);
 	const float add = Pixels(66);
 	DrawFilter(add + Pixels(4));
 	ImGui::SetCursorScreenPos({right - add, at.y});
@@ -108,7 +113,7 @@ void DetailsPanel::DrawEntities(Workspace& workspace)
 		const size_t having = static_cast<size_t>(
 			std::ranges::count_if(entities, [&](Entity entity) { return world.TryGet(entity, type) != nullptr; }));
 		if (having == entities.size())
-			shown += m_Sections.Draw(workspace, entities, type, m_Filter);
+			shown += m_Sections.Draw(workspace, entities, type, m_Filter, {}, part);
 		else
 			others += having > 0;
 	};
@@ -122,6 +127,9 @@ void DetailsPanel::DrawEntities(Workspace& workspace)
 	if (isOne)
 		for (const KeptComponent& kept : world.KeptOf(main))
 			m_Sections.DrawKept(workspace, main, kept);
+	if (part && m_Filter.Words.empty())
+		for (const std::string& component : part->Own.Removed)
+			m_Sections.DrawRemoved(workspace, *part, component);
 	ImGui::EndDisabled();
 	const bool isFiltered = !m_Filter.Words.empty() || m_Filter.HasOnlyChanged;
 	if (others > 0 && !isFiltered)
@@ -178,6 +186,11 @@ void DetailsPanel::DrawAsset(Workspace& workspace, const AssetEntry& entry)
 	if (entry.Kind == Script::s_AssetKind && entry.Problem.empty())
 	{
 		m_Script.Draw(workspace, entry, m_Sections.Rows());
+		return;
+	}
+	if (entry.Kind == Prefab::s_AssetKind)
+	{
+		DrawPrefab(workspace, entry, m_Sections.Rows());
 		return;
 	}
 

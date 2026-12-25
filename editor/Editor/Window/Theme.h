@@ -45,6 +45,7 @@ struct Palette
 	ImU32 Warning = IM_COL32(238, 206, 74, 255);
 	ImU32 Bad = IM_COL32(240, 98, 92, 255);
 	ImU32 Good = IM_COL32(110, 202, 120, 255);
+	ImU32 Prefab = IM_COL32(214, 160, 226, 255); // What is a copy of one.
 	ImU32 AxisX = IM_COL32(224, 78, 76, 255);
 	ImU32 AxisY = IM_COL32(67, 192, 114, 255);
 	ImU32 AxisZ = IM_COL32(80, 186, 233, 255);

@@ -18,21 +18,24 @@ public:
 	explicit EditContext(const Document& document)
 		: m_World(document.Scene),
 		  m_Assets(document.Assets),
+		  m_Prefabs(document.Prefabs),
 		  m_Project(document.Project)
 	{
 	}
 	const World& Scene() const { return m_World; }
 	AssetDatabase& Assets() const { return m_Assets; } // To read. What is in them is changed by SetAsset.
+	PrefabBook& Prefabs() const { return m_Prefabs; }
 
 	// The entity with this id, or an error that says it does not exist.
 	Result<Entity> Find(EntityId id) const;
 	// Those of them that are not inside another of them, without repetitions, in the order of the outliner.
 	Result<std::vector<Entity>> FindTopmost(const std::vector<EntityId>& ids) const;
 
+	// Below an entity of a copy it comes after the parts of that, whatever the index.
 	Result<Entity> Create(const std::string& name, Entity parent = Entity::None, size_t index = World::AtEnd);
 	void Delete(Entity entity); // With everything below it.
 	Result<void> Rename(Entity entity, const std::string& name);
-	// Its transform stays as it is, so it may jump.
+	// Its transform stays as it is, so it may jump. Parts of a copy stay where the prefab has them.
 	Result<void> Move(Entity entity, Entity parent, size_t index = World::AtEnd);
 
 	// With `fields` as in a scene file; those left out get their default.
@@ -61,7 +64,11 @@ public:
 	Result<void> SetComponent(Entity entity, const ComponentType& type, const void* value);
 	// Copies each with everything below it, right after it among its siblings, and returns the copies. References
 	// between all that is copied lead to the copies. None of them may be below another one.
-	std::vector<Entity> Duplicate(const std::vector<Entity>& entities);
+	Result<std::vector<Entity>> Duplicate(const std::vector<Entity>& entities);
+
+	// Makes an entity the copy of a prefab that `link` describes, as DescribeCopy gives it, with all parts. Without one
+	// they become ordinary entities. Returns what could not be read of it and was kept.
+	Result<std::vector<Error>> SetCopy(Entity root, const std::optional<PrefabLink>& link);
 
 	// `values` as for SetFields.
 	Result<void> SetProject(const Json& values);
@@ -76,6 +83,7 @@ public:
 
 private:
 	EntityPlace PlaceOf(Entity entity) const;
+	size_t BehindParts(Entity parent, size_t index) const;
 	void Record(Entity entity, const std::string& component, std::optional<ComponentData> before);
 	Error NoSuchComponent(Entity entity, const std::string& component) const;
 
@@ -86,6 +94,7 @@ private:
 
 	World& m_World;
 	AssetDatabase& m_Assets;
+	PrefabBook& m_Prefabs;
 	ProjectSettings* m_Project;
 	ChangeList m_Changes;
 };

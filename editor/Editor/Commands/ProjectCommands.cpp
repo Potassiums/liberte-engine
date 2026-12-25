@@ -161,8 +161,9 @@ Result<Json> SaveScene(Session& session, const SaveSceneArguments& arguments)
 	}
 	if (path.empty())
 		return Error{"the scene has no file yet, so Scene.Save needs a Path"};
-	if (path.extension() != ".scene")
-		return Error{"the name of a scene's file has to end in .scene", session.NameFile(path)};
+	if (path.extension() != ".scene" && path.extension() != ".prefab")
+		return Error{
+			"the name of a scene's file has to end in .scene, that of a prefab's in .prefab", session.NameFile(path)};
 	std::error_code code;
 	if (path != session.ScenePath() && !arguments.Overwrite && std::filesystem::exists(path, code))
 		return Error{
@@ -219,7 +220,8 @@ void AddProjectCommands(CommandRegistry& commands, Session& session)
 		});
 	commands.AddAction<OpenSceneArguments>(
 		{"Scene.Open", "Open scene",
-			"Opens a scene file. Problems names what could not be read; that is kept and saved again as it was."},
+			"Opens a scene file, or a prefab to change it: everything works as with a scene, but one entity has to be "
+			"above all others. Problems names what could not be read; that is kept and saved again as it was."},
 		[&](const OpenSceneArguments& arguments) { return OpenScene(session, arguments); });
 	commands.AddAction<SaveSceneArguments>(
 		{"Scene.Save", "Save scene", "Writes the scene to its file, or to another with Path."},

@@ -48,7 +48,7 @@ std::string ProblemsText(size_t count)
 void KeepPicture(Session& session)
 {
 	const std::filesystem::path folder = session.ProjectPictures();
-	if (!session.Project() || folder.empty())
+	if (!session.Project() || folder.empty() || session.OpenPrefab()) // One thing out of it does not stand for it all.
 		return;
 	const Result<SceneRenderer*> renderer = session.Renderer();
 	if (!renderer)

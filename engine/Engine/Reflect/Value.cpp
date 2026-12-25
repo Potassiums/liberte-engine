@@ -3,11 +3,14 @@
 #include "Engine/Core/Text.h"
 
 #include <algorithm>
+#include <cassert>
 #include <charconv>
 #include <cmath>
 #include <cstring>
 #include <format>
 #include <functional>
+#include <iterator>
+#include <optional>
 
 namespace Engine
 {
@@ -484,13 +487,12 @@ Result<void> FromJson(const Type& type, void* value, const Json& json, const std
 	return {};
 }
 
-Result<void> FromVersionedJson(const Type& type, void* value, int version, const Json& json, const std::string& name)
+// Brings an object that was written as an older version to the present one.
+static Result<Json> Upgraded(const Type& type, int version, const Json& json, const std::string& name)
 {
 	if (version > type.Version)
 		return json.ErrorHere(std::format(
 			"{} was written by a newer version ({}; this program knows up to {})", name, version, type.Version));
-	if (version == type.Version)
-		return FromJson(type, value, json, name);
 	if (version < 1 || !json.IsObject())
 		return json.ErrorHere(std::format("{} has version {} and is {}", name, version, json.DescribeValue()));
 	Json fields = json;
@@ -503,7 +505,106 @@ Result<void> FromVersionedJson(const Type& type, void* value, int version, const
 				});
 			!good)
 			return json.ErrorHere(good.GetError().Message);
-	return FromJson(type, value, fields, name);
+	return fields;
+}
+
+Result<void> FromVersionedJson(const Type& type, void* value, int version, const Json& json, const std::string& name)
+{
+	if (version == type.Version)
+		return FromJson(type, value, json, name);
+	const Result<Json> fields = Upgraded(type, version, json, name);
+	return fields ? FromJson(type, value, *fields, name) : fields.GetError();
+}
+
+// --- elements of lists that have keys ---
+
+static bool HasKeys(const ValueRef& at)
+{
+	return at.Limits && at.Limits->ValueType == at.ValueType && !at.Limits->KeyedBy.empty();
+}
+
+static std::string KeyOf(const Field& list, const void* element)
+{
+	const Field* const key = list.ValueType->Element->FindField(list.KeyedBy);
+	assert(key && (key->ValueType->Kind == TypeKind::String || key->ValueType->Kind == TypeKind::Asset));
+	const Json text = ToJson(*key->ValueType, static_cast<const std::byte*>(element) + key->Offset);
+	return text.IsString() ? text.AsString() : "";
+}
+
+static std::optional<size_t> FindKey(const ValueRef& list, std::string_view key)
+{
+	for (size_t i = 0; i < list.ValueType->ListCount(list.Value); i++)
+		if (KeyOf(*list.Limits, list.ValueType->ListAt(list.Value, i)) == key)
+			return i;
+	return {};
+}
+
+static std::optional<size_t> ReadIndex(std::string_view digits)
+{
+	size_t index = 0;
+	const auto [stop, error] = std::from_chars(digits.data(), digits.data() + digits.size(), index);
+	const bool isIndex = !digits.empty() && error == std::errc() && stop == digits.data() + digits.size();
+	return isIndex ? std::optional(index) : std::nullopt;
+}
+
+// Nothing: a path could not name each of them.
+static std::optional<std::vector<std::string>> KeysOf(const Field& list, const void* value)
+{
+	std::vector<std::string> keys;
+	for (size_t i = 0; i < list.ValueType->ListCount(value); i++)
+	{
+		std::string key = KeyOf(list, list.ValueType->ListAt(const_cast<void*>(value), i));
+		if (key.empty() || key.find_first_of("[]") != std::string::npos || ReadIndex(key) ||
+			std::ranges::find(keys, key) != keys.end())
+			return {};
+		keys.push_back(std::move(key));
+	}
+	return keys;
+}
+
+// Makes, changes or takes away the element that a path names by its key. False: the path does nothing of the kind.
+static Result<bool> SetKeyed(
+	const Type& type, void* value, const std::string& path, const Json& json, const std::string& name)
+{
+	const size_t open = path.rfind('[');
+	if (open == std::string::npos || !path.ends_with(']'))
+		return false;
+	const std::string key = path.substr(open + 1, path.size() - open - 2);
+	const Result<ValueRef> list = FindValue(type, value, std::string_view(path).substr(0, open), name);
+	if (!list || !HasKeys(*list) || key.empty())
+		return false; // Whoever goes the whole path says what is wrong with it.
+	const Type &all = *list->ValueType, &element = *all.Element;
+	const std::optional<size_t> found = FindKey(*list, key);
+	if (!found && ReadIndex(key))
+		return false;
+	const size_t count = all.ListCount(list->Value);
+	if (json.IsNull())
+	{
+		if (found)
+		{
+			for (size_t i = *found; i + 1 < count; i++)
+				element.MoveAssign(all.ListAt(list->Value, i), all.ListAt(list->Value, i + 1));
+			all.ListResize(list->Value, count - 1);
+		}
+		return true;
+	}
+	AnyValue made(element);
+	const std::string called = std::format("{}.{}", name, path);
+	if (const Result<void> good = FromJson(element, made.Data(), json, called); !good)
+		return good.GetError();
+	if (const std::string other = KeyOf(*list->Limits, made.Data()); other != key)
+		return json.ErrorHere(
+			std::format("{} has '{}' as its {}, which has to be '{}'", called, other, list->Limits->KeyedBy, key));
+	size_t place = found.value_or(count);
+	if (!found)
+	{
+		all.ListResize(list->Value, count + 1);
+		for (; list->Limits->IsSet && place > 0 && KeyOf(*list->Limits, all.ListAt(list->Value, place - 1)) > key;
+			place--)
+			element.MoveAssign(all.ListAt(list->Value, place), all.ListAt(list->Value, place - 1));
+	}
+	element.MoveAssign(all.ListAt(list->Value, place), made.Data());
+	return true;
 }
 
 Result<void> SetFields(const Type& type, void* value, const Json& values, const std::string& name)
@@ -514,6 +615,10 @@ Result<void> SetFields(const Type& type, void* value, const Json& values, const 
 	AnyValue changed(type, value);
 	for (const auto& [path, newValue] : values.AsObject())
 	{
+		if (const Result<bool> isSet = SetKeyed(type, changed.Data(), path, newValue, name); !isSet)
+			return isSet.GetError();
+		else if (*isSet)
+			continue;
 		const Result<ValueRef> field = FindValue(type, changed.Data(), path, name);
 		if (!field)
 			return newValue.ErrorHere(field.GetError().Message);
@@ -583,20 +688,22 @@ Result<ValueRef> FindValue(const Type& type, void* value, std::string_view path,
 		if (path[0] == '[')
 		{
 			const size_t end = path.find(']');
-			size_t index = 0;
-			const std::string_view digits = path.substr(1, end == std::string_view::npos ? 0 : end - 1);
-			const auto [stop, error] = std::from_chars(digits.data(), digits.data() + digits.size(), index);
-			if (digits.empty() || error != std::errc() || stop != digits.data() + digits.size())
+			const std::string_view inside = path.substr(1, end == std::string_view::npos ? 0 : end - 1);
+			const std::optional<size_t> keyed = HasKeys(at) ? FindKey(at, inside) : std::nullopt,
+										index = keyed ? keyed : ReadIndex(inside);
+			if (!index && HasKeys(at) && !inside.empty())
+				return Error{std::format("{} has no element with the {} '{}'", soFar, at.Limits->KeyedBy, inside)};
+			if (!index)
 				return Error{std::format("'{}' after {} is no index. An index looks like [2]", path, soFar)};
 			if (at.ValueType->Kind != TypeKind::List)
 				return Error{std::format("{} is not a list: it is {}", soFar, DescribeValid(*at.ValueType, at.Limits))};
 			const size_t count = at.ValueType->ListCount(at.Value);
-			if (index >= count)
+			if (*index >= count)
 				return Error{
-					std::format("{} has {} elements, so there is no [{}]. The first is [0]", soFar, count, index)};
-			at.Value = at.ValueType->ListAt(at.Value, index);
+					std::format("{} has {} elements, so there is no [{}]. The first is [0]", soFar, count, *index)};
+			at.Value = at.ValueType->ListAt(at.Value, *index);
 			at.ValueType = at.ValueType->Element;
-			soFar += std::format("[{}]", index);
+			soFar += std::format("[{}]", inside);
 			path.remove_prefix(end + 1);
 			if (path.starts_with('.') && path.size() > 1)
 				path.remove_prefix(1);
@@ -641,6 +748,118 @@ Result<ValueRef> FindValue(const Type& type, void* value, std::string_view path,
 	return at;
 }
 
+// Each element of it can be another one by itself.
+static bool HasSeparateElements(const Field& field)
+{
+	if (field.IsWhole || !field.KeyedBy.empty() || field.ValueType->Kind != TypeKind::List)
+		return false;
+	const Type& element = *field.ValueType->Element;
+	return (element.Kind == TypeKind::Struct && !element.IsRow) || element.Kind == TypeKind::String ||
+		   element.Kind == TypeKind::Entity || element.Kind == TypeKind::Asset;
+}
+
+static void AddChanges(const Type& type, const void* before, const void* now, const std::string& path, Json& out);
+
+// False: it can only be said of the whole list.
+static bool AddKeyedChanges(const Field& field, const void* before, const void* now, const std::string& at, Json& out)
+{
+	const std::optional<std::vector<std::string>> were = KeysOf(field, before), are = KeysOf(field, now);
+	if (!were || !are)
+		return false;
+	const auto isIn = [](const std::vector<std::string>& keys, const std::string& key)
+	{ return std::ranges::find(keys, key) != keys.end(); };
+	if (!field.IsSet)
+	{
+		// What SetFields makes of it has new ones at the end.
+		std::vector<std::string> made = *were;
+		std::erase_if(made, [&](const std::string& key) { return !isIn(*are, key); });
+		std::ranges::copy_if(*are, std::back_inserter(made), [&](const std::string& key) { return !isIn(*were, key); });
+		if (made != *are)
+			return false;
+	}
+	const Type &list = *field.ValueType, &element = *list.Element;
+	for (const std::string& key : *were)
+		if (!isIn(*are, key))
+			out.Set(std::format("{}[{}]", at, key), Json());
+	for (size_t i = 0; i < are->size(); i++)
+	{
+		const std::string& key = (*are)[i];
+		const void* const to = list.ListAt(const_cast<void*>(now), i);
+		const size_t from = static_cast<size_t>(std::ranges::find(*were, key) - were->begin());
+		const void* const was = from < were->size() ? list.ListAt(const_cast<void*>(before), from) : nullptr;
+		if (was && AreEqual(element, was, to))
+			continue;
+		if (was && !field.IsSet)
+			AddChanges(element, was, to, std::format("{}[{}].", at, key), out);
+		else
+			out.Set(std::format("{}[{}]", at, key), ToJson(element, to));
+	}
+	return true;
+}
+
+static void AddChanges(const Type& type, const void* before, const void* now, const std::string& path, Json& out)
+{
+	for (const Field& field : type.Fields)
+	{
+		const void* const was = static_cast<const std::byte*>(before) + field.Offset;
+		const void* const is = static_cast<const std::byte*>(now) + field.Offset;
+		const Type& inner = *field.ValueType;
+		if (AreEqual(inner, was, is))
+			continue;
+		const std::string at = path + field.Name;
+		if (inner.Kind == TypeKind::Struct && !inner.IsRow)
+			AddChanges(inner, was, is, at + ".", out);
+		else if (!field.KeyedBy.empty() && AddKeyedChanges(field, was, is, at, out))
+			continue;
+		else if (HasSeparateElements(field) && inner.ListCount(was) == inner.ListCount(is))
+			for (size_t i = 0; i < inner.ListCount(is); i++)
+			{
+				const Type& element = *inner.Element;
+				const void* const from = inner.ListAt(const_cast<void*>(was), i);
+				const void* const to = inner.ListAt(const_cast<void*>(is), i);
+				if (AreEqual(element, from, to))
+					continue;
+				if (element.Kind == TypeKind::Struct)
+					AddChanges(element, from, to, std::format("{}[{}].", at, i), out);
+				else
+					out.Set(std::format("{}[{}]", at, i), ToJson(element, to));
+			}
+		else
+			out.Set(at, ToJson(inner, is));
+	}
+}
+
+Json FindChanges(const Type& type, const void* before, const void* now)
+{
+	assert(type.Kind == TypeKind::Struct);
+	Json out = Json::MakeObject();
+	AddChanges(type, before, now, {}, out);
+	return out;
+}
+
+Result<Json> UpgradeChanges(const Type& type, int version, const Json& changes, const std::string& name)
+{
+	if (version == type.Version)
+		return changes;
+	if (!changes.IsObject())
+		return changes.ErrorHere(std::format("{} has to be an object, not {}", name, changes.DescribeValue()));
+	Json whole = Json::MakeObject(), paths = Json::MakeObject();
+	for (const Json::Member& change : changes.AsObject())
+		(change.Name.find_first_of(".[") == std::string::npos ? whole : paths).Set(change.Name, change.Value);
+	const Result<Json> upgraded = Upgraded(type, version, whole, name);
+	// What an upgrade adds to every value, even to one with nothing in it, was not changed by anybody.
+	const Result<Json> nothing = Upgraded(type, version, Json::MakeObject(), name);
+	if (!upgraded || !nothing)
+		return upgraded ? nothing.GetError() : upgraded.GetError();
+	Json out = Json::MakeObject();
+	for (const Json::Member& change : upgraded->AsObject())
+		if (const Json* added = nothing->Find(change.Name); !added || !(*added == change.Value))
+			out.Set(change.Name, change.Value);
+	for (const Json::Member& change : paths.AsObject())
+		out.Set(change.Name, change.Value);
+	return out;
+}
+
 bool Counts(const Type& type, const Field& field, const void* value)
 {
 	return std::ranges::all_of(field.GoesWith,
@@ -655,11 +874,26 @@ bool Counts(const Type& type, const Field& field, const void* value)
 		});
 }
 
+bool CanNameEntities(const Type& type)
+{
+	switch (type.Kind)
+	{
+	case TypeKind::Entity:
+		return true;
+	case TypeKind::List:
+		return CanNameEntities(*type.Element);
+	case TypeKind::Struct:
+		return std::ranges::any_of(type.Fields, [](const Field& field) { return CanNameEntities(*field.ValueType); });
+	default:
+		return false;
+	}
+}
+
 void ForEachEntityId(const Type& type, void* value, const std::function<void(EntityId&)>& run)
 {
 	if (type.Kind == TypeKind::Entity)
 		run(*static_cast<EntityId*>(value));
-	else if (type.Kind == TypeKind::List)
+	else if (type.Kind == TypeKind::List && CanNameEntities(*type.Element)) // Not each of a map's thousands of tiles.
 		for (size_t i = 0; i < type.ListCount(value); i++)
 			ForEachEntityId(*type.Element, type.ListAt(value, i), run);
 	else if (type.Kind == TypeKind::Struct)

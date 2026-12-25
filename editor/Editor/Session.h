@@ -15,6 +15,7 @@
 #include "Engine/Game/Simulation.h"
 #include "Engine/Render/SceneRenderer.h"
 #include "Engine/Script/ScriptBook.h"
+#include "Engine/World/Scene.h"
 
 #include <filesystem>
 #include <functional>
@@ -51,7 +52,10 @@ public:
 
 	const World& Scene() const { return *m_World; }
 	const std::filesystem::path& ScenePath() const { return m_ScenePath; } // Empty: never saved.
-	bool IsModified() const;                                               // The scene.
+	// If it is a prefab that is open in place of a scene: that. Else null.
+	AssetId OpenPrefab() const;
+	PrefabBook& Prefabs() { return m_Prefabs; }
+	bool IsModified() const; // The scene.
 	const History& GetHistory() const { return m_History; }
 	// Entities that are not as they are in the scene's file. Of what was forgotten or undone since then nothing is
 	// known. Good until the next command.
@@ -98,7 +102,7 @@ public:
 	const std::unordered_set<EntityId>& Hidden() const { return m_Hidden; }
 	void Hide(EntityId entity, bool isHidden);
 	bool IsHidden(Entity entity) const; // By itself or by what is above it.
-	// What the user sees of the world that is shown.
+	// What the user sees of the world that is shown. A prefab that has no sun gets one while it is open.
 	void GatherShown(RenderScene& scene);
 	SceneShapes& Shapes() { return m_Shapes; }
 	ScriptBook& Scripts() { return m_Scripts; }
@@ -139,7 +143,7 @@ public:
 	// Loads a plugin anew, with those that need it, and whatever else the project uses and could not be loaded before.
 	Result<std::vector<Error>> ReloadPlugin(const std::string& id);
 	Result<void> NewScene(SceneStart start = SceneStart::Empty);
-	// Returns what could not be read and was kept.
+	// Of a scene or a prefab. Returns what could not be read and was kept.
 	Result<std::vector<Error>> OpenScene(const std::filesystem::path& path);
 	Result<void> SaveScene(const std::filesystem::path& path);
 	// The whole path of a file a command names. With a project it has to be inside it.
@@ -183,9 +187,16 @@ private:
 	void ResetView();
 	// Has the plugins loaded that the project names now. Returns what went wrong.
 	std::vector<Error> SyncPlugins();
+	// Lets components come and go in all that is made of prefabs, too. One that is reloaded goes even if it is still
+	// used.
+	std::vector<Error> ExchangePlugins(const std::string& reloaded = {});
+	// Makes copies anew whose prefab somebody has changed, here or in another program.
+	void FollowPrefabs();
+	Result<std::vector<Error>> ShowScene(LoadedScene scene, const std::filesystem::path& path);
+	Result<void> SavePrefabFile(const std::filesystem::path& path);
 	Result<void> CheckNoPluginIsRunning(std::string_view before) const;
 	Result<Json> RunEdit(const Command& command, const AnyValue& arguments, const RunOptions& options);
-	Document Edited() { return {*m_World, m_Assets, m_Project ? &*m_Project : nullptr}; }
+	Document Edited() { return {*m_World, m_Assets, m_Prefabs, m_Project ? &*m_Project : nullptr}; }
 	Result<void> CheckNoGroupIsOpen(std::string_view before) const;
 	Result<void> CheckNotPlaying(std::string_view before) const;
 	Result<void> CheckPlaying() const;
@@ -201,6 +212,8 @@ private:
 	std::filesystem::path m_ProjectFolder;
 	Json m_SavedProject; // The settings as they are in the file.
 	AssetDatabase m_Assets;
+	PrefabBook m_Prefabs{m_Components, m_Assets};
+	uint64_t m_SeenAssets = 0; // Their revision when copies were made anew last.
 
 	std::unique_ptr<World> m_World;
 	std::filesystem::path m_ScenePath;

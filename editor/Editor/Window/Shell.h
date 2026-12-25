@@ -105,7 +105,12 @@ private:
 	bool m_IsAboutOpen = false;
 	std::string m_SceneName;
 	bool m_WantsToFrame = false; // All of the scene that was just opened.
-	std::string m_Problem;       // Of what was typed into the question that is open.
+	struct
+	{
+		std::string Path;
+		ViewCamera From;
+	} m_SceneSeen;         // The last one that was open, and is again when one comes back from a prefab.
+	std::string m_Problem; // Of what was typed into the question that is open.
 	std::string m_KeysSearch;
 
 	std::unique_ptr<CardShelf> m_Pictures; // Null without a graphics card.

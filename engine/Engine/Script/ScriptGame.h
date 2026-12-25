@@ -7,6 +7,7 @@
 #include "Engine/Script/ScriptClass.h"
 #include "Engine/Script/ScriptConvert.h"
 #include "Engine/Script/ScriptWorld.h"
+#include "Engine/World/PrefabBook.h"
 #include "Engine/World/World.h"
 
 #include <functional>
@@ -64,6 +65,9 @@ public:
 	// What was just made gets its scripts at once.
 	void Begin(Entity entity);
 	Entity Copy(Entity entity, Entity parent);
+	// A copy of a prefab, which is an ordinary entity from then on. `place` puts it where it goes, before its scripts
+	// begin.
+	Entity Spawn(AssetId prefab, Entity parent, const std::function<void(Entity made)>& place);
 
 	// Puts the table of a script on the stack, or nil.
 	void PushScript(lua_State* L, Entity entity, std::string_view name);
@@ -180,6 +184,7 @@ private:
 
 	std::vector<Entity> m_Destroyed; // Asked for.
 	std::unordered_set<Entity> m_Going;
+	std::unordered_set<AssetId> m_Spawned; // Prefabs of which it has been told what is wrong with them.
 	uint64_t m_SeenWorld = 0;
 	uint64_t m_SeenAssets = 0;
 	bool m_IsOld = true; // All entities have to be looked through.

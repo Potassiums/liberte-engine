@@ -202,13 +202,8 @@ Result<void> ScriptBook::SetValue(ScriptUse& use, const std::string& name, const
 		use.Values.erase(at);
 	if (ReadScriptValue(*info, &*made) == info->Start)
 		return {};
-	// In the order of the script, so that it does not matter in which they were set.
-	const auto place = [&](const ScriptValue& set)
-	{
-		const ScriptValueInfo* known = page.Find(set.Name);
-		return known ? known - page.Values.data() : static_cast<ptrdiff_t>(page.Values.size());
-	};
-	const auto before = std::ranges::upper_bound(use.Values, place(*made), {}, place);
+	// By their names, so that it does not matter in which order they were set.
+	const auto before = std::ranges::find_if(use.Values, [&](const ScriptValue& set) { return set.Name > made->Name; });
 	use.Values.insert(before, made.Take());
 	return {};
 }

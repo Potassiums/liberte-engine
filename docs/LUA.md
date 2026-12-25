@@ -91,6 +91,7 @@ Some things for which people look elsewhere:
 | A door that opens | `Joint.Target`, with the Joint's `Motor` at `Target` |
 | What a character plays | `Animator.Playing`, or with an Animation Graph `animator:Set("Speed", 3)` and `animator:Fire("Jump")` |
 | The time of day | `World.With("Atmosphere")[1].Atmosphere.Time = 20` |
+| Another one of something | `World.Spawn(self.Shot, place, rotation)`, where `Shot` is a value of the kind `Prefab` (`PREFABS.md`) |
 | Another level | `World.Load("Scenes/Level2.scene")` |
 
 ## A step
@@ -192,7 +193,7 @@ On 24 December 2026, Release, Ryzen 7 7800X3D, nothing else running; `UnitTests 
 - Memory that the engine holds for what scripts made, entities and their components, is not in the 512 MB.
 - One Lua serves the whole game, on one thread. Heavy arithmetic over many things is a system of a plugin, not a script.
 - `Content` of an `EditableMesh` can be read and replaced as a whole only.
-- Prefabs and the interface inside a game come next (milestone 5); both will be further tables beside `World` and `Input`.
+- The interface inside a game comes next (milestone 5) and will be a further table beside `World` and `Input`.
 - `Game.Quit` ends a game in the editor. A game on its own closes with it once games are exported (6).
 
 ## Tests

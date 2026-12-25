@@ -129,8 +129,9 @@ TEST_CASE("The feature test project uses every component and every function of s
 		const Result<Json> file = ReadJson(*ReadTextFile(stage.Folder() / scene));
 		REQUIRE(file.IsOk());
 		for (const Json& entity : file->Find("entities")->AsArray())
-			for (const auto& [name, component] : entity.Find("components")->AsObject())
-				used.insert(name);
+			if (const Json* components = entity.Find("components")) // A copy of a prefab has what is different.
+				for (const auto& [name, component] : components->AsObject())
+					used.insert(name);
 	}
 	ComponentRegistry engine;
 	AddEngineComponents(engine);

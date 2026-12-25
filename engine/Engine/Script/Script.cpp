@@ -135,13 +135,14 @@ void Describe(StructBuilder<ScriptUse>& type)
 	type.Name("ScriptUse");
 	type.Field("Script", &ScriptUse::Script, {.AssetKind = Script::s_AssetKind});
 	type.Field("IsOn", &ScriptUse::IsOn, {.Note = "False: as if it were not there"});
-	type.Field("Values", &ScriptUse::Values, {.Note = "Those that are something else than the script says"});
+	type.Field("Values", &ScriptUse::Values,
+		{.Note = "Those that are something else than the script says", .KeyedBy = "Name", .IsSet = true});
 }
 
 void Describe(StructBuilder<Scripts>& type)
 {
 	type.Name("Scripts").Note("What the entity does while the game is played");
-	type.Field("List", &Scripts::List, {.Note = "They are called in this order"});
+	type.Field("List", &Scripts::List, {.Note = "They are called in this order", .KeyedBy = "Script"});
 }
 
 void AddScriptComponents(ComponentRegistry& components)

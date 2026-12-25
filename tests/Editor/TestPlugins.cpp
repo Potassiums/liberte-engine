@@ -337,6 +337,79 @@ TEST_CASE_FIXTURE(PluginFixture, "A plugin adds one of everything")
 	CHECK(FindAsset("Mesh", "With 6 sides"));
 }
 
+TEST_CASE_FIXTURE(PluginFixture, "A plugin brings a prefab, and its copies wait for it while it is away")
+{
+	Use(s_Buoys);
+	const AssetId ring = FindAsset("Prefab", "Ring");
+	REQUIRE(ring);
+	const std::string copy =
+		Run("Prefab.Place", With(R"({"Prefab": $1, "Name": "Left"})", {ring.ToText()})).Find("Entity")->AsString();
+	CHECK_EQ(Tree(), "Left(Buoy Cone Cone Cone Cone)");
+	const Entity buoy = Editor->Scene().ChildrenOf(Find(copy))[0];
+	const std::string part = Editor->Scene().IdOf(buoy).ToText();
+	Run("Component.Set",
+		With(R"({"Entities": [$1], "Component": "example.buoys/Buoy", "Values": {"Height": 3}})", {part}));
+	const auto changes = [&]
+	{
+		return WriteJson(*Run("Prefab.Changes", With(R"({"Entity": $1})", {copy})).Find("Changes"), JsonStyle::Compact);
+	};
+	const std::string before = changes();
+	CHECK(Contains(before, R"("Field":"Height","Value":3)"));
+	Run("Scene.Save", R"({"Path": "Main.scene"})");
+	const std::string text = Text();
+
+	// It is of the plugin, so what is different can only be taken back.
+	CHECK(Contains(FailureOf("Prefab.Apply", With(R"({"Entity": $1})", {copy})), "comes from example.buoys/Cones"));
+	CHECK_EQ(changes(), before);
+
+	// Whatever happens to the plugin, nothing is lost and nothing becomes another scene.
+	Use(s_Buoys, false);
+	CHECK_EQ(Tree(), "Left");
+	CHECK_EQ(Text(), text);
+	Run("Scene.Save");
+	Run("Edit.Undo");
+	CHECK_EQ(Tree(), "Left(Buoy Cone Cone Cone Cone)");
+	CHECK_EQ(changes(), before);
+	Reload(s_Buoys);
+	CHECK_EQ(changes(), before);
+	CHECK_EQ(Text(), text);
+	Run("Scene.Open", R"({"Path": "Main.scene"})");
+	CHECK_EQ(changes(), before);
+
+	// What it brings can be made one's own.
+	Run("Prefab.Unpack", With(R"({"Entity": $1})", {copy}));
+	Run("Prefab.Create", With(R"({"Entity": $1, "Path": "Ring.prefab"})", {copy}));
+	Run("Prefab.Revert", With(R"({"Entity": $1})", {copy}));
+	CHECK_EQ(changes(), "[]");
+	CHECK(std::filesystem::exists(Project / "Ring.prefab"));
+}
+
+TEST_CASE_FIXTURE(PluginFixture, "What was unpacked stays so when nobody knows any more what the prefab had")
+{
+	const std::string lamp = Create("Lamp");
+	Create("Bulb", lamp);
+	Run("Prefab.Create", With(R"({"Entity": $1, "Path": "Lamp.prefab"})", {lamp}));
+	Run("Prefab.Unpack", With(R"({"Entity": $1})", {lamp}));
+	const std::string unpacked = Text();
+	Use(s_Buoys);
+	std::filesystem::rename(Project / "Lamp.prefab", Folders::Temporary / "Away");
+	Run("Asset.Refresh");
+	Run("Edit.Undo"); // The plugin goes, and what is known of prefabs with it.
+	const uint64_t before = Log::LastNumber();
+	Run("Edit.Undo");
+	CHECK_EQ(Tree(), "Lamp(Bulb)");
+	CHECK_EQ(Text(), unpacked);
+	CHECK(WaitForLog(before, "\"Lamp\" cannot be a copy of its prefab again"));
+	std::filesystem::rename(Folders::Temporary / "Away", Project / "Lamp.prefab");
+	Run("Asset.Refresh");
+	CHECK_EQ(Text(), unpacked);
+	Run("Edit.Redo");
+	CHECK_EQ(Text(), unpacked);
+	Run("Edit.Undo");
+	CHECK(Editor->Scene().LinkOf(Find(lamp)));
+	CHECK_EQ(Tree(), "Lamp(Bulb)");
+}
+
 TEST_CASE_FIXTURE(PluginFixture, "Scripts call what a plugin has for them")
 {
 	// Whoever writes one before the plugin is there is told so, and not any more once it is.

@@ -219,6 +219,53 @@ TEST_CASE("Entities know where they are and what they belong to")
 	CHECK_CONTAINS(stage.Deny("entity.GetComponent('Body')"), "entity.Body");
 }
 
+TEST_CASE("Copies of prefabs come into the game where they are wanted")
+{
+	Asked stage;
+	stage.Scene.TryGet<Transform>(stage.Thing)->Position = {10, 0, 0};
+	stage.Scene.TryGet<Transform>(stage.Thing)->Rotation = glm::angleAxis(glm::radians(90.0f), vec3(0, 1, 0));
+	const AssetId script = stage.Write("Shot", R"(
+local Shot = {}
+Shot.Values = { {"Damage", 1} }
+function Shot:Create() self.Began = self.Entity.WorldPosition end
+return Shot
+)");
+	World content(stage.Registry);
+	const Entity shot = content.Create("Shot");
+	content.Add(shot, Transform{.Position = {7, 7, 7}, .Scale = vec3(2)});
+	content.Add(shot, Scripts{{{.Script = script, .Values = {{"Damage", 5}}}}});
+	const Entity tail = content.Create("Tail", shot);
+	content.Add(tail, Transform{.Position = {0, 0, 1}});
+	content.Add(shot, Joint{.Other = content.IdOf(tail)});
+	stage.WritePrefab("Shot", content);
+	const Entity bare = content.Create("Rest");
+	content.Destroy(shot);
+	content.Create("In it", bare);
+	stage.WritePrefab("Bare", content);
+	stage.Begin();
+	CHECK_TRUE("Shared.Shot = World.Spawn('Prefabs/Shot.prefab', Vec3(1, 2, 3)) return Shared.Shot.Name == 'Shot'");
+	CHECK_TRUE("Shared.Shot.WorldPosition == Vec3(1, 2, 3) and Shared.Shot.Transform.Scale == Vec3(2)");
+	CHECK_TRUE("Shared.Shot:Script('Shot').Damage == 5 and Shared.Shot:Script('Shot').Began == Vec3(1, 2, 3)");
+	CHECK_TRUE("Shared.Shot.Joint.Other == Shared.Shot:Find('Tail') and Shared.Shot.Parent == nil");
+	// Each has parts of its own.
+	CHECK_TRUE("local other = World.Spawn('Prefabs/Shot.prefab') return other.Transform.Position == Vec3(0) "
+			   "and other.Joint.Other ~= Shared.Shot.Joint.Other and #World.FindAll('Tail') == 2");
+	CHECK_TRUE("local held = World.Spawn('Prefabs/Shot.prefab', nil, nil, entity) return held.Parent == entity "
+			   "and held.WorldPosition:Distance(Vec3(10, 0, 0)) < 1e-5 and held.Transform.Position == Vec3(0)");
+	CHECK_TRUE("local held = World.Spawn('Prefabs/Shot.prefab', Vec3(10, 0, 2), Rotation.Degrees(0, 0, 0), entity) "
+			   "return held.WorldPosition:Distance(Vec3(10, 0, 2)) < 1e-5 and held.Forward:Distance(Vec3(0, 0, -1)) < "
+			   "1e-5 and held.Transform.Position:Distance(Vec3(-2, 0, 0)) < 1e-5");
+	CHECK_TRUE("World.Spawn('Prefabs/Bare.prefab', Vec3(1, 0, 0)).WorldPosition == Vec3(1, 0, 0)");
+	CHECK_CONTAINS(stage.Deny("World.Spawn('Prefabs/Shop.prefab')"), "Did you mean 'Prefabs/Shot.prefab'?");
+	CHECK_CONTAINS(stage.Deny("World.Spawn('Scripts/Shot.lua')"), "Prefab");
+	CHECK_CONTAINS(stage.Deny("World.Spawn()"), "World.Spawn: prefab");
+	CHECK_CONTAINS(stage.Deny("World.Spawn('Prefabs/Shot.prefab', 5)"), "position has to be a Vec3, not the number 5");
+	REQUIRE(WriteTextFile(stage.Folder / "Prefabs/Bad.prefab", "{\"format\": 1, \"kind\": \"Scene\"}"));
+	stage.Assets.Refresh();
+	CHECK_CONTAINS(stage.Deny("World.Spawn('Prefabs/Bad.prefab')"), "this is no prefab");
+	stage.ExpectNoProblems();
+}
+
 TEST_CASE("Bodies are pushed, and the physics are asked what is where")
 {
 	Asked stage;

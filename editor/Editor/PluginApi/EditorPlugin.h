@@ -22,7 +22,7 @@ public:
 	virtual Result<Entity> Find(EntityId id) const = 0;
 	virtual Result<Entity> Create(const std::string& name, Entity parent = Entity::None, size_t index = AtEnd) = 0;
 	virtual void Delete(Entity entity) = 0; // With everything below it.
-	virtual Entity Duplicate(Entity entity) = 0;
+	virtual Result<Entity> Duplicate(Entity entity) = 0;
 	virtual Result<void> Rename(Entity entity, const std::string& name) = 0;
 	// Its Transform stays as it is, so it may jump.
 	virtual Result<void> Move(Entity entity, Entity parent, size_t index = AtEnd) = 0;

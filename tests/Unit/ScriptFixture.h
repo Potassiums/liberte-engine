@@ -7,6 +7,7 @@
 #include "Engine/Game/Simulation.h"
 #include "Engine/Physics/PhysicsComponents.h"
 #include "Engine/Script/Script.h"
+#include "Engine/World/Scene.h"
 #include "Engine/World/Transform.h"
 #include "TemporaryFolder.h"
 
@@ -44,6 +45,21 @@ struct Scripted
 		if (!scripts.empty())
 			Scene.Add(entity, Scripts{scripts});
 		return entity;
+	}
+	// The only entity at the top of a world becomes Prefabs/Shot.prefab, say.
+	AssetId WritePrefab(const std::string& name, const World& content)
+	{
+		AnyValue value(TypeOf<Prefab>());
+		*static_cast<Prefab*>(value.Data()) = SavePrefab(content);
+		const std::string path = "Prefabs/" + name + ".prefab";
+		if (const AssetEntry* entry = Assets.FindFile(path))
+		{
+			REQUIRE(Assets.WriteValues(entry->Id, value));
+			return entry->Id;
+		}
+		const Result<AssetId> made = Assets.Create(path, value);
+		REQUIRE(made);
+		return *made;
 	}
 	// An entity "Thing" whose script has this text.
 	Entity PutText(const std::string& text) { return Put("Thing", {{.Script = Write("Thing", text)}}); }

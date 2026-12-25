@@ -33,7 +33,7 @@ bool ComponentSections::BeginSection(
 }
 
 size_t ComponentSections::Draw(Workspace& workspace, const std::vector<Entity>& entities, const ComponentType& type,
-	const PropertyRows::Filter& filter, const std::string& heading)
+	const PropertyRows::Filter& filter, const std::string& heading, const PrefabPart* part)
 {
 	const World& world = workspace.Edited.Shown();
 	const AnyValue standard(type.Description);
@@ -43,6 +43,19 @@ size_t ComponentSections::Draw(Workspace& workspace, const std::vector<Entity>& 
 	{
 		ids.push_back(world.IdOf(entity));
 		source.Values.push_back(world.TryGet(entity, type));
+	}
+	const void* const original = part ? part->Content->Entities->TryGet(part->Original, type) : nullptr;
+	const bool isNew = part && (!original || part->Own.Added.contains(type.Name));
+	PrefabFields copy;
+	if (original && !isNew)
+	{
+		if (const auto own = part->Own.Changed.find(type.Name); own != part->Own.Changed.end())
+			for (const Json::Member& field : own->second.Fields.AsObject())
+				copy.Own.push_back(field.Name);
+		copy.Run = [&workspace, id = part->Id.ToText(), name = type.Name](const char* command, const std::string& path)
+		{ workspace.Run(command, Json::MakeObject({{"Entity", id}, {"Component", name}, {"Field", path}})); };
+		source.Standard = original;
+		source.Copy = &copy;
 	}
 	source.Set = [&workspace, ids, name = type.Name](const PropertyChange& change)
 	{
@@ -56,7 +69,7 @@ size_t ComponentSections::Draw(Workspace& workspace, const std::vector<Entity>& 
 	};
 	const bool isFiltered = !filter.Words.empty() || filter.HasOnlyChanged;
 	const bool isScripts = type.Name == TypeOf<Scripts>().Name;
-	const size_t listed = isScripts ? m_Scripts.Draw(workspace, entities, m_Rows, filter, false)
+	const size_t listed = isScripts ? m_Scripts.Draw(workspace, entities, source, m_Rows, filter, false)
 									: m_Rows.Draw(workspace, source, filter, false);
 	if (isFiltered && listed == 0)
 		return 0;
@@ -64,8 +77,14 @@ size_t ComponentSections::Draw(Workspace& workspace, const std::vector<Entity>& 
 	ImGui::PushID(type.Name.c_str());
 	const ImVec2 at = ImGui::GetCursorScreenPos();
 	const float right = at.x + ImGui::GetContentRegionAvail().x;
-	const bool isOpen = BeginSection(type.Name, heading.empty() ? NameOfComponent(type.Name) : heading,
-		IconOfComponent(type.Name), changed && !isScripts ? std::format("{} changed", changed) : "", true);
+	// What scripts have by themselves is measured by the scripts, which say it in their own rows.
+	const std::string remark = isNew          ? "not in the prefab"
+							   : changed == 0 ? ""
+							   : !isScripts   ? std::format("{} changed", changed)
+							   : source.Copy  ? "not as in the prefab"
+											  : "";
+	const bool isOpen = BeginSection(
+		type.Name, heading.empty() ? NameOfComponent(type.Name) : heading, IconOfComponent(type.Name), remark, true);
 	const bool wantsMenu = ImGui::IsItemHovered() && ImGui::IsMouseReleased(1);
 	Hint(type.Description.Note);
 	const ImVec2 below = ImGui::GetCursorScreenPos();
@@ -74,7 +93,7 @@ size_t ComponentSections::Draw(Workspace& workspace, const std::vector<Entity>& 
 			"Copy, paste, remove") ||
 		wantsMenu)
 		ImGui::OpenPopup("component");
-	DrawMenu(workspace, ids, type, source.Values.back(), standard.Data(), changed > 0);
+	DrawMenu(workspace, ids, type, source, changed > 0, isNew);
 	ImGui::SetCursorScreenPos(below);
 	ImGui::PopID();
 	if (isOpen && !isFiltered && type.Name == TypeOf<SoundSource>().Name)
@@ -82,7 +101,7 @@ size_t ComponentSections::Draw(Workspace& workspace, const std::vector<Entity>& 
 			m_SoundPlayer.Draw(workspace, sound);
 	if (isOpen && isScripts)
 	{
-		m_Scripts.Draw(workspace, entities, m_Rows, filter);
+		m_Scripts.Draw(workspace, entities, source, m_Rows, filter);
 		if (!isFiltered)
 			m_Scripts.DrawAdding(workspace, entities, m_Rows);
 	}
@@ -92,7 +111,7 @@ size_t ComponentSections::Draw(Workspace& workspace, const std::vector<Entity>& 
 }
 
 void ComponentSections::DrawMenu(Workspace& workspace, const std::vector<EntityId>& ids, const ComponentType& type,
-	const void* value, const void* standard, bool isChanged)
+	const PropertySource& source, bool isChanged, bool isNew)
 {
 	if (!BeginContextMenu("component"))
 		return;
@@ -107,21 +126,53 @@ void ComponentSections::DrawMenu(Workspace& workspace, const std::vector<EntityI
 			});
 	};
 	if (MenuItem("Copy", Icon::Copy))
-		ImGui::SetClipboardText(
-			WriteJson(Json::MakeObject({{type.Name, ToJson(type.Description, value)}}), JsonStyle::Pretty).c_str());
+		ImGui::SetClipboardText(WriteJson(
+			Json::MakeObject({{type.Name, ToJson(type.Description, source.Values.back())}}), JsonStyle::Pretty)
+				.c_str());
 	// Only what was copied from one of the same kind.
 	const char* text = ImGui::GetClipboardText();
 	const Result<Json> copied = ReadJson(text ? text : "");
 	const Json* fields = copied ? copied->Find(type.Name) : nullptr;
 	if (MenuItem("Paste", Icon::Paste, nullptr, false, isEditing && fields && fields->IsObject()))
 		set(*fields);
-	if (MenuItem("Back to the Standard", Icon::Reset, nullptr, false, isEditing && isChanged))
-		set(ToJson(type.Description, standard));
+	if (source.Copy)
+	{
+		if (MenuItem("Back to the Prefab's", Icon::Reset, nullptr, false, isEditing && isChanged))
+			m_Rows.Later([run = source.Copy->Run] { run("Prefab.Revert", ""); });
+	}
+	else if (MenuItem("Back to the Standard", Icon::Reset, nullptr, false, isEditing && isChanged))
+		set(ToJson(type.Description, source.Standard));
+	if ((source.Copy || isNew) &&
+		MenuItem("Apply to the Prefab", Icon::Check, nullptr, false, isEditing && (isChanged || isNew)))
+		m_Rows.Later([&workspace, id = ids.back().ToText(), name = type.Name]
+			{ workspace.Run("Prefab.Apply", Json::MakeObject({{"Entity", id}, {"Component", name}})); });
 	ImGui::Separator();
 	if (MenuItem("Remove", Icon::Trash, nullptr, false, isEditing))
 		m_Rows.Later([&workspace, ids, name = type.Name]
 			{ workspace.Run("Component.Remove", Json::MakeObject({{"Entities", ToJson(ids)}, {"Component", name}})); });
 	EndPopupMenu();
+}
+
+void ComponentSections::DrawRemoved(Workspace& workspace, const PrefabPart& part, const std::string& component)
+{
+	ImGui::PushID(component.c_str());
+	if (BeginSection(
+			"removed " + component, NameOfComponent(component), IconOfComponent(component), "removed here", false))
+	{
+		const auto button = [&](const char* name, Icon icon, const char* note, const char* command)
+		{
+			if (Button(name, icon, {.IsEnabled = workspace.IsEditing(), .IsFlat = false}, note))
+				m_Rows.Later([&workspace, command, id = part.Id.ToText(), component]
+					{ workspace.Run(command, Json::MakeObject({{"Entity", id}, {"Component", component}})); });
+		};
+		ImGui::Dummy({1, Pixels(6)});
+		ImGui::SetCursorPosX(Pixels(10));
+		button("Put It Back", Icon::Reset, "As the prefab has it", "Prefab.Revert");
+		ImGui::SameLine(0, Pixels(6));
+		button("Remove from the Prefab", Icon::Trash, "And so from all of its copies", "Prefab.Apply");
+		ImGui::Dummy({1, Pixels(6)});
+	}
+	ImGui::PopID();
 }
 
 void ComponentSections::DrawKept(Workspace& workspace, Entity entity, const KeptComponent& kept)

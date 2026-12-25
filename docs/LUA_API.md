@@ -72,6 +72,7 @@ The scene that is played.
 | | |
 |---|---|
 | `World.Create(name: string, components?: table, parent?: Entity): Entity` | Makes an entity: World.Create("Ball", { Transform = { Position = Vec3(0, 5, 0) }, Body = {} }). It always has a Transform. Its scripts begin at once. |
+| `World.Spawn(prefab: Prefab, position?: Vec3, rotation?: Rotation, parent?: Entity): Entity` | Makes a copy of a prefab: World.Spawn("Prefabs/Shot.prefab", self.Entity.WorldPosition). The place is one in the world; without it the copy is where its parent is. Its scripts begin at once. |
 | `World.Find(name: string): Entity?` | The first entity of this name in the order of the outliner, or nil. |
 | `World.FindAll(name: string): list of Entity` | All of this name, in which * stands for any text: World.FindAll("Coin*"). |
 | `World.With(component: string): list of Entity` | All entities that have this component, in the order of the outliner. |

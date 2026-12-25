@@ -745,3 +745,59 @@ thing under the same handle after a minute. It costs four bytes wherever one is 
 The user found flying slow. A picture takes 4 ms, so that was not it, but in a hidden window each was seen five pictures late.
 Rejected: pictures without waiting for the screen (`MAILBOX`), which keeps the card busy with pictures nobody sees; two pictures in
 the swapchain in place of three, which drivers do not promise and which halves the pictures of a scene that takes a little too long.
+
+## Prefabs
+
+**148. What is different about a copy is found by comparing, not by keeping a list of what somebody changed.** The entities
+of a copy are ordinary ones, and only its root says of what it is a copy. So every tool, every plugin and every command that
+changes an entity works on copies without knowing of them, and no list can be out of step with what is there. The price: a
+value that somebody sets to just what the prefab says is not the copy's own, and changes with the prefab later. Only what was
+different and is not now, because the prefab has changed, has to be remembered, or undoing that change would not bring it
+back. Rejected: marks on each field that was touched, which every way of changing something would have to set.
+
+**149. An entity of a copy has an id that follows from two others**: that in the prefab and that of the copy, joined by
+exclusive or. It is the same on every computer without being in a file, so two people who add things to a prefab and a scene
+do not clash, and references hold when the prefab changes. Exclusive or and not a hash, because it can be turned round and
+does not care about order: what a prefab makes of a copy inside of it is what the scene would make of it alone. So entities
+keep their ids when a prefab is made of them, when things are added to one, and when a copy is unpacked. `key` in the file is
+for the few cases where the root got another id than the copy was made with.
+
+**150. A scene has of a copy only the root and what is different.** Rejected: writing out all its entities as well, so that a
+scene can be read without its prefabs. Then each change of a prefab changes every scene in version control, and the two can
+contradict each other.
+
+**151. What has no place is kept, not dropped.** Somebody forgets to share a prefab, or deletes a part and undoes it: neither
+may cost what was made in ten scenes. So changes to what is not there are kept, told when the scene is opened, and saved
+again; and what lay below a part that is gone lies below the root until the part is back. That is also why undoing a change
+of a prefab brings back every copy as it was.
+
+**152. A scene is made anew from its prefabs when it is opened and whenever one of them changes, and that is no step of the
+history.** What a prefab does to its copies belongs to the prefab's file, as the shape of a mesh belongs to its own. The
+scene is not modified by it. A step that lies further back takes back only the values it changed itself, not the whole
+component as it was then, or undoing it would make copies different in what their prefab has changed since.
+
+**153. Parts of a copy cannot be moved in the tree, but they can be deleted.** A part without its place would need the place
+saved for it, and nobody could say where it belongs once the prefab moves its parent. Other engines came to the same.
+
+**154. `Prefab.Apply` writes into the outermost prefab**, the one that was placed. What lies in a prefab inside of that one
+is then different there and nowhere else. It is the one of all possible files of which the user can see what will change with
+it. For the others there is opening them.
+
+**155. A prefab is opened as a scene is.** The same commands, panels and history, and one rule more: there is one entity at
+the top. Rejected: a mode of its own beside the scene, with a second history and a second selection that every command would
+have to ask for.
+
+**156. In a game nothing follows its prefab.** What `World.Spawn` makes are ordinary entities from the first moment, and a
+scene that is played forgets its links. A game that runs is not changed by editing, except for scripts (140), whose whole
+purpose that is.
+
+**157. Plugins bring prefabs as assets, through the provider they have already.** A level in another program's format is then
+a prefab like any other: what is changed on it is saved with the scene as with every copy, and nothing had to be added for it
+but one header. The plugin gives the entities as they would stand in a file, because it knows the engine's components only by
+name and version. Rejected: an interface that builds entities one by one, a second way of saying the same.
+
+**158. Elements of a list are told apart by a key where the component says which field that is** (`KeyedBy`): scripts by their
+script, their values by name. Without that a lamp whose copy says another word would keep the whole list of scripts for its
+own, and a script added to the prefab would never reach it. Lists of anything else are still compared by place, or as one
+value when they are not of the same length: nobody can say which of five points is the new one. A key that is there twice, or
+an order that is another one, also makes the whole list one value.

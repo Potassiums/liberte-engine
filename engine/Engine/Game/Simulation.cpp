@@ -9,12 +9,15 @@ Simulation::Simulation(std::unique_ptr<World> content, AssetDatabase& assets, co
 	std::vector<System> systems, ScriptOptions scripts)
 	: m_Content(std::move(content)),
 	  m_Assets(assets),
+	  m_Prefabs(m_Content->Registry(), assets),
 	  m_Physics(*m_Content, assets, settings.CollisionLayers),
 	  m_Audio(*m_Content, assets, settings.Audio, settings.StepsPerSecond),
 	  m_Systems(std::move(systems)),
-	  m_Scripts({*m_Content, assets, m_Input, m_Physics, m_Audio}, 1.0 / settings.StepsPerSecond, std::move(scripts)),
+	  m_Scripts({*m_Content, assets, m_Input, m_Physics, m_Audio, m_Prefabs}, 1.0 / settings.StepsPerSecond,
+		  std::move(scripts)),
 	  m_StepSeconds(1.0 / settings.StepsPerSecond)
 {
+	m_Content->ForgetLinks();
 	m_Input.SetMap(settings.Input);
 }
 

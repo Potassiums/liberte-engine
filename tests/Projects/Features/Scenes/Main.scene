@@ -1001,6 +1001,70 @@
 					"Scale": [1, 1, 1]
 				}
 			}
+		},
+		{
+			"id": "9cddb3eea24975ec",
+			"name": "Lantern",
+			"prefab": "a2b98823d5cff23a",
+			"place": {
+				"Position": [3.2, 0, 2.4],
+				"Rotation": [0, 0, 0, 1]
+			}
+		},
+		{
+			"id": "cba345f2d27581a8",
+			"name": "Red lantern",
+			"prefab": "a2b98823d5cff23a",
+			"place": {
+				"Position": [-2.6, 0, 2.4],
+				"Rotation": [0, 0, 0, 1]
+			},
+			"changed": {
+				"Scripts": {
+					"List[fe0c4b22d3d77242].Values[Word]": {
+						"Name": "Word",
+						"Value": "of its own",
+						"Entity": null,
+						"Asset": null
+					}
+				}
+			},
+			"parts": {
+				"bf1fae536f7e9406": {
+					"changed": {
+						"PointLight": {
+							"Color": [1, 0.1, 0.05]
+						}
+					}
+				}
+			}
+		},
+		{
+			"id": "78b7bf2e9eb747e2",
+			"name": "Copies",
+			"components": {
+				"Scripts": {
+					"List": [
+						{
+							"Script": "f17e183e936e007c",
+							"IsOn": true,
+							"Values": [
+								{
+									"Name": "Lantern",
+									"Value": null,
+									"Entity": null,
+									"Asset": "a2b98823d5cff23a"
+								}
+							]
+						}
+					]
+				},
+				"Transform": {
+					"Position": [0, 0, 0],
+					"Rotation": [0, 0, 0, 1],
+					"Scale": [1, 1, 1]
+				}
+			}
 		}
 	]
 }

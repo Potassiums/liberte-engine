@@ -78,7 +78,8 @@ void LightingPanel::Draw(Workspace& workspace)
 						if (std::string_view(part.Component) == "DirectionalLight") // It shines where it is turned to.
 							components.Set("Transform", Json::MakeObject({{"Rotation", ToJson(vec3(-50, 30, 0))}}));
 						workspace.Run("Entity.Create",
-							Json::MakeObject({{"Name", part.Name}, {"Components", std::move(components)}}));
+							Json::MakeObject({{"Name", part.Name}, {"Parent", ToJson(workspace.PlaceOfNew({}).Parent)},
+								{"Components", std::move(components)}}));
 					});
 			ImGui::Dummy({1, Pixels(4)});
 		}

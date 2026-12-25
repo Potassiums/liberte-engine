@@ -96,6 +96,7 @@ answered. `Editor.Quit` ends it.
 - [docs/ATMOSPHERE.md](docs/ATMOSPHERE.md): sun, moon and sky
 - [docs/ANIMATION.md](docs/ANIMATION.md): how characters move
 - [docs/LUA.md](docs/LUA.md): how scripts say what happens in a game, and [docs/LUA_API.md](docs/LUA_API.md): what they can call
+- [docs/PREFABS.md](docs/PREFABS.md): things that are built once and placed many times
 - [docs/PHYSICS.md](docs/PHYSICS.md): what is solid, what falls and what holds together
 - [docs/AUDIO.md](docs/AUDIO.md): sounds and music
 - [docs/2D.md](docs/2D.md): flat games

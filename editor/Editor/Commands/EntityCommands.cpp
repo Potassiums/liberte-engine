@@ -212,7 +212,10 @@ Result<Json> Duplicate(EditContext& edit, const EntitiesArguments& arguments)
 	const Result<std::vector<Entity>> entities = edit.FindTopmost(arguments.Entities);
 	if (!entities)
 		return entities.GetError();
-	return Json::MakeObject({{"Entities", IdsOf(edit.Scene(), edit.Duplicate(*entities))}});
+	const Result<std::vector<Entity>> copies = edit.Duplicate(*entities);
+	if (!copies)
+		return copies.GetError();
+	return Json::MakeObject({{"Entities", IdsOf(edit.Scene(), *copies)}});
 }
 
 // The place for the first of them such that, once all have been put there, `wanted` others stand before them. Those

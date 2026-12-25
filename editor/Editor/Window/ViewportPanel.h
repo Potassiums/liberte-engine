@@ -68,6 +68,7 @@ private:
 	float DrawFrameTime(Workspace& workspace, float right); // Returns where it begins.
 	void DrawGizmoBar(Workspace& workspace, float left, float right);
 	void DrawSnapMenu(Workspace& workspace);
+	void DrawWayBack(Workspace& workspace);
 	void DrawTools(Workspace& workspace);
 	void DrawCompass(Workspace& workspace);
 	void DrawSpeed(Workspace& workspace);
@@ -99,8 +100,8 @@ private:
 
 	RenderShow m_Show = RenderShow::Picture;
 	float m_MiddleOfBar = 0;
-	float m_BarsEnd = 0;                      // From the upper edge.
-	ImVec4 m_LeftBar, m_GizmoBar, m_RightBar; // Of the picture's corner: low x and y, high x and y.
+	float m_BarsEnd = 0;                                 // From the upper edge.
+	ImVec4 m_LeftBar, m_GizmoBar, m_RightBar, m_BackBar; // Of the picture's corner: low x and y, high x and y.
 	std::optional<ImVec2> m_NavigationAt, m_CompassAt;
 	float m_ShownSpeed = -1; // Share of the bar.
 	float m_ShownTime = 0;

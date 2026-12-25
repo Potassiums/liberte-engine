@@ -300,6 +300,21 @@ TEST_CASE_FIXTURE(UseFixture, "The Outliner selects, hides, renames, sorts and h
 
 // --- Details ---
 
+TEST_CASE_FIXTURE(UseFixture, "The Outliner does not stay scrolled to where nothing is any more")
+{
+	for (int i = 0; i < 60; i++)
+		Create("Thing " + std::to_string(i));
+	const std::string last = Create("Last");
+	Editor->Select({*EntityId::Parse(last)});
+	Rest();
+	REQUIRE(Has("Outliner/Last"));
+	REQUIRE_FALSE(Has("Outliner/Thing 0"));
+	Run("Scene.New", R"({"DiscardChanges": true})");
+	Create("Only");
+	Rest();
+	CHECK(Has("Outliner/Only"));
+}
+
 TEST_CASE_FIXTURE(UseFixture, "The menu deletes and brings back while the Outliner shows it")
 {
 	MakeProject();

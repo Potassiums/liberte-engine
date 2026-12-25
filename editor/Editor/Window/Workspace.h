@@ -3,6 +3,7 @@
 #include "Editor/Session.h"
 #include "Editor/Window/Actions.h"
 #include "Engine/Core/Log.h"
+#include "Engine/World/Transform.h"
 
 #include <functional>
 #include <optional>
@@ -99,6 +100,14 @@ public:
 	void Show(PanelId panel);
 	void ShowAsset(AssetId asset); // In the Content Browser.
 	void NoteUse(AssetId asset);   // Among those that were used last.
+	// Where something belongs that is made at this place in the world: while a prefab is open below its first entity,
+	// because there can be only one above all others.
+	struct NewPlace
+	{
+		EntityId Parent; // Null: at the top.
+		Transform At;
+	};
+	NewPlace PlaceOfNew(const Transform& inWorld) const;
 	// In the user's text editor, for which hints are written so that it can complete names.
 	void OpenScript(AssetId script, int line = 0);
 	bool CanOpenScript(AssetId script) const;
@@ -147,9 +156,11 @@ ImU32 ColorOfAsset(std::string_view kind);
 Icon IconOfComponent(std::string_view name);
 // By the most telling of its components.
 Icon IconOfEntity(const World& world, Entity entity);
+// "Prefabs/Lamp.prefab" for a new file of the project, and if there is one already "Prefabs/Lamp 2.prefab".
+std::string FreePath(const Session& session, const std::string& folder, const std::string& name);
 // "Cube", and if there is one already "Cube 2".
 std::string FreeName(const World& world, const std::string& name);
-// "Point Light", "Mesh", "Group": what an entity is, in a word or two.
+// "Point Light", "Mesh", "Group": what an entity is, in a word or two. Of a copy the name of its prefab.
 std::string KindOfEntity(const World& world, Entity entity);
 
 // Dragged from one panel to another.

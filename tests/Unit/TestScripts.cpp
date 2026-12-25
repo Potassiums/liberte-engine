@@ -459,6 +459,78 @@ return Thing
 	CHECK_EQ(ids[0], ids[1]);
 }
 
+TEST_CASE("Prefabs are values of scripts, and what is spawned is the same in every run")
+{
+	Scripted stage;
+	const AssetId count = stage.Write("Count", R"(
+local Count = {}
+function Count:Create() Shared.Begun = (Shared.Begun or 0) + 1 end
+function Count:Destroy() Shared.Ended = (Shared.Ended or 0) + 1 end
+return Count
+)");
+	const AssetId script = stage.Write("Gun", R"(
+local Gun = {}
+Gun.Values = { {"Shot", Kind = "Prefab"} }
+function Gun:Update()
+	if self.Last then self.Last:Destroy() end
+	self.Last = World.Spawn(self.Shot, Vec3(math.random(0, 9), 0, 0))
+	self.Ids = (self.Ids or "") .. self.Last.Id .. tostring(self.Last.WorldPosition.x)
+end
+return Gun
+)");
+	World content(stage.Registry);
+	const Entity shot = content.Create("Shot");
+	content.Add(shot, Transform());
+	content.Add(content.Create("Tip", shot), Scripts{{{.Script = count}}});
+	const AssetId prefab = stage.WritePrefab("Shot", content);
+	const Entity gun = stage.Put("Gun", {{.Script = script, .Values = {{.Name = "Shot", .Asset = prefab}}}});
+	std::vector<Json> ids;
+	for (int run = 0; run < 2; run++)
+	{
+		stage.Play({.Seed = 3});
+		stage.Step(5);
+		stage.ExpectNoProblems();
+		CHECK_EQ(stage.Run("#World.FindAll('Shot')"), Json(1));
+		CHECK_EQ(stage.Run("Shared.Begun"), Json(5));
+		CHECK_EQ(stage.Run("Shared.Ended"), Json(4));
+		ids.push_back(stage.Run("self.Ids", gun));
+	}
+	CHECK_EQ(ids[0], ids[1]);
+}
+
+TEST_CASE("Copies of prefabs in a scene are ordinary entities once it is played")
+{
+	Scripted stage;
+	World content(stage.Registry);
+	const Entity lamp = content.Create("Lamp");
+	content.Add(lamp, Transform());
+	content.Add(content.Create("Bulb", lamp), Transform());
+	const AssetId prefab = stage.WritePrefab("Lamp", content);
+	PrefabBook prefabs(stage.Registry, stage.Assets);
+	const auto place = [&](World& world)
+	{
+		const Entity copy = world.Create("Copy");
+		REQUIRE(MakeCopy(world, copy, {prefab, world.IdOf(copy), nullptr, {}}, *prefabs.Get(prefab)));
+	};
+	place(stage.Scene);
+	{
+		World next(stage.Registry);
+		place(next);
+		REQUIRE(SaveSceneFile(stage.Folder / "Scenes/Next.scene", next));
+	}
+	stage.Play();
+	stage.Step();
+	CHECK(stage.Game->Content().Links().empty());
+	CHECK_FALSE(stage.Scene.Links().empty()); // The edited one is another.
+	CHECK_EQ(stage.Run("World.Find('Copy'):Find('Bulb') ~= nil"), Json(true));
+	stage.Run("World.Load('Scenes/Next.scene')");
+	stage.Step();
+	CHECK_EQ(stage.Game->Scripts().Scene(), "Scenes/Next.scene");
+	CHECK_EQ(stage.Run("World.Find('Copy'):Find('Bulb') ~= nil"), Json(true));
+	CHECK(stage.Game->Content().Links().empty());
+	stage.ExpectNoProblems();
+}
+
 TEST_CASE("Things that touch are told of it, triggers too")
 {
 	Scripted stage;

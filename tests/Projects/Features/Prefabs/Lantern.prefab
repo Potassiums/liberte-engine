@@ -1,0 +1,80 @@
+{
+	"format": 1,
+	"kind": "Prefab",
+	"versions": {
+		"MeshRenderer": 1,
+		"PointLight": 1,
+		"Scripts": 1,
+		"Transform": 1
+	},
+	"entities": [
+		{
+			"id": "2c810c01f75d1bdd",
+			"name": "Lantern",
+			"components": {
+				"Scripts": {
+					"List": [
+						{
+							"Script": "fe0c4b22d3d77242",
+							"IsOn": true,
+							"Values": [
+								{
+									"Name": "Bulb",
+									"Value": null,
+									"Entity": "bf1fae536f7e9406",
+									"Asset": null
+								}
+							]
+						}
+					]
+				},
+				"Transform": {
+					"Position": [0, 0, 0],
+					"Rotation": [0, 0, 0, 1],
+					"Scale": [1, 1, 1]
+				}
+			}
+		},
+		{
+			"id": "1918859f07550847",
+			"name": "Post",
+			"parent": "2c810c01f75d1bdd",
+			"components": {
+				"MeshRenderer": {
+					"Mesh": "700bb8836e2a646c",
+					"Materials": ["4cf68abfc2a34ea4"],
+					"CastsShadows": true
+				},
+				"Transform": {
+					"Position": [0, 0.4, 0],
+					"Rotation": [0, 0, 0, 1],
+					"Scale": [0.12, 0.8, 0.12]
+				}
+			}
+		},
+		{
+			"id": "bf1fae536f7e9406",
+			"name": "Bulb",
+			"parent": "2c810c01f75d1bdd",
+			"components": {
+				"MeshRenderer": {
+					"Mesh": "19b3a504c12c727f",
+					"Materials": [],
+					"CastsShadows": false
+				},
+				"PointLight": {
+					"Color": [1, 0.75, 0.4],
+					"Intensity": 3,
+					"Range": 2.5,
+					"CastsShadows": false,
+					"ShadowSoftness": 0.03
+				},
+				"Transform": {
+					"Position": [0, 0.95, 0],
+					"Rotation": [0, 0, 0, 1],
+					"Scale": [0.3, 0.3, 0.3]
+				}
+			}
+		}
+	]
+}

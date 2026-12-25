@@ -13,25 +13,87 @@ namespace Engine::Editor
 namespace
 {
 
+// None is no mistake: a part of a copy goes when its prefab has it no longer, and what was below it moves up.
 Entity Find(const World& world, EntityId id)
 {
-	const Entity entity = id ? world.Find(id) : Entity::None;
-	assert(!id || entity != Entity::None);
-	return entity;
+	return id ? world.Find(id) : Entity::None;
+}
+
+// What the scene puts below an entity of a copy stands behind the parts of that, however many there are by now.
+size_t IndexOf(const World& world, Entity parent, EntityId id, size_t index)
+{
+	const Entity copy = parent == Entity::None ? Entity::None : FindCopy(world, parent);
+	if (copy == Entity::None)
+		return index;
+	const PrefabLink& link = *world.LinkOf(copy);
+	const bool isPart = link.Content && link.Content->Entities->Find(link.Flip(id)) != Entity::None;
+	return isPart ? index : std::max(index, CountPartsBelow(world, parent));
 }
 
 void Create(World& world, EntityId id, const std::string& name, const EntityPlace& place)
 {
-	world.Create(name, Find(world, place.Parent), place.Index, id);
+	if (Find(world, id) != Entity::None)
+		return;
+	const Entity parent = Find(world, place.Parent);
+	world.Create(name, parent, IndexOf(world, parent, id, place.Index), id);
 }
 
-void SetComponent(World& world, EntityId id, const std::string& name, const std::optional<ComponentData>& data)
+void Destroy(World& world, EntityId id)
 {
+	if (const Entity entity = Find(world, id); entity != Entity::None)
+		world.Destroy(entity);
+}
+
+void Rename(World& world, EntityId id, const std::string& name)
+{
+	if (const Entity entity = Find(world, id); entity != Entity::None)
+		world.SetName(entity, name);
+}
+
+void Move(World& world, EntityId id, const EntityPlace& place)
+{
+	const Entity entity = Find(world, id), parent = Find(world, place.Parent);
+	if (entity != Entity::None && (parent == Entity::None || !world.IsInside(parent, entity)))
+		world.SetParent(entity, parent, IndexOf(world, parent, id, place.Index));
+}
+
+// Whether it was enough to change what is different between the two, because the component of a copy is not as the step
+// left it: its prefab has changed since, and going back to the whole of it would undo that here.
+bool SetDifference(
+	World& world, Entity entity, const ComponentType& type, const ComponentData& from, const ComponentData& to)
+{
+	void* const now = world.TryGet(entity, type);
+	if (!now || FindCopy(world, entity) == Entity::None)
+		return false;
+	const Type& description = type.Description;
+	AnyValue left(description), wanted(description);
+	if (!FromVersionedJson(description, left.Data(), from.Version, from.Fields, type.Name) ||
+		AreEqual(description, now, left.Data()) ||
+		!FromVersionedJson(description, wanted.Data(), to.Version, to.Fields, type.Name))
+		return false;
+	std::vector<Error> problems;
+	SetWhatFits(description, now, FindChanges(description, left.Data(), wanted.Data()), type.Name, problems);
+	for (const Error& problem : problems)
+		Log::Warning("Scene", "{}: {}", world.NameOf(entity), problem.Describe());
+	return true;
+}
+
+void SetComponent(World& world, EntityId id, const std::string& name, const std::optional<ComponentData>& from,
+	const std::optional<ComponentData>& to)
+{
+	const Entity entity = Find(world, id);
+	if (entity == Entity::None)
+		return;
+	if (!to)
+	{
+		world.Remove(entity, name);
+		return;
+	}
+	const ComponentType* const type = world.Registry().Find(name);
+	if (type && from && SetDifference(world, entity, *type, *from, *to))
+		return;
 	// One that cannot be read any more, because its plugin was unloaded since, is kept: nothing is lost.
-	if (data)
-		static_cast<void>(world.Write(Find(world, id), name, *data));
-	else
-		world.Remove(Find(world, id), name);
+	static_cast<void>(world.Write(entity, name, *to));
 }
 
 // That of a component whose changes are told apart by their cells.
@@ -39,8 +101,10 @@ constexpr const char* s_TileMap = "TileMap";
 
 void SetTiles(World& world, const TilesChanged& change, int TileChange::* to)
 {
-	TileMap* map = world.TryGet<TileMap>(Find(world, change.Id));
-	assert(map);
+	const Entity entity = Find(world, change.Id);
+	TileMap* map = entity == Entity::None ? nullptr : world.TryGet<TileMap>(entity);
+	if (!map)
+		return;
 	for (const TileChange& cell : change.Cells)
 		map->Put(cell.Cell, cell.*to);
 	map->DropEmpty();
@@ -50,9 +114,31 @@ constexpr const char* s_EditableMesh = "EditableMesh"; // The same.
 
 void SetMesh(World& world, EntityId id, const Shared<EditMesh>& mesh)
 {
-	EditableMesh* component = world.TryGet<EditableMesh>(Find(world, id));
-	assert(component);
-	component->Content = mesh;
+	const Entity entity = Find(world, id);
+	if (EditableMesh* component = entity == Entity::None ? nullptr : world.TryGet<EditableMesh>(entity))
+		component->Content = mesh;
+}
+
+void SetCopy(const Document& document, EntityId id, const std::optional<PrefabLink>& link)
+{
+	World& world = document.Scene;
+	const Entity root = Find(world, id);
+	if (root == Entity::None)
+		return;
+	if (!link)
+	{
+		world.SetLink(root, nullptr);
+		return;
+	}
+	const std::shared_ptr<const PrefabContent> content = document.Prefabs.GetLatest(link->Prefab);
+	const auto fail = [&](std::string_view reason)
+	{ Log::Error("Scene", "\"{}\" cannot be a copy of its prefab again: {}", world.NameOf(root), reason); };
+	// Nobody can say which of the entities below it would be parts. As strangers they would be in the way of these
+	// later.
+	if (!content && !world.LinkOf(root) && !world.ChildrenOf(root).empty())
+		return fail("it cannot be read");
+	if (const Result<std::vector<Error>> made = MakeCopy(world, root, *link, content); !made)
+		fail(made.GetError().Message);
 }
 
 bool IsBefore(const TileChange& a, const TileChange& b)
@@ -67,8 +153,9 @@ void SetProject(ProjectSettings* project, const Json& settings)
 	assert(good.IsOk());
 }
 
-void SetAsset(AssetDatabase& assets, AssetId id, const Json& from, const Json& to)
+void SetAsset(const Document& document, AssetId id, const Json& from, const Json& to)
 {
+	AssetDatabase& assets = document.Assets;
 	const AssetEntry* entry = assets.Find(id);
 	const auto set = [&]() -> Result<void>
 	{
@@ -86,50 +173,45 @@ void SetAsset(AssetDatabase& assets, AssetId id, const Json& from, const Json& t
 	if (const Result<void> good = set(); !good)
 		Log::Error("Assets", "The change to {} cannot be taken back or done again: {}",
 			entry ? entry->Path : id.ToText(), good.GetError().Describe());
+	else if (entry->Kind == Prefab::s_AssetKind)
+		RefreshCopies(
+			document.Scene, document.Prefabs); // The other changes of the step are about what it makes of them.
 }
 
 struct Redoer
 {
-	World& Target;
-	AssetDatabase& Assets;
-	ProjectSettings* Project;
-	void operator()(const EntityCreated& change) const { Create(Target, change.Id, change.Name, change.Place); }
-	void operator()(const EntityDeleted& change) const { Target.Destroy(Find(Target, change.Id)); }
-	void operator()(const EntityRenamed& change) const { Target.SetName(Find(Target, change.Id), change.After); }
-	void operator()(const EntityMoved& change) const
-	{
-		Target.SetParent(Find(Target, change.Id), Find(Target, change.After.Parent), change.After.Index);
-	}
+	const Document& To;
+	void operator()(const EntityCreated& change) const { Create(To.Scene, change.Id, change.Name, change.Place); }
+	void operator()(const EntityDeleted& change) const { Destroy(To.Scene, change.Id); }
+	void operator()(const EntityRenamed& change) const { Rename(To.Scene, change.Id, change.After); }
+	void operator()(const EntityMoved& change) const { Move(To.Scene, change.Id, change.After); }
 	void operator()(const ComponentChanged& change) const
 	{
-		SetComponent(Target, change.Id, change.Name, change.After);
+		SetComponent(To.Scene, change.Id, change.Name, change.Before, change.After);
 	}
-	void operator()(const TilesChanged& change) const { SetTiles(Target, change, &TileChange::After); }
-	void operator()(const MeshChanged& change) const { SetMesh(Target, change.Id, change.After); }
-	void operator()(const ProjectChanged& change) const { SetProject(Project, change.After); }
-	void operator()(const AssetChanged& change) const { SetAsset(Assets, change.Id, change.Before, change.After); }
+	void operator()(const TilesChanged& change) const { SetTiles(To.Scene, change, &TileChange::After); }
+	void operator()(const MeshChanged& change) const { SetMesh(To.Scene, change.Id, change.After); }
+	void operator()(const CopyChanged& change) const { SetCopy(To, change.Id, change.After); }
+	void operator()(const ProjectChanged& change) const { SetProject(To.Project, change.After); }
+	void operator()(const AssetChanged& change) const { SetAsset(To, change.Id, change.Before, change.After); }
 };
 
 struct Undoer
 {
-	World& Target;
-	AssetDatabase& Assets;
-	ProjectSettings* Project;
-	void operator()(const EntityCreated& change) const { Target.Destroy(Find(Target, change.Id)); }
-	void operator()(const EntityDeleted& change) const { Create(Target, change.Id, change.Name, change.Place); }
-	void operator()(const EntityRenamed& change) const { Target.SetName(Find(Target, change.Id), change.Before); }
-	void operator()(const EntityMoved& change) const
-	{
-		Target.SetParent(Find(Target, change.Id), Find(Target, change.Before.Parent), change.Before.Index);
-	}
+	const Document& To;
+	void operator()(const EntityCreated& change) const { Destroy(To.Scene, change.Id); }
+	void operator()(const EntityDeleted& change) const { Create(To.Scene, change.Id, change.Name, change.Place); }
+	void operator()(const EntityRenamed& change) const { Rename(To.Scene, change.Id, change.Before); }
+	void operator()(const EntityMoved& change) const { Move(To.Scene, change.Id, change.Before); }
 	void operator()(const ComponentChanged& change) const
 	{
-		SetComponent(Target, change.Id, change.Name, change.Before);
+		SetComponent(To.Scene, change.Id, change.Name, change.After, change.Before);
 	}
-	void operator()(const TilesChanged& change) const { SetTiles(Target, change, &TileChange::Before); }
-	void operator()(const MeshChanged& change) const { SetMesh(Target, change.Id, change.Before); }
-	void operator()(const ProjectChanged& change) const { SetProject(Project, change.Before); }
-	void operator()(const AssetChanged& change) const { SetAsset(Assets, change.Id, change.After, change.Before); }
+	void operator()(const TilesChanged& change) const { SetTiles(To.Scene, change, &TileChange::Before); }
+	void operator()(const MeshChanged& change) const { SetMesh(To.Scene, change.Id, change.Before); }
+	void operator()(const CopyChanged& change) const { SetCopy(To, change.Id, change.Before); }
+	void operator()(const ProjectChanged& change) const { SetProject(To.Project, change.Before); }
+	void operator()(const AssetChanged& change) const { SetAsset(To, change.Id, change.After, change.Before); }
 };
 
 } // namespace
@@ -138,8 +220,8 @@ void ChangeList::Add(Change change)
 {
 	if (auto* component = std::get_if<ComponentChanged>(&change))
 	{
-		// What lies between the two does not matter: nothing but the entity's own coming and going, and the tiles and
-		// meshes below, touches a component.
+		// What lies between the two does not matter: nothing but the entity's own coming and going, and what is below,
+		// touches a component.
 		const auto [latest, isFirst] =
 			m_LatestOfComponent.try_emplace({component->Id, component->Name}, m_Changes.size());
 		if (!isFirst)
@@ -190,8 +272,11 @@ void ChangeList::Add(Change change)
 			return;
 		}
 	}
+	else if (std::holds_alternative<CopyChanged>(change))
+		m_LatestOfComponent.clear(); // It touches all that belong to the copy.
 	else if (auto* asset = std::get_if<AssetChanged>(&change))
 	{
+		m_LatestOfComponent.clear(); // So does a prefab, with all copies.
 		auto* last = m_Changes.empty() ? nullptr : std::get_if<AssetChanged>(&m_Changes.back());
 		if (last && last->Id == asset->Id)
 		{
@@ -284,6 +369,8 @@ void ChangeList::RemoveUnchanged()
 				return renamed->Before == renamed->After;
 			if (const auto* moved = std::get_if<EntityMoved>(&change))
 				return moved->Before == moved->After;
+			if (const auto* copy = std::get_if<CopyChanged>(&change))
+				return copy->Before == copy->After;
 			if (const auto* project = std::get_if<ProjectChanged>(&change))
 				return project->Before == project->After;
 			if (const auto* asset = std::get_if<AssetChanged>(&change))
@@ -304,6 +391,9 @@ void ChangeList::FindLatest()
 			m_LatestOfComponent.erase({tiles->Id, s_TileMap});
 		else if (const auto* mesh = std::get_if<MeshChanged>(&m_Changes[i]))
 			m_LatestOfComponent.erase({mesh->Id, s_EditableMesh});
+		else if (std::holds_alternative<CopyChanged>(m_Changes[i]) ||
+				 std::holds_alternative<AssetChanged>(m_Changes[i]))
+			m_LatestOfComponent.clear();
 	}
 }
 
@@ -316,13 +406,13 @@ void ChangeList::Clear()
 void ChangeList::Undo(const Document& document) const
 {
 	for (auto change = m_Changes.rbegin(); change != m_Changes.rend(); ++change)
-		std::visit(Undoer{document.Scene, document.Assets, document.Project}, *change);
+		std::visit(Undoer{document}, *change);
 }
 
 void ChangeList::Redo(const Document& document) const
 {
 	for (const Change& change : m_Changes)
-		std::visit(Redoer{document.Scene, document.Assets, document.Project}, change);
+		std::visit(Redoer{document}, change);
 }
 
 } // namespace Engine::Editor

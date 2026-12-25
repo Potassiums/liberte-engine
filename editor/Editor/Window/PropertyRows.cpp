@@ -2,6 +2,7 @@
 
 #include "Editor/Window/ItemBook.h"
 #include "Editor/Window/Widgets.h"
+#include "Engine/World/Prefab.h"
 
 #include <imgui_internal.h>
 
@@ -80,8 +81,16 @@ bool PropertyRows::IsMixed(const Row& row)
 		row.Values, [&](const void* value) { return !AreEqual(*row.ValueType, value, row.Values.back()); });
 }
 
-bool PropertyRows::IsChanged(const Row& row)
+bool PrefabFields::Has(std::string_view path) const
 {
+	return std::ranges::any_of(
+		Own, [&](const std::string& own) { return LeadsInto(own, path) || LeadsInto(path, own); });
+}
+
+bool PropertyRows::IsChanged(const Row& row) const
+{
+	if (m_Source->Copy)
+		return row.Standard && m_Source->Copy->Has(row.Path);
 	return row.Standard && std::ranges::any_of(row.Values,
 							   [&](const void* value) { return !AreEqual(*row.ValueType, value, row.Standard); });
 }
@@ -93,6 +102,8 @@ size_t PropertyRows::CountChanged(const PropertySource& source)
 		{
 			if (!CountsInAny(*source.What, field, source.Values))
 				return false;
+			if (source.Copy)
+				return source.Copy->Has(field.Name);
 			return std::ranges::any_of(source.Values, [&](const void* value)
 				{ return !AreEqual(*field.ValueType, FieldIn(value, field), FieldIn(source.Standard, field)); });
 		}));
@@ -138,6 +149,14 @@ void PropertyRows::Put(const Row& row, const std::string& path, Json value, cons
 						edit.IsDone}] { set(change); });
 	if (edit.IsDone || edit.IsTakenBack)
 		m_HeldPath.clear();
+}
+
+void PropertyRows::TakeBack(const Row& row)
+{
+	if (const PrefabFields* const copy = m_Source->Copy)
+		Later([run = copy->Run, path = row.Path] { run("Prefab.Revert", path); });
+	else
+		Replace(row, ToJson(*row.ValueType, row.Standard));
 }
 
 void PropertyRows::EditList(const Row& list, const std::function<void(Json::Array&)>& edit)
@@ -251,9 +270,11 @@ void PropertyRows::DrawRow(const Row& row)
 			const std::string valid = DescribeValid(*row.ValueType, row.About);
 			if (row.ValueType->Kind == TypeKind::Integer || row.ValueType->Kind == TypeKind::Real)
 				hint += (hint.empty() ? "" : "\n") + std::string("Valid: ") + valid;
-			if (row.Standard && !folds)
+			// An entity there is not the one here, so nobody could do anything with its id.
+			if (row.Standard && !folds && !(m_Source->Copy && CanNameEntities(*row.ValueType)))
 				if (const std::string standard = DescribeStandard(*row.ValueType, row.Standard); !standard.empty())
-					hint += (hint.empty() ? "" : "\n") + std::string("Standard: ") + standard;
+					hint += (hint.empty() ? "" : "\n") +
+							std::string(m_Source->Copy ? "In the prefab: " : "Standard: ") + standard;
 			Hint(hint);
 		}
 		if (folds)
@@ -278,8 +299,8 @@ void PropertyRows::DrawRow(const Row& row)
 		}
 		else if (isChanged &&
 				 Button("##reset", Icon::Reset, {.Width = Pixels(22), .IconSize = 13, .IconColor = s_Colors.Dim},
-					 "Back to the standard"))
-			Replace(row, ToJson(*row.ValueType, row.Standard));
+					 m_Source->Copy ? "Back to the prefab's" : "Back to the standard"))
+			TakeBack(row);
 		DrawRowMenu(row);
 		ImGui::PopID();
 	}
@@ -379,8 +400,12 @@ void PropertyRows::DrawRowMenu(const Row& row)
 	else if (row.Standard)
 	{
 		ImGui::Separator();
-		if (MenuItem("Back to the Standard", Icon::Reset, nullptr, false, IsChanged(row)))
-			Replace(row, ToJson(*row.ValueType, row.Standard));
+		const PrefabFields* const copy = m_Source->Copy;
+		if (MenuItem(
+				copy ? "Back to the Prefab's" : "Back to the Standard", Icon::Reset, nullptr, false, IsChanged(row)))
+			TakeBack(row);
+		if (copy && MenuItem("Apply to the Prefab", Icon::Check, nullptr, false, IsChanged(row)))
+			Later([run = copy->Run, path = row.Path] { run("Prefab.Apply", path); });
 	}
 	EndPopupMenu();
 }

@@ -103,7 +103,7 @@ TEST_CASE("Values are set and checked by what the script says")
 	CHECK_FALSE(use.Find("Speed"));
 }
 
-TEST_CASE("Only what is something else than the script says is kept, in the script's order")
+TEST_CASE("Only what is something else than the script says is kept, in the order of the names")
 {
 	Scripted stage;
 	ScriptUse use{.Script = stage.Write("Player", s_Everything)};
@@ -113,13 +113,13 @@ TEST_CASE("Only what is something else than the script says is kept, in the scri
 	REQUIRE(book.SetValue(use, "Speed", 5));
 	REQUIRE(book.SetValue(use, "Greeting", "Good evening"));
 	REQUIRE_EQ(use.Values.size(), 4);
-	CHECK_EQ(use.Values[0].Name, "Speed");
-	CHECK_EQ(use.Values[1].Name, "Greeting");
-	CHECK_EQ(use.Values[2].Name, "Start");
-	CHECK_EQ(use.Values[2].Value, Json::MakeArray({1, 7, 3}));
-	CHECK_EQ(use.Values[3].Name, "Level");
+	CHECK_EQ(use.Values[0].Name, "Greeting");
+	CHECK_EQ(use.Values[1].Name, "Level");
+	CHECK_EQ(use.Values[2].Name, "Speed");
+	CHECK_EQ(use.Values[3].Name, "Start");
+	CHECK_EQ(use.Values[3].Value, Json::MakeArray({1, 7, 3}));
 	REQUIRE(book.SetValue(use, "Start.x", 0));
-	CHECK_EQ(use.Values[2].Value, Json::MakeArray({0, 7, 3}));
+	CHECK_EQ(use.Values[3].Value, Json::MakeArray({0, 7, 3}));
 	const Result<void> wrong = book.SetValue(use, "Start.w", 0);
 	REQUIRE_FALSE(wrong);
 	CHECK_CONTAINS(wrong.GetError().Message, "Start");
@@ -221,8 +221,8 @@ TEST_CASE("What does not fit any more is told, and does no harm")
 	stage.Write("Player", "local Player = {}\nPlayer.Values = { {'Speed', 3, Max = 5} }\nreturn Player");
 	const std::vector<std::string> wrong = book.Check(scripts);
 	REQUIRE_EQ(wrong.size(), 2);
-	CHECK_CONTAINS(wrong[0], "Speed");
-	CHECK_CONTAINS(wrong[1], "no value 'Level' any more");
+	CHECK_CONTAINS(wrong[0], "no value 'Level' any more");
+	CHECK_CONTAINS(wrong[1], "Speed");
 	stage.Play();
 	stage.Step();
 	stage.ExpectNoProblems();

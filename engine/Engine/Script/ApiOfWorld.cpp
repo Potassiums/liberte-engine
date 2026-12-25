@@ -274,6 +274,26 @@ void AddWorldApi(ApiBuilder& api)
 			game.Begin(made);
 			return made;
 		});
+	api.Function("Spawn", {"prefab", "position", "rotation", "parent"},
+		"Makes a copy of a prefab: World.Spawn(\"Prefabs/Shot.prefab\", self.Entity.WorldPosition). The place is one "
+		"in "
+		"the world; without it the copy is where its parent is. Its scripts begin at once.",
+		[](ScriptCall& call, AssetOf<Prefab> prefab, std::optional<vec3> position, std::optional<quat> rotation,
+			std::optional<LivingEntity> parent)
+		{
+			World& world = call.Game().Content();
+			return call.Game().Spawn(prefab.Id, parent ? parent->At : Entity::None,
+				[&](Entity made)
+				{
+					Transform& local = TransformOf(world, made);
+					local.Position = vec3(0);
+					local.Rotation = quat(1, 0, 0, 0);
+					if (position)
+						PlaceInWorld(world, made, *position);
+					if (rotation)
+						TurnInWorld(world, made, *rotation);
+				});
+		});
 	api.Function("Find", {"name"}, "The first entity of this name in the order of the outliner, or nil.",
 		[](ScriptCall& call, const std::string& name) { return FindBelow(call, Entity::None, name); });
 	api.Function("FindAll", {"name"}, "All of this name, in which * stands for any text: World.FindAll(\"Coin*\").",

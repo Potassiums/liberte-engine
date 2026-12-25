@@ -1,6 +1,7 @@
 #include "Editor/Commands/EditContext.h"
 
 #include "Engine/Assets/Material.h"
+#include "Engine/Core/Log.h"
 #include "Engine/Core/Text.h"
 #include "Engine/Reflect/Value.h"
 #include "Engine/Render/SpriteComponents.h"
@@ -51,6 +52,11 @@ EntityPlace EditContext::PlaceOf(Entity entity) const
 	return {parent == Entity::None ? EntityId() : m_World.IdOf(parent), m_World.IndexOf(entity)};
 }
 
+size_t EditContext::BehindParts(Entity parent, size_t index) const
+{
+	return std::max(index, CountPartsBelow(m_World, parent));
+}
+
 void EditContext::Record(Entity entity, const std::string& component, std::optional<ComponentData> before)
 {
 	m_Changes.Add(
@@ -79,7 +85,7 @@ Result<Entity> EditContext::Create(const std::string& name, Entity parent, size_
 {
 	if (const Result<void> good = CheckName(name); !good)
 		return good.GetError();
-	const Entity entity = m_World.Create(name, parent, index);
+	const Entity entity = m_World.Create(name, parent, BehindParts(parent, index));
 	m_Changes.Add(EntityCreated{m_World.IdOf(entity), name, PlaceOf(entity)});
 	return entity;
 }
@@ -89,8 +95,14 @@ void EditContext::Delete(Entity entity)
 	const std::vector<Entity> all = m_World.InOrder(entity);
 	for (auto it = all.rbegin(); it != all.rend(); ++it)
 	{
-		for (const std::string& name : m_World.ComponentsOf(*it))
-			static_cast<void>(RemoveComponent(*it, name));
+		const Entity copy = FindCopy(m_World, *it);
+		if (copy != Entity::None && copy != *it && m_World.IsInside(copy, entity))
+			continue; // It goes with the whole copy.
+		if (copy == *it)
+			m_Changes.Add(CopyChanged{m_World.IdOf(copy), DescribeCopy(m_World, copy), {}});
+		else
+			for (const std::string& name : m_World.ComponentsOf(*it))
+				static_cast<void>(RemoveComponent(*it, name));
 		m_Changes.Add(EntityDeleted{m_World.IdOf(*it), m_World.NameOf(*it), PlaceOf(*it)});
 		m_World.Destroy(*it);
 	}
@@ -111,8 +123,12 @@ Result<void> EditContext::Move(Entity entity, Entity parent, size_t index)
 		return Error{parent == entity ? std::format("\"{}\" cannot be its own parent", m_World.NameOf(entity))
 									  : std::format("\"{}\" cannot go into \"{}\", which is inside it",
 											m_World.NameOf(entity), m_World.NameOf(parent))};
+	if (const Entity copy = FindCopy(m_World, entity); copy != Entity::None && copy != entity)
+		return Error{std::format("\"{}\" is a part of \"{}\", a copy of a prefab, and stays where the prefab has it. "
+								 "Prefab.Unpack makes ordinary entities of them, and Scene.Open opens the prefab",
+			m_World.NameOf(entity), m_World.NameOf(copy))};
 	const EntityPlace before = PlaceOf(entity);
-	m_World.SetParent(entity, parent, index);
+	m_World.SetParent(entity, parent, BehindParts(parent, index));
 	m_Changes.Add(EntityMoved{m_World.IdOf(entity), before, PlaceOf(entity)});
 	return {};
 }
@@ -252,25 +268,74 @@ static std::string NextName(const World& world, Entity entity)
 			return next;
 }
 
-std::vector<Entity> EditContext::Duplicate(const std::vector<Entity>& entities)
+// What an entity is a copy of, or was if it stood here alone: a part of a copy may be one of another prefab.
+static std::optional<PrefabLink> LinkOfAnother(const World& world, Entity original)
 {
-	std::vector<Entity> originals, tops;
+	const Entity copy = FindCopy(world, original);
+	if (copy == Entity::None)
+		return {};
+	return copy == original ? DescribeCopy(world, copy) : DescribeInner(world, copy, original);
+}
+
+Result<std::vector<Entity>> EditContext::Duplicate(const std::vector<Entity>& entities)
+{
+	std::vector<Entity> originals, parts, tops;
 	std::unordered_map<Entity, Entity> copies;
 	std::unordered_map<EntityId, EntityId> ids;
+	const auto note = [&](Entity original, Entity copy)
+	{
+		copies[original] = copy;
+		ids[m_World.IdOf(original)] = m_World.IdOf(copy);
+	};
 	for (const Entity entity : entities)
 		for (const Entity original : m_World.InOrder(entity))
 		{
+			if (copies.contains(original))
+				continue; // It came with a copy of a prefab.
 			const bool isTop = original == entity;
 			const Entity parent = isTop ? m_World.ParentOf(entity) : copies.at(m_World.ParentOf(original));
 			const std::string name = isTop ? NextName(m_World, entity) : m_World.NameOf(original);
-			const Entity copy = m_World.Create(name, parent, isTop ? m_World.IndexOf(entity) + 1 : World::AtEnd);
+			const size_t index = isTop ? m_World.IndexOf(entity) + 1 : World::AtEnd;
+			const Entity copy = m_World.Create(name, parent, BehindParts(parent, index));
 			m_Changes.Add(EntityCreated{m_World.IdOf(copy), name, PlaceOf(copy)});
-			originals.push_back(original);
-			copies[original] = copy;
-			ids[m_World.IdOf(original)] = m_World.IdOf(copy);
+			note(original, copy);
 			if (isTop)
 				tops.push_back(copy);
+			std::optional<PrefabLink> link = LinkOfAnother(m_World, original);
+			if (!link)
+			{
+				originals.push_back(original);
+				continue;
+			}
+			const EntityId key = std::exchange(link->Key, m_World.IdOf(copy));
+			if (const Result<std::vector<Error>> made = SetCopy(copy, link); !made)
+				return made.GetError();
+			parts.push_back(copy);
+			for (const Entity part : m_World.InOrder(copy))
+			{
+				const EntityId id = m_World.IdOf(part);
+				const Entity from = m_World.Find({id.Value ^ link->Key.Value ^ key.Value});
+				if (part == copy || from == Entity::None)
+					continue;
+				note(from, part);
+				parts.push_back(part);
+			}
 		}
+	const auto leadToCopies = [&](const ComponentType& type, Entity copy)
+	{
+		bool isAny = false;
+		if (void* component = m_World.TryGet(copy, type); component && CanNameEntities(type.Description))
+			ForEachEntityId(type.Description, component,
+				[&](EntityId& id)
+				{
+					if (const auto found = ids.find(id); found != ids.end())
+					{
+						id = found->second;
+						isAny = true;
+					}
+				});
+		return isAny;
+	};
 	for (const Entity original : originals)
 		for (const std::string& name : m_World.ComponentsOf(original))
 		{
@@ -279,16 +344,39 @@ std::vector<Entity> EditContext::Duplicate(const std::vector<Entity>& entities)
 			// are.
 			static_cast<void>(m_World.Write(copy, name, *m_World.Read(original, name)));
 			if (const ComponentType* type = m_World.Registry().Find(name))
-				if (void* component = m_World.TryGet(copy, *type))
-					ForEachEntityId(type->Description, component,
-						[&](EntityId& id)
-						{
-							if (const auto found = ids.find(id); found != ids.end())
-								id = found->second;
-						});
+				leadToCopies(*type, copy);
 			Record(copy, name, {});
 		}
+	for (const Entity part : parts) // Those among each other are right already.
+		for (const ComponentType* type : m_World.Registry().All())
+			if (std::optional<ComponentData> before = CanNameEntities(type->Description)
+														  ? m_World.Read(part, type->Name)
+														  : std::optional<ComponentData>();
+				before && leadToCopies(*type, part))
+				Record(part, type->Name, std::move(before));
 	return tops;
+}
+
+Result<std::vector<Error>> EditContext::SetCopy(Entity root, const std::optional<PrefabLink>& link)
+{
+	const auto describe = [&]
+	{ return m_World.LinkOf(root) ? DescribeCopy(m_World, root) : std::optional<PrefabLink>(); };
+	std::optional<PrefabLink> before = describe();
+	std::vector<Error> problems;
+	if (link)
+	{
+		const Result<std::shared_ptr<const PrefabContent>> content = m_Prefabs.Get(link->Prefab);
+		Result<std::vector<Error>> made = MakeCopy(m_World, root, *link, m_Prefabs.GetLatest(link->Prefab));
+		if (!made)
+			return made;
+		problems = made.Take();
+		if (!content)
+			problems.push_back(content.GetError());
+	}
+	else
+		m_World.SetLink(root, nullptr);
+	m_Changes.Add(CopyChanged{m_World.IdOf(root), std::move(before), describe()});
+	return problems;
 }
 
 Result<void> EditContext::SetProject(const Json& values)
@@ -327,6 +415,11 @@ Result<void> EditContext::CheckReferences(
 
 Result<void> EditContext::SetAsset(AssetId id, const Json& values)
 {
+	if (const AssetEntry* entry = m_Assets.Find(id); entry && entry->Kind == Prefab::s_AssetKind)
+		return Error{
+			std::format("the prefab '{}' is changed by opening it with Scene.Open, or by changing a copy of it "
+						"and Prefab.Apply",
+				entry->Name)};
 	return ChangeAsset(id, {}, [&](const Type& type, void* content)
 		{ return Engine::SetFields(type, content, values, m_Assets.Find(id)->Kind); });
 }
@@ -367,12 +460,15 @@ Result<void> EditContext::ChangeAsset(
 	if (const Result<void> good = m_Assets.WriteValues(id, after); !good)
 		return good;
 	m_Changes.Add(AssetChanged{id, ToJson(*type, before->Data()), ToJson(*type, after.Data())});
+	if (entry->Kind == Prefab::s_AssetKind)
+		for (const Error& problem : RefreshCopies(m_World, m_Prefabs))
+			Log::Warning("Scene", "{}", problem.Describe());
 	return {};
 }
 
 void EditContext::Rollback()
 {
-	TakeChanges().Undo({m_World, m_Assets, m_Project});
+	TakeChanges().Undo({m_World, m_Assets, m_Prefabs, m_Project});
 }
 
 } // namespace Engine::Editor

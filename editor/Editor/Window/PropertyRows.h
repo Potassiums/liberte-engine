@@ -21,6 +21,16 @@ struct PropertyChange
 	bool IsDone = false;
 };
 
+// Of an entity in a copy of a prefab: what is marked and taken back is what is different from its original there.
+struct PrefabFields
+{
+	std::vector<std::string> Own; // The paths of the fields that are.
+	// "Prefab.Revert" or "Prefab.Apply" for the field at this path. Empty: for all of the component.
+	std::function<void(const char* command, const std::string& path)> Run;
+
+	bool Has(std::string_view path) const; // It, or something around it or in it.
+};
+
 struct PropertySource
 {
 	std::string Name; // "Transform": what is unfolded or being dragged in it is kept apart from that of others by this.
@@ -28,6 +38,7 @@ struct PropertySource
 	std::vector<const void*> Values; // One for each of the things, the main one's last. Good while they are drawn.
 	const void* Standard = nullptr;
 	std::function<void(const PropertyChange& change)> Set;
+	const PrefabFields* Copy = nullptr; // Then Standard is what the prefab has.
 };
 
 class PropertyRows
@@ -75,11 +86,12 @@ private:
 	{
 		Put(row, row.Path, std::move(value), {.IsChanged = true, .IsDone = true});
 	}
+	void TakeBack(const Row& row); // To the standard, or to what the prefab has.
 	void EditList(const Row& list, const std::function<void(Json::Array&)>& edit); // Of each thing.
 	static ptrdiff_t IndexOf(const Row& element);
 	Row ListAround(const Row& element) const;
 	static bool IsMixed(const Row& row);
-	static bool IsChanged(const Row& row);
+	bool IsChanged(const Row& row) const;
 
 	// Only while something is drawn.
 	Workspace* m_Workspace = nullptr;

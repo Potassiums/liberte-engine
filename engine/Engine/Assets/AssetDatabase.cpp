@@ -11,6 +11,7 @@
 #include "Engine/Core/Log.h"
 #include "Engine/Script/Script.h"
 #include "Engine/ShaderGraph/ShaderGraph.h"
+#include "Engine/World/Prefab.h"
 
 #include <algorithm>
 #include <chrono>
@@ -54,6 +55,7 @@ AssetDatabase::AssetDatabase()
 	AddImporter(MakeShaderGraphImporter());
 	AddImporter(MakeSoundImporter());
 	AddImporter(MakeScriptImporter());
+	AddImporter(MakePrefabImporter());
 	ListBuiltIn();
 }
 
@@ -679,7 +681,8 @@ void AssetDatabase::Renew(AssetId id)
 bool AssetDatabase::FollowChanges(std::string_view kind, size_t most)
 {
 	bool hasChanged = false;
-	auto at = m_Files.upper_bound(m_Followed);
+	std::string& last = m_Followed.try_emplace(std::string(kind)).first->second;
+	auto at = m_Files.upper_bound(last);
 	for (size_t left = m_Files.size(); left > 0 && most > 0; left--, ++at)
 	{
 		if (at == m_Files.end())
@@ -688,7 +691,7 @@ bool AssetDatabase::FollowChanges(std::string_view kind, size_t most)
 		if (file.Importer->Kind != kind)
 			continue;
 		most--;
-		m_Followed = at->first;
+		last = at->first;
 		std::error_code code;
 		const auto changed = std::filesystem::last_write_time(file.Path, code);
 		const uintmax_t size = code ? 0 : std::filesystem::file_size(file.Path, code);

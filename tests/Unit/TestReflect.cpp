@@ -34,6 +34,34 @@ void Describe(StructBuilder<Twice>& type)
 {
 	type.Name("Twice").Field("A", &Twice::A).Field("A", &Twice::A);
 }
+struct Setting
+{
+	std::string Name;
+	int Amount = 0;
+};
+void Describe(StructBuilder<Setting>& type)
+{
+	type.Name("Setting").Field("Name", &Setting::Name, {.IsRequired = true}).Field("Amount", &Setting::Amount);
+}
+struct Tool
+{
+	AssetId Picture;
+	bool IsOn = true;
+	std::vector<Setting> Settings;
+};
+void Describe(StructBuilder<Tool>& type)
+{
+	type.Name("Tool").Field("Picture", &Tool::Picture, {.AssetKind = "Texture"}).Field("IsOn", &Tool::IsOn);
+	type.Field("Settings", &Tool::Settings, {.KeyedBy = "Name", .IsSet = true});
+}
+struct Belt
+{
+	std::vector<Tool> Tools;
+};
+void Describe(StructBuilder<Belt>& type)
+{
+	type.Name("Belt").Field("Tools", &Belt::Tools, {.KeyedBy = "Picture"});
+}
 struct NoKind
 {
 	AssetId Picture;
@@ -397,6 +425,113 @@ TEST_CASE("What is shared is written as what is in it, and changed as a whole")
 	Holder moved = std::move(holder);
 	CHECK_EQ(moved.Held->Dots.size(), 1);
 	CHECK_EQ(holder.Held->Dots.size(), 0); // NOLINT(bugprone-use-after-move): what is left behind is a sound one.
+}
+
+TEST_CASE("What is different about a value can be found and set again")
+{
+	Everything before;
+	before.Keys = {{1, {2, 3}}, {4, {5, 6}}};
+	before.Words = {"a", "b"};
+	before.Pictures = {{1}, {2}};
+	const auto changes = [&](const Everything& now)
+	{ return WriteJson(FindChanges(TypeOf<Everything>(), &before, &now), JsonStyle::Compact); };
+	Everything now = before;
+	CHECK_EQ(changes(now), "{}");
+	now.Tint.y = 0.25f;
+	now.Keys[1].Value.x = 7;
+	now.Words[0] = "c";
+	now.Pictures[1] = {3};
+	CHECK_EQ(
+		changes(now), R"({"Tint":[1,0.25,0],"Pictures[1]":"0000000000000003","Keys[1].Value":[7,6],"Words[0]":"c"})");
+	now.Words.push_back("d"); // Another number of them: the whole list.
+	CHECK_NE(changes(now).find(R"("Words":["c","b","d"])"), std::string::npos);
+	REQUIRE(SetFields(TypeOf<Everything>(), &before, FindChanges(TypeOf<Everything>(), &before, &now), "Sample"));
+	CHECK(AreEqual(TypeOf<Everything>(), &before, &now));
+}
+
+TEST_CASE("Elements with keys are found, made and taken away by them, and compared by themselves")
+{
+	const AssetId a{0xa}, b{0xb}, c{0xc};
+	const Belt before{{{a, true, {{"Depth", 1}, {"Rate", 2}}}, {b, true, {}}}};
+	Belt now = before;
+	const auto changes = [&] { return WriteJson(FindChanges(TypeOf<Belt>(), &before, &now), JsonStyle::Compact); };
+	const auto isMadeAgain = [&]
+	{
+		Belt made = before;
+		REQUIRE(SetFields(TypeOf<Belt>(), &made, FindChanges(TypeOf<Belt>(), &before, &now), "Belt"));
+		return AreEqual(TypeOf<Belt>(), &made, &now);
+	};
+	// Values in a set are each one thing, and those that are not different do not show.
+	now.Tools[0].Settings = {{"Edge", 5}, {"Rate", 3}};
+	CHECK_EQ(changes(), R"({"Tools[000000000000000a].Settings[Depth]":null,)"
+						R"("Tools[000000000000000a].Settings[Edge]":{"Name":"Edge","Amount":5},)"
+						R"("Tools[000000000000000a].Settings[Rate]":{"Name":"Rate","Amount":3}})");
+	CHECK(isMadeAgain());
+	std::ranges::reverse(now.Tools[0].Settings); // Their order means nothing.
+	CHECK_NE(changes(), "{}");
+	now.Tools[0].Settings = {{"Rate", 2}, {"Depth", 1}};
+	CHECK_EQ(changes(), "{}");
+
+	// Elsewhere it does. A new one at the end and one less are still things for themselves.
+	now = before;
+	now.Tools[1].IsOn = false;
+	now.Tools.push_back({c, true, {}});
+	now.Tools.erase(now.Tools.begin());
+	CHECK_EQ(changes(), R"({"Tools[000000000000000a]":null,"Tools[000000000000000b].IsOn":false,)"
+						R"("Tools[000000000000000c]":{"Picture":"000000000000000c","IsOn":true,"Settings":[]}})");
+	CHECK(isMadeAgain());
+	now = {{before.Tools[1], before.Tools[0]}};
+	CHECK(changes().starts_with(R"({"Tools":[)"));
+	CHECK(isMadeAgain());
+	now = {{before.Tools[0], before.Tools[0]}}; // No path could tell them apart.
+	CHECK(changes().starts_with(R"({"Tools":[)"));
+	CHECK(isMadeAgain());
+	for (const char* const name : {"", "a]b", "[", "12"})
+	{
+		now = before;
+		now.Tools[0].Settings.push_back({name, 1});
+		CHECK(changes().starts_with(R"({"Tools[000000000000000a].Settings":[)"));
+		CHECK(isMadeAgain());
+	}
+
+	const auto set = [&](std::string_view values)
+	{
+		const Result<void> good = SetFields(TypeOf<Belt>(), &now, *ReadJson(values), "Belt");
+		return good ? "" : good.GetError().Message;
+	};
+	now = before;
+	CHECK_EQ(set(R"({"Tools[000000000000000b].Settings[New].Amount": 3})"),
+		"Belt.Tools[000000000000000b].Settings has no element with the Name 'New'");
+	CHECK_EQ(set(R"({"Tools[000000000000000c].IsOn": false})"),
+		"Belt.Tools has no element with the Picture '000000000000000c'");
+	CHECK_EQ(set(R"({"Tools[0].Settings[New]": {"Name": "Old"}})"),
+		"Belt.Tools[0].Settings[New] has 'Old' as its Name, which has to be 'New'");
+	CHECK_EQ(set(R"({"Tools[0].Settings[New]": 3})"),
+		"Belt.Tools[0].Settings[New] has to be an object with Name and Amount, not the number 3");
+	CHECK_EQ(set(R"({"Tools[5]": {}})"), "Belt.Tools has 2 elements, so there is no [5]. The first is [0]");
+	CHECK_EQ(changes(), "{}");
+	CHECK_EQ(set(R"({"Tools[0].Settings[New]": {"Name": "New"}, "Tools[0].Settings[New].Amount": 4,
+		"Tools[0].Settings[Depth].Amount": 7, "Tools[0].Settings[None]": null, "Tools[1].IsOn": false})"),
+		"");
+	CHECK_EQ(WriteJson(ToJson(now.Tools[0].Settings[1]), JsonStyle::Compact), R"({"Name":"New","Amount":4})");
+	CHECK_EQ(now.Tools[0].Settings[0].Amount, 7);
+	CHECK_EQ(now.Tools[0].Settings.size(), 3);
+	CHECK_FALSE(now.Tools[1].IsOn);
+}
+
+TEST_CASE("Changes of an older version become those of the present one")
+{
+	const auto upgrade = [](std::string_view changes, int version)
+	{
+		const Result<Json> now = UpgradeChanges(TypeOf<Health>(), version, *ReadJson(changes), "Health");
+		return now ? WriteJson(*now, JsonStyle::Compact) : now.GetError().Message;
+	};
+	CHECK_EQ(upgrade(R"({"Points": 5})", 3), R"({"Points":5})");
+	CHECK_EQ(upgrade(R"({"Amount": 5})", 1), R"({"Points":5,"Most":5})");
+	CHECK_EQ(upgrade("{}", 1), "{}"); // What the upgrade gives to all was not changed here.
+	CHECK_EQ(upgrade(R"({"List[0].Name": 5})", 2), R"({"List[0].Name":5})");
+	CHECK_EQ(upgrade("5", 2), "Health has to be an object, not the number 5");
+	CHECK_EQ(upgrade("{}", 4), "Health was written by a newer version (4; this program knows up to 3)");
 }
 
 TEST_SUITE_END();

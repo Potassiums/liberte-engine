@@ -88,7 +88,7 @@ void Describe(StructBuilder<Splines>& type)
 {
 	type.Name("Splines").Note(
 		"Lines through knots, seen only in the editor. Meshes are made of them, and a game may follow them");
-	type.Field("Lines", &Splines::Lines);
+	type.Field("Lines", &Splines::Lines, {.IsWhole = true});
 }
 
 void AddModellingComponents(ComponentRegistry& components)

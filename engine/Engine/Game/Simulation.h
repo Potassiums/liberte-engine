@@ -9,6 +9,7 @@
 #include "Engine/Game/Project.h"
 #include "Engine/Physics/PhysicsWorld.h"
 #include "Engine/Script/ScriptWorld.h"
+#include "Engine/World/PrefabBook.h"
 #include "Engine/World/World.h"
 
 #include <functional>
@@ -40,7 +41,7 @@ struct System
 class Simulation
 {
 public:
-	// The systems run in the order given.
+	// The systems run in the order given. Copies of prefabs become ordinary entities.
 	Simulation(std::unique_ptr<World> content, AssetDatabase& assets, const ProjectSettings& settings,
 		std::vector<System> systems, ScriptOptions scripts = {});
 
@@ -69,6 +70,7 @@ private:
 
 	std::unique_ptr<World> m_Content;
 	AssetDatabase& m_Assets;
+	PrefabBook m_Prefabs; // For what scripts put into the world.
 	PhysicsWorld m_Physics;
 	AudioWorld m_Audio;
 	std::vector<System> m_Systems;

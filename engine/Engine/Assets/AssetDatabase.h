@@ -106,7 +106,8 @@ private:
 	std::list<AssetImporter> m_Importers; // Files point at them.
 	std::filesystem::path m_Folder;
 	uint64_t m_Revision = 1;
-	std::string m_Followed;              // The last file that FollowChanges looked at.
+	std::map<std::string, std::string, std::less<>>
+		m_Followed;                      // The last file of each kind that FollowChanges looked at.
 	std::map<std::string, File> m_Files; // By their path in the project.
 	std::unordered_map<AssetId, AssetEntry> m_Entries;
 	std::unordered_map<AssetId, std::vector<AssetId>> m_Parts;

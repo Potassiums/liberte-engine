@@ -34,6 +34,8 @@ struct KeptComponent
 	std::string Reason; // Why it could not be read.
 };
 
+struct PrefabLink; // Prefab.h
+
 class World
 {
 public:
@@ -44,7 +46,7 @@ public:
 	World(const World&) = delete;
 	World& operator=(const World&) = delete;
 	const ComponentRegistry& Registry() const { return m_Registry; }
-	// Another world with the same entities, ids and components. Handles of entities are not the same in it.
+	// Another world with the same entities, ids, components and links. Handles of entities are not the same in it.
 	std::unique_ptr<World> Copy() const;
 	// Everything in here goes, and the entities of the other world come in its place, with their ids and components.
 	void TakeOver(const World& other);
@@ -53,6 +55,9 @@ public:
 	// Without a parent it is a root. `index` is its place among its siblings. Without an id it gets a new one.
 	Entity Create(std::string name, Entity parent = Entity::None, size_t index = AtEnd, EntityId id = {});
 	void Destroy(Entity entity); // With everything below it.
+	// Copies an entity of another world, or of this one, with everything below it, and returns the first of them.
+	// `idOf` gives each the id it has here. References among what is copied lead to the copies.
+	Entity CopyFrom(const World& from, Entity entity, Entity parent, const std::function<EntityId(EntityId id)>& idOf);
 	bool IsAlive(Entity entity) const { return m_Nodes.contains(entity); }
 	size_t Count() const { return m_Ids.size(); }
 	// Counts how often an entity was created, destroyed or moved in the tree, or got or lost a component. What is in
@@ -175,6 +180,14 @@ public:
 	bool Remove(Entity entity, std::string_view name); // False if it has none.
 	std::span<const KeptComponent> KeptOf(Entity entity) const { return Get(entity).Kept; }
 
+	// --- copies of prefabs: Prefab.h makes them and tells what belongs to one ---
+	// Of the first entity of a copy. Null: it is no such one, though it may be a part of one.
+	const PrefabLink* LinkOf(Entity entity) const;
+	const std::unordered_map<Entity, std::shared_ptr<const PrefabLink>>& Links() const { return m_Links; }
+	void SetLink(Entity entity, std::shared_ptr<const PrefabLink> link); // Null: from now on it is an ordinary one.
+	// All are ordinary entities from now on. In a game nothing follows its prefab any more.
+	void ForgetLinks() { m_Links.clear(); }
+
 	// Before a type is taken out of the registry: turns all its components into kept ones.
 	void KeepAll(const ComponentType& type, const std::string& reason);
 	// After types were added: reads what was kept of them. The problems name the entities where that fails.
@@ -201,6 +214,7 @@ private:
 		return m_Nodes.get(entity);
 	}
 	void NoteChange(Entity entity);
+	void CopyComponents(const World& other, Entity from, Entity to, const std::vector<const ComponentType*>& types);
 	std::vector<Entity>& SiblingsUnder(Entity parent) // To change them.
 	{
 		m_IsOutlineOld = true;
@@ -246,6 +260,7 @@ private:
 	entt::basic_storage<Entity, Entity> m_Entities; // Gives out the handles.
 	entt::basic_storage<Node, Entity> m_Nodes;
 	std::unordered_map<EntityId, Entity> m_Ids;
+	std::unordered_map<Entity, std::shared_ptr<const PrefabLink>> m_Links;
 	std::vector<Entity> m_Roots;
 	mutable std::vector<OutlineEntry> m_Outline;
 	mutable bool m_IsOutlineOld = true;

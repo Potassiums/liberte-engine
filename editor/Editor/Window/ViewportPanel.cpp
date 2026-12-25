@@ -195,7 +195,7 @@ bool ViewportPanel::IsCovered(const Marker& marker) const
 	};
 	const ImVec2 tools = SizeOfTools();
 	const float edge = Pixels(8), top = Pixels(43);
-	return isUnder(m_LeftBar) || isUnder(m_GizmoBar) || isUnder(m_RightBar) ||
+	return isUnder(m_LeftBar) || isUnder(m_GizmoBar) || isUnder(m_RightBar) || isUnder(m_BackBar) ||
 		   isUnder({edge, top, edge + tools.x, top + tools.y}) ||
 		   (m_NavigationAt && DistanceOf(marker.At, *m_NavigationAt) < Pixels(NavigationGizmo::Radius) + reach) ||
 		   (m_CompassAt && DistanceOf(marker.At, *m_CompassAt) < Pixels(32) + reach);

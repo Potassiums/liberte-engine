@@ -12,6 +12,7 @@
 #include "Engine/Core/Text.h"
 #include "Engine/Reflect/Schema.h"
 #include "Engine/Render/PlaceModel.h"
+#include "Engine/World/Prefab.h"
 
 #include <algorithm>
 #include <format>
@@ -37,7 +38,7 @@ void Describe(StructBuilder<ListArguments>& type)
 	type.Field("Name", &ListArguments::Name, {.Note = "* stands for any text: Crate*"});
 	type.Field("Path", &ListArguments::Path, {.Note = "Of the file, from the project's folder: Models/*"});
 	type.Field("Kind", &ListArguments::Kind,
-		{.Note = "Model, Mesh, Material, Shader, Texture, Skeleton, Animation, Sound. Empty: all"});
+		{.Note = "Prefab, Model, Mesh, Material, Shader, Texture, Skeleton, Animation, Sound. Empty: all"});
 	type.Field("Most", &ListArguments::Most, {.Note = "At most so many are returned", .Min = 1});
 }
 
@@ -493,6 +494,8 @@ Result<Json> Create(Session& session, const CreateArguments& arguments)
 	if (!importer || !importer->Content)
 		return Error{std::format("'{}' has to end in {}: other kinds of files are not made here", arguments.Path,
 			NameExtensions(assets, true))};
+	if (importer->Kind == Prefab::s_AssetKind && arguments.Values != Json::MakeObject())
+		return Error{"a prefab is made without Values. Prefab.Create makes one of an entity, and Scene.Open opens it"};
 	const Type& type = *importer->Content;
 	AnyValue content(type);
 	if (arguments.From)

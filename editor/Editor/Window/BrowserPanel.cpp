@@ -1,6 +1,7 @@
 #include "Editor/Window/BrowserPanel.h"
 
 #include "Editor/Window/ItemBook.h"
+#include "Editor/Window/PrefabParts.h"
 #include "Editor/Window/Widgets.h"
 #include "Engine/Core/File.h"
 #include "Engine/Math/Color.h"
@@ -715,8 +716,24 @@ void BrowserPanel::Behave(Workspace& workspace, size_t index)
 		DrawFacts(workspace, m_Files[static_cast<size_t>(entry.Index)]);
 }
 
+void BrowserPanel::AcceptThings(Workspace& workspace, int index)
+{
+	const Folder& folder = m_Folders[static_cast<size_t>(index)];
+	if (!folder.IsProject || !workspace.IsEditing() || !ImGui::BeginDragDropTarget())
+		return;
+	if (ImGui::AcceptDragDropPayload(s_EntityPayload))
+		m_Later.push_back(
+			[&workspace, things = workspace.Dragged, to = folder.Path]
+			{
+				for (const EntityId thing : things)
+					MakePrefab(workspace, thing, to);
+			});
+	ImGui::EndDragDropTarget();
+}
+
 void BrowserPanel::AcceptFiles(Workspace& workspace, int index)
 {
+	AcceptThings(workspace, index);
 	const Folder& folder = m_Folders[static_cast<size_t>(index)];
 	const ImGuiPayload* held = ImGui::GetDragDropPayload();
 	if (!held || !folder.IsProject || m_Selected.empty() ||
@@ -1035,6 +1052,7 @@ void BrowserPanel::Draw(Workspace& workspace)
 		m_WantsEmptyMenu |= ImGui::IsMouseReleased(1);
 	}
 	ImGui::EndChild();
+	AcceptThings(workspace, m_Here);
 	ImGui::PopStyleVar();
 	ReadDeedKeys(workspace);
 	if (std::exchange(m_WantsMenu, false))

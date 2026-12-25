@@ -19,6 +19,7 @@ private:
 
 	ComponentSections m_Sections;
 	ComponentMenu m_Adding;
+	PrefabRow m_Prefab;
 	SoundPlayer m_SoundPlayer;
 	ScriptPanel m_Script;
 	PropertyRows::Filter m_Filter;

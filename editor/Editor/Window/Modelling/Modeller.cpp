@@ -148,17 +148,22 @@ bool Modeller::Commit(const ToolOutcome& outcome)
 	{
 		std::optional<Json> answer;
 		const std::string name = thing.Entity ? std::string() : FreeName(session.Scene(), thing.Name);
+		Workspace::NewPlace place{{}, {.Position = thing.Place.Position, .Rotation = thing.Place.Rotation}};
+		if (!thing.Entity)
+			place = m_Workspace.PlaceOfNew(place.At);
 		if (!thing.Mesh->IsEmpty())
 			answer = m_Workspace.Run("Mesh.Write", ToJson(MeshCommands::WriteArguments{.Entity = thing.Entity,
 													   .Name = name,
-													   .Position = thing.Place.Position,
-													   .Rotation = thing.Place.Rotation,
+													   .Parent = place.Parent,
+													   .Position = place.At.Position,
+													   .Rotation = place.At.Rotation,
 													   .Mesh = thing.Mesh,
 													   .Materials = thing.Materials}));
 		else
 			answer = m_Workspace.Run("Spline.Draw", ToJson(MeshCommands::DrawArguments{.Name = name,
-														.Position = thing.Place.Position,
-														.Rotation = thing.Place.Rotation,
+														.Parent = place.Parent,
+														.Position = place.At.Position,
+														.Rotation = place.At.Rotation,
 														.Lines = thing.Lines}));
 		const std::optional<EntityId> id =
 			answer ? EntityId::Parse(answer->Find("Entity")->AsString()) : std::optional<EntityId>();

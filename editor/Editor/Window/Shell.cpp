@@ -7,6 +7,7 @@
 #include "Editor/Window/LogPanels.h"
 #include "Editor/Window/Modelling/ModellingPanel.h"
 #include "Editor/Window/OutlinerPanel.h"
+#include "Editor/Window/PrefabParts.h"
 #include "Editor/Window/ShaderEditor/ShaderPanel.h"
 #include "Editor/Window/Start/Fulfil.h"
 #include "Editor/Window/ViewportPanel.h"
@@ -936,6 +937,8 @@ void Shell::DrawMenus()
 		}
 		ImGui::Separator();
 		items({ActionId::Rename, ActionId::Duplicate, ActionId::Delete, ActionId::Hide, ActionId::ShowAll});
+		if (const std::function<void()> chosen = PrefabMenu(shared))
+			chosen();
 		ImGui::Separator();
 		items({ActionId::SelectAll, ActionId::SelectNothing});
 		EndMenu();
@@ -1147,10 +1150,11 @@ void Shell::DrawSceneMenu(float left, float right, float y)
 	if (width < Pixels(70))
 		return;
 	ImGui::SetCursorScreenPos({std::floor(right - width), y});
-	const bool isModified = shared.Edited.IsModified();
-	if (Button(std::format("{}###scene", NameOfScene()).c_str(), Icon::World,
-			{.IsFlat = false, .Opens = true, .Width = width},
-			isModified ? "The scene that is open\nIt has changes that are not saved" : "The scene that is open"))
+	const bool isModified = shared.Edited.IsModified(), isPrefab = shared.Edited.OpenPrefab() != AssetId();
+	if (Button(std::format("{}###scene", NameOfScene()).c_str(), isPrefab ? Icon::Prefab : Icon::World,
+			{.IsFlat = false, .Opens = true, .Width = width, .IconColor = isPrefab ? s_Colors.Prefab : 0},
+			std::format("The {} that is open{}", isPrefab ? "prefab" : "scene",
+				isModified ? "\nIt has changes that are not saved" : "")))
 		ImGui::OpenPopup("scenes");
 	const ImVec2 low = ImGui::GetItemRectMin(), high = ImGui::GetItemRectMax();
 	if (isModified)
