@@ -2,7 +2,6 @@
 
 #include <algorithm>
 #include <array>
-#include <cassert>
 #include <cmath>
 #include <format>
 
@@ -20,10 +19,10 @@ struct StepLook
 constexpr std::array<StepLook, 6> s_Steps{{{"Starting graphics", 0.3f}, {"Preparing shaders", 0.45f},
 	{"Loading plugins", 0.5f}, {"Loading assets", 0.92f}, {"Opening the scene", 1}, {"Ready", 1}}};
 
-constexpr float s_GrowSeconds = 2.2f; // For all of the lines. Loading may take longer, but they never grow faster.
-constexpr float s_GlowSeconds = 0.55f,
-				s_LitSeconds = 0.75f; // Until the eye is as bright as it gets, and until it goes.
-constexpr float s_SwingSeconds = 0.3f, s_FallSeconds = 0.55f;
+// How long it stays when everything is there.
+constexpr float s_HoldSeconds = 0.5f;
+constexpr float s_FinishSeconds = 0.2f; // Of these, for the lines that are still missing. The rest is the eye's.
+constexpr float s_SwingSeconds = 0.22f, s_FallSeconds = 0.43f;
 constexpr float s_SwingPoints = 16, s_FallPoints = 130;
 
 float Smooth(float x)
@@ -56,15 +55,12 @@ void SplashMotion::Follow(LoadProgress progress)
 	if (!m_HasBegun)
 		m_Share = BeginOf(progress.Step);
 	if (!m_HasBegun || progress.Step != m_Progress.Step)
+	{
 		m_InStep = 0;
+		m_ReadyFrom = m_Share;
+	}
 	m_HasBegun = true;
-	m_Heard[static_cast<size_t>(progress.Step)] = progress;
 	m_Progress = std::move(progress);
-}
-
-void SplashMotion::Skip()
-{
-	m_IsSkipped = true;
 }
 
 float SplashMotion::Goal() const
@@ -78,72 +74,51 @@ float SplashMotion::Goal() const
 	return begin + (end - begin) * done;
 }
 
-void SplashMotion::Grow(float seconds)
-{
-	if (m_IsStill)
-	{
-		m_Share = std::max(m_Share, Goal());
-		return;
-	}
-	const float nearer = m_Progress.Step == LoadStep::Ready ? 1 : 1 - std::exp(-8 * seconds);
-	const float most = m_IsSkipped ? 1 : seconds / s_GrowSeconds;
-	m_Share += std::clamp((Goal() - m_Share) * nearer, 0.0f, most);
-}
-
 SplashMoment SplashMotion::Move(float seconds)
 {
 	m_InStep += seconds;
-	const bool isReady = m_Progress.Step == LoadStep::Ready;
-	if (isReady && !m_IsStill && (m_IsSkipped || m_Lit >= s_LitSeconds))
-		m_Leaving += seconds;
-	else if (isReady && m_Share >= 1)
-		m_Lit += seconds;
-	else
-		Grow(seconds);
-	return Describe();
-}
+	SplashMoment moment{.Step = LookOf(m_Progress.Step).Name, .Count = m_Progress.Detail};
+	if (m_Progress.All > 0)
+		moment.Count = std::format("{} of {}", Separated(m_Progress.Done), Separated(m_Progress.All));
 
-SplashMoment SplashMotion::Describe() const
-{
-	// The words go with the lines. While these are behind, it is told once more what has been done meanwhile.
-	const LoadProgress* told = nullptr;
-	for (const std::optional<LoadProgress>& heard : m_Heard)
+	if (m_Progress.Step == LoadStep::Ready)
 	{
-		if (!heard || heard->Step > m_Progress.Step)
-			continue;
-		// Not every start has all steps. The next one there is begins where the one before ends.
-		const float from = told ? LookOf(told->Step).End : 0;
-		if (!told || m_IsStill || from <= m_Share)
-			told = &*heard;
+		const float since = m_IsStill ? s_HoldSeconds : m_InStep;
+		m_Share = std::lerp(m_ReadyFrom, 1.0f, std::min(since / s_FinishSeconds, 1.0f));
+		moment.Glow = Smooth(std::clamp((since - s_FinishSeconds) / (s_HoldSeconds - s_FinishSeconds), 0.0f, 1.0f));
 	}
-	assert(told); // Follow comes first.
-	SplashMoment moment{.Step = LookOf(told->Step).Name, .Count = told->Detail, .Share = m_Share};
-	if (told->All > 0)
+	else
 	{
-		const float begin = BeginOf(told->Step), drawn = (m_Share - begin) / (LookOf(told->Step).End - begin);
-		const auto most = static_cast<size_t>(std::ceil(std::clamp(drawn, 0.0f, 1.0f) * float(told->All)));
-		moment.Count = std::format(
-			"{} of {}", Separated(m_IsStill ? told->Done : std::min(told->Done, most)), Separated(told->All));
+		const float nearer = m_IsStill ? 1 : 1 - std::exp(-8 * seconds);
+		m_Share = std::max(m_Share, m_Share + (Goal() - m_Share) * nearer);
 	}
-	if (m_Progress.Step == LoadStep::Ready && m_Share >= 1)
-		moment.Glow = m_IsStill ? 1 : Smooth(std::min(m_Lit / s_GlowSeconds, 1.0f));
+	moment.Share = m_Share;
 	return moment;
 }
 
 SplashPlace SplashMotion::Place() const
 {
+	if (!IsLeaving())
+		return {};
 	// Up a little before it goes, as somebody does who is about to jump, and then ever faster. It stands still for a
 	// moment in between.
-	if (m_Leaving < s_SwingSeconds)
-		return {.Down = -s_SwingPoints * Smooth(m_Leaving / s_SwingSeconds)};
-	const float fallen = std::min((m_Leaving - s_SwingSeconds) / s_FallSeconds, 1.0f);
+	const float leaving = m_InStep - s_HoldSeconds;
+	if (leaving < s_SwingSeconds)
+		return {.Down = -s_SwingPoints * Smooth(leaving / s_SwingSeconds)};
+	const float fallen = std::min((leaving - s_SwingSeconds) / s_FallSeconds, 1.0f);
 	return {.Down = -s_SwingPoints + s_FallPoints * fallen * fallen,
 		.Opacity = 1 - Smooth(std::clamp((fallen - 0.25f) / 0.75f, 0.0f, 1.0f))};
 }
 
+bool SplashMotion::IsLeaving() const
+{
+	return m_Progress.Step == LoadStep::Ready && !m_IsStill && m_InStep > s_HoldSeconds;
+}
+
 bool SplashMotion::IsOver() const
 {
-	return m_Progress.Step == LoadStep::Ready && (m_IsStill || m_Leaving >= s_SwingSeconds + s_FallSeconds);
+	return m_Progress.Step == LoadStep::Ready &&
+		   (m_IsStill || m_InStep >= s_HoldSeconds + s_SwingSeconds + s_FallSeconds);
 }
 
 } // namespace Engine::Editor::Ui

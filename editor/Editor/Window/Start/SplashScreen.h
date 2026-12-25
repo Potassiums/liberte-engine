@@ -21,9 +21,7 @@ public:
 	virtual ~SplashScreen() = default; // It goes at once.
 
 	virtual void Follow(const LoadProgress& progress) = 0;
-	// In front of every other window from now on. For the moment when the editor's own comes up behind it. It then
-	// takes the keyboard for as long as it is there: a key means that somebody has seen enough of it, as a click does,
-	// and is not meant for what lies behind.
+	// In front of every other window from now on. For the moment when the editor's own comes up behind it.
 	virtual void KeepInFront() = 0;
 	// Everything is ready and it has gone by itself, or it could not be shown.
 	virtual bool IsOver() const = 0;

@@ -44,14 +44,13 @@ the user's folder (`README.md`). It belongs to no project. An agent reads and ch
 Everything that comes before the editor's window is in `Editor/Window/Start`. `RunWindow` in `Editor/Program.cpp` goes through it:
 
 1. **`SplashScreen`** comes up. It has a thread of its own and no graphics card. `SplashPicture` puts its picture together,
-   `SplashMotion` says what is seen when, and how it goes. It always shows all of its animation, unless somebody clicks on it or
-   presses a key. Until it goes it has the keyboard, so that no key gets through to the window behind it.
+   `SplashMotion` says what is seen when, and how it goes.
 2. The card is opened, and `WarmUp` has it draw a few small pictures that nobody sees, so that the shaders are ready.
 3. Other programs can use the editor from here on.
 4. Without a project, or with one that cannot be opened, **`ProjectsWindow`** shows the `ProjectsMenu`, behind the splash screen
    as long as that is there. What is chosen in it is a `ProjectWish`, and `Fulfil` does it.
 5. The project is opened. `Session::FollowLoading` says how far that is, and the splash screen, which is back, shows it.
-6. `EditorWindow` comes up behind the splash screen, which goes once there is a picture in it and it has shown all it has.
+6. `EditorWindow` comes up behind the splash screen, which goes once there is a picture in it.
 
 With `--hidden` it is the same, and nothing is shown.
 

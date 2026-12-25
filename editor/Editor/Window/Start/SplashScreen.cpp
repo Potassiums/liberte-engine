@@ -13,7 +13,6 @@
 #include <future>
 #include <mutex>
 #include <thread>
-#include <utility>
 // clang-format off
 #include <windows.h>
 #include <dwmapi.h>
@@ -32,9 +31,8 @@ constexpr const wchar_t* s_ClassName = L"EditorSplashScreen";
 constexpr WORD s_Arrow = 32512; // IDC_ARROW, which exists for narrow text only here.
 constexpr UINT s_ToFront = WM_APP + 1;
 constexpr DWORD s_Pause = 15; // Milliseconds between two pictures, besides what drawing them takes.
-constexpr float s_LongestStep =
-	0.1f; // Seconds. When the computer is busy it goes on where it was, and leaves nothing out.
-constexpr LPARAM s_WasDown = 1 << 30; // Of a key that has been held since before.
+// Seconds. When the computer is busy it goes on where it was, and leaves nothing out.
+constexpr float s_LongestStep = 0.1f;
 
 class SystemSplashScreen final : public SplashScreen
 {
@@ -87,15 +85,6 @@ private:
 			return 1; // The picture covers all of it.
 		case WM_CLOSE:
 			return 0; // It goes when the editor is there.
-		case WM_LBUTTONDOWN:
-		case WM_RBUTTONDOWN:
-		case WM_MBUTTONDOWN:
-			self->m_Motion.Skip();
-			return 0;
-		case WM_KEYDOWN:
-			if (!(longer & s_WasDown)) // It may be the one that started the editor.
-				self->m_Motion.Skip();
-			return 0;
 		case s_ToFront:
 			self->BringToFront();
 			return 0;
@@ -108,24 +97,6 @@ private:
 	{
 		if (m_IsVisible)
 			SetWindowPos(m_Window, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-	}
-
-	// So that no key gets through to the window behind, which cannot be seen yet. Once only: whoever clicks on that one
-	// wants to use it.
-	void TakeKeyboard()
-	{
-		const HWND front = GetForegroundWindow();
-		DWORD program = 0;
-		GetWindowThreadProcessId(front, &program);
-		if (!m_IsVisible || !m_IsInFront || m_Behind || front == m_Window || program != GetCurrentProcessId())
-			return;
-		m_Behind = front;
-		SetForegroundWindow(m_Window);
-	}
-	void GiveKeyboardBack() const
-	{
-		if (m_Behind && GetForegroundWindow() == m_Window)
-			SetForegroundWindow(m_Behind);
 	}
 
 	void MoveTo(const SplashPlace& place, float scale) const
@@ -215,12 +186,12 @@ private:
 
 		BOOL isMoving = TRUE;
 		SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &isMoving, 0);
-		m_Motion = SplashMotion(!isMoving);
+		SplashMotion motion(!isMoving);
 		MoveTo({}, scale);
 		SplashMoment last{.Share = -1};
-		bool isShown = false, wasLeaving = false;
+		bool isShown = false;
 		auto before = std::chrono::steady_clock::now();
-		while (!m_HasToGo && !m_Motion.IsOver())
+		while (!m_HasToGo && !motion.IsOver())
 		{
 			bool isNew = false;
 			if (lights.valid() && lights.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
@@ -233,12 +204,12 @@ private:
 			}
 			{
 				const std::scoped_lock lock(m_Mutex);
-				m_Motion.Follow(m_Progress);
+				motion.Follow(m_Progress);
 			}
 			const auto now = std::chrono::steady_clock::now();
 			const float passed = std::min(std::chrono::duration<float>(now - before).count(), s_LongestStep);
-			SplashMoment moment =
-				m_Motion.Move(lights.valid() ? 0 : passed); // Without the lines it would miss their beginning.
+			// It begins with the lines: they are read in a moment.
+			SplashMoment moment = motion.Move(lights.valid() ? 0 : passed);
 			before = now;
 			if (isNew || moment != last)
 			{
@@ -253,16 +224,10 @@ private:
 				SetWindowPos(m_Window, m_IsInFront ? HWND_TOPMOST : HWND_TOP, 0, 0, 0, 0,
 					SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
 			isShown = true;
-			if (m_Motion.IsLeaving())
-			{
-				if (!std::exchange(wasLeaving, true))
-					GiveKeyboardBack();
-				MoveTo(m_Motion.Place(), scale);
-			}
-			else
-				TakeKeyboard();
+			if (motion.IsLeaving())
+				MoveTo(motion.Place(), scale);
 			// What moves across the screen does so with every picture that this shows.
-			if (!wasLeaving || !m_IsVisible || FAILED(DwmFlush()))
+			if (!motion.IsLeaving() || !m_IsVisible || FAILED(DwmFlush()))
 				MsgWaitForMultipleObjects(0, nullptr, FALSE, s_Pause, QS_ALLINPUT);
 			for (MSG message; PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE);)
 				DispatchMessageW(&message);
@@ -280,10 +245,7 @@ private:
 	std::atomic<HWND> m_Window = nullptr;
 	// Used by the thread alone.
 	const Image* m_Shown = nullptr;
-	SplashMotion m_Motion;
 	int m_Left = 0, m_Top = 0;
-	HWND m_Behind = nullptr;
-
 	std::thread m_Thread; // The last one, because it uses all the others.
 };
 
