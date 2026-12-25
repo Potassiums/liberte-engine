@@ -607,7 +607,7 @@ void ViewportPanel::DrawPlaying(Workspace& workspace)
 	const char* words = isPaused                                 ? "Paused"
 						: workspace.Played == PlayMode::Simulate ? "Simulating. Fly around as you like, Esc stops"
 						: workspace.HasGameInput                 ? "Playing. Esc gives the mouse back"
-						: SeesGame(workspace) ? "Playing. Click to play, Esc stops"
+						: SeesGame(workspace)                    ? "Playing. Click to play, Esc stops"
 											  : "Playing, but there is no Camera in the scene. Esc stops";
 	const float width = TextWidth(words) + Pixels(24);
 	const ImVec2 low(std::floor((m_Low.x + m_High.x - width) / 2), m_High.y - Pixels(38));

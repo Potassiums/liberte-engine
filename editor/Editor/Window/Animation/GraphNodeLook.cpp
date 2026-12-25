@@ -618,7 +618,7 @@ void GraphPanel::DrawResult(const GraphNode& node, const RowPlace& place)
 	const bool isSwitch = SortOf(m_Desk.Graph, node) == GraphSort::Switch;
 	const std::string text = node.Code.empty() ? "Write a formula"
 							 : !now            ? now.GetError().Message
-							 : isSwitch ? (*now > 0.5f ? "= On" : "= Off")
+							 : isSwitch        ? (*now > 0.5f ? "= On" : "= Off")
 										: "= " + NumberText(std::round(double(*now) * 100) / 100, {.Step = 0.01});
 	if (TextIn(ImGui::GetWindowDrawList(), low, high, text, !now && !node.Code.empty() ? s_Colors.Bad : s_Colors.Dim))
 	{

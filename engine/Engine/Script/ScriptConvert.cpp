@@ -249,7 +249,7 @@ void ReadValue(lua_State* L, int index, const Type& type, void* value, const Fie
 			for (int i = 0; i < type.Count; i++)
 				if (!isWithin(vector->Value[i]))
 					FailScript(std::format("{} has to be {}, but its {} is {}", name.Text(), DescribeValid(type, field),
-						"xyzw"[i], vector->Value[i]));
+						"xyzw"[i], vector -> Value[i]));
 			std::memcpy(value, &vector->Value, type.Size);
 			return;
 		}

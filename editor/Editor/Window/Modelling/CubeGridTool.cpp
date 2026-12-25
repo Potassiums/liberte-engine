@@ -946,7 +946,7 @@ void CubeGridTool::PullTo(ModelWork& work, int64_t steps)
 	const auto [tried, isNew] = m_Tried.try_emplace(steps);
 	if (isNew)
 		tried->second = steps == 0 || (m_Held.HasCorners && !next.IsPulled()) ? m_Held.Body
-						: m_Held.HasCorners ? Wedged(work, next)
+						: m_Held.HasCorners                                   ? Wedged(work, next)
 											: Pushed(work, m_Held, Alike(steps), cell);
 	if (!tried->second) // It stays as far as it came.
 		return;

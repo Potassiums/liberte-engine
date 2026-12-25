@@ -281,7 +281,8 @@ void BrowserPanel::ReadDeedKeys(Workspace& workspace)
 void BrowserPanel::MakeAsset(Workspace& workspace, const AssetImporter& importer)
 {
 	const std::string folder = m_Folders[static_cast<size_t>(m_Here)].Path, ending = importer.Extensions.front(),
-					  path = FreePath(workspace.Edited, folder, std::format("New {}{}", WordsOf(importer.Kind), ending));
+					  path =
+						  FreePath(workspace.Edited, folder, std::format("New {}{}", WordsOf(importer.Kind), ending));
 	if (importer.StartContent)
 	{
 		NameUnmade(workspace, {importer.Kind, folder, PathToUtf8(PathFromUtf8(path).stem()), ending});
