@@ -23,6 +23,8 @@ namespace Engine::Editor
 namespace
 {
 
+std::filesystem::path FindKnownEditor(TextEditor which); // Empty: it is not there.
+
 std::string ToLower(std::string text)
 {
 	std::ranges::transform(text, text.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
@@ -42,7 +44,47 @@ std::string TextEditorArguments(const std::filesystem::path& program, const std:
 		return std::format("-n{} \"{}\"", at, path);
 	if (name == "sublime_text" || name == "zed")
 		return std::format("\"{}:{}\"", path, at);
+	// Without a line these stay where they were in a file that is open already.
+	if (name == "rider64" || name == "rider")
+		return line > 0 ? std::format("--line {} \"{}\"", line, path) : std::format("\"{}\"", path);
+	if (name == "devenv") // In the window that is open, if there is one.
+		return std::format("/Edit \"{}\"", path) +
+			   (line > 0 ? std::format(" /Command \"Edit.GoTo {}\"", line) : std::string());
 	return std::format("\"{}\"", path);
+}
+
+Result<std::filesystem::path> FindTextEditor(TextEditor which, const std::string& program)
+{
+	std::filesystem::path found;
+	const char* name = "a text editor";
+	switch (which)
+	{
+	case TextEditor::Automatic:
+		found = FindTextEditor();
+		break;
+	case TextEditor::VisualStudioCode:
+		name = "Visual Studio Code";
+		found = FindKnownEditor(which);
+		break;
+	case TextEditor::VisualStudio:
+		name = "Visual Studio";
+		found = FindKnownEditor(which);
+		break;
+	case TextEditor::Rider:
+		name = "Rider";
+		found = FindKnownEditor(which);
+		break;
+	case TextEditor::Other:
+		name = "the program for scripts";
+		std::error_code code;
+		if (std::filesystem::is_regular_file(PathFromUtf8(program), code))
+			found = PathFromUtf8(program);
+		break;
+	}
+	if (found.empty())
+		return Error{std::format("{} was not found on this computer. Edit > Script Editor chooses another one", name),
+			which == TextEditor::Other ? program : std::string()};
+	return found;
 }
 
 #ifdef _WIN32
@@ -253,6 +295,24 @@ Result<void> RevealFile(const std::filesystem::path& path)
 namespace
 {
 
+// Where a program has said that it is, by the name of its file. Not all of them do it in the same way.
+std::filesystem::path RegisteredProgram(const wchar_t* name)
+{
+	const std::wstring key = std::wstring(L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\App Paths\\") + name;
+	for (const HKEY root : {HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE})
+	{
+		wchar_t text[1024];
+		DWORD size = sizeof(text);
+		if (RegGetValueW(root, key.c_str(), nullptr, RRF_RT_REG_SZ, nullptr, text, &size) != ERROR_SUCCESS)
+			continue;
+		std::wstring path = text;
+		std::erase(path, L'"');
+		if (std::error_code code; std::filesystem::is_regular_file(path, code))
+			return path;
+	}
+	return {};
+}
+
 // `what`: an ending, or the name of a program's file.
 std::filesystem::path ProgramOf(const wchar_t* what, bool isProgram)
 {
@@ -281,6 +341,20 @@ Result<void> Open(const std::filesystem::path& file, const wchar_t* verb, const 
 
 } // namespace
 
+namespace
+{
+
+std::filesystem::path FindKnownEditor(TextEditor which)
+{
+	const wchar_t* name = which == TextEditor::VisualStudioCode ? L"Code.exe"
+						  : which == TextEditor::VisualStudio   ? L"devenv.exe"
+																: L"rider64.exe";
+	std::filesystem::path program = RegisteredProgram(name);
+	return program.empty() ? ProgramOf(name, true) : program;
+}
+
+} // namespace
+
 std::filesystem::path FindTextEditor()
 {
 	std::filesystem::path program = ProgramOf(L".lua", false);
@@ -297,9 +371,9 @@ std::filesystem::path FindTextEditor()
 												  : std::filesystem::path();
 }
 
-Result<void> OpenInTextEditor(const std::filesystem::path& file, int line, const std::filesystem::path& folder)
+Result<void> OpenInTextEditor(const std::filesystem::path& program, const std::filesystem::path& file, int line,
+	const std::filesystem::path& folder)
 {
-	const std::filesystem::path program = FindTextEditor();
 	std::filesystem::path native = file;
 	return Open(
 		program, nullptr, PathFromUtf8(TextEditorArguments(program, native.make_preferred(), line, folder)).native());
@@ -394,12 +468,23 @@ Result<void> RevealFile(const std::filesystem::path& path)
 	return Error{"cannot be shown: this is only done on Windows yet", PathToUtf8(path)};
 }
 
+namespace
+{
+
+std::filesystem::path FindKnownEditor(TextEditor)
+{
+	return {};
+}
+
+} // namespace
+
 std::filesystem::path FindTextEditor()
 {
 	return {};
 }
 
-Result<void> OpenInTextEditor(const std::filesystem::path& file, int, const std::filesystem::path&)
+Result<void> OpenInTextEditor(
+	const std::filesystem::path&, const std::filesystem::path& file, int, const std::filesystem::path&)
 {
 	return Error{"cannot be opened from here: this is only done on Windows yet", PathToUtf8(file)};
 }

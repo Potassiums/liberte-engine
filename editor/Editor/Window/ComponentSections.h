@@ -33,7 +33,7 @@ private:
 	std::unordered_set<std::string> m_Folded;
 };
 
-// Which components there are to give an entity, as a menu that OpenPopup opens. Returns whether one was given.
+// Which components and scripts there are to give an entity, as a menu that OpenPopup opens.
 class ComponentMenu
 {
 public:

@@ -16,6 +16,7 @@ private:
 	void DrawEntities(Workspace& workspace);
 	void DrawAsset(Workspace& workspace, const AssetEntry& entry);
 	void DrawFilter(float reservedAtRight);
+	void AcceptScripts(Workspace& workspace, const std::vector<EntityId>& entities);
 
 	ComponentSections m_Sections;
 	ComponentMenu m_Adding;

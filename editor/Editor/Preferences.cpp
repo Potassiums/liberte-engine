@@ -44,6 +44,16 @@ void Describe(EnumBuilder<WindowPage>& type)
 		.Value("Animation", WindowPage::Animation, "The Timeline, the Animation Graph and the State Machine");
 }
 
+void Describe(EnumBuilder<TextEditor>& type)
+{
+	type.Name("TextEditor")
+		.Value("Automatic", TextEditor::Automatic, "What this computer has for .lua files, else one that is known")
+		.Value("VisualStudioCode", TextEditor::VisualStudioCode)
+		.Value("VisualStudio", TextEditor::VisualStudio)
+		.Value("Rider", TextEditor::Rider)
+		.Value("Other", TextEditor::Other, "The one that ScriptProgram names");
+}
+
 void Describe(StructBuilder<CanvasSettings>& type)
 {
 	type.Name("CanvasSettings");
@@ -125,6 +135,9 @@ void Describe(StructBuilder<Preferences>& type)
 	type.Field("Play", &Preferences::Play);
 	type.Field("MutesGames", &Preferences::MutesGames,
 		{.Note = "Games that are played in the editor are not heard. A sound that is listened to is"});
+	type.Field("ScriptEditor", &Preferences::ScriptEditor, {.Note = "The program that scripts are opened in"});
+	type.Field("ScriptProgram", &Preferences::ScriptProgram,
+		{.Note = "The whole path of a program. It counts if ScriptEditor is Other"});
 	type.Field("TileSize", &Preferences::TileSize,
 		{.Note = "Of the pictures in the Content Browser", .Unit = "points", .Min = 48, .Max = 256});
 	type.Field("HasTiles", &Preferences::HasTiles, {.Note = "Pictures in the Content Browser, not a list"});

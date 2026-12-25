@@ -696,6 +696,11 @@ void BrowserPanel::Behave(Workspace& workspace, size_t index)
 	{
 		if (!IsSelected(key))
 			m_Selected = {key};
+		workspace.DraggedAssets.clear();
+		for (const std::string& chosen : m_Selected)
+			if (const Entry other = FindEntry(chosen); other && !other.IsFolder)
+				if (const AssetId asset = m_Files[static_cast<size_t>(other.Index)].Asset)
+					workspace.DraggedAssets.push_back(asset);
 		const File* file = entry.IsFolder ? nullptr : &m_Files[static_cast<size_t>(entry.Index)];
 		if (file && file->Asset)
 			ImGui::SetDragDropPayload(s_AssetPayload, &file->Asset, sizeof(file->Asset));

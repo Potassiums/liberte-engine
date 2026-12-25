@@ -131,7 +131,12 @@ Result<void> EditorWindow::Prepare()
 	};
 	shared.Dialogs.Reveal = [check](const std::filesystem::path& path) { check(RevealFile(path)); };
 	shared.Dialogs.OpenText = [check, &shared](const std::filesystem::path& file, int line)
-	{ check(OpenInTextEditor(file, line, shared.Edited.ProjectFolder())); };
+	{
+		const Preferences& settings = shared.Settings();
+		const Result<std::filesystem::path> program = FindTextEditor(settings.ScriptEditor, settings.ScriptProgram);
+		check(program ? OpenInTextEditor(*program, file, line, shared.Edited.ProjectFolder()) : program.GetError());
+	};
+	shared.Dialogs.HasEditor = [](TextEditor which) { return FindTextEditor(which, {}).IsOk(); };
 	shared.Dialogs.OpenWith = [check](const std::filesystem::path& file) { check(AskToOpen(file)); };
 	return {};
 }

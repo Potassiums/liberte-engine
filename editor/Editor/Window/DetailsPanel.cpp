@@ -1,5 +1,6 @@
 #include "Editor/Window/DetailsPanel.h"
 
+#include "Editor/Window/CreateMenu.h"
 #include "Editor/Window/Widgets.h"
 #include "Engine/Audio/Sound.h"
 #include "Engine/Script/Script.h"
@@ -93,7 +94,8 @@ void DetailsPanel::DrawEntities(Workspace& workspace)
 	const float add = Pixels(66);
 	DrawFilter(add + Pixels(4));
 	ImGui::SetCursorScreenPos({right - add, at.y});
-	if (Button("Add", Icon::Plus, {.IsEnabled = isEditing, .IsFlat = false, .Width = add}, "Give it another component"))
+	if (Button("Add", Icon::Plus, {.IsEnabled = isEditing, .IsFlat = false, .Width = add},
+			"Give it another component or a script"))
 		m_Adding.Open();
 	m_Adding.Draw(workspace, selected, {right - Pixels(282), at.y + FieldHeight() + Pixels(2)});
 	ImGui::SetCursorScreenPos({window->InnerRect.Min.x, at.y + FieldHeight() + Pixels(6)});
@@ -143,6 +145,38 @@ void DetailsPanel::DrawEntities(Workspace& workspace)
 		DragNamesWidth(workspace.Settings().NamesWidth);
 	ImGui::EndChild();
 	ImGui::PopStyleVar();
+	AcceptScripts(workspace, selected);
+}
+
+// Anywhere in the panel. A field that takes a script itself is smaller, and goes before.
+void DetailsPanel::AcceptScripts(Workspace& workspace, const std::vector<EntityId>& entities)
+{
+	const ImGuiPayload* payload = ImGui::GetDragDropPayload();
+	if (!payload || !payload->IsDataType(s_AssetPayload) || !workspace.IsEditing())
+		return;
+	const auto isScript = [&](AssetId asset)
+	{
+		const AssetEntry* entry = workspace.Edited.Assets().Find(asset);
+		return entry && entry->Kind == Script::s_AssetKind;
+	};
+	const AssetId held = *static_cast<const AssetId*>(payload->Data);
+	if (!isScript(held) || !ImGui::BeginDragDropTargetCustom(
+							   ImGui::GetCurrentWindow()->InnerRect, ImGui::GetID("scripts for what is selected")))
+		return;
+	if (ImGui::AcceptDragDropPayload(s_AssetPayload))
+	{
+		std::vector<AssetId> scripts = workspace.DraggedAssets;
+		if (std::ranges::find(scripts, held) == scripts.end()) // It comes from another panel.
+			scripts = {held};
+		std::erase_if(scripts, [&](AssetId asset) { return !isScript(asset); });
+		m_Sections.Rows().Later(
+			[&workspace, entities, scripts]
+			{
+				for (const AssetId script : scripts)
+					GiveScript(workspace, entities, script);
+			});
+	}
+	ImGui::EndDragDropTarget();
 }
 
 void DetailsPanel::DrawAsset(Workspace& workspace, const AssetEntry& entry)

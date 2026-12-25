@@ -220,7 +220,7 @@ Measured in release: 50,000 entities are saved in 0.3 s and loaded in 0.6 s; one
 - A saved file is taken over while the game runs, without beginning again. A mistake stops one script of one entity and is told
   with file, line and how it came there, mostly with what was probably meant. What does not end is stopped.
 - The same scene, seed and keys give the same game to the last bit, random numbers and all.
-- A script is opened in the user's own text editor, at the line of the mistake if there is one, and the project gets a file with
+- A script is opened in the user's own text editor, which they can choose (Visual Studio Code, Visual Studio, Rider or another), at the line of the mistake if there is one, and the project gets a file with
   which editors complete and explain names. **Only the arguments were tried: no text editor has been opened by it yet.**
 - Fourteen commands. An agent made a small game, was told of its mistake, mended it while it ran and played it to the end; that
   is a test.

@@ -7,6 +7,7 @@
 #include "Editor/Window/LogPanels.h"
 #include "Editor/Window/Modelling/ModellingPanel.h"
 #include "Editor/Window/OutlinerPanel.h"
+#include "Editor/Window/ScriptEditorMenu.h"
 #include "Editor/Window/ShaderEditor/ShaderPanel.h"
 #include "Editor/Window/Start/Fulfil.h"
 #include "Editor/Window/ViewportPanel.h"
@@ -938,6 +939,12 @@ void Shell::DrawMenus()
 		items({ActionId::Rename, ActionId::Duplicate, ActionId::Delete, ActionId::Hide, ActionId::ShowAll});
 		ImGui::Separator();
 		items({ActionId::SelectAll, ActionId::SelectNothing});
+		ImGui::Separator();
+		if (BeginMenu("Script Editor", Icon::Text))
+		{
+			ScriptEditorItems(shared);
+			EndMenu();
+		}
 		EndMenu();
 	}
 	if (BeginMenu("Window"))

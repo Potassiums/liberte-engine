@@ -1,7 +1,9 @@
 #include "Editor/Window/ComponentSections.h"
 
+#include "Editor/Window/CreateMenu.h"
 #include "Editor/Window/Widgets.h"
 #include "Engine/Audio/AudioComponents.h"
+#include "Engine/Script/Script.h"
 
 #include <algorithm>
 #include <format>
@@ -170,32 +172,63 @@ void ComponentMenu::Draw(Workspace& workspace, const std::vector<EntityId>& enti
 		ImGui::SetKeyboardFocusHere();
 	if (SearchField("component search", "Search...", m_Words, width))
 		m_Row = 0;
+	struct Choice
+	{
+		std::string Label;
+		Icon Look = Icon::None;
+		std::string Note;
+		const ComponentType* Component = nullptr; // Null: it is a script.
+		AssetId Script;
+		int Rank = 0;
+	};
+	// What is called exactly that, then what has the words in its name, then what is found by its note or its folder.
+	const auto rankOf = [&](const std::string& name, const std::string& otherName)
+	{
+		const auto isExactly = [&](const std::string& text)
+		{ return text.size() == m_Words.size() && HasWords(text, m_Words); };
+		return isExactly(name) || isExactly(otherName) ? 0 : HasWords(name + " " + otherName, m_Words) ? 1 : 2;
+	};
 	// Those that not all of them have.
-	std::vector<const ComponentType*> found;
+	std::vector<Choice> found;
 	for (const ComponentType* type : world.Registry().All())
 		if (HasWords(
 				std::format("{} {} {}", NameOfComponent(type->Name), type->Name, type->Description.Note), m_Words) &&
 			!std::ranges::all_of(entities, [&](EntityId id) { return world.TryGet(world.Find(id), *type) != nullptr; }))
-			found.push_back(type);
-	std::ranges::stable_sort(found, {}, // By their names first, then those whose note has the word in it.
-		[&](const ComponentType* type) { return !HasWords(NameOfComponent(type->Name) + " " + type->Name, m_Words); });
+			found.push_back({.Label = std::format("{}###{}", NameOfComponent(type->Name), type->Name),
+				.Look = IconOfComponent(type->Name),
+				.Note = type->Description.Note,
+				.Component = type,
+				.Rank = rankOf(NameOfComponent(type->Name), type->Name)});
+	const auto hasScript = [&](EntityId id, AssetId script)
+	{
+		const Scripts* own = world.TryGet<Scripts>(world.Find(id));
+		return own && std::ranges::find(own->List, script, &ScriptUse::Script) != own->List.end();
+	};
+	for (const AssetEntry* entry : workspace.Edited.Assets().All())
+		if (entry->Kind == Script::s_AssetKind && HasWords(entry->Name + " " + entry->Path, m_Words) &&
+			!std::ranges::all_of(entities, [&](EntityId id) { return hasScript(id, entry->Id); }))
+			found.push_back({.Label = std::format("{}###{}", entry->Name, entry->Id.ToText()),
+				.Look = IconOfAsset(entry->Kind),
+				.Note = entry->Path,
+				.Script = entry->Id,
+				.Rank = rankOf(entry->Name, entry->Name)});
+	std::ranges::stable_sort(found, {}, &Choice::Rank);
 	const int count = static_cast<int>(found.size());
-	const ComponentType* chosen = nullptr;
+	const Choice* chosen = nullptr;
 	if (count > 0 && !m_Words.empty())
 	{
 		const int by = int(ImGui::IsKeyPressed(ImGuiKey_DownArrow)) - int(ImGui::IsKeyPressed(ImGuiKey_UpArrow));
 		m_Row = (std::min(m_Row, count - 1) + by + count) % count;
 		if (ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false))
-			chosen = found[static_cast<size_t>(m_Row)];
+			chosen = &found[static_cast<size_t>(m_Row)];
 	}
 	ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0, Pixels(1)));
 	ImGui::BeginChild("kinds", {width, Pixels(340)});
 	for (int i = 0; i < count; i++)
 	{
-		const ComponentType& type = *found[static_cast<size_t>(i)];
-		if (ChoiceRow(std::format("{}###{}", NameOfComponent(type.Name), type.Name).c_str(), IconOfComponent(type.Name),
-				!m_Words.empty() && i == m_Row, type.Description.Note))
-			chosen = &type;
+		const Choice& choice = found[static_cast<size_t>(i)];
+		if (ChoiceRow(choice.Label.c_str(), choice.Look, !m_Words.empty() && i == m_Row, choice.Note))
+			chosen = &choice;
 	}
 	if (count == 0)
 		ImGui::TextDisabled("Nothing is called that");
@@ -206,12 +239,18 @@ void ComponentMenu::Draw(Workspace& workspace, const std::vector<EntityId>& enti
 	if (chosen)
 	{
 		ImGui::CloseCurrentPopup();
-		// Only to those that have none yet.
-		std::vector<EntityId> to;
-		for (const EntityId id : entities)
-			if (!world.TryGet(world.Find(id), *chosen))
-				to.push_back(id);
-		workspace.Run("Component.Add", Json::MakeObject({{"Entities", ToJson(to)}, {"Component", chosen->Name}}));
+		if (chosen->Script)
+			GiveScript(workspace, entities, chosen->Script);
+		else
+		{
+			// Only to those that have none yet.
+			std::vector<EntityId> to;
+			for (const EntityId id : entities)
+				if (!world.TryGet(world.Find(id), *chosen->Component))
+					to.push_back(id);
+			workspace.Run(
+				"Component.Add", Json::MakeObject({{"Entities", ToJson(to)}, {"Component", chosen->Component->Name}}));
+		}
 	}
 	EndPopupMenu();
 }
