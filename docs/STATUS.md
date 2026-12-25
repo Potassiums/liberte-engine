@@ -76,6 +76,8 @@ Measured in release: 50,000 entities are saved in 0.3 s and loaded in 0.6 s; one
   graph is built with the mouse while a character plays it at the side, with parameters to try it out and what is played
   shown at nodes, states and arrows. 20 tests build graphs and machines in them; three new reference pictures were looked at
   before they were accepted. **Nobody has used them with a real mouse yet.**
+- A parameter can be a Vec3, and the node Look At turns a joint towards one: a head that follows somebody. Tried by tests, and
+  one new reference picture was looked at. **Nobody has used it with a real mouse yet.**
 - Details lists the parameters of an Animator's graph. Each character can begin with other values, and go back to the graph's.
 - An agent makes the same graphs with ten commands, and is told what does not work yet.
 - `Render.Screenshot` shows a character at any time from now, without playing.
@@ -263,7 +265,7 @@ Of the brief's list for the automation interface, export comes with what it is a
   run.
 - **The tests that start the editor as a program** run on Windows only: `Tests::ChildProcess` is not written for other
   systems.
-- **Of animation**: layers for a part of the body, clips that are added on top, inverse kinematics, morph targets. The brief
+- **Of animation**: layers for a part of the body, clips that are added on top, inverse kinematics of more than one joint, morph targets. The brief
   asks for none of them; `ANIMATION.md` lists them as limits.
 - **Of the atmosphere**: thick clouds, shafts of light, fog in hollows. The brief asks for none of them; `ATMOSPHERE.md` lists
   them as limits. Its place in exported games comes with those (6).

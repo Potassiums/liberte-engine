@@ -69,6 +69,8 @@ GraphProgram::GraphProgram(std::shared_ptr<const AnimationGraph> graph)
 			const int source = wire ? placeOf(from.Nodes, wire->From) : -1;
 			if (socket.Sort == GraphSort::Pose)
 				made.Poses.push_back(source);
+			else if (socket.Sort == GraphSort::Vec3)
+				made.Vectors.push_back({Vec3Of(node, socket.Name), source});
 			else
 				made.Numbers.push_back({Engine::NumberOf(node, socket.Name), source});
 		}
@@ -76,6 +78,12 @@ GraphProgram::GraphProgram(std::shared_ptr<const AnimationGraph> graph)
 		made.IsSynced = !Chose(node, "Free");
 		made.IsRandom = Chose(node, "AtRandom");
 		made.Holds = Chose(node, "Hold");
+		if (node.Kind == GraphNodeKind::LookAt)
+		{
+			made.Joint = node.Joint;
+			made.Axis = AxisNamed(ChosenOf(node, 0));
+			made.Up = AxisNamed(ChosenOf(node, 1));
+		}
 		if (node.Kind == GraphNodeKind::Parameter)
 			for (size_t i = 0; i < from.Parameters.size(); i++)
 				if (IsSameName(from.Parameters[i].Name, node.Parameter))
@@ -235,6 +243,8 @@ float GraphPlayer::LengthOf(int node)
 		const float speed = std::abs(NumberOf(from.Numbers[0]));
 		return isSo(speed > 0 ? LengthOf(from.Poses[0]) / speed : 0);
 	}
+	case GraphNodeKind::LookAt:
+		return isSo(LengthOf(from.Poses[0]));
 	case GraphNodeKind::Blend1D:
 	case GraphNodeKind::Blend2D:
 	{
@@ -267,6 +277,7 @@ float GraphPlayer::RemainingOf(int node, float rate)
 	{
 	case GraphNodeKind::Output:
 	case GraphNodeKind::OneShot:
+	case GraphNodeKind::LookAt:
 		return RemainingOf(from.Poses[0], rate);
 	case GraphNodeKind::Clip:
 	{
@@ -335,16 +346,25 @@ void GraphPlayer::ForgetState(size_t state)
 
 // ---------------------------------------------------------------------------------------------------------------------
 
-void GraphPlayer::Give(int node, float weight, float rate, bool leads, const Drive& by)
+void GraphPlayer::Give(int node, std::span<const GraphShare> into, float share, float rate, bool leads, const Drive& by)
 {
+	float weight = 0;
+	for (const GraphShare& each : into)
+		weight += each.Weight * share;
 	if (weight <= s_NoWeight)
 		return;
 	if (node < 0)
 	{
-		m_Play->Clips.push_back({{}, 0, weight});
+		for (const GraphShare& each : into)
+			m_Play->Clips.push_back({{}, 0, each.Weight * share, each.Aim});
 		return;
 	}
 	Scratch& scratch = m_Scratch[static_cast<size_t>(node)];
+	for (const GraphShare& each : into)
+		if (const auto known = std::ranges::find(scratch.Into, each.Aim, &GraphShare::Aim); known != scratch.Into.end())
+			known->Weight += each.Weight * share;
+		else
+			scratch.Into.push_back({each.Aim, each.Weight * share});
 	scratch.Weight += weight;
 	scratch.Rate += weight * rate;
 	scratch.Leads |= leads;
@@ -355,11 +375,11 @@ void GraphPlayer::Give(int node, float weight, float rate, bool leads, const Dri
 void GraphPlayer::RunGraph(size_t graph, const Way& way, const std::string& name)
 {
 	const GraphProgram::Graph& from = m_Program->Graphs[graph];
-	Give(from.Output, way.Weight, way.Rate, way.Leads);
+	Give(from.Output, way.Into, way.Share, way.Rate, way.Leads);
 	for (const int number : from.Order)
 	{
 		const auto at = static_cast<size_t>(number);
-		const Scratch scratch = m_Scratch[at];
+		const Scratch& scratch = m_Scratch[at];
 		if (scratch.Weight <= 0)
 			continue;
 		const GraphProgram::Node& node = m_Program->Nodes[at];
@@ -371,10 +391,13 @@ void GraphPlayer::RunGraph(size_t graph, const Way& way, const std::string& name
 		switch (node.Kind)
 		{
 		case GraphNodeKind::Output:
-			Give(node.Poses[0], scratch.Weight, rate, scratch.Leads);
+			Give(node.Poses[0], scratch.Into, 1, rate, scratch.Leads);
 			break;
 		case GraphNodeKind::Speed:
-			Give(node.Poses[0], scratch.Weight, rate * NumberOf(node.Numbers[0]), scratch.Leads, scratch.By);
+			Give(node.Poses[0], scratch.Into, 1, rate * NumberOf(node.Numbers[0]), scratch.Leads, scratch.By);
+			break;
+		case GraphNodeKind::LookAt:
+			RunLookAt(at, rate);
 			break;
 		case GraphNodeKind::Clip:
 			RunClip(at, rate, begins, name);
@@ -428,14 +451,31 @@ void GraphPlayer::RunClip(size_t at, float rate, bool begins, const std::string&
 			node.Loops, m_Step);
 	play.Phase = node.Loops ? RoundOf(to) : std::clamp(to, 0.0f, 1.0f);
 	play.HasEnded = to >= 1 || (to < from && to <= 0);
-	m_Play->Clips.push_back({clip ? node.Clip : AssetId(), play.Phase * length, scratch.Weight});
+	for (const GraphShare& each : scratch.Into)
+		m_Play->Clips.push_back({clip ? node.Clip : AssetId(), play.Phase * length, each.Weight, each.Aim});
+}
+
+void GraphPlayer::RunLookAt(size_t at, float rate)
+{
+	const GraphProgram::Node& node = m_Program->Nodes[at];
+	const Scratch& scratch = m_Scratch[at];
+	const float strength = std::clamp(NumberOf(node.Numbers[0]), 0.0f, 1.0f);
+	if (strength <= 0) // Nothing is turned, so nothing has to be mixed for it either.
+		return Give(node.Poses[0], scratch.Into, 1, rate, scratch.Leads, scratch.By);
+	const GraphProgram::Three& target = node.Vectors[0];
+	const GraphShare inside{static_cast<int>(m_Play->Aims.size()), scratch.Weight};
+	m_Play->Aims.push_back({.Node = m_Play->Nodes[at].Node,
+		.Target = target.From < 0 ? target.Fixed : m_Play->Nodes[static_cast<size_t>(target.From)].Vec3,
+		.Strength = strength,
+		.Into = scratch.Into});
+	Give(node.Poses[0], {&inside, 1}, 1, rate, scratch.Leads, scratch.By);
 }
 
 void GraphPlayer::RunBlend(size_t at, float rate, bool begins)
 {
 	const GraphProgram::Node& node = m_Program->Nodes[at];
 	GraphNodePlay& play = m_Play->Nodes[at];
-	const Scratch scratch = m_Scratch[at];
+	const Scratch& scratch = m_Scratch[at];
 	FindShares(node, play.Shares);
 	const size_t heaviest = static_cast<size_t>(std::ranges::max_element(play.Shares) - play.Shares.begin());
 	Drive drive;
@@ -454,7 +494,7 @@ void GraphPlayer::RunBlend(size_t at, float rate, bool begins)
 	}
 	for (size_t i = 0; i < node.Poses.size(); i++)
 		if (play.Shares[i] > 0)
-			Give(node.Poses[i], scratch.Weight * play.Shares[i], rate, scratch.Leads && i == heaviest,
+			Give(node.Poses[i], scratch.Into, play.Shares[i], rate, scratch.Leads && i == heaviest,
 				node.IsSynced && LengthOf(node.Poses[i]) > 0 ? drive : Drive());
 }
 
@@ -462,22 +502,22 @@ void GraphPlayer::RunSwitch(size_t at, float rate, bool begins)
 {
 	const GraphProgram::Node& node = m_Program->Nodes[at];
 	GraphNodePlay& play = m_Play->Nodes[at];
-	const Scratch scratch = m_Scratch[at];
+	const Scratch& scratch = m_Scratch[at];
 	const bool isOn = NumberOf(node.Numbers[0]) > 0.5f;
 	play.Phase = begins ? float(isOn) : Onward(play.Phase, isOn ? m_Seconds : -m_Seconds, node.Numbers[1].Fixed);
 	if (node.Numbers[1].Fixed <= 0)
 		play.Phase = float(isOn);
 	const float share = Smooth(play.Phase);
 	play.Shares = {1 - share, share};
-	Give(node.Poses[0], scratch.Weight * (1 - share), rate, scratch.Leads && !isOn);
-	Give(node.Poses[1], scratch.Weight * share, rate, scratch.Leads && isOn);
+	Give(node.Poses[0], scratch.Into, 1 - share, rate, scratch.Leads && !isOn);
+	Give(node.Poses[1], scratch.Into, share, rate, scratch.Leads && isOn);
 }
 
 void GraphPlayer::RunOneShot(size_t at, float rate, bool begins)
 {
 	const GraphProgram::Node& node = m_Program->Nodes[at];
 	GraphNodePlay& play = m_Play->Nodes[at];
-	const Scratch scratch = m_Scratch[at];
+	const Scratch& scratch = m_Scratch[at];
 	if (begins)
 	{
 		play.At = 0;
@@ -504,15 +544,15 @@ void GraphPlayer::RunOneShot(size_t at, float rate, bool begins)
 	}
 	const float share = Smooth(play.Phase);
 	play.Shares = {1 - share, share};
-	Give(node.Poses[0], scratch.Weight * (1 - share), rate, scratch.Leads && play.At != 1);
-	Give(node.Poses[1], scratch.Weight * share, rate, scratch.Leads && play.At == 1);
+	Give(node.Poses[0], scratch.Into, 1 - share, rate, scratch.Leads && play.At != 1);
+	Give(node.Poses[1], scratch.Into, share, rate, scratch.Leads && play.At == 1);
 }
 
 void GraphPlayer::RunSequence(size_t at, float rate, bool begins)
 {
 	const GraphProgram::Node& node = m_Program->Nodes[at];
 	GraphNodePlay& play = m_Play->Nodes[at];
-	const Scratch scratch = m_Scratch[at];
+	const Scratch& scratch = m_Scratch[at];
 	const int count = static_cast<int>(node.Poses.size());
 	const float fade = node.Numbers[0].Fixed;
 	const auto anyBut = [&](int not_) // -1: any.
@@ -560,7 +600,7 @@ void GraphPlayer::RunSequence(size_t at, float rate, bool begins)
 		play.Shares[static_cast<size_t>(play.Before)] = 1 - share;
 	for (int i = 0; i < count; i++)
 		if (const float one = play.Shares[static_cast<size_t>(i)]; one > 0)
-			Give(node.Poses[static_cast<size_t>(i)], scratch.Weight * one, rate, scratch.Leads && i == play.At);
+			Give(node.Poses[static_cast<size_t>(i)], scratch.Into, one, rate, scratch.Leads && i == play.At);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -612,16 +652,74 @@ void GraphPlayer::Hold(GraphStay& stay) const
 	if (stay.IsHeld)
 		return;
 	stay.IsHeld = true;
+	const size_t lastAim = std::min(stay.FirstAim + stay.AimCount, m_AimsBefore.size());
+	const auto within = [&](int aim) // By its place among those of the stay. Those further on are not the stay's.
+	{
+		return aim >= static_cast<int>(stay.FirstAim) && aim < static_cast<int>(lastAim)
+				   ? aim - static_cast<int>(stay.FirstAim)
+				   : -1;
+	};
 	float sum = 0;
 	for (size_t i = stay.FirstClip; i < std::min(stay.FirstClip + stay.ClipCount, m_ClipsBefore.size()); i++)
 	{
-		stay.Held.push_back(m_ClipsBefore[i]);
-		sum += m_ClipsBefore[i].Weight;
+		GraphClipPlay clip = m_ClipsBefore[i];
+		clip.Aim = within(clip.Aim);
+		sum += clip.Weight;
+		const auto same = std::ranges::find_if(stay.Held, [&](const GraphClipPlay& each)
+			{ return each.Clip == clip.Clip && each.Seconds == clip.Seconds && each.Aim == clip.Aim; });
+		if (same != stay.Held.end())
+			same->Weight += clip.Weight;
+		else
+			stay.Held.push_back(clip);
+	}
+	for (size_t i = stay.FirstAim; i < lastAim; i++)
+	{
+		GraphAimPlay& aim = stay.HeldAims.emplace_back(m_AimsBefore[i]);
+		aim.Into.clear();
+		for (const GraphShare& each : m_AimsBefore[i].Into)
+			if (const auto same = std::ranges::find(aim.Into, within(each.Aim), &GraphShare::Aim);
+				same != aim.Into.end())
+				same->Weight += each.Weight;
+			else
+				aim.Into.push_back({within(each.Aim), each.Weight});
 	}
 	for (GraphClipPlay& clip : stay.Held)
 		clip.Weight /= sum;
+	for (GraphAimPlay& aim : stay.HeldAims)
+		for (GraphShare& each : aim.Into)
+			each.Weight /= sum;
 	if (stay.Held.empty())
 		stay.Held.push_back({{}, 0, 1});
+}
+
+void GraphPlayer::PlayHeld(const GraphStay& stay, std::span<const GraphShare> into)
+{
+	float weight = 0;
+	for (const GraphShare& each : into)
+		weight += each.Weight * stay.Share;
+	const auto first = static_cast<int>(m_Play->Aims.size());
+	const auto place = [&](const GraphShare& held, const auto& put)
+	{
+		if (held.Aim >= 0)
+			put(GraphShare{first + held.Aim, held.Weight * weight});
+		else
+			for (const GraphShare& each : into)
+				put(GraphShare{each.Aim, held.Weight * each.Weight * stay.Share});
+	};
+	for (const GraphAimPlay& held : stay.HeldAims)
+	{
+		GraphAimPlay aim{held.Node, held.Target, held.Strength, {}};
+		for (const GraphShare& each : held.Into)
+			place(each, [&](const GraphShare& share) { aim.Into.push_back(share); });
+		m_Play->Aims.push_back(std::move(aim));
+	}
+	for (const GraphClipPlay& held : stay.Held)
+		place({held.Aim, held.Weight},
+			[&](const GraphShare& share)
+			{
+				if (share.Weight > 0)
+					m_Play->Clips.push_back({held.Clip, held.Seconds, share.Weight, share.Aim});
+			});
 }
 
 void GraphPlayer::Enter(std::vector<GraphStay>& stays, const GraphProgram::Change& change)
@@ -638,12 +736,28 @@ void GraphPlayer::Enter(std::vector<GraphStay>& stays, const GraphProgram::Chang
 		Hold(oldest);
 		Hold(next);
 		const float share = next.IsSmooth ? Smooth(next.Faded) : next.Faded;
-		for (GraphClipPlay& clip : next.Held)
-			clip.Weight *= share;
+		const auto scale = [](GraphStay& stay, float by)
+		{
+			for (GraphClipPlay& clip : stay.Held)
+				clip.Weight *= by;
+			for (GraphAimPlay& aim : stay.HeldAims)
+				for (GraphShare& each : aim.Into)
+					each.Weight *= by;
+		};
+		scale(next, share);
+		scale(oldest, 1 - share);
+		const auto shift = static_cast<int>(next.HeldAims.size());
+		const auto moved = [&](int aim) { return aim < 0 ? aim : aim + shift; };
 		for (GraphClipPlay clip : oldest.Held)
 		{
-			clip.Weight *= 1 - share;
+			clip.Aim = moved(clip.Aim);
 			next.Held.push_back(clip);
+		}
+		for (GraphAimPlay& aim : oldest.HeldAims)
+		{
+			for (GraphShare& each : aim.Into)
+				each.Aim = moved(each.Aim);
+			next.HeldAims.push_back(std::move(aim));
 		}
 		stays.erase(stays.begin());
 	}
@@ -656,14 +770,14 @@ void GraphPlayer::Enter(std::vector<GraphStay>& stays, const GraphProgram::Chang
 
 void GraphPlayer::RunMachine(size_t at, float rate, bool begins, bool goesOn)
 {
-	const Scratch scratch = m_Scratch[at];
+	const Scratch& scratch = m_Scratch[at];
 	const auto number = static_cast<size_t>(m_Program->Nodes[at].Machine);
 	const GraphProgram::Machine& machine = m_Program->Machines[number];
 	std::vector<GraphStay>& stays = m_Play->Machines[number].Stays;
 	if (machine.First < 0)
 	{
 		stays.clear();
-		return Give(-1, scratch.Weight, rate, false);
+		return Give(-1, scratch.Into, 1, rate, false);
 	}
 	bool isNew = false;
 	if (begins || stays.empty())
@@ -707,25 +821,24 @@ void GraphPlayer::RunMachine(size_t at, float rate, bool begins, bool goesOn)
 		const bool isNewest = i + 1 == stays.size();
 		const float weight = scratch.Weight * stay.Share;
 		stay.FirstClip = m_Play->Clips.size();
+		stay.FirstAim = m_Play->Aims.size();
 		if (stay.IsHeld)
-		{
-			for (const GraphClipPlay& clip : stay.Held)
-				if (clip.Weight * weight > 0)
-					m_Play->Clips.push_back({clip.Clip, clip.Seconds, clip.Weight * weight});
-		}
+			PlayHeld(stay, scratch.Into);
 		else if (const int state = IndexOfState(stay.State); state >= 0 && weight > s_NoWeight)
 		{
 			const GraphProgram::State& from = m_Program->States[static_cast<size_t>(state)];
 			RunGraph(static_cast<size_t>(state) + 1,
-				{.Weight = weight,
+				{.Into = scratch.Into,
+					.Share = stay.Share,
 					.Rate = rate,
 					.Leads = scratch.Leads && isNewest,
 					.GoesOn = goesOn || (isNew && isNewest && !from.StartsAgain)},
 				from.Name);
 		}
 		else
-			Give(-1, weight, rate, false);
+			Give(-1, scratch.Into, stay.Share, rate, false);
 		stay.ClipCount = m_Play->Clips.size() - stay.FirstClip;
+		stay.AimCount = m_Play->Aims.size() - stay.FirstAim;
 	}
 }
 
@@ -739,8 +852,20 @@ void GraphPlayer::Take(const GraphProgram& program, const Animator& animator, Gr
 	m_FindClip = &findClip;
 	const AnimationGraph& graph = *program.Source;
 	m_Values.clear();
+	m_Vectors.clear();
 	for (const GraphParameter& each : graph.Parameters)
 	{
+		if (each.Kind == ParameterKind::Vec3)
+		{
+			vec3 value = each.StartVec3;
+			for (const AnimatorParameter& set : animator.Parameters)
+				if (IsSameName(set.Name, each.Name))
+					value = set.AsVec3();
+			m_Values.push_back(0);
+			m_Vectors.push_back(value);
+			continue;
+		}
+		m_Vectors.push_back(vec3(0));
 		float value = each.Start;
 		for (const AnimatorParameter& set : animator.Parameters)
 			if (IsSameName(set.Name, each.Name))
@@ -775,7 +900,10 @@ void GraphPlayer::Take(const GraphProgram& program, const Animator& animator, Gr
 	{
 		const GraphProgram::Node& node = program.Nodes[i];
 		if (node.Kind == GraphNodeKind::Parameter)
+		{
 			play.Nodes[i].Value = node.Parameter < 0 ? 0 : m_Values[static_cast<size_t>(node.Parameter)];
+			play.Nodes[i].Vec3 = node.Parameter < 0 ? vec3(0) : m_Vectors[static_cast<size_t>(node.Parameter)];
+		}
 		else if (node.Kind == GraphNodeKind::Expression)
 			play.Nodes[i].Value = node.Code ? node.Code->Run(m_Values) : 0;
 	}
@@ -789,7 +917,10 @@ void GraphPlayer::Run(float speed, float seconds)
 		m_Scratch[i].Before = std::exchange(m_Play->Nodes[i].Weight, 0.0f);
 	std::swap(m_ClipsBefore, m_Play->Clips);
 	m_Play->Clips.clear();
-	RunGraph(0, {.Rate = speed}, {});
+	std::swap(m_AimsBefore, m_Play->Aims);
+	m_Play->Aims.clear();
+	constexpr GraphShare whole{-1, 1};
+	RunGraph(0, {.Into = {&whole, 1}, .Rate = speed}, {});
 }
 
 void GraphPlayer::Begin(

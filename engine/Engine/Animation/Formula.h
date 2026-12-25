@@ -20,6 +20,7 @@ enum class FormulaSort : uint8_t
 {
 	Number,
 	Switch, // On or off: 1 or 0.
+	Vec3,   // Is known, and refused: formulas work out single numbers.
 };
 
 struct FormulaName // Something it may speak of.

@@ -122,7 +122,7 @@ TEST_CASE_FIXTURE(ScriptFixture, "What cannot be done with a script is told")
 		"already. Script.SetValues"));
 }
 
-TEST_CASE_FIXTURE(ScriptFixture, "A new script begins with an example that runs")
+TEST_CASE_FIXTURE(ScriptFixture, "A new script runs as it is, and is there to be filled in")
 {
 	const Json made = Run("Script.Create", R"({"Path": "Scripts/Spinner.lua"})");
 	CHECK(made.Find("Problem")->IsNull());
@@ -132,7 +132,27 @@ TEST_CASE_FIXTURE(ScriptFixture, "A new script begins with an example that runs"
 	CHECK(Has(FileText("Scripts/Other.lua"), "local Other = {}"));
 
 	const std::string box = Create("Box");
-	Run("Script.Attach",
+	Run("Script.Attach", With(R"({"Entities": [$1], "Script": "Scripts/Spinner.lua"})", {box}));
+	Run("Play.Start", R"({"Paused": true})");
+	Run("Play.Step", R"({"Frames": 60})");
+	CHECK(RunLine("entity.Transform.Rotation:Angle(Rotation.Degrees(0, 0, 0)) < 0.01", box).AsBool());
+	CHECK(Run("Script.Problems").Find("Problems")->AsArray().empty());
+	Run("Play.Stop");
+
+	// Its parts are where the game looks for them.
+	std::string text = FileText("Scripts/Spinner.lua");
+	const auto fill = [&](std::string_view after, std::string_view with)
+	{
+		const size_t at = text.find(after);
+		REQUIRE_NE(at, std::string::npos);
+		text.insert(at + after.size(), with);
+	};
+	fill("Spinner.Values = {\n", "\t{\"Speed\", 45},\n");
+	fill("function Spinner:Update(seconds)\n",
+		"\tlocal transform = self.Entity.Transform\n"
+		"\ttransform.Rotation = Rotation.Around(Vec3(0, 1, 0), self.Speed * seconds) * transform.Rotation\n");
+	Run("Script.Write", WriteJson(Json::MakeObject({{"Script", "Scripts/Spinner.lua"}, {"Text", text}})));
+	Run("Script.SetValues",
 		With(R"({"Entities": [$1], "Script": "Scripts/Spinner.lua", "Values": {"Speed": 90}})", {box}));
 	Run("Play.Start", R"({"Paused": true})");
 	Run("Play.Step", R"({"Frames": 60})");

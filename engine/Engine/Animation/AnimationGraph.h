@@ -27,6 +27,7 @@ enum class GraphNodeKind : uint8_t
 	OneShot,
 	Sequence,
 	Speed,
+	LookAt,
 	Parameter,
 	Expression,
 	Count
@@ -47,6 +48,7 @@ struct GraphNode
 	std::vector<vec2> Points; // Of the two blends: where the input 1, 2, ... is played alone. Blend1D uses X only.
 	std::string Parameter;    // Of Parameter: its name.
 	std::string Code;         // Of Expression.
+	std::string Joint;        // Of LookAt: its name in the skeleton.
 	uint32_t First = 0;       // Of StateMachine: the state it begins with. 0: it has none.
 	vec2 EntryPosition{-260.0f, 0.0f};
 	vec2 AnyPosition{-260.0f, 120.0f};
@@ -118,6 +120,7 @@ enum class ParameterKind : uint8_t
 	Number,
 	Switch,
 	Trigger, // On for one step, then off again by itself.
+	Vec3,
 };
 void Describe(EnumBuilder<ParameterKind>& type);
 
@@ -128,6 +131,7 @@ struct GraphParameter
 	float Start = 0;
 	float Min = 0, Max = 0; // Of a number. The same: no limits.
 	std::string Unit;
+	vec3 StartVec3{0.0f}; // In place of Start.
 	bool HasLimits() const { return Min < Max; }
 	bool operator==(const GraphParameter&) const = default;
 };

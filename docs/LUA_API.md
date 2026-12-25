@@ -357,7 +357,7 @@ While a game is played:
 | | |
 |---|---|
 | `animator:Play(motion: string)` | One of its Motions from its beginning, also if it is being played already. |
-| `animator:Set(parameter: string, value: any)` | Sets a parameter of its Animation Graph: a number, or true and false. |
+| `animator:Set(parameter: string, value: any)` | Sets a parameter of its Animation Graph: a number, true and false, or a Vec3 such as the WorldPosition of what a Look At follows. |
 | `animator:Fire(trigger: string)` | Sets off a trigger of its Animation Graph. |
 | `animator:Progress(motion: string): number?` | How far through a motion, or a state of its Animation Graph, it is: from 0 to 1, or nil if that is not played now. |
 | `animator:State(machine?: string): string?` | The name of the state that a State Machine of its Animation Graph is in. Without the machine's name the first one. |
@@ -754,12 +754,14 @@ What lies in a component, or in a list of one.
 
 ### AnimatorParameter
 
-As in ["Speed", 1.4].
+As in ["Speed", 1.4], or of a Vec3 ["LookAtTarget", 0, 1.6, 2].
 
 | Field | Type | |
 |---|---|---|
 | `Name` | string | Of a parameter of the graph |
-| `Value` | number | Of a switch or a trigger 1 for on and 0 for off |
+| `Value` | number | Of a switch or a trigger 1 for on and 0 for off. Of a Vec3 its X |
+| `Y` | number | Of a Vec3 |
+| `Z` | number | Of a Vec3 |
 
 ### ScriptUse
 

@@ -45,11 +45,13 @@ has its own `Parameters`, and those are all a game sets:
 animator.Set("Speed", 3.5f);
 animator.Set("OnGround", true);
 animator.Fire("Jump"); // On for one step.
+animator.Set("LookAtTarget", vec3(0, 1.6f, 2));
 ```
 
 In Details an Animator lists every parameter of its graph, by the name that scripts write. The value is the graph's own start value
 until it is given another one there; the arrow beside it goes back. Only what is different is kept in `Parameters`, so the rest
-follows the graph when that is changed. In Lua it is `self.Entity.Animator:Set("Speed", 3.5)` and `:Fire("Jump")`.
+follows the graph when that is changed. In Lua it is `self.Entity.Animator:Set("Speed", 3.5)` and `:Fire("Jump")`; a
+Vec3 is `:Set("LookAtTarget", other.WorldPosition)`.
 
 A pose goes from node to node until it reaches the **Output**. Numbers go along wires as well.
 
@@ -63,8 +65,16 @@ A pose goes from node to node until it reaches the **Output**. Numbers go along 
 | One Shot | Something played once over what goes on, when its trigger goes on |
 | Sequence | Poses one after the other, in turn or at random |
 | Speed | Makes what comes in faster or slower |
-| Parameter, Expression | Numbers for all of these |
+| Look At | Turns one joint until an axis of it points at a place in the world |
+| Parameter, Expression | Numbers for all of these, and a parameter of the kind Vec3 for a Look At |
 
+- A **Look At** turns its `Joint` until its `AimAxis` points at `LookAtTarget`, with its `UpAxis` as far up as that allows. The
+  target is a place in the world, such as the `WorldPosition` of an entity, and up is that of the world, however the character
+  stands. `Weight` says how much of the turn is made: 0 leaves the joint as the clips have it. It has no limit for the angle. What hangs on
+  the joint turns along. Several can follow each other: a neck that turns by 0.4, then the head all the way. Which axes a joint
+  has depends on the program the skeleton was made in; the character at the side shows at once whether they are right.
+- What a Look At turns is mixed afterwards: in a state or a blend it comes and goes with the pose it belongs to.
+- A **Vec3** goes only into an input for one. Formulas and conditions cannot use it.
 - **Transitions** wait for a condition, or for the state to be finished, which can mean that they begin so early that the fade
   is over when the clip ends. In each step a machine takes one at most: of those that can be taken the one with the lowest
   `Priority`, and at the same priority those of the state itself before those from any state. Up to four states are in one
@@ -91,7 +101,8 @@ A state with a `Clip` in `Add` gets the node that plays it as well. An Animator 
 are played, for how long and with which share.
 
 **A new kind of node** needs a value of `GraphNodeKind`, a row in the table of `GraphNodes.cpp` and a case in
-`GraphPlayer::RunGraph`. The commands, the menus and the canvas follow from the table.
+`GraphPlayer::RunGraph`. The commands, the menus and the canvas follow from the table. One that changes a pose after it is mixed, as
+Look At does, also gives out something like a `GraphAimPlay`: the graph player knows no joints, and `AnimationPlayer::FindPose` does it.
 
 ## Editing
 
@@ -180,7 +191,7 @@ run, and `GraphCopy` takes parts out of a graph and puts them into another; neit
 | Skeletons | A clip plays on any whose joints have the same names. Different proportions are not evened out |
 | Movement | Clips move the joints, not the entity. A clip that walks away does so inside its entity |
 
-Not there: layers for a part of the body, clips that are added on top, inverse kinematics, cloth, morph targets. Characters
+Not there: layers for a part of the body, clips that are added on top, inverse kinematics of more than one joint (a foot on a step), cloth, morph targets. Characters
 stand where the last step left them, as everything does (`STATUS.md`).
 
 ## Speed
@@ -204,7 +215,8 @@ So they cost 0.7 ms of processor time. The goal was 2 ms.
 ## Tests
 
 - *Unit*: `Animation` (files, curves, baking) and `Animator` (loops, fades, mixtures, events, what hangs on joints); `Formula`,
-  `AnimationGraph` (what is refused, what is told, removing, renaming) and `GraphPlayer` (every kind of node, transitions, fades).
+  `AnimationGraph` (what is refused, what is told, removing, renaming) and `GraphPlayer` (every kind of node, transitions, fades,
+  joints that look somewhere).
 - *Editor*: `AnimationCommands`, `AnimationGraphCommands`; `ClipDoc`, what is done to keys; `GraphParts`, copies and arrows;
   `Timeline`, `GraphPanels` and `StatesPanel`, the panels, with a made-up mouse.
 - *Drawn*: `Characters`. The character is `tests/Assets/Mannequin`, 60 joints and four clips, made by

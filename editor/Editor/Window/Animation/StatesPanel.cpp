@@ -300,6 +300,9 @@ void StatesPanel::AskForParameter(uint32_t id, const std::string& name)
 {
 	GraphTransition& transition = *m_Desk.Graph.FindTransition(id);
 	const GraphParameter* parameter = m_Desk.Graph.FindParameter(name);
+	if (parameter && parameter->Kind == ParameterKind::Vec3)
+		return m_Shared.Say(
+			std::format("{} is a Vec3: conditions ask for numbers and switches", parameter->Name), LogLevel::Warning);
 	const std::optional<std::string> condition =
 		parameter ? AskForToo(m_Desk.Graph, transition.Condition, *parameter) : std::nullopt;
 	if (!condition)

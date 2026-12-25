@@ -405,6 +405,12 @@ private:
 		for (size_t i = 0; i < m_Names.size(); i++)
 			if (IsSameName(m_Names[i].Name, token.Text))
 			{
+				if (m_Names[i].Sort == Sort::Vec3)
+				{
+					Fail(std::format(
+						"'{}' is a Vec3, and formulas only work with numbers and switches", m_Names[i].Name));
+					return Sort::Number;
+				}
 				Next();
 				Put(Do::Name, 0, 0, static_cast<uint16_t>(i));
 				return m_Names[i].Sort;
@@ -425,7 +431,8 @@ private:
 		{
 			std::vector<std::string> known;
 			for (const FormulaName& name : m_Names)
-				known.push_back(name.Name);
+				if (name.Sort != Sort::Vec3)
+					known.push_back(name.Name);
 			std::string message = std::format("there is no parameter '{}'.{}", token.Text, Suggest(token.Text, known));
 			if (message.ends_with('.'))
 				message.pop_back();

@@ -13,7 +13,10 @@ enum class GraphSort : uint8_t // What runs along a wire.
 	Pose,
 	Number,
 	Switch, // Fits a number as well, as 0 or 1. The other way round everything above 0.5 is on.
+	Vec3,   // Fits nothing else.
 };
+bool Fits(GraphSort gives, GraphSort takes); // A wire can lead from the one to the other.
+GraphSort SortOf(ParameterKind kind);
 
 enum class GraphFamily : uint8_t
 {
@@ -71,8 +74,10 @@ size_t CountPoses(const GraphNode& node); // The numbered ones.
 // Of what comes out. None: nothing does.
 std::optional<GraphSort> SortOf(const AnimationGraph& graph, const GraphNode& node);
 float NumberOf(const GraphNode& node, std::string_view input);
+vec3 Vec3Of(const GraphNode& node, std::string_view input);
 const std::string& ChosenOf(const GraphNode& node, size_t choice); // One of GraphChoice::Names.
 bool Chose(const GraphNode& node, std::string_view name);          // Whether that is one of what is chosen.
+vec3 AxisNamed(std::string_view name);                             // "+X", "-Z": what a LookAt can choose.
 // Checks one of GraphNode::Values.
 Result<void> CheckGraphValue(const GraphNode& node, const std::string& name, const Json& value);
 

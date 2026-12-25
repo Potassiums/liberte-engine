@@ -805,3 +805,10 @@ script, their values and an Animator's parameters by name. Without that a lamp w
 list of scripts for its own, and a script added to the prefab would never reach it. Lists of anything else are still compared by
 place, or as one value when they are not of the same length: nobody can say which of five points is the new one. A key that is
 there twice, or an order that is another one, also makes the whole list one value.
+
+**159. What a Look At aims at is a place in the world, and it turns the pose that comes into it.** A game knows where things
+are in the world, so a script hands over a `WorldPosition` and nothing has to be converted, also while the character walks
+or rides on something. The turned pose is then mixed like any other, so that a state with a Look At fades in without a
+jump. Rejected: turning the joint once at the end with all weights added up, which is wrong as soon as two states look at
+different places; and a target seen from the character, which every script would have to work out. Characters without the
+node are mixed as before, at the same cost.

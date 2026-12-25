@@ -493,6 +493,31 @@ TEST_CASE("The Animation Graph and the State Machine, while the character goes f
 	CHECK(stage.Card->ErrorCount() == 0);
 }
 
+TEST_CASE("A Look At turns the head of the character towards a parameter")
+{
+	WindowStage stage({1600, 1200});
+	stage.MakeProject();
+	stage.HalveBelowViewport();
+	const WalkingGraph hero = PlaceWalkingFigure(stage);
+	const auto add = [&](const char* rest)
+	{ stage.Run("AnimationGraph.Add", stage.With("{\"Graph\": $1, " + std::string(rest) + "}", {hero.Graph})); };
+	add(R"("Parameters": [{"Name": "LookAtTarget", "Kind": "Vec3", "StartVec3": [-4, 3, 1]}],
+		"Nodes": [{"Id": 60, "Kind": "LookAt", "Joint": "Head"}, {"Id": 61, "Kind": "LookAt", "Joint": "Neck",
+			"Values": {"Weight": 0.4}}, {"Id": 62, "Kind": "Parameter", "Parameter": "LookAtTarget"}],
+		"Wires": [[13, 61, "Pose"], [61, 60, "Pose"], [62, 61, "LookAtTarget"], [62, 60, "LookAtTarget"], [60, 1, "Pose"]])");
+	stage.Run("AnimationGraph.Arrange", stage.With(R"({"Graph": $1})", {hero.Graph}));
+	stage.Click("Animation");
+	stage.Rest();
+	stage.ClickTab("Animation Graph");
+	stage.Rest();
+	stage.Click("node Look At");
+	stage.Rest();
+	stage.Shared().LastRemark = {};
+	stage.MoveTo(stage.PlaceOf("character picture"));
+	CHECK(Tests::CheckAgainstReference("AnimationGraphLookAt", stage.Picture()) == "");
+	CHECK(stage.Card->ErrorCount() == 0);
+}
+
 TEST_CASE("An error is shown at its node, in the code and on the body")
 {
 	WindowStage stage({1600, 1300});

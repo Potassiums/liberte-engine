@@ -113,6 +113,68 @@ std::optional<AssetId> DrawClipChoices(AnimationDesk& desk, AssetId now, std::st
 	return chosen;
 }
 
+std::optional<std::string> DrawJointChoices(const AnimationDesk& desk, const std::string& now, std::string& words)
+{
+	const float width = Pixels(240), high = Pixels(25);
+	if (ImGui::IsWindowAppearing())
+	{
+		ImGui::SetKeyboardFocusHere();
+		words.clear();
+	}
+	SearchField("find joint", "Search joints...", words, width);
+	std::vector<const std::string*> names;
+	if (desk.Bones())
+		for (const SkeletonJoint& joint : desk.Bones()->Joints)
+			if (HasWords(joint.Name, words))
+				names.push_back(&joint.Name);
+	std::optional<std::string> chosen;
+	if (ImGui::BeginChild(
+			"joint choices", {width, high * static_cast<float>(std::clamp<size_t>(names.size(), 1, 14)) + Pixels(4)}))
+	{
+		ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0, 0));
+		if (names.empty())
+			ImGui::TextDisabled(desk.Bones() ? "No joint is called that" : "There is no character to choose from");
+		ImGuiListClipper clipper;
+		clipper.Begin(static_cast<int>(names.size()), high);
+		while (clipper.Step())
+			for (int i = clipper.DisplayStart; i < clipper.DisplayEnd; i++)
+			{
+				const std::string& name = *names[static_cast<size_t>(i)];
+				const float y = ImGui::GetCursorPosY();
+				if (ChoiceRow(std::format("{}###joint {}", name, name).c_str(), Icon::None, name == now))
+					chosen = name;
+				ImGui::SetCursorPosY(y + high);
+			}
+		ImGui::Dummy({0, 0});
+		ImGui::PopStyleVar();
+	}
+	ImGui::EndChild();
+	if (chosen)
+		ImGui::CloseCurrentPopup();
+	return chosen;
+}
+
+Edit Vec3Field(const std::string& name, vec3& value, float width)
+{
+	constexpr const char* parts[] = {"x", "y", "z"};
+	const ImVec2 at = ImGui::GetCursorScreenPos();
+	const float gap = Pixels(3), each = std::floor((width - 2 * gap) / 3);
+	Edit all;
+	for (int i = 0; i < 3; i++)
+	{
+		ImGui::SetCursorScreenPos({at.x + float(i) * (each + gap), at.y});
+		double number = double(value[i]);
+		const Edit edit = NumberField(std::format("##{} {}", name, parts[i]).c_str(), number,
+			{.Step = 0.01, .HasBar = false, .Axis = s_Colors.Axis(i)}, each);
+		if (edit.IsChanged || edit.IsTakenBack)
+			value[i] = static_cast<float>(number);
+		all.IsChanged |= edit.IsChanged;
+		all.IsDone |= edit.IsDone;
+		all.IsTakenBack |= edit.IsTakenBack;
+	}
+	return all;
+}
+
 // --- the character ---
 
 bool CharacterView::Draw(ImVec2 at, ImVec2 size, const std::vector<mat4>& places)
@@ -213,7 +275,8 @@ Edit FormulaField::Draw(
 		if (graph.Parameters.empty())
 			ImGui::TextDisabled("There are none yet");
 		for (const GraphParameter& parameter : graph.Parameters)
-			if (MenuItem(parameter.Name.c_str(), Icon::None,
+			if (parameter.Kind != ParameterKind::Vec3 && // Formulas can do nothing with those.
+				MenuItem(parameter.Name.c_str(), Icon::None,
 					parameter.Kind == ParameterKind::Number   ? "number"
 					: parameter.Kind == ParameterKind::Switch ? "switch"
 															  : "trigger"))

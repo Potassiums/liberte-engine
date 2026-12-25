@@ -32,6 +32,10 @@ std::string NoteOf(const GraphParameter& parameter)
 		return std::format("On for one moment. In a script: self.Entity.Animator:Fire(\"{}\")\nTicked here it goes off "
 						   "when the game begins",
 			parameter.Name);
+	case ParameterKind::Vec3:
+		return std::format("Three numbers, as a place in the world. In a script: self.Entity.Animator:Set(\"{}\", "
+						   "Vec3(0, 1.6, 2)), or the WorldPosition of an entity",
+			parameter.Name);
 	}
 	return {};
 }
@@ -40,6 +44,11 @@ std::string NoteOf(const GraphParameter& parameter)
 std::string PathOf(const std::string& parameter)
 {
 	return std::format("Parameters[{}]", parameter);
+}
+
+vec3 StartOf(const GraphParameter& parameter)
+{
+	return parameter.Kind == ParameterKind::Vec3 ? parameter.StartVec3 : vec3(parameter.Start, 0, 0);
 }
 
 // Gives each of them this value, or takes it away again where it is what the graph says anyway.
@@ -56,12 +65,22 @@ void SetParameters(
 		changed.Parameters = animator->Parameters;
 		for (const Json::Member& each : values.AsObject())
 		{
-			const GraphParameter* parameter = graph.FindParameter(each.Name);
+			// Of three numbers mostly one is changed, as "LookAtTarget.y". The others stay as each of them has them.
+			const size_t dot = each.Name.find('.');
+			const GraphParameter* parameter = graph.FindParameter(each.Name.substr(0, dot));
 			if (!parameter)
 				continue;
-			const float value =
-				each.Value.IsBool() ? float(each.Value.AsBool()) : static_cast<float>(each.Value.AsReal());
-			if (value == parameter->Start)
+			vec3 value = StartOf(*parameter);
+			for (const AnimatorParameter& own : changed.Parameters)
+				if (IsSameName(own.Name, parameter->Name))
+					value = own.AsVec3();
+			if (dot != std::string::npos)
+				value[each.Name.back() - 'x'] = static_cast<float>(each.Value.AsReal());
+			else if (parameter->Kind == ParameterKind::Vec3)
+				value = FromJson<vec3>(each.Value, each.Name).Take();
+			else
+				value.x = each.Value.IsBool() ? float(each.Value.AsBool()) : static_cast<float>(each.Value.AsReal());
+			if (value == StartOf(*parameter))
 				std::erase_if(changed.Parameters,
 					[&](const AnimatorParameter& own) { return IsSameName(own.Name, parameter->Name); });
 			else
@@ -91,7 +110,9 @@ public:
 		{
 			const bool isNumber = parameter.Kind == ParameterKind::Number;
 			Field field{.Name = parameter.Name,
-				.ValueType = isNumber ? &TypeOf<float>() : &TypeOf<bool>(),
+				.ValueType = isNumber                                ? &TypeOf<float>()
+							 : parameter.Kind == ParameterKind::Vec3 ? &TypeOf<vec3>()
+																	 : &TypeOf<bool>(),
 				.Offset = m_Type.Fields.size() * sizeof(Slot),
 				.Note = NoteOf(parameter),
 				.Unit = parameter.Unit};
@@ -114,22 +135,24 @@ public:
 		for (size_t i = 0; i < m_Graph.Parameters.size(); i++)
 		{
 			const GraphParameter& parameter = m_Graph.Parameters[i];
-			float value = parameter.Start;
+			vec3 value = StartOf(parameter);
 			for (const AnimatorParameter& own : animator.Parameters)
 				if (IsSameName(own.Name, parameter.Name))
-					value = own.Value;
-			if (parameter.Kind == ParameterKind::Number)
-				new (slots[i].Bytes.data()) float(value);
+					value = own.AsVec3();
+			if (parameter.Kind == ParameterKind::Vec3)
+				new (slots[i].Bytes.data()) vec3(value);
+			else if (parameter.Kind == ParameterKind::Number)
+				new (slots[i].Bytes.data()) float(value.x);
 			else
-				new (slots[i].Bytes.data()) bool(value > 0.5f);
+				new (slots[i].Bytes.data()) bool(value.x > 0.5f);
 		}
 		return slots.data();
 	}
 
 private:
-	struct alignas(float) Slot // For a number or a switch.
+	struct alignas(vec3) Slot // For any of them.
 	{
-		std::array<std::byte, sizeof(float)> Bytes{};
+		std::array<std::byte, sizeof(vec3)> Bytes{};
 	};
 
 	const AnimationGraph& m_Graph;

@@ -99,7 +99,9 @@ public:
 	const GraphPlay& Live() const { return m_InGame ? m_InGame->InGraph : m_Own.InGraph; }
 	float ValueOf(const GraphParameter& parameter) const;
 	void SetValue(const GraphParameter& parameter, float value); // No step of the history.
-	bool WasFired(const std::string& trigger) const;             // Just now.
+	vec3 Vec3Of(const GraphParameter& parameter) const;          // The same of one of that kind.
+	void SetVec3(const GraphParameter& parameter, vec3 value);
+	bool WasFired(const std::string& trigger) const; // Just now.
 	// What a formula of the graph gives now. `seconds`: in the state, for a condition.
 	Result<float> Work(const std::string& formula, std::optional<float> seconds = {}) const;
 	const std::vector<mat4>& Places() const { return m_Places; } // Of the character's joints.

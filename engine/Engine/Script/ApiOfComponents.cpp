@@ -50,6 +50,18 @@ std::shared_ptr<const AnimationGraph> GraphOf(ScriptCall& call, const Animator& 
 	return graph.Take();
 }
 
+// Whether the graph wants three numbers or one can only be said where the graph is known.
+void CheckKind(ScriptCall& call, const Animator& animator, const std::string& name, bool isVec3)
+{
+	const auto graph = animator.Graph ? call.Game().Assets().Load<AnimationGraph>(animator.Graph)
+									  : Result<std::shared_ptr<const AnimationGraph>>(nullptr);
+	const GraphParameter* parameter = graph && *graph ? (*graph)->FindParameter(name) : nullptr;
+	if (parameter && (parameter->Kind == ParameterKind::Vec3) != isVec3)
+		FailScript(isVec3
+					   ? std::format("{} is no Vec3 in its Animation Graph, but a number or a switch", parameter->Name)
+					   : std::format("{} is a Vec3 in its Animation Graph, as in Vec3(0, 1.6, 2)", parameter->Name));
+}
+
 // Of the newest stay in a state of this name: how far its heaviest clip has come. One without a clip stays at 0.
 std::optional<float> ProgressInGraph(ScriptCall& call, const Animator& animator, const std::string& stateName)
 {
@@ -221,16 +233,23 @@ void AddComponentApi(ApiBuilder& api)
 			}
 			self->Play(motion);
 		});
-	api.Function("Set", {"parameter", "value"}, "Sets a parameter of its Animation Graph: a number, or true and false.",
+	api.Function("Set", {"parameter", "value"},
+		"Sets a parameter of its Animation Graph: a number, true and false, or a Vec3 such as the WorldPosition of "
+		"what "
+		"a Look At follows.",
 		[](ScriptCall& call, PartOf<Animator> self, const std::string& parameter, LuaAnything value)
 		{
-			if (lua_type(call.L, value.Index) == LUA_TBOOLEAN)
+			const bool isVec3 = Detail::LuaType<vec3>::Is(call.L, value.Index);
+			CheckKind(call, *self.Is, parameter, isVec3);
+			if (isVec3)
+				self->Set(parameter, Detail::LuaType<vec3>::Get(call.L, value.Index, {"value"}));
+			else if (lua_type(call.L, value.Index) == LUA_TBOOLEAN)
 				self->Set(parameter, lua_toboolean(call.L, value.Index) != 0);
 			else if (Detail::LuaType<float>::Is(call.L, value.Index))
 				self->Set(parameter, static_cast<float>(lua_tonumber(call.L, value.Index)));
 			else
-				FailScript(
-					std::format("value has to be a number, true or false, not {}", DescribeAt(call.L, value.Index)));
+				FailScript(std::format(
+					"value has to be a number, true or false, or a Vec3, not {}", DescribeAt(call.L, value.Index)));
 		});
 	api.Function("Fire", {"trigger"}, "Sets off a trigger of its Animation Graph.",
 		[](PartOf<Animator> self, const std::string& trigger) { self->Fire(trigger); });

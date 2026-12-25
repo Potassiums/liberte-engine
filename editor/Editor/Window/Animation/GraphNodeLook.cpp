@@ -123,6 +123,13 @@ float GraphPanel::Now(const GraphNode& node, std::string_view input) const
 	return value ? *value : 0;
 }
 
+vec3 GraphPanel::Vec3Now(const GraphNode& node, std::string_view input) const
+{
+	const GraphNode* from = Into(node, input);
+	const GraphParameter* parameter = from ? m_Desk.Graph.FindParameter(from->Parameter) : nullptr;
+	return !from ? Vec3Of(node, input) : parameter ? m_Desk.Vec3Of(*parameter) : vec3(0);
+}
+
 bool GraphPanel::CanAim(const GraphNode& node, std::string_view input) const
 {
 	const GraphNode* from = Into(node, input);
@@ -253,6 +260,9 @@ void GraphPanel::DrawRow(GraphNode& node, const Drawn& drawn, const GraphRow& ro
 	case GraphRow::What::Clip:
 		DrawClipField(node, name, place);
 		break;
+	case GraphRow::What::Joint:
+		DrawJointField(node, name, place);
+		break;
 	case GraphRow::What::Time:
 		DrawTime(node, place);
 		break;
@@ -345,6 +355,28 @@ void GraphPanel::DrawClipField(const GraphNode& node, const std::string& name, c
 	ImGui::EndDisabled();
 }
 
+void GraphPanel::DrawJointField(const GraphNode& node, const std::string& name, const RowPlace& place)
+{
+	const Skeleton* bones = m_Characters.Bones().get();
+	const bool isMissing = !node.Joint.empty() && bones && bones->Find(node.Joint) < 0;
+	ImGui::SetCursorScreenPos({place.Left, place.FieldTop});
+	ImGui::BeginDisabled(!m_Workspace.IsEditing());
+	if (ListField("joint", node.Joint.empty() ? "Choose one" : node.Joint,
+			{.Look = isMissing ? Icon::Warning : Icon::None,
+				.IconColor = isMissing ? s_Colors.Bad : 0,
+				.Title = "Joint",
+				.IsFaint = node.Joint.empty()},
+			place.Width))
+	{
+		m_MenuNode = node.Id;
+		Open(Menu::Joints, {place.Left, place.FieldTop + FieldHeight() + 2});
+	}
+	NameItem(ImGui::GetItemID(), (name + ".Joint").c_str());
+	Hint(isMissing ? "The character that is shown has no joint of this name"
+				   : "The joint that is turned. What hangs on it turns along");
+	ImGui::EndDisabled();
+}
+
 void GraphPanel::DrawTime(const GraphNode& node, const RowPlace& place)
 {
 	ImDrawList* list = ImGui::GetWindowDrawList();
@@ -398,6 +430,32 @@ void GraphPanel::DrawInput(GraphNode& node, const std::vector<GraphSocket>& inpu
 	}
 	const ImVec2 low{place.Left, place.FieldTop}, high{place.Left + place.Width, place.FieldTop + FieldHeight()};
 	NumberLook look{.Step = input.Step, .Unit = input.Unit};
+	if (input.Sort == GraphSort::Vec3)
+	{
+		const float line = place.Height / 2;
+		const bool isTold = Into(node, input.Name) != nullptr;
+		vec3 value = Vec3Now(node, input.Name);
+		if (isTold)
+		{
+			std::string text;
+			for (int i = 0; i < 3; i++)
+				text +=
+					(i > 0 ? ", " : "") + NumberText(std::round(double(value[i]) * 100) / 100, {.Step = input.Step});
+			const float room = TextWidth(text);
+			TextIn(list, low, {high.x - room - Pixels(6), high.y}, input.Title, s_Colors.Text);
+			TextIn(list, {high.x - room, low.y}, high, text, s_Colors.Dim);
+			return;
+		}
+		TextIn(list, {low.x, place.Top}, {high.x, place.Top + line}, input.Title, s_Colors.Text);
+		ImGui::BeginDisabled(!m_Workspace.IsEditing());
+		ImGui::SetCursorScreenPos({low.x, std::floor(place.Top + line + (line - FieldHeight()) / 2)});
+		const Edit edit = Vec3Field(std::format("{}.{}", name, input.Name), value, place.Width);
+		if (edit.IsChanged || edit.IsTakenBack)
+			node.Values.Set(input.Name, ToJson(value));
+		Note(node, input.Title, edit);
+		ImGui::EndDisabled();
+		return;
+	}
 	if (Into(node, input.Name)) // What comes in by a wire is only told.
 	{
 		const float now = Now(node, input.Name);

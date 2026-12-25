@@ -70,7 +70,7 @@ void GatherScene(const World& world, AnimationPlayer& player, RenderScene& scene
 		if (const Animator* animator = animators.TryGet(entity))
 		{
 			RenderCharacter character{.WorldFromModel = here.Place};
-			character.Joints = player.PlaceJoints(*animator, character.Places);
+			character.Joints = player.PlaceJoints(*animator, character.Places, here.Place);
 			here.Character = character.Joints ? static_cast<int>(scene.Characters.size()) : -1;
 			if (character.Joints)
 				scene.Characters.push_back(std::move(character));

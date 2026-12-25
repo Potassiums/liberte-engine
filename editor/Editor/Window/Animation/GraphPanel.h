@@ -25,6 +25,7 @@ private:
 		Node,
 		Rename,
 		Choices,
+		Joints,
 		Clips,   // For a node that is there,
 		NewClip, // and for one that is to be made.
 	};
@@ -121,6 +122,7 @@ private:
 	void DrawTitle(GraphNode& node, ImVec2 low, ImVec2 high);
 	void DrawRow(GraphNode& node, const Drawn& drawn, const GraphRow& row, const RowPlace& place);
 	void DrawClipField(const GraphNode& node, const std::string& name, const RowPlace& place);
+	void DrawJointField(const GraphNode& node, const std::string& name, const RowPlace& place);
 	void DrawTime(const GraphNode& node, const RowPlace& place);
 	void DrawState(const GraphNode& node, const RowPlace& place);
 	void DrawBlend(GraphNode& node, const RowPlace& place); // Its points, and the mark that says where it is.
@@ -142,7 +144,8 @@ private:
 	const GraphNode* Into(const GraphNode& node, std::string_view input) const;
 	float WeightOf(uint32_t node) const; // In how the character stands now.
 	float ShareOf(const GraphNode& node, const std::vector<GraphSocket>& inputs, size_t index) const;
-	float Now(const GraphNode& node, std::string_view input) const;   // Of a number or a switch.
+	float Now(const GraphNode& node, std::string_view input) const; // Of a number or a switch.
+	vec3 Vec3Now(const GraphNode& node, std::string_view input) const;
 	bool CanAim(const GraphNode& node, std::string_view input) const; // By hand: it is its own, or a parameter's.
 	void Aim(GraphNode& node, std::string_view input, float value, bool isDone);
 

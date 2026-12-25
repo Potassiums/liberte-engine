@@ -176,7 +176,7 @@ public:
 	Result<void> SendInput(const std::vector<InputEvent>& events);
 	Result<void> MovePointer(vec2 to);
 	// Of the animation graph that a character in the game plays, as its scripts would.
-	Result<void> SetGameParameter(EntityId entity, const std::string& name, float value);
+	Result<void> SetGameParameter(EntityId entity, const std::string& name, const Json& value);
 	void Quit() { m_WantsToQuit = true; }
 
 private:

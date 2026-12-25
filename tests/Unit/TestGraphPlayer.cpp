@@ -1,8 +1,10 @@
 #include "Engine/Animation/AnimationCurves.h"
 #include "Engine/Animation/AnimationPlayer.h"
+#include "Engine/Animation/LookAt.h"
 #include "Engine/Core/Log.h"
 #include "Engine/Game/EngineTypes.h"
 #include "Engine/Game/Simulation.h"
+#include "Engine/World/Transform.h"
 #include "Unit/GltfMaker.h"
 #include "Unit/GraphMaker.h"
 
@@ -80,6 +82,25 @@ struct Stage : Tests::Opened
 		std::vector<mat4> places;
 		REQUIRE(Player.PlaceJoints(Character, places));
 		return places[1][3].y;
+	}
+	mat4 PlaceOfUpper(const mat4& worldFromModel = mat4(1.0f)) // The joint, in the world.
+	{
+		std::vector<mat4> places;
+		const std::shared_ptr<const Skeleton> skeleton = Player.PlaceJoints(Character, places, worldFromModel);
+		REQUIRE(skeleton);
+		return worldFromModel * places[static_cast<size_t>(skeleton->Find("Upper"))];
+	}
+	// Turns the upper joint. It lies one above the lower one, which the clips lift.
+	uint32_t LookAt(const Values& values = {}, uint32_t state = 0, const char* joint = "Upper")
+	{
+		const uint32_t id = Make.Add(GraphNodeKind::LookAt, values, "", state);
+		Make.Graph.Find(id)->Joint = joint;
+		return id;
+	}
+	double Turned() // By how many degrees its Z points to the side, towards X.
+	{
+		const mat4 place = PlaceOfUpper();
+		return glm::degrees(std::atan2(double(place[2].x), double(place[2].z)));
 	}
 	double After(float seconds)
 	{
@@ -615,6 +636,218 @@ TEST_CASE_FIXTURE(Stage, "A node that goes into two others is played once")
 	CHECK_EQ(After(1), Near(4));
 	Character.Fire("again");
 	CHECK_EQ(After(1), Near(2)); // It has begun anew.
+}
+
+TEST_CASE("Something is turned until its axis points somewhere, with its upper side up")
+{
+	const quat now = FromEulerDegrees({20, 70, -40});
+	const vec3 way = glm::normalize(vec3(1, 0.5f, -2));
+	for (const auto& [axis, up] : {std::pair(vec3(0, 0, 1), vec3(0, 1, 0)), {vec3(0, 1, 0), vec3(0, 0, -1)},
+			 {vec3(-1, 0, 0), vec3(0, 0, 1)}, {vec3(1, 0, 0), vec3(0, -1, 0)}})
+	{
+		const quat turned = TurnTowards(now, axis, up, way, vec3(0, 1, 0));
+		CHECK_LT(glm::distance(turned * axis, way), 1e-5f);
+		CHECK_GT((turned * up).y, 0.8f);
+		CHECK_LT(std::abs(glm::dot(turned * up, glm::cross(way, vec3(0, 1, 0)))), 1e-5f); // It does not lean.
+	}
+	// Where nothing says how it turns around that, it goes the shortest way: straight up, and with one axis for both.
+	CHECK_LT(glm::distance(TurnTowards(now, {0, 0, 1}, {0, 1, 0}, {0, 1, 0}, {0, 1, 0}) * vec3(0, 0, 1), vec3(0, 1, 0)),
+		1e-5f);
+	CHECK_LT(glm::distance(TurnTowards(now, {0, 0, 1}, {0, 0, 1}, way, {0, 1, 0}) * vec3(0, 0, 1), way), 1e-5f);
+	const vec3 back = now * vec3(0, 0, -1);
+	CHECK_LT(glm::distance(TurnTowards(now, {0, 0, 1}, {0, 0, 1}, back, {0, 1, 0}) * vec3(0, 0, 1), back), 1e-5f);
+}
+
+TEST_CASE_FIXTURE(Stage, "A joint looks at a place in the world")
+{
+	const uint32_t clip = Clip("Lift", 4, 0, 4), look = LookAt();
+	Make.Vec3("LookAtTarget", {5, 1, 0});
+	Make.Number("Weight", 1);
+	Into(clip, look);
+	Into(Make.Reads("LookAtTarget"), look, "LookAtTarget");
+	Into(Make.Reads("Weight"), look, "Weight");
+	Into(look);
+	Use();
+	CHECK_EQ(Turned(), Near(90)); // Also before the game is played.
+	CHECK_EQ(After(1), Near(1));  // The other joint goes on.
+	const auto looksAt = [&](vec3 target, const mat4& worldFromModel = mat4(1.0f))
+	{
+		const mat4 place = PlaceOfUpper(worldFromModel);
+		return glm::dot(glm::normalize(vec3(place[2])), glm::normalize(target - vec3(place[3]))) > 0.99999f;
+	};
+	CHECK(looksAt({5, 1, 0}));
+	Character.Set("lookattarget", vec3(-3, 7, 2));
+	After(1);
+	CHECK(looksAt({-3, 7, 2}));
+	CHECK_GT(PlaceOfUpper()[1].y, 0);
+
+	// Wherever the character stands, however it is turned and as large as it is, and its upper side is that of the
+	// world.
+	const mat4 stands = ToMatrix({{10, -2, 3}, FromEulerDegrees({30, 100, 20}), vec3(2.5f)});
+	CHECK(looksAt({-3, 7, 2}, stands));
+	const mat4 place = PlaceOfUpper(stands);
+	CHECK_LT(std::abs(place[0].y), 1e-4f); // Its side lies level.
+	CHECK_GT(place[1].y, 0);
+
+	Character.Set("LookAtTarget", vec3(8, 4, 0));
+	After(1);
+	CHECK_EQ(Turned(), Near(90));
+	Character.Set("Weight", 0.25f);
+	After(0);
+	CHECK_EQ(Turned(), Near(22.5));
+	Character.Set("Weight", 7.0f); // No more than all of it.
+	After(0);
+	CHECK_EQ(Turned(), Near(90));
+	Character.Set("Weight", 0.0f);
+	After(0);
+	CHECK_EQ(Turned(), Near(0));
+	CHECK(Character.InGraph.Aims.empty());
+
+	// Right where the joint is there is nowhere to look.
+	Character.Set("Weight", 1.0f);
+	Character.Set("LookAtTarget", vec3(PlaceOfUpper()[3]));
+	After(0);
+	CHECK_EQ(Turned(), Near(0));
+
+	Character.Set("LookAtTarget", vec3(8, 4, 0));
+	Make.Graph.Find(look)->Values.Set("AimAxis", "-X");
+	Use();
+	After(0);
+	CHECK_LT(glm::distance(vec3(PlaceOfUpper()[0]), vec3(-1, 0, 0)), 1e-5f);
+
+	const uint64_t said = Log::LastNumber();
+	Make.Graph.Find(look)->Joint = "Tail";
+	Use();
+	After(0);
+	CHECK_EQ(Turned(), Near(0));
+	CHECK_NE(Log::ReadAfter(said).back().Message.find("the joint 'Tail'"), std::string::npos);
+}
+
+TEST_CASE_FIXTURE(Stage, "What looks somewhere fades in and out with its state")
+{
+	// Both look to the same side, one of them only half of the way.
+	const uint32_t machine = Make.Add(GraphNodeKind::StateMachine), idle = Make.State(machine, "Idle"),
+				   aim = Make.State(machine, "Aim"), half = Make.State(machine, "Half");
+	for (const auto& [state, weight] : {std::pair(aim, 1.0), {half, 0.5}})
+	{
+		const uint32_t look = LookAt({{"LookAtTarget", ToJson(vec3(1000, 0, 0))}, {"Weight", weight}}, state);
+		Into(Clip(std::to_string(state), 1, 0, 0, {}, state), look);
+		Into(look, Make.Graph.OutputOf(state)->Id);
+	}
+	Into(Clip("Stand", 1, 0, 0, {}, idle), Make.Graph.OutputOf(idle)->Id);
+	Make.Number("Go");
+	Make.Change(machine, 0, idle, "Go == 0", 1);
+	Make.Change(machine, 0, aim, "Go == 1", 1);
+	Make.Change(machine, 0, half, "Go == 2", 1);
+	Into(machine);
+	Use();
+	const auto turnedAfter = [&](float go, float seconds)
+	{
+		Character.Set("Go", go);
+		After(seconds);
+		return Turned();
+	};
+	constexpr double all = 90;
+	CHECK_EQ(turnedAfter(0, 0.1f), Near(0));
+	CHECK_EQ(turnedAfter(1, 0.5f), Near(all / 2).epsilon(0.01));
+	CHECK_EQ(turnedAfter(1, 0.5f), Near(all).epsilon(0.01));
+	// From one to the other it goes straight, without letting go in between.
+	for (int i = 1; i <= 4; i++)
+	{
+		const double turned = turnedAfter(2, 0.25f);
+		CHECK_LT(turned, all - (i - 1) * 11);
+		CHECK_GT(turned, all / 2 - 1);
+	}
+	CHECK_EQ(Turned(), Near(all / 2).epsilon(0.01));
+
+	// However often it changes its mind, also back into what is still fading out: nothing jumps.
+	double before = Turned();
+	const std::array<float, 12> ways = {1, 1, 2, 1, 0, 1, 2, 0, 1, 1, 0, 2};
+	size_t most = 0;
+	for (const float go : ways)
+		for (int i = 0; i < 6; i++)
+		{
+			const double now = turnedAfter(go, 0.02f);
+			CHECK_LT(std::abs(now - before), 4);
+			before = now;
+			most = std::max(most, Character.InGraph.Aims.size());
+		}
+	CHECK_GT(most, 2);
+	CHECK_EQ(turnedAfter(1, 2), Near(all).epsilon(0.01));
+	CHECK_EQ(Character.InGraph.Aims.size(), 1);
+}
+
+TEST_CASE_FIXTURE(Stage, "One pose goes where it is turned and where it is not")
+{
+	const uint32_t clip = Clip("Lift", 10, 0, 10), look = LookAt({{"LookAtTarget", ToJson(vec3(1000, 0, 0))}}),
+				   blend = Make.Add(GraphNodeKind::Blend1D, {{"Position", 0.5}});
+	Into(clip, look);
+	Into(clip, blend, "1");
+	Into(look, blend, "2");
+	Into(blend);
+	Use();
+	CHECK_EQ(After(1), Near(1));
+	CHECK_EQ(Turned(), Near(45).epsilon(0.01));
+	CHECK_EQ(Character.InGraph.Clips.size(), 2);
+
+	// Of two in a row the first is taken along by the second: the lower joint looks up, and the upper one stays turned.
+	const uint32_t lower =
+		LookAt({{"LookAtTarget", ToJson(vec3(0, 0, 1000))}, {"AimAxis", "+Y"}, {"UpAxis", "-Z"}}, 0, "Lower");
+	Make.Graph.Find(blend)->Values.Set("Position", 1);
+	Into(blend, lower);
+	Into(lower);
+	Use();
+	After(0);
+	const mat4 upper = PlaceOfUpper();
+	CHECK_LT(glm::distance(vec3(upper[3]), vec3(0, 1, 1)), 0.01f);
+	CHECK_LT(glm::distance(vec3(upper[2]), vec3(1, 0, 0)), 0.01f);
+
+	// Each half through a look and half beside it, many times over: more ways than anybody could go.
+	uint32_t last = clip;
+	for (int i = 0; i < 40; i++)
+	{
+		const uint32_t next = Make.Add(GraphNodeKind::Blend1D, {{"Position", 0.5}}),
+					   turns = LookAt({{"LookAtTarget", ToJson(vec3(1000, 0, 0))}});
+		Into(last, next, "1");
+		Into(last, turns);
+		Into(turns, next, "2");
+		last = next;
+	}
+	Into(last);
+	Use();
+	After(0);
+	CHECK_EQ(Turned(), Near(90).epsilon(0.02));
+	CHECK_LE(Character.InGraph.Clips.size(), 41);
+}
+
+TEST_CASE_FIXTURE(Stage, "What hangs on a joint that looks somewhere follows it")
+{
+	const uint32_t look = LookAt({{"LookAtTarget", ToJson(vec3(4, 9, -7))}});
+	Into(Clip("Lift", 2, 0, 4), look);
+	Into(look);
+	Use();
+	World world(Components);
+	const Entity hero = world.Create("Hero"), eye = world.Create("Eye", hero), rider = world.Create("Rider", eye),
+				 lamp = world.Create("Lamp", rider);
+	world.Add<Transform>(hero, {vec3(10, 0, 3), FromEulerDegrees({0, 40, 10}), vec3(2)});
+	world.Add<Animator>(hero, Character);
+	world.Add<JointAttachment>(eye, {"Upper"});
+	world.Add<Animator>(rider, Character); // It hangs on a joint itself, and looks at the same place.
+	world.Add<JointAttachment>(lamp, {"Upper"});
+	const auto check = [&](const World& shown, const auto& matrixOf)
+	{
+		for (const Entity entity : {eye, lamp})
+		{
+			const mat4 place = matrixOf(shown, entity);
+			CHECK_GT(
+				glm::dot(glm::normalize(vec3(place[2])), glm::normalize(vec3(4, 9, -7) - vec3(place[3]))), 0.9999f);
+		}
+	};
+	check(world, [&](const World& shown, Entity entity) { return WorldMatrix(shown, entity, Player); });
+	for (uint64_t step = 1; step <= 20; step++)
+		Player.Advance(world, 0.02f, step);
+	check(world, [&](const World& shown, Entity entity) { return WorldMatrix(shown, entity, Player); });
+	check(world, [&](const World& shown, Entity entity) { return WorldMatrix(shown, entity); }); // As scripts find it.
 }
 
 TEST_CASE_FIXTURE(Stage, "What is missing leaves the character as it rests")

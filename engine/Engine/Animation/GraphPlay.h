@@ -2,6 +2,7 @@
 // How an Animation Graph stands while a character plays it. GraphPlayer fills it; whoever wants to know what goes on,
 // as the editor does while a game runs, reads it.
 #include "Engine/Core/Id.h"
+#include "Engine/Math/Math.h"
 
 #include <cstdint>
 #include <vector>
@@ -9,11 +10,28 @@
 namespace Engine
 {
 
+struct GraphShare // Of a clip or an aim, in what comes of it.
+{
+	int Aim = -1; // In GraphPlay::Aims: it takes part in the pose that this one turns a joint of. -1: in no such.
+	float Weight = 0;
+};
+
 struct GraphClipPlay // A clip that takes part in how the character stands.
 {
 	AssetId Clip; // Null: as the skeleton rests.
 	float Seconds = 0;
 	float Weight = 0; // All of them add up to 1.
+	int Aim = -1;     // As in GraphShare. A clip that goes into several poses is there once for each.
+};
+
+// A LookAt that turns its joint just now. What comes into the node is mixed first, then the joint is turned, and then
+// that takes part in what lies further on.
+struct GraphAimPlay
+{
+	uint32_t Node = 0;
+	vec3 Target{0.0f}; // In the world.
+	float Strength = 0;
+	std::vector<GraphShare> Into; // Only of aims that come before it in the list.
 };
 
 struct GraphNodePlay
@@ -22,6 +40,7 @@ struct GraphNodePlay
 	float Weight = 0; // Its part in how the character stands. 0: it is not to be seen now.
 	float Phase = 0;  // Of clips and blends: how far through the round. Of others: how far their change has come.
 	float Value = 0;  // What a Parameter or an Expression gives; what set off a OneShot.
+	vec3 Vec3{0.0f};  // What a Parameter of that kind gives.
 	int At = 0;       // Of a Sequence: which pose is played. Of a OneShot: 0 waits, 1 plays, 2 goes back.
 	int Before = -1;  // Of a Sequence: which one is fading out. -1: none.
 	bool HasBegun = false;
@@ -40,9 +59,11 @@ struct GraphStay // In a state of a machine.
 	float Share = 1; // Of the machine.
 	// Where its clips are in GraphPlay::Clips.
 	size_t FirstClip = 0, ClipCount = 0;
+	size_t FirstAim = 0, AimCount = 0; // The same in GraphPlay::Aims.
 	// The state was entered again while this stay was fading out: it stands still as it was then.
 	bool IsHeld = false;
-	std::vector<GraphClipPlay> Held;
+	std::vector<GraphClipPlay> Held; // Aim: in HeldAims. -1: in whatever the machine goes into.
+	std::vector<GraphAimPlay> HeldAims;
 };
 
 struct GraphMachinePlay
@@ -62,6 +83,7 @@ struct GraphPlay
 	std::vector<GraphNodePlay> Nodes; // In the order of the graph's.
 	std::vector<GraphMachinePlay> Machines;
 	std::vector<GraphClipPlay> Clips;
+	std::vector<GraphAimPlay> Aims;
 
 	const GraphNodePlay* Find(uint32_t node) const
 	{

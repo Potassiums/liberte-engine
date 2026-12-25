@@ -888,7 +888,7 @@ Result<void> Session::MovePointer(vec2 to)
 	return SendInput(events);
 }
 
-Result<void> Session::SetGameParameter(EntityId id, const std::string& name, float value)
+Result<void> Session::SetGameParameter(EntityId id, const std::string& name, const Json& value)
 {
 	if (const Result<void> good = CheckPlaying(); !good)
 		return good;
@@ -901,7 +901,8 @@ Result<void> Session::SetGameParameter(EntityId id, const std::string& name, flo
 	const Result<std::shared_ptr<const AnimationGraph>> graph = m_Assets.Load<AnimationGraph>(animator->Graph);
 	if (!graph)
 		return graph.GetError();
-	if (!(*graph)->FindParameter(name))
+	const GraphParameter* asked = (*graph)->FindParameter(name);
+	if (!asked)
 	{
 		std::vector<std::string> known;
 		for (const GraphParameter& parameter : (*graph)->Parameters)
@@ -909,7 +910,18 @@ Result<void> Session::SetGameParameter(EntityId id, const std::string& name, flo
 		return Error{std::format("its graph has no parameter '{}'.{}{}", name, Suggest(name, known),
 			known.empty() ? "" : " It has " + JoinWords(known))};
 	}
-	animator->Set(name, value);
+	if (asked->Kind == ParameterKind::Vec3)
+	{
+		const Result<vec3> three = FromJson<vec3>(value, "Value");
+		if (!three)
+			return Error{std::format("{} is a Vec3: Value has to be three numbers, as in [0, 1.6, 2], not {}",
+				asked->Name, value.DescribeValue())};
+		animator->Set(name, *three);
+		return {};
+	}
+	if (!value.IsBool() && !value.IsNumber())
+		return Error{std::format("Value has to be a number, true or false, not {}", value.DescribeValue())};
+	animator->Set(name, value.IsBool() ? float(value.AsBool()) : static_cast<float>(value.AsReal()));
 	return {};
 }
 

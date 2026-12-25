@@ -51,7 +51,9 @@ struct MotionEvent // That a clip told.
 struct AnimatorParameter // One of its graph's that is something else than the graph says.
 {
 	std::string Name; // Whatever the case.
-	float Value = 0;  // Of a switch or a trigger 1 for on.
+	float Value = 0;  // Of a switch or a trigger 1 for on. Of a Vec3 its X.
+	float Y = 0, Z = 0;
+	vec3 AsVec3() const { return {Value, Y, Z}; }
 };
 void Describe(StructBuilder<AnimatorParameter>& type);
 
@@ -76,16 +78,17 @@ struct Animator
 	// From its beginning, also when it is the one that is being played already.
 	void Play(std::string_view name);
 	// Of its graph. What is no parameter there does nothing, and the log says so.
-	void Set(std::string_view parameter, float value)
+	void Set(std::string_view parameter, vec3 value)
 	{
 		for (AnimatorParameter& each : Parameters)
 			if (IsSameName(each.Name, parameter))
 			{
-				each.Value = value;
+				each = {std::move(each.Name), value.x, value.y, value.z};
 				return;
 			}
-		Parameters.push_back({std::string(parameter), value});
+		Parameters.push_back({std::string(parameter), value.x, value.y, value.z});
 	}
+	void Set(std::string_view parameter, float value) { Set(parameter, vec3(value, 0, 0)); }
 	void Set(std::string_view parameter, bool isOn) { Set(parameter, isOn ? 1.0f : 0.0f); }
 	void Fire(std::string_view trigger) { Set(trigger, true); } // On for one step.
 };

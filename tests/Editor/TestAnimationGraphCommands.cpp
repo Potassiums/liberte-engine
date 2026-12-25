@@ -65,6 +65,11 @@ TEST_CASE_FIXTURE(GraphFixture, "A character is made by commands and plays its g
 	CHECK(Has(Problems(), "1: nothing goes into the Output yet"));
 	MakeWalking();
 	CHECK_EQ(Problems(), "");
+	Do("AnimationGraph.Add", R"("Parameters": [{"Name": "Target", "Kind": "Vec3", "StartVec3": [0, 1.5, 2]}],
+		"Nodes": [{"Id": 60, "Kind": "LookAt", "Joint": "Upper", "Values": {"Weight": 0.8}},
+			{"Id": 61, "Kind": "Parameter", "Parameter": "Target"}],
+		"Wires": [[10, 60, "Pose"], [61, 60, "LookAtTarget"], [60, 1, "Pose"]])");
+	CHECK_EQ(Problems(), "");
 	const std::string figure = Run("Model.Place", With(R"({"Model": $1})", {Model})).Find("Entity")->AsString();
 	Run("Component.Set",
 		With(R"({"Entities": [$1], "Component": "Animator", "Values": {"Graph": $2}})", {figure, Asset}));
@@ -94,6 +99,26 @@ TEST_CASE_FIXTURE(GraphFixture, "A character is made by commands and plays its g
 	CHECK_FALSE(read().Find("Parameters")->Find("Wave")->AsBool());
 	CHECK(Has(FailureOf("Play.SetParameter", set(R"("Name": "Sped", "Value": 2)")), "Did you mean 'Speed'?"));
 	CHECK(Has(FailureOf("Play.SetParameter", set(R"("Name": "Speed", "Value": "fast")")), "has to be a number"));
+
+	// A place to look at.
+	CHECK(Has(FailureOf("Play.SetParameter", set(R"("Name": "Target", "Value": 2)")), "is a Vec3"));
+	CHECK(Has(FailureOf("Play.SetParameter", set(R"("Name": "Speed", "Value": [1, 2, 3])")), "has to be a number"));
+	CHECK_EQ(WriteJson(*read().Find("Parameters")->Find("Target"), JsonStyle::Compact), "[0,1.5,2]");
+	Run("Play.SetParameter", set(R"("Name": "Target", "Value": [4, 5, 6])"));
+	Run("Play.Step");
+	const Json looks = read();
+	CHECK_EQ(WriteJson(*looks.Find("Parameters")->Find("Target"), JsonStyle::Compact), "[4,5,6]");
+	REQUIRE_EQ(looks.Find("LooksAt")->AsArray().size(), 1);
+	CHECK_EQ(WriteJson(*looks.Find("LooksAt")->AsArray()[0].Find("Target"), JsonStyle::Compact), "[4,5,6]");
+	CHECK_EQ(looks.Find("LooksAt")->AsArray()[0].Find("Strength")->AsReal(), doctest::Approx(0.8));
+
+	// The same from a script, which is told when it is the wrong kind.
+	const auto line = [&](const char* code)
+	{ return WriteJson(Json::MakeObject({{"Entity", figure}, {"Text", code}}), JsonStyle::Compact); };
+	Run("Script.Run", line("entity.Animator:Set('Target', Vec3(7, 8, 9))"));
+	CHECK_EQ(WriteJson(*read().Find("Parameters")->Find("Target"), JsonStyle::Compact), "[7,8,9]");
+	CHECK(Has(FailureOf("Script.Run", line("entity.Animator:Set('Target', 3)")), "Target is a Vec3"));
+	CHECK(Has(FailureOf("Script.Run", line("entity.Animator:Set('Speed', Vec3(1, 2, 3))")), "Speed is no Vec3"));
 
 	// What the game set is gone with it.
 	CHECK(Has(FailureOf("AnimationGraph.Set", With(R"({"Graph": $1, "Parts": []})", {Asset})), "Play.Stop"));

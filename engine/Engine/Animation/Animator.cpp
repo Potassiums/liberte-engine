@@ -35,9 +35,12 @@ void Describe(StructBuilder<Motion>& type)
 
 void Describe(StructBuilder<AnimatorParameter>& type)
 {
-	type.Name("AnimatorParameter").Note("As in [\"Speed\", 1.4]").Row();
+	type.Name("AnimatorParameter").Note("As in [\"Speed\", 1.4], or of a Vec3 [\"LookAtTarget\", 0, 1.6, 2]").Row();
 	type.Field("Name", &AnimatorParameter::Name, {.Note = "Of a parameter of the graph", .IsRequired = true});
-	type.Field("Value", &AnimatorParameter::Value, {.Note = "Of a switch or a trigger 1 for on and 0 for off"});
+	type.Field("Value", &AnimatorParameter::Value,
+		{.Note = "Of a switch or a trigger 1 for on and 0 for off. Of a Vec3 its X"});
+	type.Field("Y", &AnimatorParameter::Y, {.Note = "Of a Vec3"});
+	type.Field("Z", &AnimatorParameter::Z, {.Note = "Of a Vec3"});
 }
 
 void Describe(StructBuilder<Animator>& type)

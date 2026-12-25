@@ -4,6 +4,7 @@
 #include "Engine/Animation/Animation.h"
 #include "Engine/Animation/Animator.h"
 #include "Engine/Animation/GraphPlayer.h"
+#include "Engine/Animation/LookAt.h"
 #include "Engine/Assets/AssetDatabase.h"
 #include "Engine/World/Entity.h"
 
@@ -25,7 +26,9 @@ public:
 	// `step` is noted with the events.
 	void Advance(Animator& animator, float seconds, uint64_t step);
 	// Where each joint is, seen from the animator's entity. Null, and no places: its skeleton cannot be read.
-	std::shared_ptr<const Skeleton> PlaceJoints(const Animator& animator, std::vector<mat4>& places);
+	// `worldFromModel`: where the entity is, for a graph that has joints look at a place in the world.
+	std::shared_ptr<const Skeleton> PlaceJoints(
+		const Animator& animator, std::vector<mat4>& places, const mat4& worldFromModel = mat4(1.0f));
 
 	// How long a round of the motion takes at its Speed of 1, as it is blended now. 0: it has no clip that can be read.
 	float SecondsOf(const Animator& animator, const Motion& motion);
@@ -57,6 +60,17 @@ private:
 		const BoundClip* Clip = nullptr; // Null: as the skeleton rests.
 		float Seconds = 0;
 		float Weight = 0;
+		int Aim = -1; // In m_Aims: it is mixed before that one turns its joint. -1: with all that is left in the end.
+	};
+	struct Aim
+	{
+		JointAim How; // Its target still in the world.
+		const std::vector<GraphShare>* Into = nullptr;
+	};
+	struct Sum // Of what is mixed, before a joint of it is turned.
+	{
+		std::vector<Placement> Pose;
+		float Weight = 0;
 	};
 	struct ClipKey
 	{
@@ -79,6 +93,10 @@ private:
 	void AdvanceGraph(Animator& animator, float seconds, uint64_t step);
 	void FindLayers(const Animator& animator);
 	void FindLayersOfGraph(const Animator& animator);
+	void FindAims(const Animator& animator, const GraphPlay& play);
+	Placement SampleOf(const Layer& layer, const SkeletonJoint& joint, size_t number) const;
+	// With m_Aims: mixes and turns, one after the other, and leaves in m_Sums[0] how all joints stand.
+	void FindPose(const Skeleton& skeleton, const mat4& worldFromModel);
 	Placement PlaceOfJoint(const SkeletonJoint& joint, size_t number) const; // Relative to its parent.
 	mat4 PlaceInModel(const Skeleton& skeleton, int joint) const;            // Only moves those that lead there.
 
@@ -91,6 +109,8 @@ private:
 	GraphPlay m_BeforeTheGame;
 	std::unordered_set<std::string> m_Said;
 	std::vector<Layer> m_Layers; // Of the animator that is being looked at. Kept for its memory.
+	std::vector<Aim> m_Aims;     // As GraphPlay::Aims. Mostly there are none, and each joint can be asked for alone.
+	std::vector<Sum> m_Sums;     // What is mixed for no aim, then for each of them.
 };
 
 // As WorldMatrix, but what hangs on a joint is where the joint is, also in a scene that is not played.

@@ -16,6 +16,7 @@ struct GraphRow
 	enum class What : uint8_t
 	{
 		Clip,   // Which one it is.
+		Joint,  // The one that is turned.
 		Time,   // How far through it the character is.
 		Track,  // The places of a blend along its line,
 		Plane,  // or on its plane.

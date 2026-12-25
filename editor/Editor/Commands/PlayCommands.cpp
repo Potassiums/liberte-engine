@@ -83,7 +83,9 @@ void Describe(StructBuilder<ParameterArguments>& type)
 	type.Field("Entity", &ParameterArguments::Entity, {.IsRequired = true});
 	type.Field("Name", &ParameterArguments::Name, {.Note = "Of a parameter of its graph", .IsRequired = true});
 	type.Field("Value", &ParameterArguments::Value,
-		{.Note = "A number, or true and false. A trigger that is set to true is on for one step", .IsRequired = true});
+		{.Note = "A number, or true and false. A trigger that is set to true is on for one step. Of a Vec3 three "
+				 "numbers, as in [0, 1.6, 2]",
+			.IsRequired = true});
 }
 
 Result<Json> ReadGame(const Session& session)
@@ -157,15 +159,8 @@ void AddPlayCommands(CommandRegistry& commands, Session& session)
 		{"Play.SetParameter", "Set an animation parameter",
 			"Sets a parameter of the animation graph that a character in the game plays, as the game's own code would. "
 			"The next step sees it. Animator.Read tells what came of it."},
-		[&](const ParameterArguments& arguments) -> Result<Json>
-		{
-			if (!arguments.Value.IsBool() && !arguments.Value.IsNumber())
-				return Error{
-					std::format("Value has to be a number, true or false, not {}", arguments.Value.DescribeValue())};
-			const float value = arguments.Value.IsBool() ? float(arguments.Value.AsBool())
-														 : static_cast<float>(arguments.Value.AsReal());
-			return EmptyOr(session.SetGameParameter(arguments.Entity, arguments.Name, value));
-		});
+		[&](const ParameterArguments& arguments)
+		{ return EmptyOr(session.SetGameParameter(arguments.Entity, arguments.Name, arguments.Value)); });
 	commands.AddQuery<NoArguments>(
 		{"Play.Read", "State of the game",
 			"Whether a game is played or paused, how many steps it has taken, and what the project's input actions "

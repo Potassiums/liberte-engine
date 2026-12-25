@@ -15,6 +15,12 @@ void DrawCharacterMenu(AnimationDesk& desk, ImVec2 at, float width, std::string&
 // The clips in their groups, in a menu that is open. `now`: the one that is there already. None: nothing was chosen.
 std::optional<AssetId> DrawClipChoices(AnimationDesk& desk, AssetId now, std::string& words);
 
+// The joints of the character, in the same way. `now`: the name of the one that is there.
+std::optional<std::string> DrawJointChoices(const AnimationDesk& desk, const std::string& now, std::string& words);
+
+// Three numbers in a row. For tests they are called "name x", "name y" and "name z".
+Edit Vec3Field(const std::string& name, vec3& value, float width);
+
 // The character in a pose, which the mouse turns.
 class CharacterView
 {
