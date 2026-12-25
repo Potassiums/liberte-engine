@@ -76,6 +76,7 @@ Measured in release: 50,000 entities are saved in 0.3 s and loaded in 0.6 s; one
   graph is built with the mouse while a character plays it at the side, with parameters to try it out and what is played
   shown at nodes, states and arrows. 20 tests build graphs and machines in them; three new reference pictures were looked at
   before they were accepted. **Nobody has used them with a real mouse yet.**
+- Details lists the parameters of an Animator's graph. Each character can begin with other values, and go back to the graph's.
 - An agent makes the same graphs with ten commands, and is told what does not work yet.
 - `Render.Screenshot` shows a character at any time from now, without playing.
 - A hundred characters of 60 joints take 0.7 ms of processor time, for a picture and a step of the game together.

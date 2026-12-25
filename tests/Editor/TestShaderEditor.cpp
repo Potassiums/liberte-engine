@@ -163,6 +163,58 @@ TEST_CASE_FIXTURE(PageFixture, "A page all of whose panels were closed gives way
 	CHECK(IsShown(ShaderEditor));
 }
 
+TEST_CASE_FIXTURE(PageFixture, "All pages are as high as the user made one of them")
+{
+	const auto heightOf = [&](const char* page)
+	{
+		Click(page);
+		Rest();
+		return Item("Viewport/picture").Place.GetHeight();
+	};
+	const float before = heightOf("General");
+	CHECK(heightOf("Shader Editor") == before);
+	CHECK(heightOf("Animation") == before);
+	HalveBelowViewport();
+	const float after = heightOf("Animation");
+	CHECK(after < before - 50);
+	CHECK(heightOf("General") == after);
+	CHECK(heightOf("Shader Editor") == after);
+}
+
+TEST_CASE_FIXTURE(PageFixture, "A layout from when each page had its own height gets one for all")
+{
+	using enum Ui::PanelId;
+	const char* const others[] = {"Shader Editor", "Timeline", "Animation Graph", "State Machine"};
+	const float before = Item("Viewport/picture").Place.GetHeight();
+	const ImGuiWindow* view = ImGui::FindWindowByName(Ui::PanelName("Viewport").c_str());
+	REQUIRE(view);
+	ImGuiID below = 0;
+	ImGui::DockBuilderSplitNode(view->DockId, ImGuiDir_Down, 0.5f, &below, nullptr);
+	for (const char* panel : others)
+		ImGui::DockBuilderDockWindow(Ui::PanelName(panel).c_str(), below);
+	Rest();
+	Click("Animation");
+	Rest();
+	REQUIRE(Item("Viewport/picture").Place.GetHeight() != before);
+	Click("General");
+	Rest();
+	Window->KeepLayout();
+	Window = std::make_unique<Ui::Shell>(*Editor);
+	Shared().Frame.HasCard = false;
+	Interface.MakeCurrent();
+	ImGui::ClearIniSettings();
+	Rest();
+	const float now = Item("Viewport/picture").Place.GetHeight();
+	for (const char* page : {"Shader Editor", "Animation", "General"})
+	{
+		Click(page);
+		Rest();
+		CHECK(Item("Viewport/picture").Place.GetHeight() == now);
+	}
+	CHECK(IsShown(Browser));
+	CHECK_FALSE(IsShown(Timeline));
+}
+
 TEST_CASE_FIXTURE(PageFixture, "A layout from before there were pages gets a place for the nodes")
 {
 	using enum Ui::PanelId;

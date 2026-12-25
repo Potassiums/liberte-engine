@@ -20,6 +20,7 @@ All of it is in `editor/Editor/Window`, namespace `Engine::Editor::Ui`.
 | `Modelling` | The Modelling Mode: its panel and its tools (`MODELLING.md`) |
 | `PropertyRows` | A row for each field of any described type. Details, Lighting and materials are made of them |
 | `ScriptRows` | The scripts of an entity in Details, with the values each wants to be given (`LUA.md`) |
+| `AnimatorRows` | What an Animator in Details tells its graph: a row for each parameter of that (`ANIMATION.md`) |
 | `ScriptEditorMenu` | The menu in which the user chooses the program that scripts are opened in |
 | `CodeView` | A script's text to read, with coloured words and the places of mistakes, where a material shows its values |
 | `SettingRows` | The same look for values that belong to no component: the settings of a tool |
@@ -63,11 +64,11 @@ A new starter: a folder in `editor/Resources/Starters` with a `Scenes/Main.scene
 
 ## Pages
 
-General (Content Browser, Output Log, History), the Shader Editor and Animation share the place below the viewport, half of the
-height for the nodes and the curves. Each has a dock of its own there, and the panels of the page that is not shown are left
-out, so each page comes back as it was left, with the panel in front that was seen last. A panel that the user has put
-elsewhere belongs to no page and stays. `Show` turns to the page of a panel by itself. A layout from before there were pages
-gets the new place added.
+General (Content Browser, Output Log, History), the Shader Editor and Animation share one dock below the viewport, so it stays as
+high as the user made it whichever page is shown. The panels of the other pages are left out, and each page comes back with the
+panel in front that was seen last. A panel that the user has put elsewhere belongs to no page and stays. `Show` turns to the
+page of a panel by itself. In a layout from when each page had a dock of its own, `Pages::ShareOneDock` moves them into that of
+General; one from before there were pages gets the new panels added.
 
 A new page: a `WindowPage` (`Preferences.h`), a line in `s_Pages`, its panels in `PageOf`, and a place in
 `Shell::DefaultLayout`. `Pages::MakePlaces` gives it one in layouts that are older than it.

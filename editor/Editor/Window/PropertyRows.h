@@ -28,6 +28,9 @@ struct PropertySource
 	std::vector<const void*> Values; // One for each of the things, the main one's last. Good while they are drawn.
 	const void* Standard = nullptr;
 	std::function<void(const PropertyChange& change)> Set;
+	std::string Without = {}; // A field that is drawn in another way, by somebody else.
+	bool KeepsNames = false;  // They are shown as they are written, because somebody has to write them the same.
+	int Depth = 0;            // How far its rows are moved in.
 };
 
 class PropertyRows

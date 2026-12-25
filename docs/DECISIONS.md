@@ -495,9 +495,9 @@ materials; a general one can come when the renderer has them.
 an agent uses do that to the asset, as a group. So the page has no way of its own to change anything, and a node that is
 deleted with five wires comes back with one Ctrl+Z.
 
-**94. The place below the viewport has pages**, and each its own layout. The nodes need half of the height, the Content
-Browser a third; in one dock each change between them would push the splitter around. Panels that somebody has put elsewhere
-are left alone, because then they want to see both.
+**94. The place below the viewport has pages**, all in one dock with one height. At first each had its own, half of the window for
+the nodes and a third for the Content Browser; the user found that the viewport changed its size with every change of the page.
+Panels that somebody has put elsewhere are left alone, because then they want to see both.
 
 **95. The preview has a renderer of its own**, for the light of a sky is worked out once in each: with one for both, the
 scene's and the preview's would be made anew in every picture. It loads only what the preview shows. It is lit by a room made

@@ -57,12 +57,17 @@ size_t ComponentSections::Draw(Workspace& workspace, const std::vector<Entity>& 
 			workspace.EndDrag();
 	};
 	const bool isFiltered = !filter.Words.empty() || filter.HasOnlyChanged;
-	const bool isScripts = type.Name == TypeOf<Scripts>().Name;
-	const size_t listed = isScripts ? m_Scripts.Draw(workspace, entities, m_Rows, filter, false)
-									: m_Rows.Draw(workspace, source, filter, false);
+	const bool isScripts = type.Name == TypeOf<Scripts>().Name, isAnimator = type.Name == TypeOf<Animator>().Name;
+	if (isAnimator)
+		source.Without = "Parameters";
+	size_t listed = isScripts ? m_Scripts.Draw(workspace, entities, m_Rows, filter, false)
+							  : m_Rows.Draw(workspace, source, filter, false);
+	if (isAnimator)
+		listed += m_Parameters.Draw(workspace, entities, m_Rows, filter, false);
 	if (isFiltered && listed == 0)
 		return 0;
-	const size_t changed = PropertyRows::CountChanged(source);
+	const size_t changed =
+		PropertyRows::CountChanged(source) + (isAnimator ? m_Parameters.CountChanged(workspace, entities) : 0);
 	ImGui::PushID(type.Name.c_str());
 	const ImVec2 at = ImGui::GetCursorScreenPos();
 	const float right = at.x + ImGui::GetContentRegionAvail().x;
@@ -89,7 +94,11 @@ size_t ComponentSections::Draw(Workspace& workspace, const std::vector<Entity>& 
 			m_Scripts.DrawAdding(workspace, entities, m_Rows);
 	}
 	else if (isOpen)
+	{
 		m_Rows.Draw(workspace, source, filter);
+		if (isAnimator)
+			m_Parameters.Draw(workspace, entities, m_Rows, filter);
+	}
 	return std::max<size_t>(listed, 1);
 }
 

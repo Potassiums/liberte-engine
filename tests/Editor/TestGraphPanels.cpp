@@ -7,6 +7,7 @@
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <format>
 
 using namespace Engine;
 using namespace Engine::Editor;
@@ -22,6 +23,7 @@ struct PanelFixture : WindowFixture
 		: WindowFixture(false, {1600, 1300}, 1, MakeEngineSystems()) // Characters move in its games.
 	{
 		MakeProject();
+		HalveBelowViewport();
 		if (hasGraph)
 			Hero = PlaceWalkingFigure(*this);
 		else
@@ -446,6 +448,103 @@ TEST_CASE_FIXTURE(PanelFixture, "The two panels work at every size")
 		Rest();
 	}
 	CHECK(Has("Stand"));
+}
+
+TEST_CASE_FIXTURE(PanelFixture, "Details lists the parameters of an Animator's graph, each with its value")
+{
+	Run("AnimationGraph.Add",
+		With(R"({"Graph": $1, "Parameters": [{"Name": "OnGround", "Kind": "Switch", "Start": 1}]})", {Hero.Graph}));
+	Rest();
+	// In the row of one of them.
+	const auto findIn = [&](const std::string& parameter, std::string_view label) -> const Ui::ItemBook::Item*
+	{
+		const float y = PlaceOf("Details/" + parameter).y;
+		for (const Ui::ItemBook::Item& item : Book.Items())
+			if (item.Window == "Details" && item.Label == label && item.Place.Min.y < y && item.Place.Max.y > y)
+				return &item;
+		return nullptr;
+	};
+	const auto press = [&](const std::string& parameter, std::string_view label)
+	{
+		const Ui::ItemBook::Item* item = findIn(parameter, label);
+		REQUIRE(item);
+		ClickAt(item->Place.GetCenter());
+		Rest();
+	};
+	const auto type = [&](const char* text)
+	{
+		press("Speed", "##value");
+		Press(ImGuiMod_Ctrl | ImGuiKey_A);
+		Type(text);
+		Press(ImGuiKey_Enter);
+		Rest();
+	};
+	const auto setAt = [&](const std::string& entity)
+	{
+		std::string text;
+		const World& world = Editor->Shown();
+		for (const AnimatorParameter& each : world.TryGet<Animator>(world.Find(*EntityId::Parse(entity)))->Parameters)
+			text += std::format("{}{} {:g}", text.empty() ? "" : ", ", each.Name, each.Value);
+		return text;
+	};
+	for (const char* name : {"Speed", "Wave", "Nod", "OnGround"}) // As scripts have to write them.
+		CHECK(Has("Details/" + std::string(name)));
+	CHECK_FALSE(Has("Details/Parameters")); // The list itself is not shown beside them.
+	CHECK_FALSE(findIn("Speed", "##reset"));
+
+	const size_t before = Steps();
+	type("2.5");
+	CHECK_EQ(setAt(Hero.Figure), "Speed 2.5");
+	CHECK_EQ(Steps(), before + 1);
+	press("OnGround", "##value");
+	CHECK_EQ(setAt(Hero.Figure), "Speed 2.5, OnGround 0");
+	CHECK_EQ(Graph().FindParameter("OnGround")->Start, 1); // The graph stays as it is: others play it too.
+	type("9");                                             // More than its limit.
+	CHECK_EQ(setAt(Hero.Figure), "Speed 4, OnGround 0");
+
+	// Back to what the graph says: then nothing of it is kept, and it follows the graph again.
+	press("Speed", "##reset");
+	CHECK_EQ(setAt(Hero.Figure), "OnGround 0");
+	CHECK_FALSE(findIn("Speed", "##reset"));
+	press("OnGround", "##value");
+	CHECK_EQ(setAt(Hero.Figure), "");
+	Undo();
+	CHECK_EQ(setAt(Hero.Figure), "OnGround 0");
+
+	// Several characters: only what is changed becomes the same.
+	const std::string other = Run("Entity.Duplicate", With(R"({"Entities": [$1]})", {Hero.Figure}))
+								  .Find("Entities")
+								  ->AsArray()
+								  .at(0)
+								  .AsString();
+	Run("Component.Set", With(R"({"Entities": [$1], "Component": "Animator", "Values": {"Parameters": []}})", {other}));
+	Run("Selection.Set", With(R"({"Entities": [$1, $2]})", {Hero.Figure, other}));
+	Rest();
+	const size_t both = Steps();
+	type("3");
+	CHECK_EQ(setAt(Hero.Figure), "OnGround 0, Speed 3");
+	CHECK_EQ(setAt(other), "Speed 3");
+	CHECK_EQ(Steps(), both + 1);
+	Undo();
+	CHECK_EQ(setAt(Hero.Figure), "OnGround 0");
+	CHECK_EQ(setAt(other), "");
+
+	// What the graph does not have is said, and can be taken out.
+	Run("Component.Set",
+		With(R"({"Entities": [$1], "Component": "Animator", "Values": {"Parameters": [{"Name": "Gone", "Value": 1}]}})",
+			{other}));
+	Run("Selection.Set", With(R"({"Entities": [$1]})", {other}));
+	Rest();
+	Click("Details/##take out Gone");
+	Rest();
+	CHECK_EQ(setAt(other), "");
+	CHECK_FALSE(Has("Details/##take out Gone"));
+
+	// Without a graph there is nothing to tell it.
+	Run("Component.Set", With(R"({"Entities": [$1], "Component": "Animator", "Values": {"Graph": null}})", {other}));
+	Rest();
+	CHECK_FALSE(Has("Details/graph parameters"));
+	CHECK_FALSE(Has("Details/OnGround"));
 }
 
 TEST_SUITE_END();

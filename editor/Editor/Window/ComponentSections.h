@@ -1,5 +1,6 @@
 #pragma once
 // The components of entities, each under a heading that folds, with what can be done to all of it at the right.
+#include "Editor/Window/AnimatorRows.h"
 #include "Editor/Window/PropertyRows.h"
 #include "Editor/Window/ScriptRows.h"
 #include "Editor/Window/SoundPlayer.h"
@@ -30,6 +31,7 @@ private:
 	PropertyRows m_Rows;
 	SoundPlayer m_SoundPlayer; // Above the values of a SoundSource.
 	ScriptRows m_Scripts;      // In place of the values of Scripts: what counts of them is what the scripts want.
+	AnimatorRows m_Parameters; // Below the values of an Animator, in place of its list of them.
 	std::unordered_set<std::string> m_Folded;
 };
 

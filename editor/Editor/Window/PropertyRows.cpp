@@ -91,7 +91,7 @@ size_t PropertyRows::CountChanged(const PropertySource& source)
 	return static_cast<size_t>(std::ranges::count_if(source.What->Fields,
 		[&](const Field& field)
 		{
-			if (!CountsInAny(*source.What, field, source.Values))
+			if (field.Name == source.Without || !CountsInAny(*source.What, field, source.Values))
 				return false;
 			return std::ranges::any_of(source.Values, [&](const void* value)
 				{ return !AreEqual(*field.ValueType, FieldIn(value, field), FieldIn(source.Standard, field)); });
@@ -183,13 +183,15 @@ size_t PropertyRows::Draw(Workspace& workspace, const PropertySource& source, co
 	size_t listed = 0;
 	for (const Field& field : source.What->Fields)
 	{
-		if (!CountsInAny(*source.What, field, source.Values) || (!isAllFound && !IsFoundBy(field, filter.Words)))
+		if (field.Name == source.Without || !CountsInAny(*source.What, field, source.Values) ||
+			(!isAllFound && !IsFoundBy(field, filter.Words)))
 			continue;
 		Row row{.Path = field.Name,
-			.Name = WordsOf(field.Name),
+			.Name = source.KeepsNames ? field.Name : WordsOf(field.Name),
 			.ValueType = field.ValueType,
 			.About = &field,
-			.Standard = FieldIn(source.Standard, field)};
+			.Standard = FieldIn(source.Standard, field),
+			.Depth = source.Depth};
 		for (const void* value : source.Values)
 			row.Values.push_back(FieldIn(value, field));
 		// One that is being dragged may not vanish from under the mouse when it is as it comes for a moment.
@@ -353,7 +355,7 @@ void PropertyRows::DrawRowMenu(const Row& row)
 			Replace(row, std::move(value));
 	}
 	if (MenuItem("Copy Name"))
-		ImGui::SetClipboardText((m_Source->Name + "." + row.Path).c_str());
+		ImGui::SetClipboardText((m_Source->KeepsNames ? row.Path : m_Source->Name + "." + row.Path).c_str());
 	if (row.IsElement)
 	{
 		ImGui::Separator();

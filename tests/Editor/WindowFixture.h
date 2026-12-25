@@ -117,6 +117,14 @@ struct WindowFixture : SessionFixture
 		Button(false);
 		Step();
 	}
+	// Pulls the edge between the viewport and what lies below it to the middle, for pages that need more room.
+	void HalveBelowViewport()
+	{
+		const ImRect above = Item("Viewport/picture").Place;
+		const float bottom = ImGui::FindWindowByName(Ui::PanelName("Content Browser").c_str())->Rect().Max.y;
+		Drag({above.Min.x + 40, above.Max.y + 1}, {above.Min.x + 40, std::floor((above.Min.y + bottom) / 2)});
+		Rest();
+	}
 	void Hold(ImGuiKey key, bool isDown)
 	{
 		Interface.MakeCurrent();

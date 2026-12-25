@@ -331,6 +331,7 @@ TEST_CASE("The Shader Editor")
 {
 	WindowStage stage;
 	stage.MakeProject();
+	stage.HalveBelowViewport();
 	FillScene(stage);
 	// Rust on the crate: noise, a ramp for the colour, and the same noise for the roughness.
 	const std::string material = stage.Run("Asset.List", R"({"Kind": "Material", "Name": "Crate"})")
@@ -362,6 +363,7 @@ TEST_CASE("The Timeline: the keys of a clip, its curves and the character in tha
 {
 	WindowStage stage({1600, 1200});
 	stage.MakeProject();
+	stage.HalveBelowViewport();
 	const std::string source = PathToUtf8(PathFromUtf8(TESTS_FOLDER) / "Assets/Mannequin/Mannequin.glb");
 	const Json imported =
 		stage.Run("Asset.Import", WriteJson(Json::MakeObject({{"Files", Json::MakeArray({source})}})));
@@ -401,6 +403,7 @@ TEST_CASE("The Animation Graph and the State Machine, while the character goes f
 {
 	WindowStage stage({1600, 1200});
 	stage.MakeProject();
+	stage.HalveBelowViewport();
 	const WalkingGraph hero = PlaceWalkingFigure(stage);
 	stage.Click("Animation");
 	stage.Rest();
@@ -438,6 +441,7 @@ TEST_CASE("An error is shown at its node, in the code and on the body")
 {
 	WindowStage stage({1600, 1300});
 	stage.MakeProject();
+	stage.HalveBelowViewport();
 	stage.Shared().Settings().Canvas.Code = true;
 	const std::string shader = stage.Run("Shader.Create", R"({"Path": "Test.shader"})").Find("Asset")->AsString();
 	stage.Run("Shader.Add", R"({"Shader": ")" + shader + R"(", "Nodes": [
@@ -479,6 +483,7 @@ TEST_CASE("A shader on every body, and seen through")
 {
 	WindowStage stage({1600, 1300});
 	stage.MakeProject();
+	stage.HalveBelowViewport();
 	const std::string source = PathToUtf8(PathFromUtf8(TESTS_FOLDER) / "Assets/Mannequin/Mannequin.glb");
 	stage.Run("Asset.Import", WriteJson(Json::MakeObject({{"Files", Json::MakeArray({source})}})));
 	const std::string mesh = stage.Run("Asset.List", R"({"Kind": "Mesh", "Name": "Mannequin"})")
@@ -580,6 +585,7 @@ TEST_CASE("A mesh is not read again for every picture of its preview")
 {
 	WindowStage stage;
 	stage.MakeProject();
+	stage.HalveBelowViewport();
 	const auto counted = Tests::CountedAssets::AddTo(stage.Editor->Assets());
 	const std::string cube =
 		stage
@@ -603,6 +609,7 @@ TEST_CASE("The preview shows what was modelled")
 {
 	WindowStage stage;
 	stage.MakeProject();
+	stage.HalveBelowViewport();
 	const std::string shader = stage.Run("Shader.Create", R"({"Path": "Green.shader"})").Find("Asset")->AsString();
 	stage.Run(
 		"Shader.Set", R"({"Shader": ")" + shader + R"(", "Nodes": [{"Id": 1, "Values": {"BaseColor": [0, 1, 0]}}]})");

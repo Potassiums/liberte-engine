@@ -24,6 +24,7 @@ struct TimelineFixture : WindowFixture
 		: WindowFixture(false, size)
 	{
 		MakeProject();
+		HalveBelowViewport();
 		const std::string source = PathToUtf8(PathFromUtf8(TESTS_FOLDER) / "Assets/Mannequin/Mannequin.glb");
 		const Json imported = Run("Asset.Import", WriteJson(Json::MakeObject({{"Files", Json::MakeArray({source})}})));
 		const Json& file = imported.Find("Assets")->AsArray().at(0);
