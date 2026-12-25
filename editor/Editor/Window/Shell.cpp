@@ -115,7 +115,9 @@ Shell::Shell(Session& session)
 	put(PanelId::Viewport, std::move(viewport));
 	put(PanelId::Modelling, std::make_unique<ModellingPanel>());
 	put(PanelId::Outliner, std::make_unique<OutlinerPanel>());
-	put(PanelId::Details, std::make_unique<DetailsPanel>());
+	auto details = std::make_unique<DetailsPanel>();
+	m_Details = details.get();
+	put(PanelId::Details, std::move(details));
 	put(PanelId::Lighting, std::make_unique<LightingPanel>());
 	put(PanelId::Browser, std::make_unique<BrowserPanel>());
 	put(PanelId::Log, std::make_unique<LogPanel>());
@@ -139,6 +141,7 @@ void Shell::DrawPictures(nvrhi::ICommandList* commands)
 {
 	m_Viewport->DrawPicture(m_Workspace, commands);
 	m_Shaders->DrawPictures(commands);
+	m_Details->DrawPictures(m_Workspace, commands);
 	m_Animation.DrawPictures(commands);
 	if (!m_Pictures)
 	{

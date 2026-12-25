@@ -812,3 +812,25 @@ or rides on something. The turned pose is then mixed like any other, so that a s
 jump. Rejected: turning the joint once at the end with all weights added up, which is wrong as soon as two states look at
 different places; and a target seen from the character, which every script would have to work out. Characters without the
 node are mixed as before, at the same cost.
+
+**160. An emitter is a list of modules that one shader reads, not a shader of its own.** Niagara compiles one for each emitter,
+which allows modules of the user's own and is faster for each particle. It also needs a compiler wherever effects are made, and
+a wait after each change. Here an effect changes while a value is dragged, exported games need no more shaders, and 100,000
+particles stay far below the 2 ms that were allowed (12). Modules of the user's own can still come later, as nodes.
+
+**161. The game has a clock and no particles.** What the card moves cannot decide anything in a game without being read back,
+which would be late and would differ from card to card. So a game is the same with and without a picture, a test without a card
+can play it, and nothing is moved that nobody sees. The price: no script can ask where a particle is.
+
+**162. Everything about a particle follows from its number, the seed and the time**, in steps of 1/60 s. That is how the same seed
+gives the same picture, whatever the pace of the pictures, and how a screenshot, a preview and a viewport that is opened later
+show the same fire. Rejected: a random state that goes on from picture to picture, and steps as long as a picture took. What
+depends on where the camera or the source was cannot be made up later, and `PARTICLES.md` names it.
+
+**163. The processor knows which slots are alive, so there are no draws whose number the card decides.** Particles lie in a ring by
+their number, and the oldest one that can live follows from the longest life. Some slots in the ring are dead already and are
+drawn as nothing. That costs little and saves counting, compacting and reading back.
+
+**164. An effect is made in Details, not on a page of its own.** It is a list of modules with values, which is what Details is for,
+and not a net of nodes. The scene stays in sight beside it, where the same effect plays. A page would have shown the same rows
+with more room around them.

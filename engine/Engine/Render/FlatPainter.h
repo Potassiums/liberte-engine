@@ -19,6 +19,7 @@ public:
 	{
 		vec3 Center{0.0f};
 		uint32_t Order = 0; // As in RenderScene. They come sorted by it.
+		int Layer = 0;
 	};
 	struct Run
 	{

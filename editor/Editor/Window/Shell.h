@@ -15,6 +15,7 @@ struct ImGuiWindow;
 namespace Engine::Editor::Ui
 {
 
+class DetailsPanel;
 class ShaderPanel;
 class ViewportPanel;
 
@@ -85,6 +86,7 @@ private:
 	AnimationPage m_Animation{m_Workspace};
 	std::array<std::unique_ptr<Panel>, s_PanelCount> m_Panels;
 	ViewportPanel* m_Viewport = nullptr;
+	DetailsPanel* m_Details = nullptr;
 	ShaderPanel* m_Shaders = nullptr;
 	Pages m_Pages{m_Workspace};
 

@@ -145,18 +145,23 @@ constexpr uint32_t GroupsOf8(uint32_t pixels)
 class GrowingBuffer
 {
 public:
-	GrowingBuffer(std::string name, uint32_t elementSize)
+	// `isComputed`: shaders write into it as well.
+	GrowingBuffer(std::string name, uint32_t elementSize, bool isComputed = false)
 		: m_Name(std::move(name)),
-		  m_ElementSize(elementSize)
+		  m_ElementSize(elementSize),
+		  m_IsComputed(isComputed)
 	{
 	}
 	// True when the buffer is another one than before, so that it has to be bound again.
-	bool Write(nvrhi::IDevice* device, nvrhi::ICommandList* commands, const void* data, size_t count);
+	// `more`: how many shaders will write behind these.
+	bool Write(nvrhi::IDevice* device, nvrhi::ICommandList* commands, const void* data, size_t count, size_t more = 0);
+	bool Reserve(nvrhi::IDevice* device, size_t count); // The same without writing anything.
 	nvrhi::IBuffer* Get() const { return m_Buffer; }
 
 private:
 	std::string m_Name;
 	uint32_t m_ElementSize;
+	bool m_IsComputed;
 	size_t m_Capacity = 0;
 	nvrhi::BufferHandle m_Buffer;
 };

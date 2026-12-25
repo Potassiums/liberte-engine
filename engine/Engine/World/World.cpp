@@ -3,6 +3,7 @@
 #include "Engine/Reflect/Value.h"
 
 #include <algorithm>
+#include <atomic>
 #include <format>
 
 namespace Engine
@@ -11,6 +12,8 @@ namespace Engine
 World::World(const ComponentRegistry& registry)
 	: m_Registry(registry)
 {
+	static std::atomic<uint64_t> last = 0;
+	m_Number = ++last;
 }
 
 World::~World() = default;

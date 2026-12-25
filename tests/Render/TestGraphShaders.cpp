@@ -1,6 +1,8 @@
 #include "Editor/ShaderGraph/ShaderMaker.h"
 #include "Engine/Assets/BuiltIn.h"
 #include "Engine/Core/Log.h"
+#include "Engine/Particles/ParticleModules.h"
+#include "Engine/Particles/ParticleSource.h"
 #include "Engine/Render/NodePictures.h"
 #include "Engine/ShaderGraph/ShaderNodes.h"
 #include "Render/ReferenceImage.h"
@@ -269,6 +271,35 @@ TEST_CASE("One shader for several materials, and one that moves")
 	CHECK(at(1) == 188); // Half the light, as a screen shows it.
 	CHECK(stage.Renderer->Statistics().HasMotion);
 	CHECK(at(2) == 0);
+	CHECK_EQ(stage.Errors(), 0);
+}
+
+TEST_CASE("Particles that are meshes give their colour to the nodes")
+{
+	GraphStage stage;
+	SetCube(stage, {});
+	ShaderGraph graph;
+	const uint32_t painted = Add(graph, ShaderNodeKind::VertexColor);
+	Wire(graph, painted, "Color", 1, "EmissionColor");
+	graph.Find(1)->Values.Set("EmissionStrength", 1);
+	graph.Find(1)->Values.Set("BaseColor", Json::MakeArray({0, 0, 0}));
+	Material material;
+	material.Shader = stage.AddShader("Painted", graph);
+
+	using Kind = ParticleModuleKind;
+	ParticleEmitter one{.Loops = false, .Rate = ParticleNumber::Always(0), .Bursts = {{.Count = 1}}};
+	one.Start = {MakeParticleModule(Kind::Life, LifeModule{ParticleNumber::Always(10)}),
+		MakeParticleModule(Kind::Size, SizeModule{ParticleNumber::Always(1)}),
+		MakeParticleModule(Kind::Color, ColorModule{ParticleColor::Always({1, 0, 1, 1})})};
+	one.Look = {
+		.Kind = ParticleDrawKind::Mesh, .Mesh = BuiltInMesh("Cube"), .Material = stage.Add("Painted", material)};
+	const ParticleEffect effect{.Emitters = {one}};
+	REQUIRE(MakeParticleEffectImporter().WriteContent(stage.Assets.Folder() / "One.particles", &effect).IsOk());
+	REQUIRE(stage.Assets.Refresh().empty());
+	const Entity cube = stage.Find("Cube");
+	stage.Scene->Remove<MeshRenderer>(cube);
+	stage.Scene->Add<ParticleSource>(cube, {.Effect = stage.Id("One.particles")});
+	CHECK(MiddleOf(stage.Drawn({64, 64})) == std::array{255, 0, 255});
 	CHECK_EQ(stage.Errors(), 0);
 }
 

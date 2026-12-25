@@ -154,8 +154,8 @@ Result<Json> TakeScreenshot(Session& session, const ScreenshotArguments& argumen
 	Json out = Json::MakeObject({{"Width", arguments.Width}, {"Height", arguments.Height},
 		{"From", ToJson(camera->Position)}, {"Degrees", ToJson(ToEulerDegrees(camera->Rotation))},
 		{"MeshParts", statistics.Parts}, {"Sprites", statistics.Sprites}, {"TileSquares", statistics.TileSquares},
-		{"DrawCalls", statistics.DrawCalls}, {"Triangles", statistics.Triangles}, {"Lamps", statistics.Lamps},
-		{"LampsWithoutTheirShadow", statistics.LampsWithoutTheirShadow}});
+		{"Particles", statistics.Particles}, {"DrawCalls", statistics.DrawCalls}, {"Triangles", statistics.Triangles},
+		{"Lamps", statistics.Lamps}, {"LampsWithoutTheirShadow", statistics.LampsWithoutTheirShadow}});
 	const std::vector<std::byte> png = EncodePng(*image);
 	if (path.empty())
 		out.Set("Picture", Json::MakeObject({{"MimeType", "image/png"}, {"Data", EncodeBase64(png)}}));

@@ -1,6 +1,7 @@
 #include "Buoys.h"
 #include "Engine/Assets/Mesh.h"
 #include "Engine/Core/File.h"
+#include "Engine/Particles/ParticleSource.h"
 #include "Engine/PluginApi/PluginExport.h"
 #include "Engine/Reflect/Value.h"
 #include "Engine/Render/SpriteComponents.h"
@@ -211,6 +212,9 @@ private:
 			{ sprite.IsFlippedX = std::cos(s_Circle * time / usual) < 0; });
 		step.World.Each<Buoy, TileMap>([&](Entity, const Buoy&, TileMap& map)
 			{ map.Put(ivec2(static_cast<int>(time), 0), Tile{.Frame = 3}.Pack()); });
+		// One with an effect sprays the more, the faster the water carries it.
+		step.World.Each<Buoy, ParticleSource>([&](Entity, const Buoy&, ParticleSource& spray)
+			{ spray.Set("Speed", std::abs(std::cos(s_Circle * time / usual))); });
 	}
 
 	PluginHost* m_Host = nullptr;

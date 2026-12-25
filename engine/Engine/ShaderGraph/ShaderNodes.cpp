@@ -151,7 +151,7 @@ std::vector<ShaderNodeInfo> MakeInfos()
 	add({.Kind = K::VertexColor,
 		.Title = "Vertex Colour",
 		.Family = F::Input,
-		.Note = "The colours painted on the mesh's corners. White where there are none",
+		.Note = "The colours painted on the mesh's corners, white where there are none. Of a particle also its own",
 		.Width = 150,
 		.Outputs = {Gives("Colour", color), Gives("Alpha", value)}});
 	add({.Kind = K::Geometry,

@@ -39,6 +39,15 @@ float3 TurnNormalToWorld(Instance instance, float3 normal)
 	return dot(x, cross(y, z)) < 0 ? -turned : turned; // Mirrored.
 }
 
+// Of particles: seven bits for each colour, three for how often they are doubled, and eight for the opacity.
+float4 TintOf(Instance instance)
+{
+	if (instance.Tint == 0)
+		return 1;
+	const uint3 parts = uint3(instance.Tint, instance.Tint >> 7, instance.Tint >> 14) & 127;
+	return float4(parts / 127.0 * (1u << (instance.Tint >> 21 & 7)), (instance.Tint >> 24) / 255.0);
+}
+
 float2 PlaceUv(MaterialData material, float2 uv)
 {
 	return float2(dot(material.UvTurn.xy, uv), dot(material.UvTurn.zw, uv)) + material.UvOffset;

@@ -3,6 +3,8 @@
 #include "Editor/ShaderGraph/ShaderMaker.h"
 #include "Engine/Assets/BuiltIn.h"
 #include "Engine/Assets/Texture.h"
+#include "Engine/Particles/ParticleModules.h"
+#include "Engine/Particles/ParticleSource.h"
 #include "Engine/ShaderGraph/ShaderNodes.h"
 #include "Render/Stage.h"
 
@@ -58,6 +60,7 @@ static void Measure(Stage& stage, const char* name, uvec2 size)
 			stage.Eye.Rotation = FromEulerDegrees({0, 15 * way, 0}) * start.Rotation;
 		const Clock::time_point begin = Clock::now();
 		MoveClocks(*stage.Scene, 1.0 / 60);
+		StepParticles(*stage.Scene, stage.Assets, 1.0 / 60);
 		GatherScene(*stage.Scene, stage.Renderer->Animations(), scene);
 		const Clock::time_point gathered = Clock::now();
 		commands->open();
@@ -106,9 +109,9 @@ static void Measure(Stage& stage, const char* name, uvec2 size)
 	for (const auto& [pass, times] : passes)
 	{
 		sum += Percentile(times, 0.5f);
-		std::cout << std::format("    {:<14}{:.3f} ms", pass, Percentile(times, 0.5f)) << '\n';
+		std::cout << std::format("    {:<18}{:.3f} ms", pass, Percentile(times, 0.5f)) << '\n';
 	}
-	std::cout << std::format("    {:<14}{:.3f} ms on the card", "together", sum) << '\n';
+	std::cout << std::format("    {:<18}{:.3f} ms on the card", "together", sum) << '\n';
 }
 
 TEST_CASE("How long pictures of 1920 x 1080 take" * doctest::skip())
@@ -303,6 +306,48 @@ TEST_CASE("How long a hundred characters take" * doctest::skip())
 	Measure(stage, "A hundred characters", {1920, 1080});
 	CHECK_EQ(stage.Renderer->Statistics().Skinned, 100);
 	CHECK_EQ(stage.Errors(), 0);
+}
+
+TEST_CASE("How long 100,000 particles take" * doctest::skip())
+{
+	Stage stage({}, false);
+	MESSAGE(stage.Card->Adapter().Name);
+	stage.Put("Floor", "Plane", {.Color = vec4(0.5f, 0.5f, 0.5f, 1), .Roughness = 0.9f}, vec3(0), vec3(0), vec3(60));
+	stage.Scene->Add<DirectionalLight>(stage.Put("Sun", vec3(0), vec3(-45, 40, 0)));
+	stage.Look(vec3(0, 4, 14), vec3(0, 2, 0), 60);
+	Measure(stage, "An empty floor", {1920, 1080});
+
+	using Kind = ParticleModuleKind;
+	ParticleEmitter emitter;
+	emitter.Rate = ParticleNumber::Always(25000);
+	emitter.Start = {MakeParticleModule(Kind::Life, LifeModule{ParticleNumber::Always(4)}),
+		MakeParticleModule(Kind::Shape, ShapeModule{.Shape = ParticleShape::Box, .Size = {12, 1, 6}}),
+		MakeParticleModule(Kind::Cone, ConeModule{.Speed = ParticleNumber::Between(3, 8)}),
+		MakeParticleModule(Kind::Size, SizeModule{ParticleNumber::Between(0.02f, 0.05f)}),
+		MakeParticleModule(Kind::Turn)};
+	emitter.Update = {MakeParticleModule(Kind::Force), MakeParticleModule(Kind::Drag),
+		MakeParticleModule(Kind::Color, ColorModule{ParticleColor::Along({{0, vec4(1)}, {1, vec4(1, 0.2f, 0, 0)}})})};
+	const Entity source = stage.Put("Particles", vec3(0, 1, 0));
+	const auto measure = [&](const char* name)
+	{
+		const std::string file = std::format("{}.particles", name);
+		const ParticleEffect effect{.Emitters = {emitter}};
+		REQUIRE(MakeParticleEffectImporter().WriteContent(stage.Assets.Folder() / file, &effect).IsOk());
+		stage.Assets.Refresh();
+		stage.Scene->Add<ParticleSource>(source, {.Effect = stage.Id(file), .Start = 4});
+		Measure(stage, name, {1920, 1080});
+		std::cout << "  " << stage.Renderer->Statistics().Particles << " particles\n";
+		stage.Scene->Remove<ParticleSource>(source);
+	};
+	measure("Sorted");
+	emitter.Look.Blend = ParticleBlend::Added;
+	measure("Unsorted");
+	emitter.Update.push_back(MakeParticleModule(Kind::Noise));
+	emitter.Update.push_back(MakeParticleModule(Kind::Collide));
+	emitter.Look.SoftDistance = 0.2f;
+	measure("With turbulence, collision and soft edges");
+	emitter.Look = {.Kind = ParticleDrawKind::Mesh, .Mesh = BuiltInMesh("Cube")};
+	measure("Cubes with shadows");
 }
 
 TEST_SUITE_END();

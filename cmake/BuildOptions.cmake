@@ -15,6 +15,9 @@ if(ENGINE_ASAN)
 		add_link_options(/INCREMENTAL:NO)
 		string(REPLACE "/RTC1" "" CMAKE_CXX_FLAGS_DEBUG "${CMAKE_CXX_FLAGS_DEBUG}")
 		string(REPLACE "/RTC1" "" CMAKE_C_FLAGS_DEBUG "${CMAKE_C_FLAGS_DEBUG}")
+		# With it functions take twice as much of the stack, and what may go down a hundred levels (Formula.cpp) no longer
+		# fits into the usual megabyte. All other builds keep that.
+		add_link_options(/STACK:4194304)
 		# Its DLL lies beside the compiler, where only a Visual Studio prompt finds it. Each program gets a copy beside
 		# itself when it is built (below). It has to be the one of this very compiler, so there is no search elsewhere.
 		get_filename_component(compilerFolder ${CMAKE_CXX_COMPILER} DIRECTORY)

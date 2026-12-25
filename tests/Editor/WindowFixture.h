@@ -125,6 +125,12 @@ struct WindowFixture : SessionFixture
 		Drag({above.Min.x + 40, above.Max.y + 1}, {above.Min.x + 40, std::floor((above.Min.y + bottom) / 2)});
 		Rest();
 	}
+	void Wheel(ImVec2 at, float by) // Above 0: up.
+	{
+		MoveTo(at);
+		ImGui::GetIO().AddMouseWheelEvent(0, by);
+		Rest();
+	}
 	void Hold(ImGuiKey key, bool isDown)
 	{
 		Interface.MakeCurrent();

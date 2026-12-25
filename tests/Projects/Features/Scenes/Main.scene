@@ -12,6 +12,7 @@
 		"Joint": 1,
 		"JointAttachment": 1,
 		"MeshRenderer": 1,
+		"ParticleSource": 1,
 		"PhysicsRules": 1,
 		"PointLight": 1,
 		"PostEffects": 1,
@@ -1061,6 +1062,38 @@
 				},
 				"Transform": {
 					"Position": [0, 0, 0],
+					"Rotation": [0, 0, 0, 1],
+					"Scale": [1, 1, 1]
+				}
+			}
+		},
+		{
+			"id": "532f4bf57cb04c90",
+			"name": "Torch",
+			"components": {
+				"ParticleSource": {
+					"Effect": "41c7d05086215c28",
+					"IsPlaying": true,
+					"Speed": 1,
+					"Start": 0,
+					"Seed": 0,
+					"Layer": 0,
+					"RemovesEntity": false,
+					"Parameters": [
+						["Rate", 80]
+					]
+				},
+				"Scripts": {
+					"List": [
+						{
+							"Script": "192e14c980a4cba6",
+							"IsOn": true,
+							"Values": []
+						}
+					]
+				},
+				"Transform": {
+					"Position": [-3.6, 0.05, -2],
 					"Rotation": [0, 0, 0, 1],
 					"Scale": [1, 1, 1]
 				}

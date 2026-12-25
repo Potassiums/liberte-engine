@@ -10,6 +10,7 @@
 #include "Editor/Commands/EntityQueries.h"
 #include "Editor/Commands/FileCommands.h"
 #include "Editor/Commands/MeshCommands.h"
+#include "Editor/Commands/ParticleCommands.h"
 #include "Editor/Commands/PhysicsCommands.h"
 #include "Editor/Commands/PlayCommands.h"
 #include "Editor/Commands/PluginCommands.h"
@@ -69,6 +70,7 @@ Session::Session(ComponentRegistry& components, std::vector<System> systems, Plu
 	AddPlayCommands(m_Commands, *this);
 	AddScriptCommands(m_Commands, *this);
 	AddSoundCommands(m_Commands, *this);
+	AddParticleCommands(m_Commands);
 	AddRenderCommands(m_Commands, *this);
 	AddPluginCommands(m_Commands, *this);
 	AddEditorCommands(m_Commands, *this);
@@ -777,6 +779,7 @@ void Session::GatherShown(RenderScene& scene)
 		return;
 	std::erase_if(scene.Things, [&](const RenderThing& thing) { return IsHidden(thing.Source); });
 	std::erase_if(scene.Flats, [&](const RenderFlat& flat) { return IsHidden(flat.Source); });
+	std::erase_if(scene.Particles, [&](const RenderParticles& source) { return IsHidden(source.Source); });
 	std::erase_if(scene.Lights, [&](const RenderLight& light) { return IsHidden(light.Source); });
 }
 

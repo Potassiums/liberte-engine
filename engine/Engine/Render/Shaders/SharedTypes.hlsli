@@ -160,7 +160,7 @@ struct Instance
 	uint Material;
 	uint Outline;	 // 0: none. 1: selected. 2: the main one of what is selected.
 	uint FirstValue; // Of its shader made of nodes, in the buffer of their values.
-	uint Unused0;
+	uint Tint;		 // Its colour is multiplied with it. 0: none. TintOf in Scene.hlsli reads it.
 };
 
 struct MaterialData

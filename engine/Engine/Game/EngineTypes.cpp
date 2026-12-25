@@ -4,6 +4,7 @@
 #include "Engine/Animation/SpriteAnimator.h"
 #include "Engine/Audio/AudioComponents.h"
 #include "Engine/Modelling/ModellingComponents.h"
+#include "Engine/Particles/ParticleSource.h"
 #include "Engine/Physics/PhysicsComponents.h"
 #include "Engine/Render/Components.h"
 #include "Engine/Render/SpriteComponents.h"
@@ -36,6 +37,7 @@ void AddEngineComponents(ComponentRegistry& components)
 	Add<Joint>(components);
 	Add<PhysicsRules>(components);
 	Add<SoundSource>(components);
+	Add<ParticleSource>(components);
 	Add<SoundListener>(components);
 	AddScriptComponents(components);
 }
@@ -62,9 +64,12 @@ std::vector<System> MakeEngineSystems()
 	System physics{"Physics", "", [](StepContext& context) { context.Physics.Step(context.Seconds); }};
 	// Everything is where it is now, and what touched is known.
 	System update{"Update", "", [](StepContext& context) { context.Scripts.StepAfter(context.Step); }};
+	// Only their clocks: the renderer moves them. After the scripts, so that what they begin is seen at once.
+	System particles{
+		"Particles", "", [](StepContext& context) { StepParticles(context.Content, context.Assets, context.Seconds); }};
 	// The last: everything is where it is heard from now.
 	System sound{"Sound", "", [](StepContext& context) { context.Audio.Step(); }};
-	return {clock, fixedUpdate, animation, sprites, physics, update, sound};
+	return {clock, fixedUpdate, animation, sprites, physics, update, particles, sound};
 }
 
 } // namespace Engine

@@ -27,7 +27,7 @@ Drawn SurfaceVertex(VertexInput input, uint index : SV_InstanceID)
 	output.Tangent.w = (input.Tangent.w < 0) != isMirrored ? -1 : 1;
 	output.Uv = PlaceUv(material, input.Uv);
 	output.SecondUv = PlaceUv(material, input.SecondUv);
-	output.Color = input.Color * material.Color;
+	output.Color = input.Color * material.Color * TintOf(instance);
 	output.Material = instance.Material;
 	return output;
 }

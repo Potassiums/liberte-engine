@@ -552,6 +552,29 @@ Draws a mesh where the entity is.
 | `Materials` | list of Material | For the parts of the mesh in their order. Where one is null or missing, the mesh brings its own |
 | `CastsShadows` | boolean |  |
 
+### ParticleSource
+
+Plays an effect made of particles where the entity is: fire, smoke, sparks.
+
+| Field | Type | |
+|---|---|---|
+| `Effect` | ParticleEffect |  |
+| `IsPlaying` | boolean | In a scene: it plays from the beginning of the game. In a game: setting it begins it, and clearing it makes no more particles, while those there are live on. When all of it is over it is cleared |
+| `Speed` | number, 0 to 100 | Of its time. 0 holds it |
+| `Start` | number, 0 to 60 s | How far into it it begins, so that a fire burns already and not all flicker alike |
+| `Seed` | integer | Chance goes by it: with the same one the same particles come. 0: another one for each entity |
+| `Layer` | integer | Among sprites: what has a higher one covers what has a lower one, wherever they are |
+| `RemovesEntity` | boolean | When it is over the entity goes, with everything below it: for effects that a script puts there |
+| `Parameters` | list of ParticleParameterValue | Those of its Effect that are something else than the effect says. Meant to be changed while the game is played |
+
+While a game is played:
+
+| | |
+|---|---|
+| `particleSource:Play()` | From its beginning, also when it is being played already. What is still in the air from before is gone. Setting IsPlaying keeps it. |
+| `particleSource:Set(parameter: string, value: any)` | Sets a parameter of its effect, for this source alone: a number, a Vec3 or a Color. |
+| `particleSource.Seconds: number` | How long it has been playing, by its own time. Below 0: it has not begun. |
+
 ### PhysicsRules
 
 How bodies move in this scene. One is enough; without one gravity is that of the earth.
@@ -762,6 +785,18 @@ As in ["Speed", 1.4], or of a Vec3 ["LookAtTarget", 0, 1.6, 2].
 | `Value` | number | Of a switch or a trigger 1 for on and 0 for off. Of a Vec3 its X |
 | `Y` | number | Of a Vec3 |
 | `Z` | number | Of a Vec3 |
+
+### ParticleParameterValue
+
+As in ["Rate", 40], of a vector ["Wind", 1, 0, 2], and of a colour ["Tint", 1, 0.5, 0, 1].
+
+| Field | Type | |
+|---|---|---|
+| `Name` | string | Of a parameter of the effect |
+| `X` | number | Of a number the only one; of a colour red |
+| `Y` | number | Of a colour green |
+| `Z` | number | Of a colour blue |
+| `W` | number | Of a colour its opacity |
 
 ### ScriptUse
 

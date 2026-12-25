@@ -281,6 +281,35 @@ TEST_CASE("A sound in the scene, with its distances and the row to listen to it"
 	CHECK(stage.Card->ErrorCount() == 0);
 }
 
+TEST_CASE("An effect of particles in the scene, and in Details while it is made")
+{
+	WindowStage stage;
+	stage.MakeProject();
+	FillScene(stage);
+	const std::string effect =
+		stage.Run("Asset.Create", R"({"Path": "Effects/Campfire.particles"})").Find("Asset")->AsString();
+	stage.Run("Asset.Set", std::format(R"({{"Asset": "{}", "Values": {{"Emitters": []}}}})", effect));
+	for (const char* emitter : {"Fire", "Smoke"})
+		stage.Run("Particles.AddEmitter", std::format(R"({{"Effect": "{}", "From": "{}"}})", effect, emitter));
+	stage.Run("Entity.Create",
+		std::format(R"({{"Name": "Campfire", "Components": {{"Transform": {{"Position": [-1.4, 0.1, 1.2]}},
+				"ParticleSource": {{"Effect": "{}", "Seed": 1}}}}}})",
+			effect));
+	stage.Rest();
+	stage.Shared().SelectedAssets = {*AssetId::Parse(effect)};
+	stage.Shared().IsAssetInDetails = true;
+	stage.Shared().Show(Ui::PanelId::Details);
+	stage.Rest();
+	stage.Wheel(stage.PlaceOf("##emitter 0 menu"), -4);
+	stage.Click("emitter 0 Start 2");
+	stage.MoveTo({600, 700}); // Else its hint lies over the values.
+	for (int i = 0; i < 60; i++)
+		stage.Step();
+	const Image image = stage.Picture();
+	CHECK(Tests::CheckAgainstReference("WindowEffect", image) == "");
+	CHECK(stage.Card->ErrorCount() == 0);
+}
+
 TEST_CASE("Scripts of a thing, with their values and a mistake")
 {
 	WindowStage stage;

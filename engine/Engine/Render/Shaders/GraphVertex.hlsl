@@ -18,7 +18,7 @@ GraphDrawn PlaceIt(VertexInput input, uint index)
 	output.Tangent.w = (input.Tangent.w < 0) != isMirrored ? -1 : 1;
 	output.Uv = PlaceUv(material, input.Uv);
 	output.SecondUv = PlaceUv(material, input.SecondUv);
-	output.Color = input.Color;
+	output.Color = input.Color * TintOf(instance);
 	output.Instance = index;
 	return output;
 }

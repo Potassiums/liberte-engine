@@ -19,6 +19,8 @@ public:
 	const std::string& Problem() const { return m_Problem; }
 	// How it is to be drawn; the panel sets it after Prepare.
 	RenderView View;
+	// Sources that are shown so many seconds after their beginning, and not as they stand still while a scene is made.
+	std::vector<std::pair<Entity, double>> Particles;
 
 	// Nothing, if nobody asked for it since the last time. `preview`: what a tool shows in it, null for none.
 	void Draw(Session& session, nvrhi::ICommandList* commands, const ToolPreview* preview);

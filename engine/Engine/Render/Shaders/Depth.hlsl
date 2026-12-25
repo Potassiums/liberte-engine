@@ -41,7 +41,7 @@ Drawn PrepassVertex(VertexInput input, uint index : SV_InstanceID)
 	output.Position = mul(g_Frame.ClipFromWorld, float4(ToWorld(instance, input.Position), 1));
 	output.Normal = TurnNormalToWorld(instance, input.Normal.xyz);
 	output.Uv = PlaceUv(g_Materials[instance.Material], input.Uv);
-	output.Opacity = input.Color.a * g_Materials[instance.Material].Color.a;
+	output.Opacity = input.Color.a * g_Materials[instance.Material].Color.a * TintOf(instance).a;
 	output.Material = instance.Material;
 	return output;
 }

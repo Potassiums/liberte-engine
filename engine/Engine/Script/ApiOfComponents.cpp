@@ -6,6 +6,8 @@
 #include "Engine/Animation/SpriteAnimator.h"
 #include "Engine/Assets/Texture.h"
 #include "Engine/Core/Text.h"
+#include "Engine/Particles/ParticleEffect.h"
+#include "Engine/Particles/ParticleSource.h"
 #include "Engine/Render/SpriteComponents.h"
 #include "Engine/Render/SpriteShape.h"
 #include "Engine/Script/ScriptBind.h"
@@ -60,6 +62,43 @@ void CheckKind(ScriptCall& call, const Animator& animator, const std::string& na
 		FailScript(isVec3
 					   ? std::format("{} is no Vec3 in its Animation Graph, but a number or a switch", parameter->Name)
 					   : std::format("{} is a Vec3 in its Animation Graph, as in Vec3(0, 1.6, 2)", parameter->Name));
+}
+
+template <class T>
+T ReadOfKind(ScriptCall& call, LuaAnything value, const std::string& parameter, std::string_view kind)
+{
+	if (!Detail::LuaType<T>::Is(call.L, value.Index))
+		FailScript(std::format("{} is {}, not {}", parameter, kind, DescribeAt(call.L, value.Index)));
+	return Detail::LuaType<T>::Get(call.L, value.Index, {"value"});
+}
+
+vec4 ReadParticleValue(ScriptCall& call, const ParticleSource& source, const std::string& name, LuaAnything value)
+{
+	const auto effect = source.Effect ? call.Game().Assets().Load<ParticleEffect>(source.Effect)
+									  : Result<std::shared_ptr<const ParticleEffect>>(nullptr);
+	if (!effect || !*effect)
+		FailScript("it has no Effect that can be read");
+	const ParticleParameter* parameter = (*effect)->FindParameter(name);
+	if (!parameter)
+	{
+		std::vector<std::string> known;
+		for (const ParticleParameter& each : (*effect)->Parameters)
+			known.push_back(each.Name);
+		FailScript(std::format("its effect has no parameter \"{}\".{}{}", name, Suggest(name, known),
+			known.empty() ? "" : " There are " + JoinWords(known)));
+	}
+	switch (parameter->Kind)
+	{
+	case ParticleParameterKind::Vector:
+		return vec4(ReadOfKind<vec3>(call, value, parameter->Name, "a Vec3"), 0);
+	case ParticleParameterKind::Color:
+		if (Detail::LuaType<vec3>::Is(call.L, value.Index)) // Color(1, 0, 0), all of it there.
+			return vec4(Detail::LuaType<vec3>::Get(call.L, value.Index, {"value"}), 1);
+		return ReadOfKind<vec4>(call, value, parameter->Name, "a Color");
+	case ParticleParameterKind::Number:
+		break;
+	}
+	return vec4(ReadOfKind<float>(call, value, parameter->Name, "a number"));
 }
 
 // Of the newest stay in a state of this name: how far its heaviest clip has come. One without a clip stays at 0.
@@ -289,6 +328,18 @@ void AddComponentApi(ApiBuilder& api)
 	api.Field("HasEnded", "The clip came to its end: one that does not loop and has none to follow.",
 		[](PartOf<SpriteAnimator> self) { return self->HasEnded; });
 	api.Field("Seconds", "How far into the clip it is.", [](PartOf<SpriteAnimator> self) { return self->Seconds; });
+
+	api.Component("ParticleSource");
+	api.Function("Play", {},
+		"From its beginning, also when it is being played already. What is still in the air from "
+		"before is gone. Setting IsPlaying keeps it.",
+		[](PartOf<ParticleSource> self) { self->Play(); });
+	api.Function("Set", {"parameter", "value"},
+		"Sets a parameter of its effect, for this source alone: a number, a Vec3 or a Color.",
+		[](ScriptCall& call, PartOf<ParticleSource> self, const std::string& parameter, LuaAnything value)
+		{ self->Set(parameter, ReadParticleValue(call, *self.Is, parameter, value)); });
+	api.Field("Seconds", "How long it has been playing, by its own time. Below 0: it has not begun.",
+		[](PartOf<ParticleSource> self) { return self->Seconds; });
 
 	api.Component("SoundSource");
 	api.Function("Play", {}, "From its beginning, also when it is being played already.",

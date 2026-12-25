@@ -4,7 +4,7 @@
 Windows.** Linux and macOS are postponed. Of milestone 4, the editor, the interface for plugins is done, and of the window
 viewport, Outliner, Details, Lighting, Content Browser, log, history, playing in it, the Modelling Mode, the Shader Editor and
 the Animation page. Of milestone 4A, 2D, everything is done that needs no brushes. Of milestone 5, gameplay, physics, sound,
-scripts in Lua and prefabs are done.
+scripts in Lua and prefabs are done, and so is 5A, particles.
 
 ## What works
 
@@ -34,9 +34,9 @@ out for want of a graphics card.
 **Automation**
 - The editor runs without a window: `--headless` for JSON-RPC, `--mcp` as an MCP server, `--mcp --attach` for one that is running
   (`README.md` says how).
-- 139 commands: projects and their settings, plugins, scenes, entities, components, assets, files, sheets, tile maps,
-  colliders, meshes, animations, shaders, scripts, the atmosphere, history, playing, physics, sounds, screenshots, log. Each tells its
-  arguments as a JSON Schema. The parity test asks for every one of them over the wire.
+- 149 commands: projects and their settings, plugins, scenes, entities, components, assets, files, sheets, tile maps,
+  particles, colliders, meshes, animations, shaders, scripts, the atmosphere, history, playing, physics, sounds, screenshots,
+  log. Each tells its arguments as a JSON Schema. The parity test asks for every one of them over the wire.
 - A game is played in a copy of the scene, in real time or by an exact number of steps, with keys, sticks and pointer injected.
   Its entities and input actions can be read at any moment. Characters play their clips in it, things fall and collide, and
   scripts say what happens.
@@ -235,6 +235,20 @@ Measured in release: 50,000 entities are saved in 0.3 s and loaded in 0.6 s; one
   loops inside Lua's own functions, all memory taken, tables that refuse to be read. The program goes on after each of them. **Nobody has written one by hand in the window
   yet.**
 
+**Particles** (`PARTICLES.md` says how they work, what their limits are and how fast they are; milestone 5A)
+- Effects are assets made of emitters, and emitters of twenty kinds of modules: where particles begin, how fast, how large, what
+  pulls at them, what they hit, how they look over their life. Values are constant, random, curves, or parameters that each
+  source and each script can set.
+- The graphics card moves, sorts and draws them, as sprites or as bodies with materials and shadows. They fade before they go
+  into something solid, and bounce off what the camera sees.
+- The same seed gives the same picture, also to whoever looks later.
+- An effect plays in Details while it is made; one that is selected in the scene plays there. Four commands; Lua plays
+  effects and sets their parameters. A value that is taken from a parameter that is not there is refused, and one follows
+  when its parameter gets another name.
+- 100,000 sprites take 0.2 to 0.3 ms on a GeForce RTX 2080 SUPER, where 2 were the aim; 100,000 cubes with shadows some 3 ms.
+- 35 tests; three reference pictures, two new and one changed, were looked at. **Drawn only on that card, and nobody has made
+  an effect with a real mouse yet.**
+
 **Prefabs** (`PREFABS.md` says how they work)
 - Something is built once, kept in a file and placed any number of times. Changing the file changes all copies, except for what
   is different about them: values, components, names, and parts that were deleted. Prefabs have copies of other prefabs in them.
@@ -273,6 +287,8 @@ Of the brief's list for the automation interface, export comes with what it is a
   Normal maps on sprites and shadows from them are limits, not plans.
 - **Pictures between two steps of a game.** Things are drawn where the last step of 1/60 s left them. Moving them on smoothly
   for faster screens comes with the editor's viewport (4), where it can be seen.
+- **Of particles**: ribbons, particles that are lamps, emitters that follow others, modules of the user's own (`PARTICLES.md`).
+  The brief asks for none of them.
 - **Of sound**: OGG files, for which the user would have to agree to one more library; echo, muffling, groups inside groups
   (`AUDIO.md`). `runtime` has to open the speakers once it plays games (6), and to close when a script says `Game.Quit`.
 - UndefinedBehaviorSanitizer: MSVC has none. It waits for Linux.
