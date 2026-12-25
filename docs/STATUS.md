@@ -120,7 +120,7 @@ Measured in release: 50,000 entities are saved in 0.3 s and loaded in 0.6 s; one
 **The start** (`WINDOW.md`, "The start", says how it works)
 - A splash screen is there at once. Its wireframe grows out of the eye as far as the editor has come, with the real steps and counts
   below it, and the eye lights up when all is ready. Half a second later it falls apart in small squares, from the right
-  to the left. It is back whenever a project is opened.
+  to the left. It is seen only when the program starts. The projects menu shows by itself how far the opening of a project is.
 - The projects menu, in a window of its own or in front of the editor: the projects that were open here with a picture of how each
   looked last, when that was, version, start scene, plugins and size. It works with the mouse and with the keyboard.
 - A new project begins as a flat scene or as a play area with stairs, ramps, boxes, gaps, a tunnel, a doorway, balls and three

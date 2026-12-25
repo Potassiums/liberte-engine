@@ -62,7 +62,14 @@ public:
 	// lies in front of the editor.
 	ProjectWish Draw(WindowFrame* frame = nullptr);
 	// Why the last wish could not be fulfilled, until something else is picked.
-	void Say(std::string problem) { m_Problem = std::move(problem); }
+	void Say(std::string problem)
+	{
+		m_Problem = std::move(problem);
+		m_Opened.reset();
+	}
+	// How far the opening of what was wished for is. Until something is said, that is what stands at its lower edge,
+	// and nothing else can be wished for.
+	void ShowOpening(const ProjectWish& wish, const LoadProgress& progress) { m_Opened = {wish, progress}; }
 	bool IsWaiting() const { return m_IsWaiting; } // For something that another picture will show.
 
 private:
@@ -98,6 +105,7 @@ private:
 	void DrawBar();
 	void DrawBarOfRecent();
 	void DrawBarOfStarter();
+	void DrawBarOfOpening();
 	void DrawGround(float x, float y, float width, float height, bool isPicked, bool isHovered) const;
 	void DrawOutline(float x, float y, float width, float height) const; // Of what is picked, over all of it.
 	void MoveByKeys();
@@ -119,6 +127,7 @@ private:
 	size_t m_Page = 0;
 	std::string m_Name, m_Location;
 	std::string m_Problem;
+	std::optional<std::pair<ProjectWish, LoadProgress>> m_Opened;
 	bool m_WantsName = false; // The keyboard goes to its field.
 	bool m_WasActive = true;
 	bool m_IsWaiting = false;

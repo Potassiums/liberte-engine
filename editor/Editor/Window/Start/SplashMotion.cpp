@@ -49,6 +49,23 @@ std::string Separated(size_t number)
 
 } // namespace
 
+const char* NameOf(LoadStep step)
+{
+	return LookOf(step).Name;
+}
+
+std::string CountOf(const LoadProgress& progress)
+{
+	return progress.All > 0 ? std::format("{} of {}", Separated(progress.Done), Separated(progress.All))
+							: progress.Detail;
+}
+
+float ShareOf(const LoadProgress& progress)
+{
+	const float done = progress.All > 0 ? std::min(float(progress.Done) / float(progress.All), 1.0f) : 0.0f;
+	return std::lerp(BeginOf(progress.Step), LookOf(progress.Step).End, done);
+}
+
 void SplashMotion::Follow(LoadProgress progress)
 {
 	if (!m_HasBegun)
@@ -64,22 +81,17 @@ void SplashMotion::Follow(LoadProgress progress)
 
 float SplashMotion::Goal() const
 {
-	const float begin = BeginOf(m_Progress.Step), end = LookOf(m_Progress.Step).End;
-	float done = 0;
-	if (m_Progress.All > 0)
-		done = std::min(float(m_Progress.Done) / float(m_Progress.All), 1.0f);
-	else if (!m_IsStill)
-		done = 0.8f * (1 - std::exp(-m_InStep)); // Ever slower, so that it never stands and never arrives too early.
-	return begin + (end - begin) * done;
+	const float share = ShareOf(m_Progress);
+	if (m_Progress.All > 0 || m_IsStill)
+		return share;
+	// Ever slower, so that it never stands and never arrives too early.
+	return std::lerp(share, LookOf(m_Progress.Step).End, 0.8f * (1 - std::exp(-m_InStep)));
 }
 
 SplashMoment SplashMotion::Move(float seconds)
 {
 	m_InStep += seconds;
-	SplashMoment moment{.Step = LookOf(m_Progress.Step).Name, .Count = m_Progress.Detail};
-	if (m_Progress.All > 0)
-		moment.Count = std::format("{} of {}", Separated(m_Progress.Done), Separated(m_Progress.All));
-
+	SplashMoment moment{.Step = NameOf(m_Progress.Step), .Count = CountOf(m_Progress)};
 	if (m_Progress.Step == LoadStep::Ready)
 	{
 		const float since = m_IsStill ? s_HoldSeconds : m_InStep;

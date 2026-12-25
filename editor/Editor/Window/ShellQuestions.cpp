@@ -19,6 +19,8 @@ namespace Engine::Editor::Ui
 namespace
 {
 
+constexpr int s_PicturesOfOpening = 2; // The first is on the screen by the time the second one is made.
+
 // A label above a field as wide as the question. True: Enter was pressed in it.
 bool Field(const char* label, std::string& text, const char* hint = "", float reservedAtRight = 0)
 {
@@ -193,19 +195,40 @@ void Shell::BeginWith(size_t problems)
 
 void Shell::Follow(const ProjectWish& wish)
 {
-	WhenSaved(
-		[this, wish]
-		{
-			const Result<size_t> done = Fulfil(m_Workspace.Edited, wish);
-			if (done)
-			{
-				BeginWith(*done);
-				return;
-			}
-			// Said where it was asked, with everything as it was.
-			m_AsksForProject = true;
-			m_Projects.Say(done.GetError().Describe());
-		});
+	WhenSaved([this, wish] { m_Opened = {wish, 0}; });
+}
+
+// The window stands still while a project is opened. So that somebody knows why, this is seen first.
+void Shell::DrawOpening()
+{
+	if (!m_Opened)
+		return;
+	m_Workspace.StayAwake();
+	if (m_Opened->second++ < s_PicturesOfOpening)
+	{
+		const ProjectWish& wish = m_Opened->first;
+		const std::string text = std::format("{} {}...", wish.What == ProjectWish::Kind::Create ? "Making" : "Opening",
+			wish.Name.empty() ? PathToUtf8(wish.Folder.filename()) : wish.Name);
+		const ImVec2 middle = ImGui::GetMainViewport()->GetCenter();
+		const ImVec2 half(std::ceil(TextWidth(text) / 2) + Pixels(28), Pixels(26));
+		const ImVec2 low(std::floor(middle.x - half.x), std::floor(middle.y - half.y)),
+			high(std::floor(middle.x + half.x), std::floor(middle.y + half.y));
+		ImDrawList* list = ImGui::GetForegroundDrawList();
+		list->AddRectFilled(low, high, s_Colors.Popup, Pixels(6));
+		list->AddRect(low, high, s_Colors.Edge, Pixels(6), 1.0f);
+		TextIn(list, low, high, text, s_Colors.Bright, 0.5f);
+		return;
+	}
+	const ProjectWish wish = std::exchange(m_Opened, {})->first;
+	const Result<size_t> done = Fulfil(m_Workspace.Edited, wish);
+	if (done)
+	{
+		BeginWith(*done);
+		return;
+	}
+	// Said where it was asked, with everything as it was.
+	m_AsksForProject = true;
+	m_Projects.Say(done.GetError().Describe());
 }
 
 // Whoever opened it, the window or an agent.
@@ -278,6 +301,7 @@ void Shell::DrawQuestions()
 	DrawProjectsMenu();
 	DrawSaveAs();
 	DrawUnsavedQuestion();
+	DrawOpening();
 }
 
 // --- help ---

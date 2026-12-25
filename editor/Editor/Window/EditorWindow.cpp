@@ -185,6 +185,7 @@ void EditorWindow::Round()
 	m_Interface.MakeCurrent();
 	TakeInput();
 	m_IsStirred |= m_Work && m_Work();
+	m_Interface.MakeCurrent(); // Another window may have been drawn or closed meanwhile.
 	const double now = glfwGetTime();
 	if (std::exchange(m_IsStirred, false))
 		m_DrawUntil = now + s_DrawOn;

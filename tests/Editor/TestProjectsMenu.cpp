@@ -153,6 +153,23 @@ TEST_CASE_FIXTURE(MenuFixture, "What cannot be opened is said in the menu, which
 	CHECK(NameOfOpen() == "Game 1");
 }
 
+TEST_CASE_FIXTURE(MenuFixture, "Before the window stands still for a project it is said why")
+{
+	Know(1);
+	Show();
+	const auto isSaid = [] { return ImGui::GetForegroundDrawList(ImGui::GetMainViewport())->VtxBuffer.Size > 0; };
+	Click("projects menu/Game 1");
+	CHECK_FALSE(isSaid());
+	Button(true); // The second click.
+	CHECK(isSaid());
+	CHECK_EQ(NameOfOpen(), ""); // It has only been said.
+	Button(false);
+	CHECK(isSaid());
+	Step();
+	CHECK_FALSE(isSaid());
+	CHECK_EQ(NameOfOpen(), "Game 1");
+}
+
 TEST_CASE_FIXTURE(MenuFixture, "A project opens in the scene where one was last")
 {
 	MakeProject("Tower");

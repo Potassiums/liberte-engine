@@ -71,6 +71,7 @@ private:
 	void DrawSaveAs();
 	void DrawProjectsMenu();
 	void Follow(const ProjectWish& wish);
+	void DrawOpening();
 	void OpenProject(const std::filesystem::path& folder); // Without the menu, which is shown only if it fails.
 	void OpenScene(const std::string& path);               // From the project's folder.
 	void FollowProject();
@@ -100,7 +101,8 @@ private:
 	std::function<void()> m_WhenAnswered;
 	bool m_AsksAboutSaving = false;
 	bool m_AsksForName = false;
-	bool m_AsksForProject = false; // The menu is wanted; the popup itself says when it is closed.
+	std::optional<std::pair<ProjectWish, int>> m_Opened; // What is about to be, and in how many pictures it was said.
+	bool m_AsksForProject = false;                       // The menu is wanted; the popup itself says when it is closed.
 	bool m_IsKeysWindowOpen = false;
 	bool m_IsAboutOpen = false;
 	std::string m_SceneName;

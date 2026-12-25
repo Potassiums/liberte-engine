@@ -25,6 +25,7 @@ constexpr double s_LongestWait = 1.0 / 60;
 constexpr double s_DrawOn = 0.3;     // After the last thing that happened.
 constexpr double s_DrawAnyway = 0.5; // For what nobody announces.
 constexpr double s_MostForPictures = 0.6;
+constexpr double s_ShowOpeningEvery = 0.05;
 
 } // namespace
 
@@ -163,12 +164,20 @@ ProjectWish ProjectsWindow::Run(const std::function<bool()>& work, const std::fu
 			Round();
 		}
 	}
-	return std::exchange(m_Wish, {});
+	m_Opened = std::exchange(m_Wish, {});
+	m_OpeningShown = -1;
+	return m_Opened;
 }
 
-void ProjectsWindow::Hide()
+void ProjectsWindow::ShowOpening(const LoadProgress& progress)
 {
-	glfwHideWindow(Native());
+	// Opening it is what takes the time, and not telling of it.
+	const double now = glfwGetTime();
+	if (now < m_OpeningShown + s_ShowOpeningEvery)
+		return;
+	m_OpeningShown = now;
+	m_Menu.ShowOpening(m_Opened, progress);
+	Round();
 }
 
 } // namespace Engine::Editor::Ui

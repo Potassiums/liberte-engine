@@ -1,5 +1,6 @@
 // What is seen before the editor is there: the splash screen.
 #include "Editor/SessionFixture.h"
+#include "Editor/Window/Start/LoadingScreen.h"
 #include "Editor/Window/Start/SplashMotion.h"
 #include "Editor/Window/Start/SplashScreen.h"
 #include "Engine/Core/File.h"
@@ -408,6 +409,85 @@ TEST_CASE_FIXTURE(SessionFixture, "Opening a project says what is being loaded, 
 	other.Editor->FollowLoading({});
 	other.Run("Project.Open", arguments);
 	CHECK(told.empty());
+}
+
+namespace
+{
+
+struct MadeUpSplash : Ui::SplashScreen // Counts what becomes of it.
+{
+	struct Seen
+	{
+		int Opened = 0, Gone = 0;
+		bool IsInFront = false, IsOver = false;
+		LoadStep Last = LoadStep::Graphics;
+	};
+	explicit MadeUpSplash(Seen& seen)
+		: Of(seen)
+	{
+		Of.Opened++;
+	}
+	~MadeUpSplash() override { Of.Gone++; }
+	void Follow(const LoadProgress& progress) override { Of.Last = progress.Step; }
+	void KeepInFront() override { Of.IsInFront = true; }
+	bool IsOver() const override { return Of.IsOver; }
+
+	Seen& Of;
+};
+
+struct LoadingFixture
+{
+	MadeUpSplash::Seen Seen;
+	Ui::LoadingScreen Loading{[this](const LoadProgress& begin)
+		{
+			Seen.Last = begin.Step;
+			return std::make_unique<MadeUpSplash>(Seen);
+		}};
+};
+
+} // namespace
+
+TEST_CASE_FIXTURE(LoadingFixture, "The splash screen is seen once, and not again for a project that is opened later")
+{
+	Loading.Follow({.Step = LoadStep::Graphics});
+	Loading.Follow({.Step = LoadStep::Shaders});
+	SUBCASE("in the projects menu, right away")
+	{
+		Loading.KeepInFront();
+		Loading.Finish();
+		CHECK(Seen.IsInFront);
+		CHECK(Seen.Last == LoadStep::Ready);
+		CHECK_EQ(Seen.Gone, 0); // It is still falling apart when a project is chosen, and goes on with that.
+		Loading.Follow({.Step = LoadStep::Assets});
+		CHECK(Seen.Last == LoadStep::Ready);
+		CHECK_EQ(Seen.Gone, 0);
+	}
+	SUBCASE("in the projects menu, a while later")
+	{
+		Loading.Finish();
+		Seen.IsOver = true;
+		CHECK_FALSE(Loading.WaitForPicture());
+		CHECK_EQ(Seen.Gone, 1);
+		Loading.Follow({.Step = LoadStep::Assets});
+	}
+	SUBCASE("after a project that could not be opened")
+	{
+		Loading.Drop();
+		CHECK_EQ(Seen.Gone, 1);
+		Loading.Follow({.Step = LoadStep::Assets});
+	}
+	SUBCASE("in the editor")
+	{
+		CHECK(Loading.WaitForPicture());
+		CHECK_FALSE(Loading.WaitForPicture()); // One was drawn.
+		CHECK(Seen.Last == LoadStep::Ready);
+		Seen.IsOver = true;
+		Loading.WaitForPicture();
+		CHECK_EQ(Seen.Gone, 1);
+		Loading.Follow({.Step = LoadStep::Assets});
+		CHECK_FALSE(Loading.WaitForPicture());
+	}
+	CHECK_EQ(Seen.Opened, 1);
 }
 
 TEST_SUITE_END();

@@ -183,11 +183,23 @@ TEST_CASE_FIXTURE(MenuPicture, "The projects menu looks as it was approved")
 	menu.Reset();
 	Image recent = Draw(menu);
 	// The project's folder is another one on every computer and with every run, so what is written of it is covered.
-	for (uint32_t y = 939; y < 972; y++)
-		for (uint32_t x = 468; x < 1410; x++)
-			for (int c = 0; c < 3; c++)
-				recent.At(x, y)[c] = 0x1B;
+	const auto coverFolder = [](Image& image)
+	{
+		for (uint32_t y = 939; y < 972; y++)
+			for (uint32_t x = 468; x < 1410; x++)
+				for (int c = 0; c < 3; c++)
+					image.At(x, y)[c] = 0x1B;
+	};
+	coverFolder(recent);
 	CHECK_EQ(Tests::CheckAgainstReference("ProjectsMenuRecent", recent), "");
+
+	// While one is opened the menu stays, and says how far that is.
+	menu.ShowOpening({.What = Ui::ProjectWish::Kind::Open, .Folder = folder / "2", .Name = "Tide Pools"},
+		{.Step = LoadStep::Assets, .Done = 148, .All = 236});
+	Image opening = Draw(menu);
+	coverFolder(opening);
+	CHECK_EQ(Tests::CheckAgainstReference("ProjectsMenuOpening", opening), "");
+	menu.Say("");
 
 	// A new one goes beside the last one, which is only there while the menu looks for it.
 	settings.Projects.insert(settings.Projects.begin(), {.Folder = "X:/Projects/Last", .Name = "Last"});
@@ -212,6 +224,10 @@ TEST_CASE_FIXTURE(MenuWindowFixture, "The menu's window goes on until something 
 	// Somebody else had a reason to end it.
 	glfwSetWindowShouldClose(Window->Native(), GLFW_FALSE);
 	CHECK(Window->Run([] { return false; }, [] {}).What == Ui::ProjectWish::Kind::None);
+	// What is loaded then is told in the same window, and most of it is left out where it comes too fast.
+	for (size_t done = 0; done <= 1000; done++)
+		Window->ShowOpening({.Step = LoadStep::Assets, .Done = done, .All = 1000});
+	CHECK_FALSE(glfwWindowShouldClose(Window->Native()));
 }
 
 #ifdef _WIN32

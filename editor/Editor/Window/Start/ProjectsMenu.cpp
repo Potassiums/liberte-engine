@@ -2,6 +2,7 @@
 
 #include "Editor/Desktop.h"
 #include "Editor/Window/ItemBook.h"
+#include "Editor/Window/Start/SplashMotion.h"
 #include "Editor/Window/Widgets.h"
 #include "Engine/Core/File.h"
 #include "Engine/Core/Product.h"
@@ -481,7 +482,32 @@ void ProjectsMenu::DrawBar()
 	m_List->AddRectFilled(At(280, 572), At(s_ProjectsMenuSize.x, s_ProjectsMenuSize.y), s_BarGround);
 	const ImVec2 low = At(280, 572);
 	m_List->AddRectFilled(low, {At(s_ProjectsMenuSize.x, 572).x, low.y + Long(1)}, s_BarLine);
-	m_IsStarter ? DrawBarOfStarter() : DrawBarOfRecent();
+	if (m_Opened)
+		DrawBarOfOpening();
+	else if (m_IsStarter)
+		DrawBarOfStarter();
+	else
+		DrawBarOfRecent();
+}
+
+void ProjectsMenu::DrawBarOfOpening()
+{
+	const auto& [wish, progress] = *m_Opened;
+	const bool isNew = wish.What == ProjectWish::Kind::Create;
+	const std::string name = !wish.Name.empty() ? wish.Name : PathToUtf8(wish.Folder.filename());
+	Write(s_Left, 600, s_Right - s_Left,
+		name.empty() ? "Opening a project" : std::format("{} {}", isNew ? "Making" : "Opening", name),
+		{.Size = 20, .Line = 26, .Lettering = Face::Strong});
+	Write(s_Left, 626, s_Right - s_Left, PathToUtf8(wish.Folder), {.Color = s_Second});
+	// The first steps are those of the program's start, which is over.
+	const float begin = ShareOf({.Step = LoadStep::Plugins});
+	const float share = std::clamp((ShareOf(progress) - begin) / (1 - begin), 0.0f, 1.0f);
+	const ImVec2 low = At(s_Left, 672), high = At(s_Right, 676);
+	m_List->AddRectFilled(low, high, s_Other, Long(2));
+	if (share > 0)
+		m_List->AddRectFilled(low, {std::lerp(low.x, high.x, share), high.y}, s_Accent, Long(2));
+	Write(s_Left, 686, 500, NameOf(progress.Step), {});
+	Write(s_Right - 400, 686, 400, CountOf(progress), {.Color = s_Second, .Alignment = 1});
 }
 
 // --- all of it ---
@@ -550,6 +576,13 @@ ProjectWish ProjectsMenu::Draw(WindowFrame* frame)
 	// Somebody who comes back may have moved a folder meanwhile.
 	if (frame && frame->IsActive != std::exchange(m_WasActive, frame->IsActive) && frame->IsActive)
 		m_Facts.clear();
+	if (m_Opened) // It moves to the front of the list as soon as it is open.
+	{
+		const std::string folder = PathToUtf8(m_Opened->first.Folder);
+		const auto at = std::ranges::find(m_Around.Settings.Projects, folder, &KnownProject::Folder);
+		if (!m_IsStarter && at != m_Around.Settings.Projects.end())
+			m_Picked = static_cast<size_t>(at - m_Around.Settings.Projects.begin());
+	}
 	// Another program may have changed the list.
 	if (!m_IsStarter && m_Picked >= m_Around.Settings.Projects.size())
 		Reset();
@@ -566,7 +599,7 @@ ProjectWish ProjectsMenu::Draw(WindowFrame* frame)
 	if (m_ToForget)
 		Forget(*m_ToForget);
 	m_IsWaiting |= m_Around.Pictures && m_Around.Pictures->IsBusy();
-	return m_Wish;
+	return m_Opened ? ProjectWish() : m_Wish;
 }
 
 } // namespace Engine::Editor::Ui

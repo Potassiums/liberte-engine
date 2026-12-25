@@ -451,6 +451,9 @@ They grow as fast as the editor loads, with no time added so that somebody sees 
 screen stays for half a second, in which the last lines are drawn and the eye lights up, and then falls apart in small squares
 from the right to the left, in another half (the user, 24 December 2026). The window behind it is there and working all that time.
 
+It is seen once, when the program starts (the user, the same day). A project that is chosen in the projects menu is opened behind
+the menu, which says how far that is; from the editor's own window it takes less time than a splash screen would.
+
 **84. The projects menu is a window of its own until there is a project, and lies in front of the editor after that.** An empty
 editor behind a question helps nobody. Both are the same code. Other programs can use the editor while the menu is open; when one
 of them opens a project or begins a scene, the menu makes room.

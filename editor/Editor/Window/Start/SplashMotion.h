@@ -7,6 +7,11 @@
 namespace Engine::Editor::Ui
 {
 
+const char* NameOf(LoadStep step);                 // "Loading assets"
+std::string CountOf(const LoadProgress& progress); // "1,200 of 4,000", or what it has in place of that.
+// How much of all there is to do from the program's start is done, by how long each of the steps takes.
+float ShareOf(const LoadProgress& progress);
+
 // Goes as fast as the editor loads. Then it stays for half a second, in which the last lines are drawn and the eye
 // lights up, and falls apart from the right to the left.
 class SplashMotion
@@ -19,7 +24,6 @@ public:
 	{
 	}
 
-	// Begins where the first step it hears of begins: a project opened later has no graphics card to start.
 	void Follow(LoadProgress progress);
 	SplashMoment Move(float seconds); // What is seen so much later than last time.
 	bool IsOver() const;              // Everything is there, and nothing of it is left.
