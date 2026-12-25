@@ -36,7 +36,9 @@ private:
 	void DrawProblems(Workspace& workspace, const Listed& script);
 
 	std::unordered_set<AssetId> m_Folded;
-	std::string m_Words; // Searched for among those that can be added.
+	std::string m_Words;   // Searched for among those that can be added.
+	std::string m_NewName; // Of one that is to be made.
+	bool m_IsNaming = false, m_IsNamingNew = false;
 };
 
 // A script that was clicked in the Content Browser: what it wants to be given, what the engine calls of it, what is

@@ -85,7 +85,9 @@ std::string MakeScriptStart(std::string_view name)
 			word += word.empty() && c >= 'a' && c <= 'z' ? static_cast<char>(c - 'a' + 'A') : c;
 	if (word.empty())
 		word = "Thing";
-	return std::format(R"(local {0} = {{}}
+	// The first line tells text editors with the Lua language server what self is (.lua-api/engine.lua).
+	return std::format(R"(---@class {0}: Script
+local {0} = {{}}
 
 -- What can be set for each entity in Details.
 {0}.Values = {{

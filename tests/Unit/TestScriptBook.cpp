@@ -266,7 +266,7 @@ TEST_CASE("A text is checked before it is in a file")
 	CHECK_EQ(page.Problem[0].What.Line, 3);
 	CHECK(book.Check(MakeScriptStart("My great script 2"), "Scripts/New.lua").Problem.empty());
 	CHECK(book.Check(MakeScriptStart("!"), "Scripts/New.lua").Problem.empty());
-	CHECK_CONTAINS(MakeScriptStart("door"), "local Door = {}");
+	CHECK(MakeScriptStart("door").starts_with("---@class Door: Script\nlocal Door = {}\n"));
 }
 
 TEST_CASE("What another program saves is noticed without looking for new files")

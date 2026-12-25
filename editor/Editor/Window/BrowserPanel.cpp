@@ -149,6 +149,8 @@ void BrowserPanel::Gather(Workspace& workspace)
 	m_Revision = session.Assets().Revision();
 	const bool isOther = m_Project != session.ProjectFolder();
 	m_Project = session.ProjectFolder();
+	if (isOther)
+		m_Unmade.reset();
 	m_Folders.clear();
 	m_Files.clear();
 	if (session.Project())
@@ -208,6 +210,12 @@ void BrowserPanel::Gather(Workspace& workspace)
 			.In = in,
 			.HasProblem = !entry->Problem.empty()});
 		wholes[entry->Id] = index;
+	}
+	if (m_Unmade)
+	{
+		const int in = FolderAt(m_Unmade->Folder);
+		m_Folders[static_cast<size_t>(in)].Files.push_back(static_cast<int>(m_Files.size()));
+		m_Files.push_back({.Key = s_UnmadeKey, .Kind = m_Unmade->Kind, .Name = m_Unmade->Name, .In = in});
 	}
 	if (m_Folders.empty())
 		AddFolder({.Key = "/", .Name = "Nothing"});
@@ -283,6 +291,13 @@ const std::string& BrowserPanel::PathOf(Entry entry) const
 {
 	return entry.IsFolder ? m_Folders[static_cast<size_t>(entry.Index)].Path
 						  : m_Files[static_cast<size_t>(entry.Index)].Path;
+}
+
+int BrowserPanel::IndexOfUnmade() const
+{
+	const auto found =
+		std::ranges::find_if(m_Shown, [&](Entry entry) { return m_Unmade && KeyOf(entry) == s_UnmadeKey; });
+	return found == m_Shown.end() ? -1 : static_cast<int>(found - m_Shown.begin());
 }
 
 void BrowserPanel::List(Workspace& workspace)
@@ -676,6 +691,8 @@ void BrowserPanel::Behave(Workspace& workspace, size_t index)
 {
 	const Entry entry = m_Shown[index];
 	const std::string& key = KeyOf(entry);
+	if (key == s_UnmadeKey)
+		return; // There is nothing yet to be done with it.
 	const bool isHovered = ImGui::IsItemHovered();
 	if (isHovered && ImGui::IsMouseDoubleClicked(0) && !ImGui::GetIO().KeyMods)
 	{
@@ -852,6 +869,8 @@ void BrowserPanel::DrawTiles(Workspace& workspace)
 	ImGui::SetCursorPosY(top);
 	ImGuiListClipper clipper;
 	clipper.Begin((count + across - 1) / across, high);
+	if (const int named = IndexOfUnmade(); named >= 0)
+		clipper.IncludeItemByIndex(named / across); // What is typed there would be lost out of sight.
 	while (clipper.Step())
 		for (int row = clipper.DisplayStart; row < clipper.DisplayEnd; row++)
 		{
@@ -876,6 +895,8 @@ void BrowserPanel::DrawList(Workspace& workspace)
 	ReadKeys(workspace, 1);
 	ImGuiListClipper clipper;
 	clipper.Begin(static_cast<int>(m_Shown.size()), height);
+	if (const int named = IndexOfUnmade(); named >= 0)
+		clipper.IncludeItemByIndex(named);
 	while (clipper.Step())
 		for (int i = clipper.DisplayStart; i < clipper.DisplayEnd; i++)
 		{
@@ -1059,6 +1080,9 @@ void BrowserPanel::Draw(Workspace& workspace)
 	ImGui::EndChild();
 	AcceptThings(workspace, m_Here);
 	ImGui::PopStyleVar();
+	// Whoever went to another folder has left the field, as with a click beside it.
+	if (!std::exchange(m_IsNameDrawn, false) && m_Unmade && !m_IsNamingNew)
+		MakeUnmade(workspace, false);
 	ReadDeedKeys(workspace);
 	if (std::exchange(m_WantsMenu, false))
 		ImGui::OpenPopup("file menu");
