@@ -8,6 +8,7 @@
 #include "Editor/Window/Modelling/ModellingPanel.h"
 #include "Editor/Window/OutlinerPanel.h"
 #include "Editor/Window/PrefabParts.h"
+#include "Editor/Window/ScriptEditorMenu.h"
 #include "Editor/Window/ShaderEditor/ShaderPanel.h"
 #include "Editor/Window/Start/Fulfil.h"
 #include "Editor/Window/ViewportPanel.h"
@@ -660,10 +661,9 @@ void Shell::DefaultLayout(ImGuiID space, ImVec2 size)
 	ImGui::DockBuilderSetNodeSize(space, size);
 	const float right = std::clamp(Pixels(388) / std::max(1.0f, size.x), 0.2f, 0.42f),
 				below = std::clamp(Pixels(292) / std::max(1.0f, size.y), 0.22f, 0.42f);
-	ImGuiID middle = space, side = 0, bottom = 0, lowerSide = 0, nodes = 0, left = 0;
+	ImGuiID middle = space, side = 0, bottom = 0, lowerSide = 0, left = 0;
 	ImGui::DockBuilderSplitNode(middle, ImGuiDir_Right, right, &side, &middle);
 	ImGui::DockBuilderSplitNode(middle, ImGuiDir_Down, below, &bottom, &middle);
-	ImGui::DockBuilderSplitNode(middle, ImGuiDir_Down, Pages::ShareOfNodes / (1 - below), &nodes, &middle);
 	ImGui::DockBuilderSplitNode(side, ImGuiDir_Down, 0.66f, &lowerSide, &side);
 	// As long as it is not seen, the viewport has its room.
 	ImGui::DockBuilderSplitNode(middle, ImGuiDir_Left, ShareOfModelling(size.x * (1 - right)), &left, &middle);
@@ -680,10 +680,10 @@ void Shell::DefaultLayout(ImGuiID space, ImVec2 size)
 	dock(PanelId::Browser, bottom);
 	dock(PanelId::Log, bottom);
 	dock(PanelId::History, bottom);
-	dock(PanelId::ShaderEditor, nodes);
-	dock(PanelId::Timeline, nodes);
-	dock(PanelId::AnimationGraph, nodes);
-	dock(PanelId::StateMachine, nodes);
+	dock(PanelId::ShaderEditor, bottom);
+	dock(PanelId::Timeline, bottom);
+	dock(PanelId::AnimationGraph, bottom);
+	dock(PanelId::StateMachine, bottom);
 	m_Workspace.Settings().Page = WindowPage::General;
 	ImGui::DockBuilderFinish(space);
 	// Each new window takes the front of its place, so once they are there the first ones are brought back.
@@ -941,6 +941,12 @@ void Shell::DrawMenus()
 			chosen();
 		ImGui::Separator();
 		items({ActionId::SelectAll, ActionId::SelectNothing});
+		ImGui::Separator();
+		if (BeginMenu("Script Editor", Icon::Text))
+		{
+			ScriptEditorItems(shared);
+			EndMenu();
+		}
 		EndMenu();
 	}
 	if (BeginMenu("Window"))

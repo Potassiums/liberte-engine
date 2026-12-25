@@ -41,6 +41,13 @@ struct ScriptWindow : WindowFixture
 	{
 		Run("Script.Create", WriteJson(Json::MakeObject({{"Path", path}, {"Text", text}})));
 	}
+	AssetId ScriptId(std::string_view name) const
+	{
+		for (const AssetEntry* entry : Editor->Assets().All())
+			if (entry->Kind == Script::s_AssetKind && entry->Name == name)
+				return entry->Id;
+		return {};
+	}
 	std::string PutThing(const char* name, std::string_view script)
 	{
 		const std::string id = Create(name);
@@ -199,6 +206,127 @@ TEST_CASE_FIXTURE(ScriptWindow, "Scripts open in the user's text editor, with hi
 	CHECK_EQ(Of(tree).size(), 2);
 }
 
+TEST_CASE_FIXTURE(ScriptWindow, "Scripts are dropped anywhere onto Details")
+{
+	const std::string tree = PutThing("Tree", ""), bush = PutThing("Bush", "Scripts/Jumper.lua");
+	Shared().ShowAsset(ScriptId("Jumper"));
+	Rest();
+	Run("Selection.Set", With(R"({"Entities": [$1, $2]})", {tree, bush}));
+	Shared().IsAssetInDetails = false;
+	Rest();
+	const size_t before = Editor->GetHistory().Steps().size();
+	const ImVec2 below = {PlaceOf("Details/Add").x - 60, PlaceOf("Details/Add").y + 300}; // Where nothing is.
+	Drag(PlaceOf("Content Browser/Jumper"), below);
+	Rest();
+	REQUIRE(Has("Details/script Jumper"));
+	CHECK_EQ(Of(tree).size(), 1);
+	CHECK_EQ(Of(bush).size(), 1); // It had it.
+	CHECK_EQ(Editor->GetHistory().Steps().size(), before + 1);
+
+	// Several at once, also onto the name.
+	Run("Selection.Set", With(R"({"Entities": [$1]})", {PutThing("Rock", "")}));
+	Rest();
+	Click("Content Browser/Jumper");
+	Hold(ImGuiMod_Ctrl, true);
+	Click("Content Browser/Walker");
+	Hold(ImGuiMod_Ctrl, false);
+	Shared().IsAssetInDetails = false;
+	for (int i = 0; i < 4; i++) // Else it would be a double click.
+		Rest();
+	Drag(PlaceOf("Content Browser/Walker"), PlaceOf("Details/##name"));
+	Rest();
+	CHECK(Has("Details/script Jumper"));
+	CHECK(Has("Details/script Walker"));
+
+	// The smaller target takes it alone.
+	Run("Selection.Set", With(R"({"Entities": [$1]})", {tree}));
+	Rest();
+	Drag(PlaceOf("Content Browser/Walker"), PlaceOf("Details/Add Script"));
+	Rest();
+	CHECK(Has("Details/script Walker"));
+	const size_t steps = Editor->GetHistory().Steps().size();
+
+	Run("Play.Start", R"({"Paused": true})");
+	Rest();
+	Drag(PlaceOf("Content Browser/Walker"), below); // Nothing is given to a game.
+	Run("Play.Stop");
+	CHECK_EQ(Editor->GetHistory().Steps().size(), steps);
+}
+
+TEST_CASE_FIXTURE(ScriptWindow, "The Add menu finds scripts by their names")
+{
+	Make("Scripts/Light.lua", "return {}");
+	const std::string tree = PutThing("Tree", "");
+	Run("Selection.Set", With(R"({"Entities": [$1]})", {tree}));
+	Rest();
+	const auto add = [&](const char* words)
+	{
+		Click("Details/Add");
+		Rest();
+		Type(words);
+		Press(ImGuiKey_Enter);
+		Rest();
+	};
+	add("walk");
+	REQUIRE(Has("Details/script Walker"));
+	add("light"); // Called exactly that, and so before the Point Light.
+	REQUIRE_EQ(Of(tree).size(), 2);
+	CHECK_EQ(Of(tree)[1].Script, ScriptId("Light"));
+	add("point");
+	CHECK(Has("Details/Point Light"));
+
+	Click("Details/Add"); // What it has is not offered again.
+	Rest();
+	Type("walk");
+	Rest();
+	CHECK_FALSE(Has(ScriptId("Walker").ToText()));
+	Press(ImGuiKey_Escape);
+}
+
+TEST_CASE_FIXTURE(ScriptWindow, "The user chooses the program that scripts are opened in")
+{
+	std::vector<std::string> asked;
+	Shared().Dialogs.HasEditor = [](TextEditor which) { return which != TextEditor::VisualStudio; };
+	Shared().Dialogs.OpenWith = [&](const std::filesystem::path& file)
+	{ asked.push_back(PathToUtf8(file.filename())); };
+	Shared().Dialogs.AskForFiles = [](const std::string&)
+	{ return std::vector<std::filesystem::path>{"C:/Programs/Zed.exe"}; };
+	Shared().ShowAsset(ScriptId("Jumper"));
+	Rest();
+	Click("Content Browser/Jumper");
+	Rest();
+	CHECK(Has("Details/Open in Text Editor"));
+	const Preferences& settings = Editor->UserPreferences();
+
+	Click("Details/Open With");
+	Rest();
+	CHECK_FALSE(Item("Visual Studio").IsEnabled);
+	Click("Rider");
+	Rest();
+	CHECK(settings.ScriptEditor == TextEditor::Rider);
+	CHECK_EQ(Opened, std::vector<std::string>{"Jumper.lua:0"}); // At once, and from now on.
+	Click("Details/Open in Rider");
+	CHECK_EQ(Opened.size(), 2);
+
+	Click("Details/Open With");
+	Rest();
+	Click("Ask Windows, Only This Once...");
+	Rest();
+	CHECK_EQ(asked, std::vector<std::string>{"Jumper.lua"});
+	CHECK(settings.ScriptEditor == TextEditor::Rider);
+
+	Click("Edit");
+	Rest();
+	Click("Script Editor");
+	Rest();
+	Click("Another Program...");
+	Rest();
+	CHECK(settings.ScriptEditor == TextEditor::Other);
+	CHECK_EQ(settings.ScriptProgram, "C:/Programs/Zed.exe");
+	CHECK(Has("Details/Open in Zed"));
+	CHECK_EQ(Opened.size(), 2); // Choosing it there opens nothing.
+}
+
 TEST_CASE_FIXTURE(ScriptWindow, "A mistake leads to its line, from Details and from the Output Log")
 {
 	const std::string tree = PutThing("Tree", "Scripts/Walker.lua");
@@ -263,11 +391,36 @@ TEST_CASE("Text editors are told the line in their own ways")
 	CHECK_EQ(told("C:/Programs/codeblocks.exe"), R"("C:/My Game/Scripts/Door.lua")"); // Another program.
 	CHECK_EQ(told("C:/Programs/notepad++.exe"), R"(-n12 "C:/My Game/Scripts/Door.lua")");
 	CHECK_EQ(told("C:/Programs/sublime_text.exe"), R"("C:/My Game/Scripts/Door.lua:12")");
+	CHECK_EQ(told("C:/Programs/rider64.exe"), R"(--line 12 "C:/My Game/Scripts/Door.lua")");
+	CHECK_EQ(told("C:/Programs/devenv.exe"), R"(/Edit "C:/My Game/Scripts/Door.lua" /Command "Edit.GoTo 12")");
+	CHECK_EQ(TextEditorArguments("rider64.exe", "Door.lua", 0, ""), R"("Door.lua")");
+	CHECK_EQ(TextEditorArguments("devenv.exe", "Door.lua", 0, ""), R"(/Edit "Door.lua")");
 	CHECK_EQ(told("C:/Windows/notepad.exe"), R"("C:/My Game/Scripts/Door.lua")");
 	CHECK_EQ(TextEditorArguments("notepad++.exe", "Door.lua", 0, ""), R"(-n1 "Door.lua")");
 #ifdef _WIN32
 	CHECK(std::filesystem::exists(FindTextEditor()));
+	CHECK(FindTextEditor(TextEditor::Automatic, "").IsOk());
 #endif
+}
+
+TEST_CASE("A chosen program that is not there is named")
+{
+	const Tests::TemporaryFolder folder;
+	const std::string program = PathToUtf8(folder / "Mine.exe");
+	const Result<std::filesystem::path> missing = FindTextEditor(TextEditor::Other, program);
+	REQUIRE_FALSE(missing.IsOk());
+	CHECK(missing.GetError().Describe().find("Mine.exe") != std::string::npos);
+	CHECK(missing.GetError().Describe().find("Edit > Script Editor") != std::string::npos);
+	CHECK_FALSE(FindTextEditor(TextEditor::Other, "").IsOk());
+	REQUIRE(WriteTextFile(folder / "Mine.exe", ""));
+	CHECK(FindTextEditor(TextEditor::Other, program).IsOk());
+	// What is said to be there is there.
+	for (const TextEditor which : {TextEditor::VisualStudioCode, TextEditor::VisualStudio, TextEditor::Rider})
+		if (const Result<std::filesystem::path> found = FindTextEditor(which, ""))
+		{
+			CHECK(std::filesystem::is_regular_file(*found));
+			MESSAGE(PathToUtf8(*found));
+		}
 }
 
 TEST_SUITE_END();

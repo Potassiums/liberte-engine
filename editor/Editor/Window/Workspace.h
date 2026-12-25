@@ -60,6 +60,7 @@ struct FileDialogs
 	std::function<void(const std::filesystem::path& path)> Reveal; // Shows it in the system's own browser of files.
 	// In the program that the user writes text in, at this line if it is not 0.
 	std::function<void(const std::filesystem::path& file, int line)> OpenText;
+	std::function<bool(TextEditor which)> HasEditor; // Whether this computer has it. Without that all are offered.
 	std::function<void(const std::filesystem::path& file)> OpenWith; // The system asks in which program.
 };
 
@@ -132,6 +133,7 @@ public:
 	std::vector<std::filesystem::path> DroppedFiles; // From other programs, to be brought into the project.
 	std::vector<AssetId> SelectedAssets;             // In the Content Browser.
 	bool IsAssetInDetails = false;                   // What was clicked last was an asset, not an entity.
+	std::vector<AssetId> DraggedAssets;              // From the Content Browser: all of them, where one is not enough.
 	std::vector<EntityId> Dragged;                   // From the Outliner, the main one last.
 	bool HasGameInput = false;                       // The game has the keys and the mouse.
 	PlayMode Played = PlayMode::Viewport;

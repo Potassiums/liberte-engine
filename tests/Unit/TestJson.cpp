@@ -52,7 +52,8 @@ TEST_CASE("Every kind of value is read")
 	CHECK(json.Find("f")->AsObject().empty());
 	CHECK_EQ(json.Find("g"), nullptr);
 	CHECK_EQ(Read("\xEF\xBB\xBF 1").AsInteger(), 1);
-	CHECK_EQ(Read(R"("\u00e9\u20AC\ud83d\ude00")").AsString(), "é€😀");
+	constexpr auto escaped = R"("\u00e9\u20AC\ud83d\ude00")";
+	CHECK_EQ(Read(escaped).AsString(), "é€😀");
 }
 
 TEST_CASE("Values know where they were read")
@@ -100,7 +101,7 @@ TEST_CASE("What is written reads back as the same, and writes the same text agai
 	json.Set("place", Json::MakeArray({1.5f, 0, -0.1f}));
 	json.Set("nested", Json::MakeArray({Json::MakeArray({1, 2}), Json::MakeObject({{"on", true}, {"off", nullptr}})}));
 	const std::string text = WriteJson(json);
-	CHECK_EQ(text, R"({
+	constexpr auto expected = R"({
 	"name": "Crate \"7\"\n\u0001",
 	"empty": [],
 	"nothing": {},
@@ -113,11 +114,13 @@ TEST_CASE("What is written reads back as the same, and writes the same text agai
 		}
 	]
 }
-)");
+)";
+	CHECK_EQ(text, expected);
 	CHECK_EQ(Read(text), json);
 	CHECK_EQ(WriteJson(Read(text)), text);
-	CHECK_EQ(Compact(json),
-		R"({"name":"Crate \"7\"\n\u0001","empty":[],"nothing":{},"place":[1.5,0,-0.1],"nested":[[1,2],{"on":true,"off":null}]})");
+	constexpr auto compact =
+		R"({"name":"Crate \"7\"\n\u0001","empty":[],"nothing":{},"place":[1.5,0,-0.1],"nested":[[1,2],{"on":true,"off":null}]})";
+	CHECK_EQ(Compact(json), compact);
 	CHECK_EQ(Read(Compact(json)), json);
 }
 

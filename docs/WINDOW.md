@@ -14,13 +14,15 @@ All of it is in `editor/Editor/Window`, namespace `Engine::Editor::Ui`.
 | `Shell` | The frame: title, menus, toolbar, status bar, where the panels are, the questions in front (`ShellQuestions.cpp`) |
 | `Workspace` | What the panels share: the session, the actions, what one wants of another |
 | `Actions` | Everything with a name, an icon and a key. Menus, buttons and the list of keys are made from it |
-| `ViewportPanel` | The scene: picture, camera, picking, gizmo (`GizmoLook`), pills (`ViewportBars`), navigation gizmo, compass |
+| `ViewportPanel` | The scene: picture, camera, picking, gizmo (`GizmoLook`), pills (`ViewportBars`), navigation gizmo, compass, and what the selected camera sees |
 | `OutlinerPanel`, `DetailsPanel`, `LightingPanel` | The tree, the values of what is selected, sun and sky |
 | `SoundPlayer` | The row in Details with which a sound is listened to (`AUDIO.md`) |
 | `Modelling` | The Modelling Mode: its panel and its tools (`MODELLING.md`) |
 | `PropertyRows` | A row for each field of any described type. Details, Lighting and materials are made of them |
 | `PrefabParts` | The row in Details that says what something is a copy of, the list of what is different about it, and the menu Prefab (`PREFABS.md`) |
 | `ScriptRows` | The scripts of an entity in Details, with the values each wants to be given (`LUA.md`) |
+| `AnimatorRows` | What an Animator in Details tells its graph: a row for each parameter of that (`ANIMATION.md`) |
+| `ScriptEditorMenu` | The menu in which the user chooses the program that scripts are opened in |
 | `CodeView` | A script's text to read, with coloured words and the places of mistakes, where a material shows its values |
 | `SettingRows` | The same look for values that belong to no component: the settings of a tool |
 | `BrowserPanel`, `LogPanels` | Content Browser; Output Log and History |
@@ -64,11 +66,11 @@ A new starter: a folder in `editor/Resources/Starters` with a `Scenes/Main.scene
 
 ## Pages
 
-General (Content Browser, Output Log, History), the Shader Editor and Animation share the place below the viewport, half of the
-height for the nodes and the curves. Each has a dock of its own there, and the panels of the page that is not shown are left
-out, so each page comes back as it was left, with the panel in front that was seen last. A panel that the user has put
-elsewhere belongs to no page and stays. `Show` turns to the page of a panel by itself. A layout from before there were pages
-gets the new place added.
+General (Content Browser, Output Log, History), the Shader Editor and Animation share one dock below the viewport, so it stays as
+high as the user made it whichever page is shown. The panels of the other pages are left out, and each page comes back with the
+panel in front that was seen last. A panel that the user has put elsewhere belongs to no page and stays. `Show` turns to the
+page of a panel by itself. In a layout from when each page had a dock of its own, `Pages::ShareOneDock` moves them into that of
+General; one from before there were pages gets the new panels added.
 
 A new page: a `WindowPage` (`Preferences.h`), a line in `s_Pages`, its panels in `PageOf`, and a place in
 `Shell::DefaultLayout`. `Pages::MakePlaces` gives it one in layouts that are older than it.

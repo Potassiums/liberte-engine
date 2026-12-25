@@ -387,6 +387,32 @@ Json ToJson(const Type& type, const void* value)
 	return {};
 }
 
+static std::string KeyOf(const Field& list, const void* element)
+{
+	const Field* const key = list.ValueType->Element->FindField(list.KeyedBy);
+	assert(key && (key->ValueType->Kind == TypeKind::String || key->ValueType->Kind == TypeKind::Asset));
+	const Json text = ToJson(*key->ValueType, static_cast<const std::byte*>(element) + key->Offset);
+	return text.IsString() ? text.AsString() : "";
+}
+
+// Those of a list that is a set: written in another order they are still the same.
+static void SortByKeys(const Field& list, void* value)
+{
+	const Type &all = *list.ValueType, &element = *all.Element;
+	const size_t count = all.ListCount(value);
+	std::vector<std::pair<std::string, size_t>> keys;
+	for (size_t i = 0; i < count; i++)
+		keys.emplace_back(KeyOf(list, all.ListAt(value, i)), i);
+	if (std::ranges::is_sorted(keys))
+		return;
+	std::ranges::sort(keys);
+	AnyValue sorted(all);
+	all.ListResize(sorted.Data(), count);
+	for (size_t i = 0; i < count; i++)
+		element.MoveAssign(all.ListAt(sorted.Data(), i), all.ListAt(value, keys[i].second));
+	all.MoveAssign(value, sorted.Data());
+}
+
 Result<void> FromJson(const Type& type, void* value, const Json& json, const std::string& name, const Field* field)
 {
 	switch (type.Kind)
@@ -470,6 +496,8 @@ Result<void> FromJson(const Type& type, void* value, const Json& json, const std
 					std::format("{}[{}]", name, i), field);
 				!good)
 				return good;
+		if (field && field->IsSet && field->ValueType == &type)
+			SortByKeys(*field, read.Data());
 		type.MoveAssign(value, read.Data());
 		return {};
 	}
@@ -521,14 +549,6 @@ Result<void> FromVersionedJson(const Type& type, void* value, int version, const
 static bool HasKeys(const ValueRef& at)
 {
 	return at.Limits && at.Limits->ValueType == at.ValueType && !at.Limits->KeyedBy.empty();
-}
-
-static std::string KeyOf(const Field& list, const void* element)
-{
-	const Field* const key = list.ValueType->Element->FindField(list.KeyedBy);
-	assert(key && (key->ValueType->Kind == TypeKind::String || key->ValueType->Kind == TypeKind::Asset));
-	const Json text = ToJson(*key->ValueType, static_cast<const std::byte*>(element) + key->Offset);
-	return text.IsString() ? text.AsString() : "";
 }
 
 static std::optional<size_t> FindKey(const ValueRef& list, std::string_view key)

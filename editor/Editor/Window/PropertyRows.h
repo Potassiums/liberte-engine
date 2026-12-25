@@ -39,6 +39,9 @@ struct PropertySource
 	const void* Standard = nullptr;
 	std::function<void(const PropertyChange& change)> Set;
 	const PrefabFields* Copy = nullptr; // Then Standard is what the prefab has.
+	std::string Without = {};           // A field that is drawn in another way, by somebody else.
+	bool KeepsNames = false; // They are shown as they are written, because somebody has to write them the same.
+	int Depth = 0;           // How far its rows are moved in.
 };
 
 class PropertyRows

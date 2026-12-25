@@ -32,8 +32,8 @@ copy.
 
 - **Its name and where it stands and points to** are always the copy's own and never count as different. Its scale does.
 - **Everything else** can be different: values, components that were added or taken away, names, parts that were deleted.
-- **Each of them by itself.** A copy with another colour gets the prefab's new intensity all the same. So does each script
-  and each of its values. Of other lists each element counts by itself as long as there are as many as in the prefab; a list
+- **Each of them by itself.** A copy with another colour gets the prefab's new intensity all the same. So does each script,
+  each of its values and each parameter of an Animator. Of other lists each element counts by itself as long as there are as many as in the prefab; a list
   that is longer or shorter is all the copy's own.
 - **What is put below a copy or one of its parts** belongs to the scene. `Prefab.Apply` of the whole copy takes it into the
   prefab.

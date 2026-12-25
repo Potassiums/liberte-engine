@@ -196,7 +196,7 @@ bool ViewportPanel::IsCovered(const Marker& marker) const
 	const ImVec2 tools = SizeOfTools();
 	const float edge = Pixels(8), top = Pixels(43);
 	return isUnder(m_LeftBar) || isUnder(m_GizmoBar) || isUnder(m_RightBar) || isUnder(m_BackBar) ||
-		   isUnder({edge, top, edge + tools.x, top + tools.y}) ||
+		   isUnder(m_CameraPreview) || isUnder({edge, top, edge + tools.x, top + tools.y}) ||
 		   (m_NavigationAt && DistanceOf(marker.At, *m_NavigationAt) < Pixels(NavigationGizmo::Radius) + reach) ||
 		   (m_CompassAt && DistanceOf(marker.At, *m_CompassAt) < Pixels(32) + reach);
 }
@@ -627,6 +627,8 @@ void ViewportPanel::Draw(Workspace& workspace)
 			ImVec2(room.x - radius - Pixels(8), radius + (isBelowBar ? m_GizmoBar.w + Pixels(8) : Pixels(40)));
 	}
 
+	FindCameraPreview(workspace);
+
 	const bool isOnGizmo = UseGizmo(workspace, isHovered);
 	Modeller& tools = workspace.ModelTools();
 	Modeller::Look look{.Seen = m_Seen, .Low = m_Low, .High = m_High, .IsOver = isHovered};
@@ -691,6 +693,8 @@ void ViewportPanel::Draw(Workspace& workspace)
 		m_Navigation.Draw(workspace, m_Seen.Eye.Rotation, {m_Low.x + m_NavigationAt->x, m_Low.y + m_NavigationAt->y});
 	if (m_CompassAt)
 		DrawCompass(workspace);
+	if (m_PreviewedCamera != Entity::None)
+		DrawCameraPreview(workspace);
 	if (workspace.IsEditing())
 		DrawTools(workspace);
 	look.Seen = m_Seen;

@@ -62,7 +62,9 @@ void Describe(StructBuilder<Animator>& type)
 			.AssetKind = AnimationGraph::s_AssetKind});
 	type.Field("Parameters", &Animator::Parameters,
 		{.Note = "Those of its Graph that are something else than the graph says. Meant to be changed while the game "
-				 "is played"});
+				 "is played",
+			.KeyedBy = "Name",
+			.IsSet = true});
 }
 
 const Motion* Animator::Find(std::string_view name) const

@@ -17,6 +17,7 @@ struct ViewportOverlays // What lies over the picture of the scene.
 	bool Colliders = false;
 	bool NavigationGizmo = true;
 	bool Compass = true;
+	bool CameraPreview = true;
 	bool FrameTime = false;
 };
 void Describe(StructBuilder<ViewportOverlays>& type);
@@ -42,6 +43,16 @@ enum class WindowPage : uint8_t // What lies below the viewport.
 	Animation,
 };
 void Describe(EnumBuilder<WindowPage>& type);
+
+enum class TextEditor : uint8_t // The program that scripts are opened in.
+{
+	Automatic, // What the computer has for them, else one that is known.
+	VisualStudioCode,
+	VisualStudio,
+	Rider,
+	Other, // Preferences::ScriptProgram.
+};
+void Describe(EnumBuilder<TextEditor>& type);
 
 struct CanvasSettings // Of every canvas with nodes or states on it.
 {
@@ -116,6 +127,8 @@ struct Preferences
 	ViewportOverlays Overlays;
 	PlayMode Play = PlayMode::Viewport;
 	bool MutesGames = false;
+	TextEditor ScriptEditor = TextEditor::Automatic;
+	std::string ScriptProgram; // Its whole path, for TextEditor::Other.
 	float TileSize = 96;
 	bool HasTiles = true; // In the Content Browser; else a list.
 	float FoldersWidth = 220;

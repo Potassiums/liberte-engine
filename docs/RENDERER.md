@@ -39,7 +39,9 @@ these by hand and compares.
   in a white world disappears, whatever its roughness (the "white furnace", which is a test).
 - A lamp fades to nothing at its `Range`. glTF lamps without one get the distance where 0.005 lux are left.
 - Shadows are blurred by `ShadowSoftness` metres, everywhere the same, by 32 comparisons, up to 8 texels of the map. The
-  cascades move in whole texels and keep their size when the camera turns, so that edges stand still.
+  cascades move in whole texels and keep their size when the camera turns, so that edges stand still. What stands between
+  the sun and a cascade is drawn into it too. That needs `VK_EXT_depth_clip_enable` and `VK_EXT_depth_range_unrestricted`:
+  on a card without them the log warns, and parts of these shadows are missing.
 - The sky lights by its picture (`.hdr`, twice as wide as high) or by one colour. Its middle is ahead, along -Z.
 - An `Atmosphere` takes the place of that sky and of all suns.
 

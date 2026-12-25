@@ -2,6 +2,7 @@
 
 #include "Editor/Window/CreateMenu.h"
 #include "Editor/Window/ItemBook.h"
+#include "Editor/Window/ScriptEditorMenu.h"
 #include "Engine/Core/File.h"
 #include "Engine/Game/Simulation.h"
 #include "Engine/Script/ScriptForm.h"
@@ -278,7 +279,7 @@ void ScriptRows::DrawHead(Workspace& workspace, const Listed& script, PropertyRo
 	{
 		ImGui::SetCursorScreenPos({right - buttons, middle});
 		if (Button("##open script", Icon::Rename, {.Width = wide, .IconSize = 14, .IconColor = s_Colors.Dim},
-				"Open it in your text editor"))
+				std::format("Open it in {}", NameOfScriptEditor(workspace.Settings()))))
 			workspace.OpenScript(script.Id);
 	}
 	ImGui::SetCursorScreenPos({right - wide, middle});
@@ -304,7 +305,8 @@ void ScriptRows::DrawMenu(Workspace& workspace, const Listed& script, PropertyRo
 		arguments.Set("By", by);
 		run("Script.Reorder", std::move(arguments));
 	};
-	if (MenuItem("Open in Text Editor", Icon::Rename, nullptr, false, canOpen))
+	if (MenuItem(std::format("Open in {}", NameOfScriptEditor(workspace.Settings())).c_str(), Icon::Rename, nullptr,
+			false, canOpen))
 		workspace.OpenScript(script.Id);
 	if (MenuItem("Show in the Content Browser", Icon::Browser, nullptr, false,
 			workspace.Edited.Assets().Find(script.Id) != nullptr))
@@ -450,12 +452,17 @@ void ScriptPanel::Draw(Workspace& workspace, const AssetEntry& entry, PropertyRo
 	}
 	if (workspace.CanOpenScript(id))
 	{
-		if (Button("Open in Text Editor", Icon::Rename, {.IsFlat = false}))
+		if (Button(std::format("Open in {}", NameOfScriptEditor(workspace.Settings())).c_str(), Icon::Rename,
+				{.IsFlat = false}))
 			workspace.OpenScript(id);
 		ImGui::SameLine(0, Pixels(6));
-		if (workspace.Dialogs.OpenWith &&
-			Button("Open With...", Icon::None, {.IsFlat = false}, "Windows asks in which program"))
-			workspace.Dialogs.OpenWith(workspace.Edited.ProjectFolder() / PathFromUtf8(entry.Path));
+		if (Button("Open With", Icon::None, {.IsFlat = false, .Opens = true}, "Which program scripts are opened in"))
+			ImGui::OpenPopup("open with");
+		if (BeginPopupMenu("open with", {ImGui::GetItemRectMin().x, ImGui::GetItemRectMax().y + Pixels(2)}))
+		{
+			OpenWithItems(workspace, id);
+			EndPopupMenu();
+		}
 		ImGui::Dummy({1, Pixels(2)});
 	}
 	ImGui::SetCursorScreenPos({outer->InnerRect.Min.x, ImGui::GetCursorScreenPos().y});

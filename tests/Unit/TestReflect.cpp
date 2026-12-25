@@ -490,6 +490,7 @@ TEST_CASE("Elements with keys are found, made and taken away by them, and compar
 	{
 		now = before;
 		now.Tools[0].Settings.push_back({name, 1});
+		std::ranges::sort(now.Tools[0].Settings, {}, &Setting::Name); // As they are kept.
 		CHECK(changes().starts_with(R"({"Tools[000000000000000a].Settings":[)"));
 		CHECK(isMadeAgain());
 	}
@@ -517,6 +518,10 @@ TEST_CASE("Elements with keys are found, made and taken away by them, and compar
 	CHECK_EQ(now.Tools[0].Settings[0].Amount, 7);
 	CHECK_EQ(now.Tools[0].Settings.size(), 3);
 	CHECK_FALSE(now.Tools[1].IsOn);
+
+	// However it is written, it is kept in the order of the names.
+	CHECK_EQ(set(R"({"Tools[0].Settings": [{"Name": "Rate", "Amount": 2}, {"Name": "Depth", "Amount": 1}]})"), "");
+	CHECK(AreEqual(TypeOf<std::vector<Setting>>(), &now.Tools[0].Settings, &before.Tools[0].Settings));
 }
 
 TEST_CASE("Changes of an older version become those of the present one")

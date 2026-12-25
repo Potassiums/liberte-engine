@@ -1,0 +1,2 @@
+// GLFW looks up this name for the window icon.
+GLFW_ICON ICON "Editor/Editor.ico"

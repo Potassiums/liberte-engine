@@ -47,6 +47,10 @@ animator.Set("OnGround", true);
 animator.Fire("Jump"); // On for one step.
 ```
 
+In Details an Animator lists every parameter of its graph, by the name that scripts write. The value is the graph's own start value
+until it is given another one there; the arrow beside it goes back. Only what is different is kept in `Parameters`, so the rest
+follows the graph when that is changed. In Lua it is `self.Entity.Animator:Set("Speed", 3.5)` and `:Fire("Jump")`.
+
 A pose goes from node to node until it reaches the **Output**. Numbers go along wires as well.
 
 | Node | |

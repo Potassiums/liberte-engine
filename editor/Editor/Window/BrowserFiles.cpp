@@ -1,6 +1,7 @@
 // What is done with files in the Content Browser: selecting, opening, naming, moving, copying and deleting them.
 #include "Editor/Window/BrowserPanel.h"
 #include "Editor/Window/CreateMenu.h"
+#include "Editor/Window/ScriptEditorMenu.h"
 #include "Editor/Window/SoundPlayer.h"
 #include "Editor/Window/Widgets.h"
 #include "Engine/Core/File.h"
@@ -454,8 +455,11 @@ void BrowserPanel::DrawEntryMenu(Workspace& workspace)
 			if (MenuItem("Give to What Is Selected", Icon::Plus, nullptr, false, canGive))
 				m_Later.push_back(
 					[&workspace, script = file->Asset] { GiveScript(workspace, workspace.Selected(), script); });
-			if (workspace.Dialogs.OpenWith && workspace.CanOpenScript(file->Asset) && MenuItem("Open With..."))
-				workspace.Dialogs.OpenWith(workspace.Edited.ProjectFolder() / PathFromUtf8(file->Path));
+			if (workspace.CanOpenScript(file->Asset) && BeginMenu("Open With"))
+			{
+				OpenWithItems(workspace, file->Asset);
+				EndMenu();
+			}
 		}
 		else if (MenuItem("Put into the Scene", Icon::CreateNew, nullptr, false,
 					 file->Kind != "Material" && CanPlaceAsset(workspace, file->Asset)))

@@ -2,6 +2,7 @@
 
 #include "Editor/Window/CreateMenu.h"
 #include "Editor/Window/Widgets.h"
+#include "Engine/Animation/Animator.h"
 #include "Engine/Script/Script.h"
 
 #include <imgui_internal.h>
@@ -45,7 +46,7 @@ std::string TextAt(const Json& change, const char* name)
 	return value && value->IsString() ? value->AsString() : "";
 }
 
-// "Point Light, Intensity", and of a script "Lantern, Word".
+// "Point Light, Intensity", of a script "Lantern, Word", and of what a graph is told "Animator, Speed".
 std::string PlaceOf(const AssetDatabase& assets, const Json& change)
 {
 	const std::string component = TextAt(change, "Component"), field = TextAt(change, "Field");
@@ -62,6 +63,9 @@ std::string PlaceOf(const AssetDatabase& assets, const Json& change)
 				   : std::format("{}, {}", name, WordsOf(rest.substr(1)));
 	}
 	const std::string name = WordsOf(std::string_view(component).substr(component.rfind('/') + 1));
+	const std::string_view parameters = "Parameters[";
+	if (component == TypeOf<Animator>().Name && field.starts_with(parameters))
+		return std::format("{}, {}", name, field.substr(parameters.size(), field.size() - parameters.size() - 1));
 	return field.empty() ? name : std::format("{}, {}", name, WordsOf(field));
 }
 

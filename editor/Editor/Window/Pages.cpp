@@ -60,15 +60,28 @@ const ImGuiDockNode* PlaceOf(PanelId panel)
 	return settings && settings->DockId ? ImGui::DockBuilderGetNode(settings->DockId) : nullptr;
 }
 
-// Where the ways of the two from the top of the tree part, it is one above the other.
-bool IsBelowViewport(PanelId panel)
+// What lies below the viewport and has this in it. Null: it is somewhere else. Where the ways of the two from the top
+// of the tree part, it is one above the other.
+const ImGuiDockNode* RowBelowViewport(const ImGuiDockNode* own)
 {
-	const ImGuiDockNode *own = PlaceOf(panel), *view = PlaceOf(PanelId::Viewport);
+	const ImGuiDockNode* view = PlaceOf(PanelId::Viewport);
 	for (; own && own->ParentNode; own = own->ParentNode)
 		for (const ImGuiDockNode* other = view; other && other->ParentNode; other = other->ParentNode)
 			if (own != other && own->ParentNode == other->ParentNode)
-				return own->ParentNode->SplitAxis == ImGuiAxis_Y && own->ParentNode->ChildNodes[1] == own;
-	return false;
+				return own->ParentNode->SplitAxis == ImGuiAxis_Y && own->ParentNode->ChildNodes[1] == own ? own
+																										  : nullptr;
+	return nullptr;
+}
+
+bool IsBelowViewport(PanelId panel)
+{
+	return RowBelowViewport(PlaceOf(panel)) != nullptr;
+}
+
+// Under the same split from the viewport: then both are as high as that place, however it is divided.
+bool IsInSameRow(const ImGuiDockNode* a, const ImGuiDockNode* b)
+{
+	return RowBelowViewport(a) == RowBelowViewport(b);
 }
 
 } // namespace
@@ -108,6 +121,9 @@ void Pages::TurnTo(WindowPage page)
 
 void Pages::Update()
 {
+	// Once: where the user puts them from now on is where they want them.
+	if (!std::exchange(m_IsDockShared, true))
+		ShareOneDock();
 	MakePlaces();
 	const WindowPage now = m_Workspace.Settings().Page;
 	if (m_Workspace.ToFront && IsAway(*m_Workspace.ToFront))
@@ -125,6 +141,22 @@ void Pages::Update()
 	}
 }
 
+void Pages::ShareOneDock()
+{
+	const ImGuiDockNode* shared = nullptr;
+	for (size_t i = 0; i < s_PanelCount && !shared; i++)
+		if (const PanelId panel = static_cast<PanelId>(i);
+			IsOn(panel, WindowPage::General) && m_Workspace.IsOpen[i] && IsBelowViewport(panel))
+			shared = PlaceOf(panel);
+	if (!shared)
+		return;
+	for (size_t i = 0; i < s_PanelCount; i++)
+		if (const PanelId panel = static_cast<PanelId>(i);
+			PageOf(panel).value_or(WindowPage::General) != WindowPage::General && IsBelowViewport(panel) &&
+			!IsInSameRow(PlaceOf(panel), shared))
+			ImGui::DockBuilderDockWindow(PanelName(TextOf(panel).Name).c_str(), shared->ID);
+}
+
 void Pages::MakePlaces()
 {
 	for (size_t i = 0; i < s_PanelCount; i++)
@@ -135,18 +167,17 @@ void Pages::MakePlaces()
 		if (!page || page == WindowPage::General || WindowOf(panel) ||
 			ImGui::FindWindowSettingsByID(ImHashStr(name.c_str())))
 			continue;
-		// Where another one lies that needs as much room, or else in the lower half of the viewport.
+		// Where the others lie, or else in the lower half of the viewport.
 		ImGuiID below = 0;
 		for (size_t j = 0; j < s_PanelCount && !below; j++)
-			if (const PanelId other = static_cast<PanelId>(j);
-				PageOf(other).value_or(WindowPage::General) != WindowPage::General && IsBelowViewport(other))
+			if (const PanelId other = static_cast<PanelId>(j); PageOf(other) && IsBelowViewport(other))
 				below = PlaceOf(other)->ID;
 		if (!below)
 		{
 			const ImGuiDockNode* view = PlaceOf(PanelId::Viewport);
 			if (!view || view->Windows.empty()) // It is not there itself yet.
 				return;
-			ImGui::DockBuilderSplitNode(view->ID, ImGuiDir_Down, ShareOfNodes, &below, nullptr);
+			ImGui::DockBuilderSplitNode(view->ID, ImGuiDir_Down, 0.5f, &below, nullptr);
 		}
 		ImGui::DockBuilderDockWindow(name.c_str(), below);
 	}

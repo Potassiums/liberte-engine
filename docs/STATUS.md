@@ -76,6 +76,7 @@ Measured in release: 50,000 entities are saved in 0.3 s and loaded in 0.6 s; one
   graph is built with the mouse while a character plays it at the side, with parameters to try it out and what is played
   shown at nodes, states and arrows. 20 tests build graphs and machines in them; three new reference pictures were looked at
   before they were accepted. **Nobody has used them with a real mouse yet.**
+- Details lists the parameters of an Animator's graph. Each character can begin with other values, and go back to the graph's.
 - An agent makes the same graphs with ten commands, and is told what does not work yet.
 - `Render.Screenshot` shows a character at any time from now, without playing.
 - A hundred characters of 60 joints take 0.7 ms of processor time, for a picture and a step of the game together.
@@ -102,7 +103,7 @@ Measured in release: 50,000 entities are saved in 0.3 s and loaded in 0.6 s; one
 **The editor's window**
 - `editor` without an option opens it. It asks for a project or makes one, and other programs can use it at the same time.
 - The viewport: flying, turning, sliding, looking through cameras; picking by a click; the gizmo to move, turn and scale, with
-  steps; a gizmo that turns the view, a compass, icons for lamps and cameras, lines for what they reach. The mouse is asked
+  steps; a gizmo that turns the view, a compass, icons for lamps and cameras, lines for what they reach. A small picture shows what the selected camera sees. The mouse is asked
   as late as possible, so that the view does not lag behind it (`RENDERER.md`, "How old a picture is").
 - The Outliner with a search, an eye for each row, dragging, and blue dots for what is not saved. Details for every described
   type, several entities at once, and materials. Lighting for the sun and the sky.
@@ -221,7 +222,7 @@ Measured in release: 50,000 entities are saved in 0.3 s and loaded in 0.6 s; one
 - A saved file is taken over while the game runs, without beginning again. A mistake stops one script of one entity and is told
   with file, line and how it came there, mostly with what was probably meant. What does not end is stopped.
 - The same scene, seed and keys give the same game to the last bit, random numbers and all.
-- A script is opened in the user's own text editor, at the line of the mistake if there is one, and the project gets a file with
+- A script is opened in the user's own text editor, which they can choose (Visual Studio Code, Visual Studio, Rider or another), at the line of the mistake if there is one, and the project gets a file with
   which editors complete and explain names. **Only the arguments were tried: no text editor has been opened by it yet.**
 - Fourteen commands. An agent made a small game, was told of its mistake, mended it while it ran and played it to the end; that
   is a test.
