@@ -130,7 +130,8 @@ void Describe(StructBuilder<SetParametersArguments>& type)
 	type.Field("Parameters", &SetParametersArguments::Parameters,
 		{.Note = "A list of objects, each with the Name of a parameter and what is to change of it: [{\"Name\": "
 				 "\"Speed\", \"Start\": 1.4, \"Max\": 6}]. NewName renames it. A Vec3 begins "
-				 "with StartVec3, as in [0, 1.6, 2]",
+				 "with StartVec3, as in [0, 1.6, 2], and a Quat with StartQuat, as degrees around X, Y and Z, [0, 90, "
+				 "0], or as x, y, z and w",
 			.IsRequired = true});
 }
 
@@ -208,6 +209,7 @@ const char* NameOf(GraphSort sort)
 	return sort == GraphSort::Pose     ? "Pose"
 		   : sort == GraphSort::Number ? "Number"
 		   : sort == GraphSort::Vec3   ? "Vec3"
+		   : sort == GraphSort::Quat   ? "Quat"
 									   : "Switch";
 }
 
@@ -222,6 +224,8 @@ Json DescribeSocket(const GraphSocket& socket)
 		out.Set("Standard", socket.Standard > 0.5f);
 	else if (socket.Sort == GraphSort::Vec3)
 		out.Set("Standard", ToJson(vec3(0)));
+	else if (socket.Sort == GraphSort::Quat)
+		out.Set("Standard", ToJson(quat(1, 0, 0, 0)));
 	if (socket.HasLimits())
 	{
 		out.Set("Min", socket.Min);
@@ -259,7 +263,7 @@ Json DescribeKind(const GraphNodeInfo& info)
 		out.Set("HasCount", true);
 	if (info.Gives)
 		out.Set("Gives", info.Family != GraphFamily::Value       ? "Pose"
-						 : info.Kind == GraphNodeKind::Parameter ? "Number, Switch or Vec3"
+						 : info.Kind == GraphNodeKind::Parameter ? "Number, Switch, Vec3 or Quat"
 																 : "Number or Switch");
 	return out;
 }
@@ -682,11 +686,10 @@ void AddAnimationGraphCommands(CommandRegistry& commands, Session& session)
 		{"AnimationGraph.Kinds", "Kinds of nodes",
 			"The nodes that an animation graph can be made of: their Inputs, with the Standard that counts as long "
 			"as no wire comes in, and their Choices, the first of which is the standard. One thing comes out of "
-			"each, a pose, a number or a Vec3. With HasPoints the poses that come in are called 1, 2, ... and the "
-			"node's "
-			"Points say where on the line or the plane each is played alone; with HasCount, Values.Count says how "
-			"many there are. FormulaFunctions is what conditions and Expressions can use besides + - * / % ^, == ~= "
-			"< <= > >=, and, or, not and if ... then ... else ...; angles are in degrees."},
+			"each, a pose, a number, a Vec3 or a Quat. With HasPoints the poses that come in are called 1, 2, ... "
+			"and the node's Points say where on the line or the plane each is played alone; with HasCount, "
+			"Values.Count says how many there are. FormulaFunctions is what conditions and Expressions can use "
+			"besides + - * / % ^, == ~= < <= > >=, and, or, not and if ... then ... else ...; angles are in degrees."},
 		ListKinds);
 	commands.AddAction<CreateArguments>(
 		{"AnimationGraph.Create", "New animation graph",

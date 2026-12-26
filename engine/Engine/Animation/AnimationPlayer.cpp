@@ -1,5 +1,6 @@
 #include "Engine/Animation/AnimationPlayer.h"
 
+#include "Engine/Animation/GraphNodes.h"
 #include "Engine/Animation/MotionEvents.h"
 #include "Engine/Core/Log.h"
 #include "Engine/World/Transform.h"
@@ -197,9 +198,14 @@ void AnimationPlayer::AdvanceGraph(Animator& animator, float seconds, uint64_t s
 		for (const GraphProblem& problem : ProblemsOf(*program->Source))
 			SayOnce(std::format("In the animation graph '{}', {}: {}", name, problem.Id, problem.Message));
 		for (const AnimatorParameter& each : animator.Parameters)
-			if (!program->Source->FindParameter(each.Name))
+			if (const GraphParameter* parameter = program->Source->FindParameter(each.Name); !parameter)
 				SayOnce(std::format("An Animator sets '{}', but its animation graph '{}' has no parameter of that name",
 					each.Name, name));
+			else if (parameter->Kind == ParameterKind::Quat && std::abs(glm::length(each.AsVec4()) - 1) > 0.01f)
+				SayOnce(
+					std::format("An Animator sets '{}' to {}, {}, {}, {}, which is no rotation: a Quat is x, y, z and "
+								"w of the length 1, as in 0, 0.7071, 0, 0.7071 for 90 degrees to the left",
+						each.Name, each.Value, each.Y, each.Z, each.W));
 	}
 	m_GraphPlayer.Advance(*program, animator, seconds, step, findClip);
 }
@@ -210,24 +216,46 @@ void AnimationPlayer::FindAims(const Animator& animator, const GraphPlay& play)
 	const std::shared_ptr<const GraphProgram> program = GetGraph(animator.Graph);
 	for (const GraphAimPlay& each : play.Aims)
 	{
-		JointAim how{.Target = each.Target, .Strength = each.Strength};
 		// One that was still fading out may be gone from the graph by now.
 		const auto node = program ? std::ranges::find(program->Source->Nodes, each.Node, &GraphNode::Id)
 								  : std::vector<GraphNode>::const_iterator();
-		if (skeleton && program && node != program->Source->Nodes.end())
-		{
-			const GraphProgram::Node& from = program->Nodes[static_cast<size_t>(node - program->Source->Nodes.begin())];
-			how.Joint = from.Joint.empty() ? -1 : skeleton->Find(from.Joint);
-			how.Axis = from.Axis;
-			how.Up = from.Up;
-			if (how.Joint < 0 && !from.Joint.empty())
-				SayOnce(
-					std::format("A Look At of an animation graph is to turn the joint '{}', which the skeleton it is "
-								"played on has not",
-						from.Joint));
-		}
-		m_Aims.push_back({how, &each.Into});
+		const bool isThere = program && node != program->Source->Nodes.end();
+		m_Aims.push_back(
+			{HowOf(each,
+				 isThere ? &program->Nodes[static_cast<size_t>(node - program->Source->Nodes.begin())] : nullptr,
+				 skeleton.get()),
+				&each.Into});
 	}
+}
+
+// Without its node, its joint or a skeleton it is one that does nothing.
+std::variant<JointAim, LimbReach> AnimationPlayer::HowOf(
+	const GraphAimPlay& aim, const GraphProgram::Node* node, const Skeleton* skeleton)
+{
+	if (!node || !skeleton || node->Joint.empty())
+		return JointAim();
+	const int joint = skeleton->Find(node->Joint);
+	const bool isLimb = node->Kind == GraphNodeKind::TwoBoneIK;
+	if (joint < 0)
+		SayOnce(std::format("A {} of an animation graph is to turn the joint '{}', which the skeleton it is played on "
+							"has not",
+			InfoOf(node->Kind).Title, node->Joint));
+	if (!isLimb)
+		return JointAim{
+			.Joint = joint, .Axis = node->Axis, .Up = node->Up, .Target = aim.Target, .Strength = aim.Strength};
+	LimbReach reach{.Target = aim.Target,
+		.Turn = aim.Turn,
+		.Pole = aim.Pole,
+		.PositionWeight = aim.Strength,
+		.RotationWeight = aim.TurnStrength};
+	if (const std::optional<std::array<int, 3>> limb = joint < 0 ? std::nullopt : LimbFrom(*skeleton, joint))
+		reach.Joints = *limb;
+	else if (joint >= 0)
+		SayOnce(
+			std::format("A {} of an animation graph is to begin at the joint '{}', which has no two joints below it, "
+						"one after the other: it takes the first of three, such as a thigh with its calf and foot",
+				InfoOf(node->Kind).Title, node->Joint));
+	return reach;
 }
 
 void AnimationPlayer::FindLayersOfGraph(const Animator& animator)
@@ -326,6 +354,8 @@ void AnimationPlayer::FindPose(const Skeleton& skeleton, const mat4& worldFromMo
 	}
 	const mat4 modelFromWorld = glm::inverse(worldFromModel);
 	const vec3 upwards = mat3(modelFromWorld) * vec3(0, 1, 0);
+	const quat turnedBack = glm::inverse(FromMatrix(worldFromModel).Rotation);
+	const auto toModel = [&](vec3 place) { return vec3(modelFromWorld * vec4(place, 1)); };
 	for (size_t number = m_Aims.size() + 1; number-- > 0;) // What goes into one comes after it in the list.
 	{
 		Sum& sum = m_Sums[number];
@@ -341,10 +371,21 @@ void AnimationPlayer::FindPose(const Skeleton& skeleton, const mat4& worldFromMo
 		if (number == 0)
 			break;
 		const Aim& aim = m_Aims[number - 1];
-		JointAim how = aim.How;
-		how.Target = vec3(modelFromWorld * vec4(how.Target, 1));
-		how.Upwards = glm::length(upwards) > 0 ? glm::normalize(upwards) : vec3(0, 1, 0);
-		AimJoint(skeleton, sum.Pose, how);
+		if (const JointAim* look = std::get_if<JointAim>(&aim.How))
+		{
+			JointAim how = *look;
+			how.Target = toModel(how.Target);
+			how.Upwards = glm::length(upwards) > 0 ? glm::normalize(upwards) : vec3(0, 1, 0);
+			AimJoint(skeleton, sum.Pose, how);
+		}
+		else
+		{
+			LimbReach how = std::get<LimbReach>(aim.How);
+			how.Target = toModel(how.Target);
+			how.Pole = toModel(how.Pole);
+			how.Turn = turnedBack * how.Turn;
+			ReachWithLimb(skeleton, sum.Pose, how);
+		}
 		for (const GraphShare& each : *aim.Into)
 		{
 			Sum& into = m_Sums[static_cast<size_t>(each.Aim + 1)];

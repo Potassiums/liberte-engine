@@ -62,7 +62,8 @@ To use the editor yourself: `editor --mcp` (`README.md`). For a quick look, pipe
 - **Something scripts can call**: one `api.Function` in an `ApiOf….cpp` of `Engine/Script`, a use of it in
   `tests/Projects/Features`, whose test names what is missing, and the new `LUA_API.md` from `tests/Output`. A component needs
   nothing to be reached by scripts, but that project has each of them too.
-- **A project setting**: a field of `ProjectSettings` (`Engine/Game/Project.h`). `Project.Set` and its schema follow.
+- **A project setting**: a field of `ProjectSettings` (`Engine/Game/Project.h`). `Project.Set` and its schema follow; the row in the
+  window does not (`docs/WINDOW.md`).
 - **Something in the editor's window** (an action, a panel, a page): `docs/WINDOW.md`. **A tool of the Modelling Mode**:
   `docs/MODELLING.md`. **A node of the Shader Editor**: `docs/SHADERS.md`. **One of an Animation Graph**: `docs/ANIMATION.md`.
   **A module of a particle emitter**: `docs/PARTICLES.md`.

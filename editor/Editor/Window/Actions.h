@@ -21,6 +21,7 @@ enum class ActionId : uint8_t
 	ProjectList,
 	Save,
 	SaveAs,
+	ProjectSettings,
 	Exit,
 	Undo,
 	Redo,

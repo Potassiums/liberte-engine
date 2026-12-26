@@ -8,7 +8,6 @@
 #include "Editor/Window/Modelling/ModellingPanel.h"
 #include "Editor/Window/OutlinerPanel.h"
 #include "Editor/Window/PrefabParts.h"
-#include "Editor/Window/ScriptEditorMenu.h"
 #include "Editor/Window/ShaderEditor/ShaderPanel.h"
 #include "Editor/Window/Start/Fulfil.h"
 #include "Editor/Window/ViewportPanel.h"
@@ -153,6 +152,7 @@ void Shell::DrawPictures(nvrhi::ICommandList* commands)
 
 void Shell::SendToGame(const std::vector<InputEvent>& events, vec2 pixelsPerPoint)
 {
+	m_ProjectSettings.Hear(events);
 	if (!m_Workspace.HasGameInput || !m_Workspace.IsPlaying() || m_Workspace.Edited.IsPaused() || events.empty())
 		return;
 	const vec2 corner = m_Viewport->Corner() * pixelsPerPoint;
@@ -222,6 +222,12 @@ void Shell::AddActions()
 			AskForSceneName();
 		},
 		.Can = isEditing};
+	all[ActionId::ProjectSettings] = {.Name = "Project Settings",
+		.Look = Icon::Gear,
+		.Note = "Input, the scene it starts with, collision layers, audio, plugins, and your script editor",
+		.Run = [this] { m_ProjectSettings.IsOpen = !m_ProjectSettings.IsOpen; },
+		.Can = [&session] { return session.Project() != nullptr; },
+		.IsOn = [this] { return m_ProjectSettings.IsOpen; }};
 	all[ActionId::Exit] = {.Name = "Exit",
 		.Look = Icon::Close,
 		.Run = [&]
@@ -645,6 +651,7 @@ void Shell::Draw()
 	DrawPanels();
 	DrawCreateMenu(shared);
 	DrawKeysWindow();
+	m_ProjectSettings.Draw(shared);
 	DrawAbout();
 	DrawQuestions();
 	FollowUse();
@@ -786,6 +793,8 @@ void Shell::FollowUse()
 	for (size_t i = 0; i < s_PanelCount; i++)
 		if (window == WindowOf(static_cast<PanelId>(i)))
 			m_Workspace.InUse = static_cast<PanelId>(i);
+	if (window == ImGui::FindWindowByName(ProjectSettingsWindow::Name().c_str()))
+		m_Workspace.InUse = PanelId::Count; // Del in there must not reach what is selected in a panel.
 	m_KeysAreForScene = m_Workspace.InUse < PanelId::Browser;
 }
 
@@ -898,7 +907,7 @@ void Shell::DrawMenus()
 		{
 			const std::string open =
 				shared.Edited.ScenePath().empty() ? "" : shared.Edited.NameFile(shared.Edited.ScenePath());
-			const std::vector<std::string> scenes = ScenesOfProject();
+			const std::vector<std::string> scenes = ScenesOf(shared.Edited);
 			for (const std::string& scene : scenes)
 				if (MenuItem(scene.c_str(), Icon::None, nullptr, scene == open) && scene != open)
 					OpenScene(scene);
@@ -945,11 +954,7 @@ void Shell::DrawMenus()
 		ImGui::Separator();
 		items({ActionId::SelectAll, ActionId::SelectNothing});
 		ImGui::Separator();
-		if (BeginMenu("Script Editor", Icon::Text))
-		{
-			ScriptEditorItems(shared);
-			EndMenu();
-		}
+		items({ActionId::ProjectSettings});
 		EndMenu();
 	}
 	if (BeginMenu("Window"))
@@ -1128,24 +1133,6 @@ float Shell::DrawPlayControls(float left, float middle, float y)
 	return end;
 }
 
-std::vector<std::string> Shell::ScenesOfProject() const
-{
-	std::vector<std::string> scenes;
-	const std::filesystem::path& folder = m_Workspace.Edited.ProjectFolder();
-	std::error_code code;
-	std::filesystem::recursive_directory_iterator at(
-		folder, std::filesystem::directory_options::skip_permission_denied, code);
-	for (const std::filesystem::recursive_directory_iterator end; !code && at != end; at.increment(code))
-	{
-		if (PathToUtf8(at->path().filename()).starts_with('.') && at->is_directory(code))
-			at.disable_recursion_pending();
-		else if (at->path().extension() == ".scene")
-			scenes.push_back(PathToUtf8(at->path().lexically_relative(folder)));
-	}
-	std::ranges::sort(scenes);
-	return scenes;
-}
-
 std::string Shell::NameOfScene() const
 {
 	const std::filesystem::path& path = m_Workspace.Edited.ScenePath();
@@ -1174,7 +1161,8 @@ void Shell::DrawSceneMenu(float left, float right, float y)
 		return;
 	ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(Pixels(8), Pixels(1)));
 	const std::string open = shared.Edited.ScenePath().empty() ? "" : shared.Edited.NameFile(shared.Edited.ScenePath());
-	const std::vector<std::string> scenes = shared.Edited.Project() ? ScenesOfProject() : std::vector<std::string>();
+	const std::vector<std::string> scenes =
+		shared.Edited.Project() ? ScenesOf(shared.Edited) : std::vector<std::string>();
 	ImGui::BeginDisabled(shared.IsPlaying());
 	for (const std::string& scene : scenes)
 	{

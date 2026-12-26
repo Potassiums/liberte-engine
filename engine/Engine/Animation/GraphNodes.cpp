@@ -73,6 +73,13 @@ GraphSocket Three(const char* title, const char* note)
 	return socket;
 }
 
+GraphSocket Turn(const char* title, const char* note)
+{
+	GraphSocket socket = Pose(title, note);
+	socket.Sort = GraphSort::Quat;
+	return socket;
+}
+
 GraphChoice Choice(const char* title, std::vector<std::string> titles, const char* note)
 {
 	GraphChoice choice{title, WithoutSpaces(title), std::move(titles), {}, note};
@@ -171,12 +178,40 @@ std::vector<GraphNodeInfo> MakeInfos()
 			Three("Look At Target", "Where it looks: a place in the world, as the WorldPosition of an entity"),
 			Number("Weight", 1, "How much of the turn is made. 0: the pose stays as it is. 1: it points at the target",
 				{0, 1, 0.005})},
-		.Choices = {
-			Choice("Aim Axis", {"+Z", "-Z", "+X", "-X", "+Y", "-Y"},
-				"The axis of the joint that points at the target: of a head the one that comes out of its face"),
+		.Choices = {Choice("Aim Axis", {"+Z", "-Z", "+X", "-X", "+Y", "-Y"},
+						"The axis of the joint that points at the target: of a head the one that comes out of its "
+						"face"),
 			Choice("Up Axis", {"+Y", "-Y", "+Z", "-Z", "+X", "-X"},
 				"The axis of the joint that points upwards, as far as the target lets it: of a head the one that comes "
-				"out of its top")}});
+				"out of its top")},
+		.JointTitle = "Joint",
+		.JointNote = "The joint that is turned. What hangs on it turns along"});
+	add({.Kind = K::TwoBoneIK,
+		.Title = "Two Bone IK",
+		.Family = F::Pose,
+		.Note =
+			"Bends a leg or an arm of the pose so that its end is at a place in the world: a foot on a step, a hand "
+			"on a railing. The node's Joint is the one that the limb begins with, a thigh or an upper arm. The two "
+			"below it follow from that: where it bends, and its end. The bones keep their lengths",
+		.Width = 250,
+		.Inputs = {Pose("Pose"),
+			Three("Target Position",
+				"Where the end of the limb is to be: a place in the world, as the WorldPosition of "
+				"an entity. If it is too far away the limb is stretched out towards it"),
+			Turn("Target Rotation",
+				"How the last joint is to be turned in the world, as the WorldRotation of an entity"),
+			Three("Pole Target", "Where the knee or the elbow points: a place in the world, best well in front of the "
+								 "knee or behind the elbow"),
+			Number("Position Weight", 1,
+				"How far the end goes to Target Position. 0: it stays where the pose has it. 1: it is there",
+				{0, 1, 0.005}),
+			Number("Rotation Weight", 1,
+				"How far the last joint is turned to Target Rotation. 0: it stays on the limb as the pose has it. 1: "
+				"it is turned like that",
+				{0, 1, 0.005})},
+		.JointTitle = "Start Bone",
+		.JointNote =
+			"The joint that the limb begins with, such as a thigh or an upper arm. The two below it bend with it"});
 	add({.Kind = K::Parameter,
 		.Title = "Parameter",
 		.Family = F::Value,
@@ -252,10 +287,16 @@ bool Fits(GraphSort gives, GraphSort takes)
 	return gives == takes || (isNumber(gives) && isNumber(takes));
 }
 
+bool IsThreeNumbers(GraphSort sort)
+{
+	return sort == GraphSort::Vec3 || sort == GraphSort::Quat;
+}
+
 GraphSort SortOf(ParameterKind kind)
 {
 	return kind == ParameterKind::Number ? GraphSort::Number
 		   : kind == ParameterKind::Vec3 ? GraphSort::Vec3
+		   : kind == ParameterKind::Quat ? GraphSort::Quat
 										 : GraphSort::Switch;
 }
 
@@ -292,6 +333,15 @@ vec3 Vec3Of(const GraphNode& node, std::string_view input)
 	vec3 out(0);
 	if (const Json* value = node.Values.Find(input))
 		if (const Result<vec3> read = FromJson<vec3>(*value, std::string(input)))
+			out = *read;
+	return out;
+}
+
+quat QuatOf(const GraphNode& node, std::string_view input)
+{
+	quat out(1, 0, 0, 0);
+	if (const Json* value = node.Values.Find(input))
+		if (const Result<quat> read = FromJson<quat>(*value, std::string(input)))
 			out = *read;
 	return out;
 }
@@ -335,6 +385,11 @@ Result<void> CheckGraphValue(const GraphNode& node, const std::string& name, con
 			return value.IsBool() ? Result<void>() : wrong("true or false");
 		if (socket.Sort == GraphSort::Vec3)
 			return FromJson<vec3>(value, name) ? Result<void>() : wrong("three numbers, as in [0, 1.6, 2]");
+		if (socket.Sort == GraphSort::Quat)
+			return FromJson<quat>(value, name)
+					   ? Result<void>()
+					   : wrong("three numbers, the degrees around X, Y and Z, as in [0, 90, 0], or four, x, y, z and w "
+							   "of a quaternion");
 		const bool isNumber = value.IsNumber() && std::isfinite(static_cast<float>(value.AsReal()));
 		if (socket.HasLimits() && (!isNumber || value.AsReal() < socket.Min || value.AsReal() > socket.Max))
 			return wrong(std::format("a number from {} to {}", socket.Min, socket.Max));

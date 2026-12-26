@@ -922,6 +922,17 @@ Result<void> Session::SetGameParameter(EntityId id, const std::string& name, con
 		animator->Set(name, *three);
 		return {};
 	}
+	if (asked->Kind == ParameterKind::Quat)
+	{
+		const Result<quat> turn = FromJson<quat>(value, "Value");
+		if (!turn)
+			return Error{
+				std::format("{} is a Quat: Value has to be three numbers, the degrees around X, Y and Z, as in "
+							"[0, 90, 0], or four, x, y, z and w, not {}",
+					asked->Name, value.DescribeValue())};
+		animator->Set(name, *turn);
+		return {};
+	}
 	if (!value.IsBool() && !value.IsNumber())
 		return Error{std::format("Value has to be a number, true or false, not {}", value.DescribeValue())};
 	animator->Set(name, value.IsBool() ? float(value.AsBool()) : static_cast<float>(value.AsReal()));

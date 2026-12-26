@@ -78,6 +78,9 @@ Measured in release: 50,000 entities are saved in 0.3 s and loaded in 0.6 s; one
   before they were accepted. **Nobody has used them with a real mouse yet.**
 - A parameter can be a Vec3, and the node Look At turns a joint towards one: a head that follows somebody. Tried by tests, and
   one new reference picture was looked at. **Nobody has used it with a real mouse yet.**
+- A parameter can be a rotation as well, a Quat, and the node Two Bone IK bends a leg or an arm until its end is at a place in
+  the world, turned as it is told: a foot on a step, a hand on a railing. Tried by tests, and one new reference picture was
+  looked at. **Nobody has used it with a real mouse yet.**
 - Details lists the parameters of an Animator's graph. Each character can begin with other values, and go back to the graph's.
 - An agent makes the same graphs with ten commands, and is told what does not work yet.
 - `Render.Screenshot` shows a character at any time from now, without playing.
@@ -113,6 +116,9 @@ Measured in release: 50,000 entities are saved in 0.3 s and loaded in 0.6 s; one
   an icon and a colour. Output Log with counts and a search. History, where a click goes back to a step.
 - Playing in the viewport, simulating, pause, single steps. Esc gives back the keys and the mouse, and a second time stops.
 - Every change goes through the commands an agent uses, so it can be undone. Unsaved work is asked about before it would be lost.
+- Project Settings (menu Edit) has all that belongs to the project: name, start scene, steps, input actions, collision layers,
+  audio and plugins. A key, a button or a stick is pressed to be bound, or chosen from a list. 9 tests click through it; one new
+  reference picture was looked at. **It was tried with made-up events only, not with a real gamepad.**
 - What the user sets for themself, and where the panels and the window were, is kept in `Editor.json` in their own folder.
 - 19 tests click and type their way through it without a window or a card; 8 more make the real one, never shown. Three new
   reference pictures were looked at before they were accepted.

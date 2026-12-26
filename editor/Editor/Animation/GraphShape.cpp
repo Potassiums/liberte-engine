@@ -37,7 +37,7 @@ GraphShape ShapeOf(const AnimationGraph& graph, const GraphNode& node)
 		add(Clip, 28);
 		add(Time, 20);
 	}
-	if (node.Kind == GraphNodeKind::LookAt)
+	if (info.HasJoint())
 		add(Joint, 28);
 	if (node.Kind == GraphNodeKind::Blend1D)
 		add(Track, 46);
@@ -57,7 +57,7 @@ GraphShape ShapeOf(const AnimationGraph& graph, const GraphNode& node)
 	for (size_t i = 0; i < inputs.size(); i++)
 	{
 		const bool hasWire = graph.WireInto(node.Id, inputs[i].Name) != nullptr;
-		const bool isTall = inputs[i].Sort == GraphSort::Vec3 && !hasWire; // Its three numbers lie below its name.
+		const bool isTall = IsThreeNumbers(inputs[i].Sort) && !hasWire; // Its three numbers lie below its name.
 		add(Input,
 			isTall                                              ? 2 * s_LineHeight - 2
 			: i < numbered || inputs[i].Sort != GraphSort::Pose ? s_LineHeight

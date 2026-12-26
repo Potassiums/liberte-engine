@@ -56,6 +56,10 @@ struct GraphMaker
 	{
 		Graph.Parameters.push_back({.Name = name, .Kind = Engine::ParameterKind::Vec3, .StartVec3 = start});
 	}
+	void Quat(const char* name, Engine::quat start = Engine::quat(1, 0, 0, 0))
+	{
+		Graph.Parameters.push_back({.Name = name, .Kind = Engine::ParameterKind::Quat, .StartQuat = start});
+	}
 	void Trigger(const char* name) { Graph.Parameters.push_back({name, Engine::ParameterKind::Trigger}); }
 	uint32_t Reads(const char* parameter, uint32_t state = 0)
 	{

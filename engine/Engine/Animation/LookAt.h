@@ -21,6 +21,16 @@ struct JointAim
 // along the same line or it looks straight up, it takes the shortest way there.
 quat TurnTowards(quat now, vec3 axis, vec3 up, vec3 way, vec3 upwards);
 
+// The shortest way from one direction to another. Both have the length 1.
+quat TurnBetween(vec3 from, vec3 to);
+
+struct JointParent // What a joint hangs on, in the model.
+{
+	mat4 Place{1.0f};
+	quat Rotation{1.0f, 0.0f, 0.0f, 0.0f};
+};
+JointParent ParentInModel(const Skeleton& skeleton, std::span<const Placement> pose, int joint);
+
 // `pose`: each joint relative to its parent. A target right at the joint, or one that is no place, changes nothing.
 void AimJoint(const Skeleton& skeleton, std::span<Placement> pose, const JointAim& aim);
 

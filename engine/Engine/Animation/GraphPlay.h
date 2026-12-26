@@ -24,13 +24,17 @@ struct GraphClipPlay // A clip that takes part in how the character stands.
 	int Aim = -1;     // As in GraphShare. A clip that goes into several poses is there once for each.
 };
 
-// A LookAt that turns its joint just now. What comes into the node is mixed first, then the joint is turned, and then
-// that takes part in what lies further on.
+// A LookAt that turns its joint just now, or a TwoBoneIK that bends its limb. What comes into the node is mixed first,
+// then that is done, and then it takes part in what lies further on.
 struct GraphAimPlay
 {
 	uint32_t Node = 0;
 	vec3 Target{0.0f}; // In the world.
 	float Strength = 0;
+	// Of a TwoBoneIK, in the world as well.
+	quat Turn{1.0f, 0.0f, 0.0f, 0.0f};
+	vec3 Pole{0.0f};
+	float TurnStrength = 0;
 	std::vector<GraphShare> Into; // Only of aims that come before it in the list.
 };
 
@@ -40,9 +44,10 @@ struct GraphNodePlay
 	float Weight = 0; // Its part in how the character stands. 0: it is not to be seen now.
 	float Phase = 0;  // Of clips and blends: how far through the round. Of others: how far their change has come.
 	float Value = 0;  // What a Parameter or an Expression gives; what set off a OneShot.
-	vec3 Vec3{0.0f};  // What a Parameter of that kind gives.
-	int At = 0;       // Of a Sequence: which pose is played. Of a OneShot: 0 waits, 1 plays, 2 goes back.
-	int Before = -1;  // Of a Sequence: which one is fading out. -1: none.
+	vec3 Vec3{0.0f};  // What a Parameter of one of these kinds gives.
+	quat Quat{1.0f, 0.0f, 0.0f, 0.0f};
+	int At = 0;      // Of a Sequence: which pose is played. Of a OneShot: 0 waits, 1 plays, 2 goes back.
+	int Before = -1; // Of a Sequence: which one is fading out. -1: none.
 	bool HasBegun = false;
 	bool HasEnded = false;     // Of clips and blends: in the last step it came to the end of the round.
 	std::vector<float> Shares; // Of its poses, in the order of its inputs.

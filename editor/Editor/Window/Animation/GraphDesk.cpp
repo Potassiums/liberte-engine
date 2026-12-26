@@ -498,6 +498,7 @@ bool GraphDesk::Connect(
 		TakeBack();
 		m_Workspace.Say(goal.Sort == GraphSort::Pose   ? "A pose has to go in there"
 						: goal.Sort == GraphSort::Vec3 ? "A Vec3 has to go in there"
+						: goal.Sort == GraphSort::Quat ? "A Quat has to go in there"
 													   : "A number has to go in there",
 			LogLevel::Warning);
 		return false;
@@ -630,6 +631,27 @@ vec3 GraphDesk::Vec3Of(const GraphParameter& parameter) const
 }
 
 void GraphDesk::SetVec3(const GraphParameter& parameter, vec3 value)
+{
+	m_Workspace.StayAwake();
+	if (m_InGame)
+	{
+		m_Workspace.Run("Play.SetParameter", Json::MakeObject({{"Entity", m_Characters.Object().ToText()},
+												 {"Name", parameter.Name}, {"Value", ToJson(value)}}));
+		return;
+	}
+	m_Own.Set(parameter.Name, value);
+	m_IsStale = true;
+}
+
+quat GraphDesk::QuatOf(const GraphParameter& parameter) const
+{
+	for (const AnimatorParameter& each : m_InGame ? m_InGame->Parameters : m_Own.Parameters)
+		if (IsSameName(each.Name, parameter.Name))
+			return each.AsQuat();
+	return parameter.StartQuat;
+}
+
+void GraphDesk::SetQuat(const GraphParameter& parameter, quat value)
 {
 	m_Workspace.StayAwake();
 	if (m_InGame)

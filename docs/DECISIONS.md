@@ -834,3 +834,31 @@ drawn as nothing. That costs little and saves counting, compacting and reading b
 **164. An effect is made in Details, not on a page of its own.** It is a list of modules with values, which is what Details is for,
 and not a net of nodes. The scene stays in sight beside it, where the same effect plays. A page would have shown the same rows
 with more room around them.
+
+**165. A Two Bone IK is told its first joint only.** The user's list names a start bone and no others. The other two follow from the
+skeleton: the limb goes on with the joint that has the longest chain below it, at the same length with the farther one. Taking the first
+joint below would find twist joints. The node's side says what was found, and a joint with no two below it is told in the log.
+
+**166. The target, its rotation and the pole of a Two Bone IK are in the world**, as the target of a Look At is: a script hands over what
+it has, the `WorldPosition` and `WorldRotation` of something. Rejected: places in the model, which every script would have to work out.
+
+**167. The weights of a Two Bone IK say how far its end goes, not how much each joint turns.** At half the Position Weight the foot is
+halfway to the target, on a straight line. Mixing the turns of the joints would take it round a curve. The bones never change their
+length: a target that is too far away stretches the limb out towards it.
+
+**168. A rotation in a graph is called Quat, and is shown as degrees.** The user calls it that, and it stands beside Vec3. Nobody types x, y,
+z and w, so the editor shows three angles, and the commands take either. Scripts give it a `Rotation`, the type that they have already.
+
+**169. The project's settings have a window over the panels, not a panel.** The user chose one window for all of them. They are opened now and
+then, and a panel would take room from the scene all the time. What is changed there is a step of the history like any other, and is
+written with Ctrl+S or by the window's own button.
+
+**170. A key that is pressed for a Vector points where it most likely belongs**: W, A, S, D, the arrows and the gamepad's cross where they
+lie, others up, left, down and right in turn. Four presses make a walk. The row says which way it is, and changes it.
+
+**171. An action or a layer with another name takes along what the project says about it, but not scripts and scenes.** Layers that
+ignore it are changed with it. Scripts have the name as a text that may be put together, and scenes that are closed would be changed
+unseen. The window says so for layers.
+
+**172. The script editor is chosen in Project Settings, and stays the user's own.** The user wants all settings in one place. It is still
+kept in `Editor.json` and not with the project, because others who work on it have other programs. The page says so.

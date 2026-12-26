@@ -1,6 +1,7 @@
 #include "Editor/Window/Animation/AnimationWidgets.h"
 
 #include "Editor/Window/ItemBook.h"
+#include "Engine/Animation/GraphNodes.h"
 
 #include <imgui_internal.h>
 
@@ -154,7 +155,7 @@ std::optional<std::string> DrawJointChoices(const AnimationDesk& desk, const std
 	return chosen;
 }
 
-Edit Vec3Field(const std::string& name, vec3& value, float width)
+static Edit ThreeFields(const std::string& name, vec3& value, float width, const NumberLook& look)
 {
 	constexpr const char* parts[] = {"x", "y", "z"};
 	const ImVec2 at = ImGui::GetCursorScreenPos();
@@ -163,9 +164,11 @@ Edit Vec3Field(const std::string& name, vec3& value, float width)
 	for (int i = 0; i < 3; i++)
 	{
 		ImGui::SetCursorScreenPos({at.x + float(i) * (each + gap), at.y});
-		double number = double(value[i]);
-		const Edit edit = NumberField(std::format("##{} {}", name, parts[i]).c_str(), number,
-			{.Step = 0.01, .HasBar = false, .Axis = s_Colors.Axis(i)}, each);
+		// What comes out of a quaternion is never quite round.
+		double number = std::round(double(value[i]) * 1000) / 1000 + 0.0;
+		NumberLook own = look;
+		own.Axis = s_Colors.Axis(i);
+		const Edit edit = NumberField(std::format("##{} {}", name, parts[i]).c_str(), number, own, each);
 		if (edit.IsChanged || edit.IsTakenBack)
 			value[i] = static_cast<float>(number);
 		all.IsChanged |= edit.IsChanged;
@@ -173,6 +176,28 @@ Edit Vec3Field(const std::string& name, vec3& value, float width)
 		all.IsTakenBack |= edit.IsTakenBack;
 	}
 	return all;
+}
+
+Edit Vec3Field(const std::string& name, vec3& value, float width)
+{
+	return ThreeFields(name, value, width, {.Step = 0.01, .HasBar = false});
+}
+
+Edit QuatField(const std::string& name, quat& value, float width)
+{
+	ImGuiStorage& storage = *ImGui::GetStateStorage();
+	const auto known = [&](int i)
+	{ return storage.GetFloatRef(ImGui::GetID(std::format("{} shown {}", name, i).c_str())); };
+	const vec3 before(*known(0), *known(1), *known(2));
+	vec3 degrees = ToEulerDegrees(value, before);
+	if (glm::distance(degrees, before) < 0.02f)
+		degrees = before;
+	const Edit edit = ThreeFields(name, degrees, width, {.Step = 0.5, .HasBar = false});
+	if (edit.IsChanged || edit.IsTakenBack)
+		value = FromEulerDegrees(degrees);
+	for (int i = 0; i < 3; i++)
+		*known(i) = degrees[i];
+	return edit;
 }
 
 // --- the character ---
@@ -275,7 +300,7 @@ Edit FormulaField::Draw(
 		if (graph.Parameters.empty())
 			ImGui::TextDisabled("There are none yet");
 		for (const GraphParameter& parameter : graph.Parameters)
-			if (parameter.Kind != ParameterKind::Vec3 && // Formulas can do nothing with those.
+			if (!IsThreeNumbers(SortOf(parameter.Kind)) && // Formulas can do nothing with those.
 				MenuItem(parameter.Name.c_str(), Icon::None,
 					parameter.Kind == ParameterKind::Number   ? "number"
 					: parameter.Kind == ParameterKind::Switch ? "switch"

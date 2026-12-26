@@ -312,16 +312,20 @@ Json DescribeGraph(const Animator& animator, const AnimationGraph& graph)
 {
 	const GraphPlay& play = animator.InGraph;
 	Json parameters = Json::MakeObject(), states = Json::MakeArray(), clips = Json::MakeArray(),
-		 aims = Json::MakeArray();
+		 aims = Json::MakeArray(), reaches = Json::MakeArray();
 	for (const GraphParameter& parameter : graph.Parameters)
 	{
-		if (parameter.Kind == ParameterKind::Vec3)
+		if (parameter.Kind == ParameterKind::Vec3 || parameter.Kind == ParameterKind::Quat)
 		{
-			vec3 now = parameter.StartVec3;
+			vec3 vector = parameter.StartVec3;
+			quat turn = parameter.StartQuat;
 			for (const AnimatorParameter& set : animator.Parameters)
 				if (IsSameName(set.Name, parameter.Name))
-					now = set.AsVec3();
-			parameters.Set(parameter.Name, ToJson(now));
+				{
+					vector = set.AsVec3();
+					turn = set.AsQuat();
+				}
+			parameters.Set(parameter.Name, parameter.Kind == ParameterKind::Vec3 ? ToJson(vector) : ToJson(turn));
 			continue;
 		}
 		float value = parameter.Start;
@@ -345,14 +349,20 @@ Json DescribeGraph(const Animator& animator, const AnimationGraph& graph)
 		float weight = 0; // Of one that goes into another as well: each of them is a part of the whole.
 		for (const GraphShare& share : aim.Into)
 			weight += share.Weight;
-		aims.Append(Json::MakeObject(
-			{{"Node", aim.Node}, {"Target", ToJson(aim.Target)}, {"Strength", aim.Strength}, {"Weight", weight}}));
+		const GraphNode* node = graph.Find(aim.Node);
+		if (node && node->Kind == GraphNodeKind::TwoBoneIK)
+			reaches.Append(Json::MakeObject({{"Node", aim.Node}, {"TargetPosition", ToJson(aim.Target)},
+				{"TargetRotation", ToJson(aim.Turn)}, {"PoleTarget", ToJson(aim.Pole)},
+				{"PositionWeight", aim.Strength}, {"RotationWeight", aim.TurnStrength}, {"Weight", weight}}));
+		else
+			aims.Append(Json::MakeObject(
+				{{"Node", aim.Node}, {"Target", ToJson(aim.Target)}, {"Strength", aim.Strength}, {"Weight", weight}}));
 	}
 	for (const GraphClipPlay& clip : play.Clips)
 		clips.Append(
 			Json::MakeObject({{"Clip", ToJson(clip.Clip)}, {"Seconds", clip.Seconds}, {"Weight", clip.Weight}}));
 	return Json::MakeObject({{"Parameters", std::move(parameters)}, {"States", std::move(states)},
-		{"Clips", std::move(clips)}, {"LooksAt", std::move(aims)}});
+		{"Clips", std::move(clips)}, {"LooksAt", std::move(aims)}, {"Reaches", std::move(reaches)}});
 }
 
 Result<Json> ReadAnimator(Session& session, const AnimatorArguments& arguments)
@@ -441,7 +451,8 @@ void AddAnimationCommands(CommandRegistry& commands, Session& session)
 			"without playing. One that plays an animation graph has no Tracks but Graph: its Parameters as they are "
 			"now, the States its machines are in, the newest last, with how much of each is to be seen, and the Clips "
 			"that come of it; LooksAt are the LookAt nodes that turn a joint, with their Target in the world, the "
-			"Strength they do it with and how much of that is to be seen."},
+			"Strength they do it with and how much of that is to be seen; Reaches are the TwoBoneIK nodes that bend a "
+			"limb, with what comes into them and, as Weight, how much of that is to be seen."},
 		[&](const AnimatorArguments& arguments) { return ReadAnimator(session, arguments); });
 }
 

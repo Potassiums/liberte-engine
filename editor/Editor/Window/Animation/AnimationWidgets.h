@@ -20,6 +20,8 @@ std::optional<std::string> DrawJointChoices(const AnimationDesk& desk, const std
 
 // Three numbers in a row. For tests they are called "name x", "name y" and "name z".
 Edit Vec3Field(const std::string& name, vec3& value, float width);
+// The same for a rotation, as degrees around X, Y and Z. What was typed stays as long as it is the same rotation.
+Edit QuatField(const std::string& name, quat& value, float width);
 
 // The character in a pose, which the mouse turns.
 class CharacterView

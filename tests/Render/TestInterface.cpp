@@ -254,6 +254,28 @@ TEST_CASE("What the selected camera sees, in the corner of the viewport")
 	CHECK(stage.Card->ErrorCount() == 0);
 }
 
+TEST_CASE("The settings of the project: what the keys, the mouse and a gamepad mean")
+{
+	WindowStage stage;
+	stage.MakeProject();
+	stage.Run("Project.Set", R"({"Values": {"Input.Actions": [
+		{"Name": "Move", "Kind": "Vector", "Bindings": [{"Control": "W", "Part": "Y"},
+			{"Control": "A", "Scale": -1}, {"Control": "S", "Part": "Y", "Scale": -1}, {"Control": "D"},
+			{"Control": "GamepadLeftX"}, {"Control": "GamepadLeftY", "Part": "Y"}]},
+		{"Name": "Look", "Kind": "Vector", "Bindings": [{"Control": "MouseX", "Scale": 0.1},
+			{"Control": "MouseY", "Part": "Y", "Scale": 0.1}]},
+		{"Name": "Jump", "Bindings": [{"Control": "Space"}, {"Control": "GamepadSouth"}]},
+		{"Name": "Wave"}]}})");
+	stage.Shared().Actions.Run(Ui::ActionId::ProjectSettings);
+	stage.Rest();
+	stage.Click("Project Settings/Input##page");
+	stage.Rest();
+	stage.Click("Project Settings/##action 0");
+	const Image image = stage.Picture();
+	CHECK(Tests::CheckAgainstReference("ProjectSettings", image) == "");
+	CHECK(stage.Card->ErrorCount() == 0);
+}
+
 TEST_CASE("A sound in the scene, with its distances and the row to listen to it")
 {
 	WindowStage stage;
@@ -544,6 +566,37 @@ TEST_CASE("A Look At turns the head of the character towards a parameter")
 	stage.Shared().LastRemark = {};
 	stage.MoveTo(stage.PlaceOf("character picture"));
 	CHECK(Tests::CheckAgainstReference("AnimationGraphLookAt", stage.Picture()) == "");
+	CHECK(stage.Card->ErrorCount() == 0);
+}
+
+TEST_CASE("A Two Bone IK puts a foot on a step and a hand on a railing")
+{
+	WindowStage stage({1600, 1200});
+	stage.MakeProject();
+	stage.HalveBelowViewport();
+	const WalkingGraph hero = PlaceWalkingFigure(stage);
+	const auto add = [&](const char* rest)
+	{ stage.Run("AnimationGraph.Add", stage.With("{\"Graph\": $1, " + std::string(rest) + "}", {hero.Graph})); };
+	// The figure looks to +Z, and its left is +X.
+	add(R"("Parameters": [{"Name": "Step", "Kind": "Vec3", "StartVec3": [0.14, 0.5, 0.42]},
+			{"Name": "Slope", "Kind": "Quat", "StartQuat": [-25, 0, 0]}],
+		"Nodes": [{"Id": 60, "Kind": "TwoBoneIK", "Label": "Foot", "Joint": "LeftThigh",
+				"Values": {"PoleTarget": [0.3, 1, 3]}},
+			{"Id": 61, "Kind": "TwoBoneIK", "Label": "Hand", "Joint": "RightUpperArm", "Values":
+				{"TargetPosition": [-0.55, 1.05, 0.3], "PoleTarget": [-1.5, 0.5, -2], "RotationWeight": 0}},
+			{"Id": 62, "Kind": "Parameter", "Parameter": "Step"}, {"Id": 63, "Kind": "Parameter", "Parameter": "Slope"}],
+		"Wires": [[13, 61, "Pose"], [61, 60, "Pose"], [62, 60, "TargetPosition"], [63, 60, "TargetRotation"],
+			[60, 1, "Pose"]])");
+	stage.Run("AnimationGraph.Arrange", stage.With(R"({"Graph": $1})", {hero.Graph}));
+	stage.Click("Animation");
+	stage.Rest();
+	stage.ClickTab("Animation Graph");
+	stage.Rest();
+	stage.Click("node Foot");
+	stage.Rest();
+	stage.Shared().LastRemark = {};
+	stage.MoveTo(stage.PlaceOf("character picture"));
+	CHECK(Tests::CheckAgainstReference("AnimationGraphTwoBoneIK", stage.Picture()) == "");
 	CHECK(stage.Card->ErrorCount() == 0);
 }
 

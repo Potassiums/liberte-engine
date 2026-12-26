@@ -112,6 +112,24 @@ Workspace::NewPlace Workspace::PlaceOfNew(const Transform& inWorld) const
 	return {world.IdOf(tops[0]), local};
 }
 
+std::vector<std::string> ScenesOf(const Session& session)
+{
+	std::vector<std::string> scenes;
+	const std::filesystem::path& folder = session.ProjectFolder();
+	std::error_code code;
+	std::filesystem::recursive_directory_iterator at(
+		folder, std::filesystem::directory_options::skip_permission_denied, code);
+	for (const std::filesystem::recursive_directory_iterator end; !code && at != end; at.increment(code))
+	{
+		if (PathToUtf8(at->path().filename()).starts_with('.') && at->is_directory(code))
+			at.disable_recursion_pending();
+		else if (at->path().extension() == ".scene")
+			scenes.push_back(PathToUtf8(at->path().lexically_relative(folder)));
+	}
+	std::ranges::sort(scenes);
+	return scenes;
+}
+
 std::string FreePath(const Session& session, const std::string& folder, const std::string& name)
 {
 	const std::filesystem::path file = PathFromUtf8(name);

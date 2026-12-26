@@ -26,6 +26,7 @@ All of it is in `editor/Editor/Window`, namespace `Engine::Editor::Ui`.
 | `ScriptEditorMenu` | The menu in which the user chooses the program that scripts are opened in |
 | `CodeView` | A script's text to read, with coloured words and the places of mistakes, where a material shows its values |
 | `SettingRows` | The same look for values that belong to no component: the settings of a tool |
+| `Settings/` | Project Settings, a window over the panels (menu Edit): the game's name, start scene and steps, `InputPage`, `LayersPage`, audio, plugins, and the user's script editor. `ListRow` is a line of such a list |
 | `BrowserPanel`, `LogPanels` | Content Browser; Output Log and History |
 | `Pages` | The buttons at the left end of the status bar: what lies below the viewport |
 | `Canvas`, `NodeCanvas` | Paper on which things lie: moving and zooming it, picking, dragging, copying, keys. The second one has nodes with sockets and wires. `CanvasLook` draws paper, wires and minimap |
@@ -96,12 +97,20 @@ not sRGB ones: see-through greys look as they were meant only if they are mixed 
 On a canvas that is zoomed, `Zoomed` makes all of that larger while it lives, so the same widgets are used there. What opens
 above it, like menus and hints, is `Unzoomed`.
 
+## Binding a control by pressing it
+
+`Shell::SendToGame` hands what was pressed to the page Input as well as to the game. While the question "Press a Key or a Button" is
+open, the first event that is meant is bound: not the mouse moving, not a stick that is nearly at rest, and not Esc, which
+closes it. Those can be chosen from the list. The question is a popup, and while one is open no key runs an action of the editor. It
+keeps the window awake, because nothing says when a gamepad is touched.
+
 ## How to add
 
 - **An action**: an `ActionId`, an entry in `Shell::AddActions` and a line in a menu. `Can` says when it is possible.
 - **A panel**: a `Panel`, a `PanelId`, its name and icon in `s_PanelTexts`, and a place in `Shell::DefaultLayout`.
 - **Something with nodes**: a panel that is a `NodeCanvas`. It says which nodes and wires there are (`Gather`), draws one node
   and does what the canvas asks for (`Join`, `Separate`, `Remove`, `Commit`). `GraphPanel` is the pattern.
+- **A project setting**: a row of its page in `ProjectSettingsWindow`. The page Audio has its rows by itself, from the description.
 - **A component**: nothing. Its section in Details follows from its description. `ComponentSections` has what a few of them get
   besides.
 - **A tool that makes shapes**: `MODELLING.md`.
@@ -113,7 +122,7 @@ above it, like menus and hints, is `Unzoomed`.
 - `WindowFixture` is the whole interface with a mouse and a keyboard that a test moves: `Click("Outliner/Crate")`,
   `Press(ImGuiMod_Ctrl | ImGuiKey_S)`. It needs neither a window nor a card, and has a clipboard of its own, for the other
   one belongs to whoever works on the computer. `UnitTests`, suites `Window`, `ModellingMode`, `ShaderEditor`, `Timeline`,
-  `GraphPanels`, `StatesPanel`, `ScriptPanels` and `PrefabWindow`.
+  `GraphPanels`, `StatesPanel`, `ScriptPanels`, `ProjectSettings` and `PrefabWindow`.
 - `RenderTests`, suite `Interface`, draws it into a texture and compares; suite `EditorWindow` makes the real window, which is
   never shown, and starts the whole program with `--hidden`.
 - The start: `UnitTests`, suite `Start`, for the splash screen and for the menu with a made-up mouse; `RenderTests`, suite

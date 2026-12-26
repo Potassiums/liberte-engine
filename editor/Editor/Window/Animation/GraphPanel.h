@@ -146,11 +146,13 @@ private:
 	float ShareOf(const GraphNode& node, const std::vector<GraphSocket>& inputs, size_t index) const;
 	float Now(const GraphNode& node, std::string_view input) const; // Of a number or a switch.
 	vec3 Vec3Now(const GraphNode& node, std::string_view input) const;
+	quat QuatNow(const GraphNode& node, std::string_view input) const;
 	bool CanAim(const GraphNode& node, std::string_view input) const; // By hand: it is its own, or a parameter's.
 	void Aim(GraphNode& node, std::string_view input, float value, bool isDone);
 
 	// --- GraphSide.cpp ---
 	void DrawDetails(float width) override;
+	std::string LimbOf(const GraphNode& node) const; // Which joints a Two Bone IK moves, in words.
 
 	std::vector<Drawn> m_Drawn; // In the order in which they lie on each other.
 	Menu m_ToOpen = Menu::None;

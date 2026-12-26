@@ -21,9 +21,14 @@ struct GraphProgram
 		float Fixed = 0;
 		int From = -1; // A node, in place of that.
 	};
-	struct Three // The same for a Vec3.
+	struct Three // The same for a Vec3,
 	{
 		vec3 Fixed{0.0f};
+		int From = -1;
+	};
+	struct Turn // and for a Quat.
+	{
+		quat Fixed{1.0f, 0.0f, 0.0f, 0.0f};
 		int From = -1;
 	};
 	struct Node
@@ -32,6 +37,7 @@ struct GraphProgram
 		std::vector<int> Poses; // Nodes, by their place in the list. -1: nothing goes in there.
 		std::vector<Number> Numbers;
 		std::vector<Three> Vectors;
+		std::vector<Turn> Turns;
 		std::vector<vec2> Points; // Of a blend along a line,
 		BlendPlane Plane;         // and of one on a plane.
 		AssetId Clip;
@@ -39,9 +45,9 @@ struct GraphProgram
 		int Parameter = -1;
 		std::optional<Formula> Code;
 		int Machine = -1;
-		std::string Joint; // Of a LookAt,
-		vec3 Axis{0, 0, 1}, Up{0, 1, 0};
-		bool Loops = true; // Of a node that takes poses: one of them does.
+		std::string Joint;               // Of a LookAt or a TwoBoneIK,
+		vec3 Axis{0, 0, 1}, Up{0, 1, 0}; // and these of the first.
+		bool Loops = true;               // Of a node that takes poses: one of them does.
 		bool IsSynced = true, IsRandom = false, Holds = false;
 	};
 	struct Graph
@@ -128,7 +134,7 @@ private:
 	void RunSwitch(size_t node, float rate, bool begins);
 	void RunOneShot(size_t node, float rate, bool begins);
 	void RunSequence(size_t node, float rate, bool begins);
-	void RunLookAt(size_t node, float rate);
+	void RunAim(size_t node, float rate); // A LookAt or a TwoBoneIK.
 	void RunMachine(size_t node, float rate, bool begins, bool goesOn);
 	const GraphProgram::Change* FindChange(const GraphStay& stay, float rate);
 	std::optional<GraphProgram::Change> FindAsked(uint32_t machine) const;
@@ -141,6 +147,8 @@ private:
 	void ForgetBelow(size_t node);
 	void ForgetState(size_t state);
 	float NumberOf(const GraphProgram::Number& number) const;
+	vec3 Vec3Of(const GraphProgram::Three& vector) const;
+	quat QuatOf(const GraphProgram::Turn& turn) const;
 	void FindShares(const GraphProgram::Node& node, std::vector<float>& shares) const;
 	float LengthOf(int node);                // Of a round, at its own speed. 0: it has none that could be driven.
 	float RemainingOf(int node, float rate); // Seconds to its end; of a loop, to the end of the round.
@@ -156,7 +164,9 @@ private:
 	std::vector<float> m_Values; // Of the parameters, and the time in a state.
 	std::vector<Scratch> m_Scratch;
 	uint64_t m_Forgets = 0;
-	std::vector<vec3> m_Vectors; // Of the parameters. Those that are none have a 0 here, as Vec3s have in m_Values.
+	// Of the parameters. Nobody asks for those of another kind here, and these have a 0 in m_Values.
+	std::vector<vec3> m_Vectors;
+	std::vector<quat> m_Turns;
 	std::vector<GraphClipPlay> m_ClipsBefore;
 	std::vector<GraphAimPlay> m_AimsBefore;
 };

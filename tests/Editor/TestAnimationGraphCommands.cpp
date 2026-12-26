@@ -120,6 +120,39 @@ TEST_CASE_FIXTURE(GraphFixture, "A character is made by commands and plays its g
 	CHECK(Has(FailureOf("Script.Run", line("entity.Animator:Set('Target', 3)")), "Target is a Vec3"));
 	CHECK(Has(FailureOf("Script.Run", line("entity.Animator:Set('Speed', Vec3(1, 2, 3))")), "Speed is no Vec3"));
 
+	// A limb that reaches there, and a rotation for its end. The two joints of this character are too few for one.
+	Run("Play.Stop");
+	Do("AnimationGraph.Add", R"("Parameters": [{"Name": "Slope", "Kind": "Quat", "StartQuat": [0, 90, 0]}],
+		"Nodes": [{"Id": 62, "Kind": "TwoBoneIK", "Joint": "Lower", "Values": {"PositionWeight": 0.25}},
+			{"Id": 63, "Kind": "Parameter", "Parameter": "Slope"}],
+		"Wires": [[60, 62, "Pose"], [61, 62, "TargetPosition"], [63, 62, "TargetRotation"], [62, 1, "Pose"]])");
+	Run("Play.Start", R"({"Paused": true})");
+	Run("Play.Step");
+	const auto isTurn = [](const Json& written, vec3 degrees)
+	{
+		const Result<quat> turn = FromJson<quat>(written, "turn");
+		return turn && std::abs(glm::dot(*turn, FromEulerDegrees(degrees))) > 0.99999f;
+	};
+	CHECK(isTurn(*read().Find("Parameters")->Find("Slope"), {0, 90, 0}));
+	CHECK(Has(FailureOf("Play.SetParameter", set(R"("Name": "Slope", "Value": 2)")), "is a Quat"));
+	Run("Play.SetParameter", set(R"("Name": "Slope", "Value": [0, 0, 30])"));
+	Run("Script.Run", line("entity.Animator:Set('Target', Vec3(7, 8, 9))"));
+	Run("Play.Step");
+	const Json reaches = *read().Find("Reaches");
+	REQUIRE_EQ(reaches.AsArray().size(), 1);
+	CHECK(isTurn(*reaches.AsArray()[0].Find("TargetRotation"), {0, 0, 30}));
+	CHECK_EQ(WriteJson(*reaches.AsArray()[0].Find("TargetPosition"), JsonStyle::Compact), "[7,8,9]");
+	CHECK_EQ(reaches.AsArray()[0].Find("PositionWeight")->AsReal(), 0.25);
+	CHECK_EQ(reaches.AsArray()[0].Find("RotationWeight")->AsReal(), 1);
+	CHECK_EQ(read().Find("LooksAt")->AsArray().size(), 1);
+	Run("Script.Run", line("entity.Animator:Set('Slope', Rotation.Degrees(45, 0, 0))"));
+	CHECK(isTurn(*read().Find("Parameters")->Find("Slope"), {45, 0, 0}));
+	CHECK(Has(FailureOf("Script.Run", line("entity.Animator:Set('Slope', Vec3(1, 2, 3))")), "Slope is a Quat"));
+	CHECK(Has(
+		FailureOf("Script.Run", line("entity.Animator:Set('Target', Rotation.Degrees(1, 2, 3))")), "Target is a Vec3"));
+	CHECK(Has(
+		FailureOf("Script.Run", line("entity.Animator:Set('Speed', Rotation.Degrees(1, 2, 3))")), "Speed is no Quat"));
+
 	// What the game set is gone with it.
 	CHECK(Has(FailureOf("AnimationGraph.Set", With(R"({"Graph": $1, "Parts": []})", {Asset})), "Play.Stop"));
 	Run("Play.Stop");

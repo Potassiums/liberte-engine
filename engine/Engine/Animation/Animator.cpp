@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cassert>
+#include <cmath>
 
 namespace Engine
 {
@@ -35,12 +36,22 @@ void Describe(StructBuilder<Motion>& type)
 
 void Describe(StructBuilder<AnimatorParameter>& type)
 {
-	type.Name("AnimatorParameter").Note("As in [\"Speed\", 1.4], or of a Vec3 [\"LookAtTarget\", 0, 1.6, 2]").Row();
+	type.Name("AnimatorParameter")
+		.Note("As in [\"Speed\", 1.4], of a Vec3 [\"LookAtTarget\", 0, 1.6, 2], or of a Quat its x, y, z and w: "
+			  "[\"FootRotation\", 0, 0.7071, 0, 0.7071]")
+		.Row();
 	type.Field("Name", &AnimatorParameter::Name, {.Note = "Of a parameter of the graph", .IsRequired = true});
 	type.Field("Value", &AnimatorParameter::Value,
-		{.Note = "Of a switch or a trigger 1 for on and 0 for off. Of a Vec3 its X"});
-	type.Field("Y", &AnimatorParameter::Y, {.Note = "Of a Vec3"});
-	type.Field("Z", &AnimatorParameter::Z, {.Note = "Of a Vec3"});
+		{.Note = "Of a switch or a trigger 1 for on and 0 for off. Of a Vec3 or a Quat its X"});
+	type.Field("Y", &AnimatorParameter::Y, {.Note = "Of a Vec3 or a Quat"});
+	type.Field("Z", &AnimatorParameter::Z, {.Note = "Of a Vec3 or a Quat"});
+	type.Field("W", &AnimatorParameter::W, {.Note = "Of a Quat"});
+}
+
+quat AnimatorParameter::AsQuat() const
+{
+	const float length = glm::length(AsVec4());
+	return std::isfinite(length) && length > 1e-6f ? quat(W, Value, Y, Z) / length : quat(1, 0, 0, 0);
 }
 
 void Describe(StructBuilder<Animator>& type)

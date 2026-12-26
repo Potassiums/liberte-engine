@@ -329,6 +329,7 @@ void GraphPanel::DrawSocketHint(const NodeEnd& end) const
 	ImGui::TextUnformatted(sort == GraphSort::Pose     ? "Pose"
 						   : sort == GraphSort::Number ? "Number"
 						   : sort == GraphSort::Vec3   ? "Vec3"
+						   : sort == GraphSort::Quat   ? "Quat"
 													   : "On or off");
 	ImGui::PopStyleColor();
 	if (*note)

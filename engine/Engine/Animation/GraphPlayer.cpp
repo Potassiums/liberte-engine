@@ -70,7 +70,9 @@ GraphProgram::GraphProgram(std::shared_ptr<const AnimationGraph> graph)
 			if (socket.Sort == GraphSort::Pose)
 				made.Poses.push_back(source);
 			else if (socket.Sort == GraphSort::Vec3)
-				made.Vectors.push_back({Vec3Of(node, socket.Name), source});
+				made.Vectors.push_back({Engine::Vec3Of(node, socket.Name), source});
+			else if (socket.Sort == GraphSort::Quat)
+				made.Turns.push_back({Engine::QuatOf(node, socket.Name), source});
 			else
 				made.Numbers.push_back({Engine::NumberOf(node, socket.Name), source});
 		}
@@ -78,9 +80,9 @@ GraphProgram::GraphProgram(std::shared_ptr<const AnimationGraph> graph)
 		made.IsSynced = !Chose(node, "Free");
 		made.IsRandom = Chose(node, "AtRandom");
 		made.Holds = Chose(node, "Hold");
+		made.Joint = node.Joint;
 		if (node.Kind == GraphNodeKind::LookAt)
 		{
-			made.Joint = node.Joint;
 			made.Axis = AxisNamed(ChosenOf(node, 0));
 			made.Up = AxisNamed(ChosenOf(node, 1));
 		}
@@ -184,6 +186,16 @@ float GraphPlayer::NumberOf(const GraphProgram::Number& number) const
 	return number.From < 0 ? number.Fixed : m_Play->Nodes[static_cast<size_t>(number.From)].Value;
 }
 
+vec3 GraphPlayer::Vec3Of(const GraphProgram::Three& vector) const
+{
+	return vector.From < 0 ? vector.Fixed : m_Play->Nodes[static_cast<size_t>(vector.From)].Vec3;
+}
+
+quat GraphPlayer::QuatOf(const GraphProgram::Turn& turn) const
+{
+	return turn.From < 0 ? turn.Fixed : m_Play->Nodes[static_cast<size_t>(turn.From)].Quat;
+}
+
 int GraphPlayer::IndexOfState(uint32_t id) const
 {
 	const auto found = std::ranges::find(m_Program->States, id, &GraphProgram::State::Id);
@@ -244,6 +256,7 @@ float GraphPlayer::LengthOf(int node)
 		return isSo(speed > 0 ? LengthOf(from.Poses[0]) / speed : 0);
 	}
 	case GraphNodeKind::LookAt:
+	case GraphNodeKind::TwoBoneIK:
 		return isSo(LengthOf(from.Poses[0]));
 	case GraphNodeKind::Blend1D:
 	case GraphNodeKind::Blend2D:
@@ -278,6 +291,7 @@ float GraphPlayer::RemainingOf(int node, float rate)
 	case GraphNodeKind::Output:
 	case GraphNodeKind::OneShot:
 	case GraphNodeKind::LookAt:
+	case GraphNodeKind::TwoBoneIK:
 		return RemainingOf(from.Poses[0], rate);
 	case GraphNodeKind::Clip:
 	{
@@ -397,7 +411,8 @@ void GraphPlayer::RunGraph(size_t graph, const Way& way, const std::string& name
 			Give(node.Poses[0], scratch.Into, 1, rate * NumberOf(node.Numbers[0]), scratch.Leads, scratch.By);
 			break;
 		case GraphNodeKind::LookAt:
-			RunLookAt(at, rate);
+		case GraphNodeKind::TwoBoneIK:
+			RunAim(at, rate);
 			break;
 		case GraphNodeKind::Clip:
 			RunClip(at, rate, begins, name);
@@ -455,18 +470,22 @@ void GraphPlayer::RunClip(size_t at, float rate, bool begins, const std::string&
 		m_Play->Clips.push_back({clip ? node.Clip : AssetId(), play.Phase * length, each.Weight, each.Aim});
 }
 
-void GraphPlayer::RunLookAt(size_t at, float rate)
+void GraphPlayer::RunAim(size_t at, float rate)
 {
 	const GraphProgram::Node& node = m_Program->Nodes[at];
 	const Scratch& scratch = m_Scratch[at];
-	const float strength = std::clamp(NumberOf(node.Numbers[0]), 0.0f, 1.0f);
-	if (strength <= 0) // Nothing is turned, so nothing has to be mixed for it either.
+	const auto weight = [&](size_t number) { return std::clamp(NumberOf(node.Numbers[number]), 0.0f, 1.0f); };
+	const bool isLimb = node.Kind == GraphNodeKind::TwoBoneIK;
+	const float strength = weight(0), turnStrength = isLimb ? weight(1) : 0;
+	if (strength <= 0 && turnStrength <= 0) // Nothing is turned, so nothing has to be mixed for it either.
 		return Give(node.Poses[0], scratch.Into, 1, rate, scratch.Leads, scratch.By);
-	const GraphProgram::Three& target = node.Vectors[0];
 	const GraphShare inside{static_cast<int>(m_Play->Aims.size()), scratch.Weight};
 	m_Play->Aims.push_back({.Node = m_Play->Nodes[at].Node,
-		.Target = target.From < 0 ? target.Fixed : m_Play->Nodes[static_cast<size_t>(target.From)].Vec3,
+		.Target = Vec3Of(node.Vectors[0]),
 		.Strength = strength,
+		.Turn = isLimb ? QuatOf(node.Turns[0]) : quat(1, 0, 0, 0),
+		.Pole = isLimb ? Vec3Of(node.Vectors[1]) : vec3(0),
+		.TurnStrength = turnStrength,
 		.Into = scratch.Into});
 	Give(node.Poses[0], {&inside, 1}, 1, rate, scratch.Leads, scratch.By);
 }
@@ -708,7 +727,8 @@ void GraphPlayer::PlayHeld(const GraphStay& stay, std::span<const GraphShare> in
 	};
 	for (const GraphAimPlay& held : stay.HeldAims)
 	{
-		GraphAimPlay aim{held.Node, held.Target, held.Strength, {}};
+		GraphAimPlay aim = held;
+		aim.Into.clear();
 		for (const GraphShare& each : held.Into)
 			place(each, [&](const GraphShare& share) { aim.Into.push_back(share); });
 		m_Play->Aims.push_back(std::move(aim));
@@ -853,19 +873,22 @@ void GraphPlayer::Take(const GraphProgram& program, const Animator& animator, Gr
 	const AnimationGraph& graph = *program.Source;
 	m_Values.clear();
 	m_Vectors.clear();
+	m_Turns.clear();
 	for (const GraphParameter& each : graph.Parameters)
 	{
-		if (each.Kind == ParameterKind::Vec3)
+		vec3& vector = m_Vectors.emplace_back(each.StartVec3);
+		quat& turn = m_Turns.emplace_back(each.StartQuat);
+		if (each.Kind == ParameterKind::Vec3 || each.Kind == ParameterKind::Quat)
 		{
-			vec3 value = each.StartVec3;
 			for (const AnimatorParameter& set : animator.Parameters)
 				if (IsSameName(set.Name, each.Name))
-					value = set.AsVec3();
+				{
+					vector = set.AsVec3();
+					turn = set.AsQuat();
+				}
 			m_Values.push_back(0);
-			m_Vectors.push_back(value);
 			continue;
 		}
-		m_Vectors.push_back(vec3(0));
 		float value = each.Start;
 		for (const AnimatorParameter& set : animator.Parameters)
 			if (IsSameName(set.Name, each.Name))
@@ -903,6 +926,7 @@ void GraphPlayer::Take(const GraphProgram& program, const Animator& animator, Gr
 		{
 			play.Nodes[i].Value = node.Parameter < 0 ? 0 : m_Values[static_cast<size_t>(node.Parameter)];
 			play.Nodes[i].Vec3 = node.Parameter < 0 ? vec3(0) : m_Vectors[static_cast<size_t>(node.Parameter)];
+			play.Nodes[i].Quat = node.Parameter < 0 ? quat(1, 0, 0, 0) : m_Turns[static_cast<size_t>(node.Parameter)];
 		}
 		else if (node.Kind == GraphNodeKind::Expression)
 			play.Nodes[i].Value = node.Code ? node.Code->Run(m_Values) : 0;

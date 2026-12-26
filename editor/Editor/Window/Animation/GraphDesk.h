@@ -101,6 +101,8 @@ public:
 	void SetValue(const GraphParameter& parameter, float value); // No step of the history.
 	vec3 Vec3Of(const GraphParameter& parameter) const;          // The same of one of that kind.
 	void SetVec3(const GraphParameter& parameter, vec3 value);
+	quat QuatOf(const GraphParameter& parameter) const;
+	void SetQuat(const GraphParameter& parameter, quat value);
 	bool WasFired(const std::string& trigger) const; // Just now.
 	// What a formula of the graph gives now. `seconds`: in the state, for a condition.
 	Result<float> Work(const std::string& formula, std::optional<float> seconds = {}) const;

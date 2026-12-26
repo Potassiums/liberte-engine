@@ -417,13 +417,22 @@ TEST_CASE_FIXTURE(ScriptWindow, "The user chooses the program that scripts are o
 
 	Click("Edit");
 	Rest();
-	Click("Script Editor");
+	CHECK_FALSE(Has("Script Editor")); // It is in the window with the other settings.
+	Click("Project Settings");
+	Rest();
+	Click("Project Settings/Script Editor##page");
+	Rest();
+	Run("Play.Start"); // It has nothing to do with the game.
+	Rest();
+	Click("Project Settings/script editor");
 	Rest();
 	Click("Another Program...");
 	Rest();
 	CHECK(settings.ScriptEditor == TextEditor::Other);
 	CHECK_EQ(settings.ScriptProgram, "C:/Programs/Zed.exe");
+	CHECK(Item("Project Settings/script editor").Label.starts_with("Zed"));
 	CHECK(Has("Details/Open in Zed"));
+	CHECK_FALSE(Editor->IsProjectModified());
 	CHECK_EQ(Opened.size(), 2); // Choosing it there opens nothing.
 }
 
@@ -513,7 +522,7 @@ TEST_CASE("A chosen program that is not there is named")
 	const Result<std::filesystem::path> missing = FindTextEditor(TextEditor::Other, program);
 	REQUIRE_FALSE(missing.IsOk());
 	CHECK(missing.GetError().Describe().find("Mine.exe") != std::string::npos);
-	CHECK(missing.GetError().Describe().find("Edit > Script Editor") != std::string::npos);
+	CHECK(missing.GetError().Describe().find("Edit > Project Settings > Script Editor") != std::string::npos);
 	CHECK_FALSE(FindTextEditor(TextEditor::Other, "").IsOk());
 	REQUIRE(WriteTextFile(folder / "Mine.exe", ""));
 	CHECK(FindTextEditor(TextEditor::Other, program).IsOk());

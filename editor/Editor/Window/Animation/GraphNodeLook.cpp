@@ -130,6 +130,13 @@ vec3 GraphPanel::Vec3Now(const GraphNode& node, std::string_view input) const
 	return !from ? Vec3Of(node, input) : parameter ? m_Desk.Vec3Of(*parameter) : vec3(0);
 }
 
+quat GraphPanel::QuatNow(const GraphNode& node, std::string_view input) const
+{
+	const GraphNode* from = Into(node, input);
+	const GraphParameter* parameter = from ? m_Desk.Graph.FindParameter(from->Parameter) : nullptr;
+	return !from ? QuatOf(node, input) : parameter ? m_Desk.QuatOf(*parameter) : quat(1, 0, 0, 0);
+}
+
 bool GraphPanel::CanAim(const GraphNode& node, std::string_view input) const
 {
 	const GraphNode* from = Into(node, input);
@@ -357,6 +364,7 @@ void GraphPanel::DrawClipField(const GraphNode& node, const std::string& name, c
 
 void GraphPanel::DrawJointField(const GraphNode& node, const std::string& name, const RowPlace& place)
 {
+	const GraphNodeInfo& info = InfoOf(node.Kind);
 	const Skeleton* bones = m_Characters.Bones().get();
 	const bool isMissing = !node.Joint.empty() && bones && bones->Find(node.Joint) < 0;
 	ImGui::SetCursorScreenPos({place.Left, place.FieldTop});
@@ -364,7 +372,7 @@ void GraphPanel::DrawJointField(const GraphNode& node, const std::string& name, 
 	if (ListField("joint", node.Joint.empty() ? "Choose one" : node.Joint,
 			{.Look = isMissing ? Icon::Warning : Icon::None,
 				.IconColor = isMissing ? s_Colors.Bad : 0,
-				.Title = "Joint",
+				.Title = info.JointTitle,
 				.IsFaint = node.Joint.empty()},
 			place.Width))
 	{
@@ -372,8 +380,7 @@ void GraphPanel::DrawJointField(const GraphNode& node, const std::string& name, 
 		Open(Menu::Joints, {place.Left, place.FieldTop + FieldHeight() + 2});
 	}
 	NameItem(ImGui::GetItemID(), (name + ".Joint").c_str());
-	Hint(isMissing ? "The character that is shown has no joint of this name"
-				   : "The joint that is turned. What hangs on it turns along");
+	Hint(isMissing ? "The character that is shown has no joint of this name" : info.JointNote);
 	ImGui::EndDisabled();
 }
 
@@ -430,17 +437,18 @@ void GraphPanel::DrawInput(GraphNode& node, const std::vector<GraphSocket>& inpu
 	}
 	const ImVec2 low{place.Left, place.FieldTop}, high{place.Left + place.Width, place.FieldTop + FieldHeight()};
 	NumberLook look{.Step = input.Step, .Unit = input.Unit};
-	if (input.Sort == GraphSort::Vec3)
+	if (IsThreeNumbers(input.Sort))
 	{
+		const bool isTurn = input.Sort == GraphSort::Quat;
 		const float line = place.Height / 2;
 		const bool isTold = Into(node, input.Name) != nullptr;
-		vec3 value = Vec3Now(node, input.Name);
 		if (isTold)
 		{
+			const vec3 value = isTurn ? ToEulerDegrees(QuatNow(node, input.Name)) : Vec3Now(node, input.Name);
 			std::string text;
 			for (int i = 0; i < 3; i++)
-				text +=
-					(i > 0 ? ", " : "") + NumberText(std::round(double(value[i]) * 100) / 100, {.Step = input.Step});
+				text += (i > 0 ? ", " : "") +
+						NumberText(std::round(double(value[i]) * 100) / 100 + 0.0, {.Step = input.Step});
 			const float room = TextWidth(text);
 			TextIn(list, low, {high.x - room - Pixels(6), high.y}, input.Title, s_Colors.Text);
 			TextIn(list, {high.x - room, low.y}, high, text, s_Colors.Dim);
@@ -449,9 +457,12 @@ void GraphPanel::DrawInput(GraphNode& node, const std::vector<GraphSocket>& inpu
 		TextIn(list, {low.x, place.Top}, {high.x, place.Top + line}, input.Title, s_Colors.Text);
 		ImGui::BeginDisabled(!m_Workspace.IsEditing());
 		ImGui::SetCursorScreenPos({low.x, std::floor(place.Top + line + (line - FieldHeight()) / 2)});
-		const Edit edit = Vec3Field(std::format("{}.{}", name, input.Name), value, place.Width);
+		const std::string id = std::format("{}.{}", name, input.Name);
+		vec3 value = Vec3Of(node, input.Name);
+		quat turn = QuatOf(node, input.Name);
+		const Edit edit = isTurn ? QuatField(id, turn, place.Width) : Vec3Field(id, value, place.Width);
 		if (edit.IsChanged || edit.IsTakenBack)
-			node.Values.Set(input.Name, ToJson(value));
+			node.Values.Set(input.Name, isTurn ? ToJson(turn) : ToJson(value));
 		Note(node, input.Title, edit);
 		ImGui::EndDisabled();
 		return;

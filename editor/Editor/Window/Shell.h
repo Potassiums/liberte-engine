@@ -5,6 +5,7 @@
 #include "Editor/Window/Animation/AnimationPage.h"
 #include "Editor/Window/Pages.h"
 #include "Editor/Window/Panel.h"
+#include "Editor/Window/Settings/ProjectSettingsWindow.h"
 #include "Editor/Window/Start/CardShelf.h"
 #include "Editor/Window/Start/ProjectsMenu.h"
 
@@ -32,7 +33,7 @@ public:
 	void Draw();
 	// What the panels show of the scene, before the interface that has it in it. Not needed without a graphics card.
 	void DrawPictures(nvrhi::ICommandList* commands);
-	// What was pressed goes to the game while that has it.
+	// What was pressed goes to the game while that has it, and to the question which key is meant.
 	void SendToGame(const std::vector<InputEvent>& events, vec2 pixelsPerPoint);
 	// Whether something moves, so that another picture is needed although nothing was pressed.
 	bool IsAwake() const { return m_Workspace.IsAwake; }
@@ -79,7 +80,6 @@ private:
 	void DrawAbout();
 	void DrawQuestions();
 
-	std::vector<std::string> ScenesOfProject() const;
 	std::string NameOfScene() const;
 
 	Workspace m_Workspace;
@@ -89,6 +89,7 @@ private:
 	DetailsPanel* m_Details = nullptr;
 	ShaderPanel* m_Shaders = nullptr;
 	Pages m_Pages{m_Workspace};
+	ProjectSettingsWindow m_ProjectSettings;
 
 	bool m_HasEnded = false;
 	bool m_IsLayoutLoaded = false;

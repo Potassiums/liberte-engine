@@ -23,7 +23,7 @@ protected:
 	struct Parameter // That the asset has.
 	{
 		std::string Name;
-		const Type* What = nullptr; // float, bool, vec3 or vec4: a colour.
+		const Type* What = nullptr; // float, bool, vec3, quat or vec4: a colour.
 		vec4 Start{0.0f};
 		std::string Note, Unit;
 		double Min = -std::numeric_limits<double>::infinity();
@@ -32,7 +32,7 @@ protected:
 	struct Own // That the entity gives it.
 	{
 		std::string Name;
-		vec4 Value{0.0f};
+		vec4 Value{0.0f}; // Of a quat x, y, z and w.
 	};
 	struct Words
 	{

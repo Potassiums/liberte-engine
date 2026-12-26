@@ -73,6 +73,8 @@ public:
 				new (slot) vec4(value);
 			else if (parameter.What == &TypeOf<vec3>())
 				new (slot) vec3(value);
+			else if (parameter.What == &TypeOf<quat>())
+				new (slot) quat(value.w, value.x, value.y, value.z);
 			else if (parameter.What == &TypeOf<float>())
 				new (slot) float(value.x);
 			else
@@ -132,6 +134,15 @@ void ParameterRows::Set(Workspace& workspace, const std::vector<EntityId>& ids,
 				value = FromJson<vec4>(each.Value, each.Name).Take();
 			else if (parameter->What == &TypeOf<vec3>())
 				value = vec4(FromJson<vec3>(each.Value, each.Name).Take(), parameter->Start.w);
+			else if (parameter->What == &TypeOf<quat>())
+			{
+				const quat turn = FromJson<quat>(each.Value, each.Name).Take();
+				value = {turn.x, turn.y, turn.z, turn.w};
+				// Degrees that were typed do not give the last digit of what the asset says.
+				const vec4& start = parameter->Start;
+				if (glm::distance(glm::dot(value, start) < 0 ? -value : value, start) < 1e-6f)
+					value = start;
+			}
 			else
 				value.x = each.Value.IsBool() ? float(each.Value.AsBool()) : static_cast<float>(each.Value.AsReal());
 			if (value == parameter->Start)
@@ -308,6 +319,10 @@ std::string NoteOf(const GraphParameter& parameter)
 		return std::format("On for one moment. In a script: self.Entity.Animator:Fire(\"{}\")\nTicked here it goes off "
 						   "when the game begins",
 			parameter.Name);
+	case ParameterKind::Quat:
+		return std::format("A rotation, in degrees around X, Y and Z. In a script: self.Entity.Animator:Set(\"{}\", "
+						   "Rotation.Degrees(0, 90, 0)), or the WorldRotation of an entity",
+			parameter.Name);
 	case ParameterKind::Vec3:
 		return std::format("Three numbers, as a place in the world. In a script: self.Entity.Animator:Set(\"{}\", "
 						   "Vec3(0, 1.6, 2)), or the WorldPosition of an entity",
@@ -339,7 +354,7 @@ std::vector<ParameterRows::Own> AnimatorRows::OwnOf(const void* component) const
 {
 	std::vector<Own> all;
 	for (const AnimatorParameter& own : static_cast<const Animator*>(component)->Parameters)
-		all.push_back({own.Name, vec4(own.AsVec3(), 0)});
+		all.push_back({own.Name, own.AsVec4()});
 	return all;
 }
 
@@ -347,7 +362,7 @@ Json AnimatorRows::ListOf(const std::vector<Own>& own) const
 {
 	Animator changed;
 	for (const Own& each : own)
-		changed.Set(each.Name, vec3(each.Value));
+		changed.Set(each.Name, each.Value);
 	return ToJson(changed.Parameters);
 }
 
@@ -360,12 +375,18 @@ std::optional<std::vector<ParameterRows::Parameter>> AnimatorRows::Read(AssetDat
 	std::vector<Parameter> all;
 	for (const GraphParameter& parameter : (*graph)->Parameters)
 	{
-		const bool isNumber = parameter.Kind == ParameterKind::Number, isVec3 = parameter.Kind == ParameterKind::Vec3;
+		const bool isNumber = parameter.Kind == ParameterKind::Number, isVec3 = parameter.Kind == ParameterKind::Vec3,
+				   isQuat = parameter.Kind == ParameterKind::Quat;
+		const quat& turn = parameter.StartQuat;
 		Parameter& out = all.emplace_back(Parameter{.Name = parameter.Name,
 			.What = isNumber ? &TypeOf<float>()
 					: isVec3 ? &TypeOf<vec3>()
+					: isQuat ? &TypeOf<quat>()
 							 : &TypeOf<bool>(),
-			.Start = isVec3 ? vec4(parameter.StartVec3, 0) : vec4(parameter.Start, 0, 0, 0),
+			// What is not needed is as in an AnimatorParameter, so that the file does not have it.
+			.Start = isVec3   ? vec4(parameter.StartVec3, 1)
+					 : isQuat ? vec4(turn.x, turn.y, turn.z, turn.w)
+							  : vec4(parameter.Start, 0, 0, 1),
 			.Note = NoteOf(parameter),
 			.Unit = parameter.Unit});
 		if (isNumber && parameter.HasLimits())

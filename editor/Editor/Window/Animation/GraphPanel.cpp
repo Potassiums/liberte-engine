@@ -126,10 +126,13 @@ void GraphPanel::AddNewParameter()
 	GraphParameter made{.Name = m_Desk.Graph.FreeParameterName(input.Name),
 		.Kind = input.Sort == GraphSort::Number        ? ParameterKind::Number
 				: input.Sort == GraphSort::Vec3        ? ParameterKind::Vec3
+				: input.Sort == GraphSort::Quat        ? ParameterKind::Quat
 				: node->Kind == GraphNodeKind::OneShot ? ParameterKind::Trigger
 													   : ParameterKind::Switch};
 	if (made.Kind == ParameterKind::Vec3)
 		made.StartVec3 = Vec3Of(*node, input.Name);
+	else if (made.Kind == ParameterKind::Quat)
+		made.StartQuat = QuatOf(*node, input.Name);
 	else if (made.Kind != ParameterKind::Trigger)
 		made.Start = NumberOf(*node, input.Name);
 	if (InfoOf(node->Kind).HasPoints && !node->Points.empty()) // As far as its poses lie.
@@ -244,6 +247,7 @@ void GraphPanel::DrawParameterChoices(bool hasNew)
 	add("New Switch", "Switch", ParameterKind::Switch);
 	add("New Trigger", "Trigger", ParameterKind::Trigger);
 	add("New Vec3", "Vec3", ParameterKind::Vec3);
+	add("New Quat", "Quat", ParameterKind::Quat);
 }
 
 void GraphPanel::DrawAddMenu()

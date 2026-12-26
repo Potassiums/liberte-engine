@@ -5,10 +5,12 @@
 #include "Engine/Animation/Animator.h"
 #include "Engine/Animation/GraphPlayer.h"
 #include "Engine/Animation/LookAt.h"
+#include "Engine/Animation/TwoBoneIK.h"
 #include "Engine/Assets/AssetDatabase.h"
 #include "Engine/World/Entity.h"
 
 #include <unordered_set>
+#include <variant>
 
 namespace Engine
 {
@@ -26,7 +28,7 @@ public:
 	// `step` is noted with the events.
 	void Advance(Animator& animator, float seconds, uint64_t step);
 	// Where each joint is, seen from the animator's entity. Null, and no places: its skeleton cannot be read.
-	// `worldFromModel`: where the entity is, for a graph that has joints look at a place in the world.
+	// `worldFromModel`: where the entity is, for a graph that has joints look or reach to a place in the world.
 	std::shared_ptr<const Skeleton> PlaceJoints(
 		const Animator& animator, std::vector<mat4>& places, const mat4& worldFromModel = mat4(1.0f));
 
@@ -64,10 +66,10 @@ private:
 	};
 	struct Aim
 	{
-		JointAim How; // Its target still in the world.
+		std::variant<JointAim, LimbReach> How; // Its places and rotations still in the world.
 		const std::vector<GraphShare>* Into = nullptr;
 	};
-	struct Sum // Of what is mixed, before a joint of it is turned.
+	struct Sum // Of what is mixed, before joints of it are turned.
 	{
 		std::vector<Placement> Pose;
 		float Weight = 0;
@@ -94,6 +96,8 @@ private:
 	void FindLayers(const Animator& animator);
 	void FindLayersOfGraph(const Animator& animator);
 	void FindAims(const Animator& animator, const GraphPlay& play);
+	std::variant<JointAim, LimbReach> HowOf(
+		const GraphAimPlay& aim, const GraphProgram::Node* node, const Skeleton* skeleton);
 	Placement SampleOf(const Layer& layer, const SkeletonJoint& joint, size_t number) const;
 	// With m_Aims: mixes and turns, one after the other, and leaves in m_Sums[0] how all joints stand.
 	void FindPose(const Skeleton& skeleton, const mat4& worldFromModel);

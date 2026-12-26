@@ -84,7 +84,8 @@ void Describe(StructBuilder<ParameterArguments>& type)
 	type.Field("Name", &ParameterArguments::Name, {.Note = "Of a parameter of its graph", .IsRequired = true});
 	type.Field("Value", &ParameterArguments::Value,
 		{.Note = "A number, or true and false. A trigger that is set to true is on for one step. Of a Vec3 three "
-				 "numbers, as in [0, 1.6, 2]",
+				 "numbers, as in [0, 1.6, 2]. Of a Quat the degrees around X, Y and Z, as in [0, 90, 0], or x, y, z "
+				 "and w",
 			.IsRequired = true});
 }
 
