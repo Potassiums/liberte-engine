@@ -172,6 +172,16 @@ std::string FreePath(const Session& session, const std::string& folder, const st
 // A name without what that of a file cannot have, on Windows at least. `otherwise`: when nothing is left of it.
 std::string FileNameFrom(std::string name, const char* otherwise);
 bool IsFileName(Workspace& workspace, const std::string& name); // Says why not.
+// For a page on which something is begun that has no file yet, before it makes one: whether all of `content` can go
+// into it. Else it says why not, and no file is left behind that nobody asked for. `good`: what the check for its kind
+// says. `before`: what the page showed. Null: nothing that names an asset.
+bool CanBegin(Workspace& workspace, const Type& type, const void* content, const std::string& kind,
+	const Result<void>& good, const void* before);
+template <class T>
+bool CanBegin(Workspace& workspace, const T& content, const Result<void>& good, const T* before = nullptr)
+{
+	return CanBegin(workspace, TypeOf<T>(), &content, T::s_AssetKind, good, before);
+}
 // "Point Light", "Mesh", "Group": what an entity is, in a word or two. Of a copy the name of its prefab.
 std::string KindOfEntity(const World& world, Entity entity);
 

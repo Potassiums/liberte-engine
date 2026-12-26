@@ -126,6 +126,7 @@ void EmptyNote(Icon icon, const char* text, const char* more, float button)
 	y += size + Pixels(8);
 	const float left = at.x + Pixels(8), right = at.x + room.x - Pixels(8);
 	TextIn(list, {left, y}, {right, y + line}, text, s_Colors.Text, 0.5f);
+	NamePlace({(left + right) / 2, y + line / 2}, text);
 	if (more)
 		TextIn(list, {left, y + line}, {right, y + 2 * line}, more, s_Colors.Dim, 0.5f);
 	if (button > 0)

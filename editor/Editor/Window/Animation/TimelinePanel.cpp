@@ -171,7 +171,9 @@ void TimelinePanel::Update(Workspace&)
 void TimelinePanel::FollowClip()
 {
 	// It may have got a file of its own, or be the model's again. For whoever looks at it, it is the same clip.
-	if (const uint64_t opened = m_Desk.Opened(); std::exchange(m_Opened, opened) == opened && m_Clip)
+	const uint64_t opened = m_Desk.Opened();
+	const bool isOther = std::exchange(m_Opened, opened) != opened;
+	if (!isOther && m_HasClip)
 		m_Clip = m_Desk.Clip();
 	if (m_Revision == m_Desk.Revision() && m_Clip == m_Desk.Clip())
 		return;
@@ -179,7 +181,8 @@ void TimelinePanel::FollowClip()
 	m_Act = Act::None;
 	m_InLine.clear();
 	m_IsFieldDragged = false;
-	if (!m_Desk.HasClip())
+	const bool hadClip = std::exchange(m_HasClip, m_Desk.HasClip());
+	if (!m_HasClip)
 	{
 		m_IsPlaying = false;
 		m_Clip = {};
@@ -195,7 +198,7 @@ void TimelinePanel::FollowClip()
 	for (const std::string& name : m_JointNames)
 		if (const int joint = m_Desk.Doc().Find(name); joint >= 0)
 			m_Joints.push_back(joint);
-	if (m_Clip != m_Desk.Clip())
+	if (isOther || !hadClip)
 	{
 		if (m_Clip)
 			m_LeftAt[m_Clip] = {m_Frame, m_Start, m_End};
@@ -324,19 +327,12 @@ void TimelinePanel::DrawEmpty(ImVec2 size)
 	ImGui::PopStyleColor();
 	if (!m_Desk.Problem().empty())
 		EmptyNote(Icon::Warning, "This clip cannot be shown", m_Desk.Problem().c_str());
-	else if (!m_Desk.Bones())
+	else if (m_Desk.Object() || m_Desk.ShownModel())
+		EmptyNote(Icon::Warning, std::format("{} cannot be shown", m_Desk.NameOfCharacter()).c_str(),
+			m_Desk.WhyNoBones().c_str());
+	else // With one there is an empty clip.
 		EmptyNote(Icon::Person, "No character is selected",
 			"Click one in the viewport, or a model with a skeleton or an animation in the Content Browser");
-	else
-	{
-		EmptyNote(Icon::Animation, "No clip is open", "Choose one at the left, or make a new one");
-		const float width = Pixels(120);
-		ImGui::SetCursorPos(
-			{std::floor((size.x - width) / 2), std::min(std::floor(size.y / 2) + Pixels(44), size.y - Pixels(40))});
-		if (Button("New Clip", Icon::Plus, {.IsEnabled = m_Workspace.IsEditing(), .IsFlat = false, .Width = width},
-				"Makes an empty one for this character, in the folder Animations"))
-			m_Desk.Create();
-	}
 	ImGui::EndChild();
 }
 

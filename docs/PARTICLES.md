@@ -21,8 +21,9 @@ much smaller.
 ## To make an effect
 
 **In the window** the tab **VFX** below the viewport (`Shift+F5`) shows the effect that was clicked last, in the Content Browser or
-as a source in the scene; the pin holds on to one. A double click on an effect, or "Edit in VFX" in Details, goes there. **New
-Effect** makes one that begins with an emitter that works: Fountain, Fire, Smoke, Sparks, Explosion, Dust, Shards, or an empty one.
+as a source in the scene; the pin holds on to one. A double click on an effect, or "Edit in VFX" in Details, goes there. While
+none is open the page is empty: a click with the right mouse button, `Shift+A` or the plus adds the first emitter, and that
+makes the effect as a file. **New Effect** makes one at any time, which begins with an emitter that works: Fountain, Fire, Smoke, Sparks, Explosion, Dust, Shards, or an empty one.
 If a source without an effect is selected, that one gets it. **Put into Scene** adds a source that plays it.
 
 - **At the left it plays.** Drag to look from elsewhere, with Shift to look higher or lower; the wheel goes nearer, a double click

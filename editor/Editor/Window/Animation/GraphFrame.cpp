@@ -62,44 +62,19 @@ void GraphFrame::Draw(Workspace&)
 		}
 		const ImVec2 size(room.x - side, room.y);
 		ImGui::SetCursorScreenPos(at);
-		if (m_Desk.HasGraph() && HasSheet())
-			DrawSheet(size);
-		else
-			DrawNoGraph(size);
+		m_Desk.HasGraph() ? DrawSheet(size) : DrawUnreadable(size);
 	}
 	ImGui::PopStyleVar();
 	DrawPopups();
 }
 
-void GraphFrame::DrawNoGraph(ImVec2 size)
+void GraphFrame::DrawUnreadable(ImVec2 size)
 {
 	ImGui::PushStyleColor(ImGuiCol_ChildBg, s_CanvasGround);
-	ImGui::BeginChild("no graph", size);
+	ImGui::BeginChild("unreadable", size);
 	ImGui::PopStyleColor();
-	if (m_Desk.HasGraph())
-		DrawNoSheet();
-	else
-	{
-		const bool hasMotions = m_Desk.HasMotions();
-		EmptyNote(Icon::Nodes, "No graph is open",
-			hasMotions ? "A graph says how the character's clips are mixed and follow each other"
-					   : "Choose one above or in the Content Browser, or make a new one");
-		const float width = Pixels(190), gap = Pixels(8), all = hasMotions ? 2 * width + gap : width;
-		const ImVec2 at = ImGui::GetWindowPos();
-		const float y = std::min(std::floor(size.y / 2) + Pixels(44), size.y - Pixels(36));
-		ImGui::SetCursorScreenPos({at.x + std::floor((size.x - all) / 2), at.y + y});
-		if (Button("New Graph", Icon::Plus, {.IsEnabled = m_Shared.IsEditing(), .IsFlat = false, .Width = width},
-				"An empty one, in the folder Animations. The character of the scene plays it from now on"))
-			m_Desk.Create(false);
-		if (hasMotions)
-		{
-			ImGui::SameLine(0, gap);
-			if (Button("New from What It Does", Icon::Person,
-					{.IsEnabled = m_Shared.IsEditing(), .IsFlat = false, .Width = width},
-					"With a state for each motion of its Animator, to go on from there"))
-				m_Desk.Create(true);
-		}
-	}
+	EmptyNote(Icon::Error, std::format("{} cannot be read", m_Desk.Name()).c_str(),
+		"The log says what is wrong with the file");
 	ImGui::EndChild();
 }
 
@@ -159,7 +134,7 @@ void GraphFrame::DrawHeader()
 	if (hasMenus)
 	{
 		ImGui::SetCursorScreenPos({x, y});
-		ImGui::BeginDisabled(!HasSheet() || !m_Shared.IsEditing());
+		ImGui::BeginDisabled(!m_Shared.IsEditing());
 		if (Button("Add", Icon::None))
 			AddFromHeader({x, y + FieldHeight() + Pixels(2)});
 		ImGui::EndDisabled();
@@ -193,12 +168,10 @@ void GraphFrame::DrawHeader()
 	};
 	if (hasTools)
 	{
-		ImGui::BeginDisabled(!HasSheet());
 		DrawTools(x, y, hasSizes, hasStep);
 		if (button("##arrange graph", Icon::Arrange, {.IsEnabled = m_Shared.IsEditing(), .Width = each - Pixels(2)},
 				"Put all of it in order"))
 			ArrangeSheet();
-		ImGui::EndDisabled();
 	}
 	bool& hasSide = m_Shared.Settings().Graph.*m_Side;
 	if (button("##graph side", Icon::Drawer, {.IsOn = hasSide, .IsQuiet = true, .Width = each - Pixels(2)},
@@ -246,9 +219,8 @@ void GraphFrame::DrawPlayback(float x, float y, bool hasOuter, bool hasSpeed)
 void GraphFrame::DrawGraphMenu(ImVec2 at, float width)
 {
 	ImGui::SetCursorScreenPos(at);
-	const std::string name = m_Desk.HasGraph() ? m_Desk.Name() : "Graph";
 	const bool isPressed =
-		Button(std::format("{}###graph", name).c_str(), width < Pixels(84) ? Icon::None : Icon::Nodes,
+		Button(std::format("{}###graph", m_Desk.Name()).c_str(), width < Pixels(84) ? Icon::None : Icon::Nodes,
 			{.IsFlat = false, .Opens = true, .Width = width}, "Which graph is shown");
 	if (!BeginPicker("graphs", isPressed, m_GraphWords, Pixels(260)))
 		return;
@@ -262,7 +234,7 @@ void GraphFrame::DrawGraphMenu(ImVec2 at, float width)
 		if (m_Desk.CanBeGiven() &&
 			MenuItem(std::format("Give It to {}", m_Characters.NameOfCharacter()).c_str(), Icon::Right))
 			m_Desk.GiveToCharacter();
-		if (m_Desk.HasGraph() && MenuItem("Show in the Content Browser", Icon::Browser))
+		if (!m_Desk.IsDraft() && MenuItem("Show in the Content Browser", Icon::Browser))
 			m_Shared.ShowAsset(m_Desk.Id());
 		ImGui::Separator();
 	}
@@ -338,7 +310,9 @@ std::optional<ImVec4> GraphFrame::DrawProblem(ImVec2 low, ImVec2 high)
 
 ImVec4 GraphFrame::DrawPath(ImVec2 at, float most)
 {
-	const std::vector<GraphDesk::PathStep> steps = m_Desk.PathTo(ShownPart());
+	std::vector<GraphDesk::PathStep> steps = m_Desk.PathTo(ShownPart());
+	if (m_Panel == PanelId::StateMachine && !m_Desk.Machine()) // The one that is not there yet.
+		steps.push_back({0, true, TitleOf(m_Desk.ShownMachine())});
 	const float height = Pixels(26), arrow = Pixels(9), gap = Pixels(3);
 	const bool hasMenu = m_Panel == PanelId::StateMachine &&
 						 std::ranges::count(m_Desk.Graph.Nodes, GraphNodeKind::StateMachine, &GraphNode::Kind) > 1;
@@ -428,7 +402,7 @@ void GraphFrame::DrawSide(ImVec2 size)
 			m_View.Draw(low, wide, m_Desk.Places());
 			list->AddRect(low, {low.x + wide.x, low.y + wide.y}, s_Colors.Edge, Pixels(4), 1);
 		}
-		if (details > Pixels(40) && HasSheet())
+		if (details > Pixels(40))
 		{
 			ImGui::SetCursorScreenPos({at.x + padding + Pixels(2), at.y + 2 * padding + picture});
 			if (ImGui::BeginChild("graph details", {size.x - 2 * padding - Pixels(2), details}))

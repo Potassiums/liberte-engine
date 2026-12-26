@@ -90,7 +90,7 @@ private:
 	void KeepChoice(); // What is chosen is the same thing, wherever it is now.
 	void DrawHeader();
 	void DrawSubject(float left, float right, float y);
-	void DrawNothing(const char* problem);
+	void DrawUnreadable();
 	void Open(Menu menu, ImVec2 at);
 	void DrawPopups();
 	void DrawEmitterMenu();
@@ -100,6 +100,7 @@ private:
 	void Walk(int cards, int rows);
 
 	bool CanEdit() const;
+	bool CanAdd() const; // Emitters. Where no effect is open the page is empty, and the first one makes the file.
 	const ParticleEmitter& ChosenEmitter() const { return m_Effect->Emitters[m_Chosen.Emitter]; }
 	const ParticleModule* ChosenModule() const;
 	void Choose(Choice choice);
@@ -111,7 +112,13 @@ private:
 	Json WithRenamed(Json values) const;
 	void SetEmitters(
 		const std::function<void(std::vector<ParticleEmitter>& all)>& change, std::optional<Choice> then = {});
+	// Opens it, and gives it to the source that waits for one. Null: it could not be made, and was said.
+	AssetId MakeEffect(const std::string& name, const std::vector<ParticleEmitter>& emitters);
+	bool GiveTo(EntityId source, AssetId effect);
 	void NewEffect(EmitterStart start);
+	// The page is empty, be it that there is no effect or that the first step of the one that was begun was undone.
+	bool IsBlank() const;
+	void BeginEffect(const std::string& name, ParticleEmitter emitter); // On an empty page, all in one step.
 	void AddEmitter(EmitterStart start);
 	void AddModule(Choice list, ParticleModule module); // Behind the one that `list` says.
 	// Along a list, into the other one or to another emitter.
@@ -156,6 +163,7 @@ private:
 
 	Workspace& m_Workspace;
 	AssetId m_Asset;
+	AssetId m_Begun; // The last one whose file was made of an empty page.
 	AssetId m_LastClicked;
 	bool m_IsPinned = false;
 	std::shared_ptr<const ParticleEffect> m_Effect; // As it is drawn now.

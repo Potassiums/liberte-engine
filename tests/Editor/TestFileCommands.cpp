@@ -142,6 +142,7 @@ TEST_CASE("What a user has set is kept, and one setting that is wrong takes no o
 	set.FlightSpeed = 12;
 	set.Overlays.Grid = false;
 	set.Overlays.CameraPreviewWidth = 0.7f; // The most there is.
+	set.Overlays.CameraPreviewShape = 0.5625f;
 	set.Window = {.X = -1200, .Y = 40, .Width = 1500, .Height = 900, .IsMaximized = false};
 	set.Remember(folder / "A", "First");
 	set.Remember(folder / "B", "Second").LastScene = "Scenes/Main.scene";

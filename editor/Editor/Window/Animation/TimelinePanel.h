@@ -215,6 +215,7 @@ private:
 	CharacterView m_View;
 	uint64_t m_Revision = 0, m_Opened = 0; // Of the desk.
 	AssetId m_Clip;
+	bool m_HasClip = false;
 	float m_LengthSeen = 0, m_RateSeen = 0; // Of the clip, to notice that it became another.
 
 	// --- what is chosen ---

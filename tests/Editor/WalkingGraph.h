@@ -29,6 +29,29 @@ inline void PlaceMannequin(WindowFixture& window, WalkingGraph& made)
 	window.Run("Selection.Set", window.With(R"({"Entities": [$1]})", {made.Figure}));
 }
 
+// Places a character whose model has no clips, although the one it is made of has: `path` below tests/. Gives the
+// entity.
+inline std::string PlaceStill(WindowFixture& window, const char* path, const std::string& name)
+{
+	std::string model = ReadTextFile(PathFromUtf8(TESTS_FOLDER) / path).Take();
+	const std::string clips = "\"animations\"";
+	const size_t at = model.find(clips);
+	REQUIRE_NE(at, std::string::npos);
+	model.replace(at, clips.size(), "\"extraClips\""); // Nobody reads that.
+	const std::filesystem::path file = window.Folder / PathFromUtf8(name + ".glb");
+	REQUIRE(WriteTextFile(file, model));
+	const Json imported =
+		window.Run("Asset.Import", WriteJson(Json::MakeObject({{"Files", Json::MakeArray({PathToUtf8(file)})}})));
+	const std::string made =
+		window
+			.Run("Model.Place",
+				window.With(R"({"Model": $1})", {imported.Find("Assets")->AsArray().at(0).Find("Asset")->AsString()}))
+			.Find("Entity")
+			->AsString();
+	window.Run("Entity.Rename", window.With(R"({"Entity": $1, "Name": $2})", {made, name}));
+	return made;
+}
+
 // It stands (20), moves (21) as fast as Speed says and greets (22) when Wave is set off, in the machine Moves (10).
 // Over all of that it can nod: a One Shot (13) of the clip Idle (14), set off by Nod (15).
 inline WalkingGraph PlaceWalkingFigure(WindowFixture& window)

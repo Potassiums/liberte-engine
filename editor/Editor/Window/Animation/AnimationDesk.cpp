@@ -16,6 +16,8 @@ namespace Engine::Editor::Ui
 namespace
 {
 
+constexpr const char *s_OfCharacter = "Character", *s_OfProject = "Project"; // Names of groups of clips.
+
 AssetId MadeBy(const std::optional<Json>& answer)
 {
 	return answer ? FromJson<AssetId>(*answer->Find("Asset"), "Asset").Take() : AssetId();
@@ -26,6 +28,14 @@ const Animator* AnimatorOf(const World& world, EntityId entity)
 {
 	const Entity at = entity ? world.Find(entity) : Entity::None;
 	return at == Entity::None ? nullptr : world.TryGet<Animator>(at);
+}
+
+std::string FreeMotionName(const Animator& animator, const std::string& wanted)
+{
+	std::string name = wanted;
+	for (int number = 2; animator.Find(name); number++)
+		name = std::format("{} {}", wanted, number);
+	return name;
 }
 
 } // namespace
@@ -64,6 +74,8 @@ void AnimationDesk::Follow()
 		m_Model = {};
 	if (m_BonesId && !assets.Find(m_BonesId))
 		TakeBones({});
+	if (m_Model && !m_BonesId && std::exchange(m_ModelReadAt, assets.Revision()) != assets.Revision())
+		TakeModel(m_Model); // Its file may be good again.
 	FollowHistory();
 	if (m_Clip && !assets.Find(m_Clip))
 		Open({});
@@ -108,6 +120,11 @@ void AnimationDesk::Follow()
 			Bind();
 		}
 	}
+	// An empty page is for a character that has nothing. This one may have got something since it was looked at.
+	if (!m_Clip && m_Bones)
+		if (const size_t now = StampOfCharacter(); std::exchange(m_SearchedAt, now) != now)
+			if (const AssetId first = FirstClip())
+				Open(first);
 	Load();
 }
 
@@ -120,6 +137,18 @@ std::string AnimationDesk::NameOfCharacter() const
 		return world.NameOf(entity);
 	const AssetEntry* entry = m_Workspace.Edited.Assets().Find(m_Model ? m_Model : m_BonesId);
 	return entry ? entry->Name : "";
+}
+
+std::string AnimationDesk::WhyNoBones() const
+{
+	AssetDatabase& assets = m_Workspace.Edited.Assets();
+	if (const AssetEntry* model = assets.Find(m_Model))
+		return model->Problem.empty() ? "It has no skeleton" : model->Problem;
+	const Animator* animator = AnimatorNow();
+	if (!animator || !animator->Skeleton)
+		return "Its Animator has no Skeleton";
+	const auto bones = assets.Load<Skeleton>(animator->Skeleton);
+	return bones ? "" : bones.GetError().Describe();
 }
 
 const Animator* AnimationDesk::AnimatorNow() const
@@ -188,17 +217,57 @@ bool AnimationDesk::Fits(const Animation& clip) const
 														 { return m_Bones->Find(track.Joint) >= 0; }));
 }
 
-// Of a character that was just taken: what it does, unless what is open is for it as well.
+// Of a character that was just taken: what it does, unless what is open is for it as well. What was made for another
+// one is not, although joints may have the same names: its keys would go into that.
 void AnimationDesk::OpenFirst()
 {
-	if (m_Played && Fits(*m_Played))
+	if (m_Played && Fits(*m_Played) &&
+		(!m_Played->Skeleton || m_Played->Skeleton == m_BonesId || IsPlayedByCharacter(m_Clip)))
 		return;
-	const World& world = m_Workspace.Edited.Shown();
-	if (const Animator* animator = AnimatorOf(world, m_Object))
-		if (const Motion* motion = animator->Find(animator->Playing); motion && !motion->Clips.empty())
-			return Open(motion->Clips.front().Clip);
-	const std::vector<ClipGroup>& groups = Clips();
-	Open(groups.empty() || groups.front().Clips.empty() ? AssetId() : groups.front().Clips.front().Asset);
+	const AssetId first = FirstClip();
+	if (first != m_Clip)
+		return Open(first);
+	if (first)
+		return;
+	m_Opened++; // The empty page of another character is another one, although neither has a file.
+	m_Revision++;
+}
+
+// What the character plays, else what it has besides, else what was made for its skeleton. Null: it has nothing.
+AssetId AnimationDesk::FirstClip()
+{
+	AssetDatabase& assets = m_Workspace.Edited.Assets();
+	if (!m_Bones)
+		return {};
+	const auto suits = [&](AssetId clip)
+	{
+		if (!assets.Find(clip))
+			return false;
+		const auto read = assets.Load<Animation>(clip);
+		return !read || Fits(**read); // One that cannot be read is shown as that.
+	};
+	if (const Animator* animator = AnimatorNow())
+	{
+		const auto graph = assets.Find(animator->Graph) ? assets.Load<AnimationGraph>(animator->Graph)
+														: Result<std::shared_ptr<const AnimationGraph>>(nullptr);
+		if (graph && *graph)
+			for (const GraphNode& node : (*graph)->Nodes)
+				if (suits(node.Clip))
+					return node.Clip;
+		if (const Motion* motion = animator->Find(animator->Playing))
+			for (const MotionClip& clip : motion->Clips)
+				if (suits(clip.Clip))
+					return clip.Clip;
+	}
+	for (const ClipGroup& group : Clips())
+	{
+		const std::string_view name = group.Name;
+		for (const Listed& clip : group.Clips)
+			if (name == s_OfCharacter ? suits(clip.Asset)
+									  : name == s_OfProject && ReadFacts(clip.Asset).Skeleton == m_BonesId)
+				return clip.Asset;
+	}
+	return {};
 }
 
 // --- the clip ---
@@ -206,7 +275,7 @@ void AnimationDesk::OpenFirst()
 std::string AnimationDesk::NameOfClip() const
 {
 	const AssetEntry* entry = m_Workspace.Edited.Assets().Find(m_Clip);
-	return entry ? entry->Name : "";
+	return entry ? entry->Name : PathToUtf8(PathFromUtf8(FreePath("New Clip", ".animation")).stem());
 }
 
 bool AnimationDesk::CanChange() const
@@ -237,14 +306,29 @@ bool AnimationDesk::IsLocked(AssetId clip) const
 	}
 	if (clip == m_Clip && entry->Version == m_Version)
 		return m_Saved.Curves().IsLocked;
-	auto& [version, isLocked] = m_Locks[clip];
-	if (version != entry->Version)
+	return ReadFacts(clip).IsLocked;
+}
+
+const AnimationDesk::ClipFacts& AnimationDesk::ReadFacts(AssetId clip) const
+{
+	AssetDatabase& assets = m_Workspace.Edited.Assets();
+	const AssetEntry* entry = assets.Find(clip);
+	ClipFacts& facts = m_Facts[clip];
+	if (!entry || facts.Version == entry->Version)
+		return facts;
+	facts = {.Version = entry->Version};
+	if (IsPart(clip)) // Also of what a plugin brings: that has no file to read values from.
 	{
-		version = entry->Version;
-		const Result<AnyValue> values = assets.ReadValues(clip);
-		isLocked = values && static_cast<const AnimationCurves*>(values->Data())->IsLocked;
+		if (const auto played = assets.Load<Animation>(clip))
+			facts.Skeleton = (*played)->Skeleton;
 	}
-	return isLocked;
+	else if (const Result<AnyValue> values = assets.ReadValues(clip))
+	{
+		const auto& curves = *static_cast<const AnimationCurves*>(values->Data());
+		facts.IsLocked = curves.IsLocked;
+		facts.Skeleton = curves.Skeleton;
+	}
+	return facts;
 }
 
 void AnimationDesk::SetLocked(AssetId clip, bool isLocked)
@@ -271,21 +355,28 @@ void AnimationDesk::SetLocked(AssetId clip, bool isLocked)
 	m_IsOwnChange = false;
 }
 
-const std::vector<AnimationDesk::ClipGroup>& AnimationDesk::Clips()
+size_t AnimationDesk::StampOfCharacter() const
 {
-	const AssetDatabase& assets = m_Workspace.Edited.Assets();
-	const World& world = m_Workspace.Edited.Shown();
-	const Animator* animator = AnimatorOf(world, m_Object);
-	// Of all that the lists are made of.
-	size_t stamp = assets.Revision() * 31 + m_BonesId.Value;
-	if (animator)
+	size_t stamp = m_Workspace.Edited.Assets().Revision() * 31 + m_BonesId.Value;
+	if (const Animator* animator = AnimatorNow())
+	{
+		stamp = stamp * 31 + animator->Graph.Value;
 		for (const Motion& motion : animator->Motions)
 			for (const MotionClip& clip : motion.Clips)
 				stamp = stamp * 31 + clip.Clip.Value;
+	}
+	return stamp;
+}
+
+const std::vector<AnimationDesk::ClipGroup>& AnimationDesk::Clips()
+{
+	const AssetDatabase& assets = m_Workspace.Edited.Assets();
+	const Animator* animator = AnimatorNow();
+	const size_t stamp = StampOfCharacter();
 	if (stamp == m_GroupsOf && !m_Groups.empty())
 		return m_Groups;
 	m_GroupsOf = stamp;
-	m_Groups = {{"Character", {}}, {"Project", {}}, {"Other Models", {}}};
+	m_Groups = {{s_OfCharacter, {}}, {s_OfProject, {}}, {"Other Models", {}}};
 	std::vector<AssetId> taken;
 	const auto put = [&](size_t group, const AssetEntry& entry)
 	{
@@ -346,6 +437,8 @@ void AnimationDesk::Load()
 {
 	AssetDatabase& assets = m_Workspace.Edited.Assets();
 	const AssetEntry* entry = assets.Find(m_Clip);
+	if (!entry && m_Bones)
+		return Draft();
 	if (!entry)
 	{
 		if (m_IsLoaded)
@@ -390,17 +483,37 @@ void AnimationDesk::Load()
 	Bind();
 }
 
+void AnimationDesk::Draft()
+{
+	const bool isSame = m_Saved.Curves().Skeleton == m_BonesId;
+	if (m_IsLoaded && m_ClipBones == m_Bones && isSame)
+		return;
+	if (m_IsLoaded && !isSame)
+		m_Opened++; // That of another character is another one, although neither has a file.
+	m_Revision++;
+	m_Played = nullptr;
+	m_ClipBones = m_Bones;
+	m_Saved = m_Doc = ClipDoc({.Skeleton = m_BonesId}, m_ClipBones.get());
+	m_IsLoaded = true;
+	m_Problem.clear();
+	Bind();
+}
+
 std::string AnimationDesk::FreePath(const std::string& name, const char* ending) const
 {
 	return Ui::FreePath(m_Workspace.Edited, "Animations", FileNameFrom(name, "Clip") + ending);
 }
 
+AssetId AnimationDesk::MakeEmpty(const std::string& name)
+{
+	return MadeBy(
+		m_Workspace.Run("Asset.Create", Json::MakeObject({{"Path", FreePath(name, ".animation")},
+											{"Values", Json::MakeObject({{"Skeleton", ToJson(m_BonesId)}})}})));
+}
+
 void AnimationDesk::Create()
 {
-	const AssetId made =
-		MadeBy(m_Workspace.Run("Asset.Create", Json::MakeObject({{"Path", FreePath("New Clip", ".animation")},
-												   {"Values", Json::MakeObject({{"Skeleton", ToJson(m_BonesId)}})}})));
-	if (made)
+	if (const AssetId made = MakeEmpty("New Clip"))
 		Open(made);
 }
 
@@ -462,10 +575,11 @@ void AnimationDesk::FollowHistory()
 				return true;
 			}
 			const bool isDone = static_cast<size_t>(step - steps.begin()) < history.Position();
-			// Not if it is undone and the file was opened anew since then.
-			if (isDone != made.IsDone && m_Clip == (isDone ? made.Part : made.Own))
+			const AssetId from = isDone ? made.Part : made.Own, to = isDone ? made.Own : made.Part;
+			// Not if it is undone and the file was opened anew since then, nor if the file was deleted.
+			if (isDone != made.IsDone && m_Clip == from && m_Workspace.Edited.Assets().Find(to))
 			{
-				m_Clip = isDone ? made.Own : made.Part;
+				m_Clip = to;
 				m_Version = 0;
 			}
 			made.IsDone = isDone;
@@ -518,13 +632,16 @@ bool AnimationDesk::Change(const std::string& label, const std::string& name,
 	Session& session = m_Workspace.Edited;
 	const uint64_t before = LastStep();
 	session.BeginGroup(label);
-	const AssetId clip = IsPart(m_Clip) ? MakeOwn(name) : m_Clip;
-	const bool isGood = clip && change(clip);
+	const AssetId clip = !m_Clip ? MakeEmpty(name) : IsPart(m_Clip) ? MakeOwn(name) : m_Clip;
+	if (!m_Clip && clip)
+		m_Begun.insert(clip);
+	const bool isFirst = m_Begun.contains(clip) && m_Saved.Curves().Joints.empty();
+	const bool isGood = clip && change(clip) && (!isFirst || GiveFirst(clip));
 	static_cast<void>(isGood ? session.EndGroup() : session.CancelGroup());
 	std::string text = remark;
 	if (isGood && clip != m_Clip)
 	{
-		if (LastStep() != before)
+		if (LastStep() != before && m_Clip)
 			m_MadeOwn.push_back({m_Clip, clip, LastStep()});
 		m_LastStep = LastStep();
 		m_Clip = clip;
@@ -539,6 +656,34 @@ bool AnimationDesk::Change(const std::string& label, const std::string& name,
 	if (isGood && !text.empty())
 		m_Workspace.Say(std::move(text));
 	return isGood;
+}
+
+bool AnimationDesk::GiveFirst(AssetId clip)
+{
+	const AssetDatabase& assets = m_Workspace.Edited.Assets();
+	const Animator* animator = AnimatorNow();
+	const auto isThere = [&](const MotionClip& one) { return assets.Find(one.Clip) != nullptr; };
+	if (!animator || assets.Find(animator->Graph) ||
+		std::ranges::any_of(
+			animator->Motions, [&](const Motion& motion) { return std::ranges::any_of(motion.Clips, isThere); }))
+		return true;
+	// What it names is all gone, but may only be missing for now: just the motion that it plays gets this one instead.
+	std::vector<Motion> motions = animator->Motions;
+	std::string playing = animator->Playing;
+	if (const auto now = std::ranges::find(motions, playing, &Motion::Name); now != motions.end())
+		now->Clips = {{clip}};
+	else
+	{
+		playing = FreeMotionName(*animator, assets.Find(clip)->Name);
+		motions.push_back({.Name = playing, .Clips = {{clip}}});
+	}
+	Json values = Json::MakeObject({{"Motions", ToJson(motions)}, {"Playing", playing}});
+	if (animator->Graph) // With one, motions do not count.
+		values.Set("Graph", ToJson(AssetId()));
+	return m_Workspace
+		.Run("Component.Set", Json::MakeObject({{"Entities", Json::MakeArray({m_Object.ToText()})},
+								  {"Component", "Animator"}, {"Values", std::move(values)}}))
+		.has_value();
 }
 
 bool AnimationDesk::IsPlayedByCharacter(AssetId clip) const
@@ -565,9 +710,7 @@ void AnimationDesk::AddToCharacter(AssetId clip)
 	if (!animator || !entry)
 		return;
 	std::vector<Motion> motions = animator->Motions;
-	std::string name = entry->Name;
-	for (int number = 2; animator->Find(name); number++)
-		name = std::format("{} {}", entry->Name, number);
+	const std::string name = FreeMotionName(*animator, entry->Name);
 	motions.push_back({.Name = name, .Clips = {{clip}}});
 	if (SetMotions(motions, std::format("Give {} the motion {}", NameOfCharacter(), name)))
 		m_Workspace.Say(std::format("{} can do {} now: Playing of its Animator says when", NameOfCharacter(), name));

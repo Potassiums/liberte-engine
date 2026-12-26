@@ -183,7 +183,8 @@ RenderOverlay ViewportPanel::OverlayOf(Workspace& workspace)
 		std::vector<Entity>& outlined = i + 1 == selected.size() ? overlay.MainOutlined : overlay.Outlined;
 		const std::vector<Entity> below = world.InOrder(entity);
 		outlined.insert(outlined.end(), below.begin(), below.end());
-		AppendHelperLines(world, entity, session.Animations(), m_Seen.Size.x / m_Seen.Size.y, overlay.Lines);
+		AppendHelperLines(
+			world, entity, session.Animations(), workspace.Settings().Overlays.ShapeOfCameras(), overlay.Lines);
 	}
 	if (const Bounds bounds = BoundsOfAll(workspace, overlay.MainOutlined); !bounds.IsEmpty())
 	{

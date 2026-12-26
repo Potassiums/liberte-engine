@@ -53,9 +53,7 @@ private:
 
 	// --- StatesPanel.cpp ---
 	void Restart() override;
-	bool HasSheet() const override { return m_Desk.HasGraph() && m_Desk.Machine(); }
 	void DrawSheet(ImVec2 size) override { DrawCanvas(size); }
-	void DrawNoSheet() override;
 	uint32_t ShownPart() const override { return m_Desk.Machine(); }
 	std::optional<uint32_t> Above() const override;
 	void AddFromHeader(ImVec2 at) override;
@@ -72,8 +70,8 @@ private:
 	void DrawTransitionMenu();
 	void Open(Menu menu, ImVec2 at);
 
-	GraphNode& Machine() { return *m_Desk.Graph.Find(m_Desk.Machine()); }
-	const GraphNode& Machine() const { return *m_Desk.Graph.Find(m_Desk.Machine()); }
+	GraphNode& Machine() { return m_Desk.ShownMachine(); }
+	const GraphNode& Machine() const { return std::as_const(m_Desk).ShownMachine(); }
 	std::vector<uint32_t> PickedStates() const;
 	Playing PlayingOf(uint32_t state) const;
 	uint32_t MakeState(AssetId clip, vec2 middle); // About there. It is picked and seen, but not committed yet.

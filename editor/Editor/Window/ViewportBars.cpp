@@ -499,21 +499,35 @@ void ViewportPanel::FindCameraPreview(Workspace& workspace)
 		return;
 	// The tools and the speed keep their room above it.
 	const float above = Pixels(BarTop + 8) + SizeOfTools().y + Pixels(26) + 2 * Pixels(Edge);
-	const float usual = std::min(0.28f, Pixels(420) / room.x), least = Pixels(140) / room.x,
-				most = std::min(0.7f, 1 - above / room.y);
-	const auto fit = [&](float share) { return std::max(least, std::min(share, most)); };
-	float& chosen = workspace.Settings().Overlays.CameraPreviewWidth;
+	constexpr float widest = ViewportOverlays::WidestCameraPreview;
+	const vec2 least(Pixels(140), Pixels(60)), most(widest * room.x, room.y - above);
+	float &chosen = workspace.Settings().Overlays.CameraPreviewWidth,
+		  &shape = workspace.Settings().Overlays.CameraPreviewShape;
 	if (pull && ImGui::IsMouseDown(0))
 	{
 		m_PreviewPull = pull;
 		const ImVec2 way = ImGui::GetMouseDragDelta(0, 0);
 		if (ImGui::IsMouseDragging(0, Pixels(2))) // Else it was only a click.
-			chosen = fit(m_ShareBefore + pull->x * way.x / room.x - pull->y * way.y / room.y);
+		{
+			vec2 size = m_SizeBefore + *pull * vec2(way.x, -way.y);
+			if (ImGui::GetIO().KeyShift && pull->x != 0 && pull->y != 0) // It keeps its shape: both count half each.
+			{
+				const vec2 by = size / m_SizeBefore, low = least / m_SizeBefore, high = most / m_SizeBefore;
+				size = m_SizeBefore * std::max({low.x, low.y, std::min({(by.x + by.y) / 2, high.x, high.y})});
+			}
+			else
+				size = glm::max(least, glm::min(size, most));
+			chosen = std::min(size.x / room.x, widest);
+			shape = std::min(size.x / size.y, ViewportOverlays::LongestCameraPreview);
+		}
 	}
-	const float share = fit(chosen > 0 ? chosen : usual);
-	// As wide for its height as the viewport: so does the game look when it is played there, and so are the camera's
-	// lines.
-	const ImVec2 size(std::floor(room.x * share), std::floor(room.y * share));
+	// If nobody chose another shape, it has that of most screens. The viewport's says nothing about the game: it is
+	// long and low above an open page. Then it takes the same share of a small viewport and of a large one.
+	const float wide = workspace.Settings().Overlays.ShapeOfCameras();
+	vec2 size(chosen > 0 ? chosen * room.x : std::min(0.28f * room.x, 0.4f * room.y * wide), 0);
+	size.y = size.x / wide;
+	size *= std::min({std::max(least.x / size.x, 1.0f), most.x / size.x, most.y / size.y});
+	size = glm::floor(glm::max(size, glm::min(least, most)) + 0.01f); // A very long one is not left a mere line.
 	const float left = Pixels(Edge), bottom = room.y - Pixels(Edge);
 	m_CameraPreview = {left, bottom - size.y, left + size.x, bottom};
 }
@@ -525,17 +539,16 @@ void ViewportPanel::DrawCameraPreview(Workspace& workspace)
 	const ImVec2 low(m_Low.x + m_CameraPreview.x, m_Low.y + m_CameraPreview.y),
 		high(m_Low.x + m_CameraPreview.z, m_Low.y + m_CameraPreview.w);
 	ImDrawList* list = ImGui::GetWindowDrawList();
-	if (!m_PreviewPull) // While its size is dragged the picture is only stretched, or each step would make a new one.
-		m_PreviewPixels = uvec2(uint32_t(high.x - low.x), uint32_t(high.y - low.y));
+	const uvec2 pixels(uint32_t(high.x - low.x), uint32_t(high.y - low.y));
 	const ImTextureID picture =
-		workspace.Frame.HasCard ? m_CameraPicture.Prepare(session, m_PreviewPixels) : ImTextureID_Invalid;
+		workspace.Frame.HasCard ? m_CameraPicture.Prepare(session, pixels) : ImTextureID_Invalid;
 	if (picture != ImTextureID_Invalid)
 	{
 		// One that keeps to whole pixels does so for the size of the game, not for that of this small picture.
 		RenderCamera eye = AlignToPixels(CameraOf(world, m_PreviewedCamera, session.Animations()), uvec2(m_Seen.Size));
 		eye.Lens.PixelsPerMetre = 0;
 		m_CameraPicture.View = {.Eye = eye, .Seconds = m_Picture.View.Seconds, .Clock = m_Picture.View.Clock};
-		m_CameraPicture.Interface = vec2(m_PreviewPixels);
+		m_CameraPicture.Interface = vec2(pixels);
 		list->AddImage(ImTextureRef(picture), low, high);
 		if (m_CameraPicture.LastCost().Statistics.HasMotion && !m_Picture.LastCost().Statistics.HasMotion)
 		{
@@ -555,8 +568,7 @@ void ViewportPanel::DrawCameraPreview(Workspace& workspace)
 	DrawIcon(list, Icon::Camera, {from.x + pad, from.y + std::floor((height - glyph) / 2)}, glyph, s_Colors.Bright);
 	TextIn(list, {from.x + 1.5f * pad + glyph, from.y}, {from.x + width - pad, from.y + height}, name, s_Colors.Bright);
 
-	// Where its size is dragged; the lower left corner stays. It keeps its shape, so at the corner across and up count
-	// half each. Where two of these meet the first one has it.
+	// Where its size and shape are dragged; the lower left corner stays. Where two of these meet the first one has it.
 	struct Hold
 	{
 		const char* Name;
@@ -566,7 +578,7 @@ void ViewportPanel::DrawCameraPreview(Workspace& workspace)
 	};
 	const float reach = Pixels(4), corner = Pixels(10);
 	const Hold holds[] = {
-		{"camera preview corner", {high.x - corner, low.y - reach}, {high.x + reach, low.y + corner}, vec2(0.5f),
+		{"camera preview corner", {high.x - corner, low.y - reach}, {high.x + reach, low.y + corner}, vec2(1),
 			ImGuiMouseCursor_ResizeNESW},
 		{"camera preview right edge", {high.x - reach, low.y}, {high.x + reach, high.y}, vec2(1, 0),
 			ImGuiMouseCursor_ResizeEW},
@@ -581,7 +593,7 @@ void ViewportPanel::DrawCameraPreview(Workspace& workspace)
 		if (ImGui::IsItemActivated())
 		{
 			m_PreviewPull = hold.Pull;
-			m_ShareBefore = (high.x - low.x) / (m_High.x - m_Low.x);
+			m_SizeBefore = vec2(pixels);
 		}
 		if (isOnEdge || (!ImGui::IsItemHovered() && !ImGui::IsItemActive()))
 			continue;
@@ -595,7 +607,7 @@ void ViewportPanel::DrawCameraPreview(Workspace& workspace)
 	Hint(std::format("What {} sees\nOverlays > Camera Preview turns this off", name));
 	if (isOver && ImGui::IsMouseDoubleClicked(0))
 	{
-		workspace.Settings().Overlays.CameraPreviewWidth = 0;
+		workspace.Settings().Overlays.CameraPreviewWidth = workspace.Settings().Overlays.CameraPreviewShape = 0;
 		m_PreviewPull.reset();
 	}
 	if (isOver)

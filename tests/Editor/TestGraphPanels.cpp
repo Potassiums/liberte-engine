@@ -19,15 +19,12 @@ struct PanelFixture : WindowFixture
 {
 	WalkingGraph Hero;
 
-	explicit PanelFixture(const char* panel = "Animation Graph", bool hasGraph = true)
+	explicit PanelFixture(const char* panel = "Animation Graph")
 		: WindowFixture(false, {1600, 1300}, 1, MakeEngineSystems()) // Characters move in its games.
 	{
 		MakeProject();
 		HalveBelowViewport();
-		if (hasGraph)
-			Hero = PlaceWalkingFigure(*this);
-		else
-			PlaceMannequin(*this, Hero);
+		Hero = PlaceWalkingFigure(*this);
 		Click("Animation");
 		Rest();
 		ClickTab(panel);
@@ -540,40 +537,6 @@ TEST_CASE_FIXTURE(PanelFixture, "A Look At is given its joint, its axes and a ta
 	ClickAt(findIn("##reset")->Place.GetCenter());
 	Rest();
 	CHECK(kept().empty());
-}
-
-TEST_CASE("Without a graph one is made, also out of what the character does")
-{
-	PanelFixture page("Animation Graph", false);
-	CHECK(page.Has("New Graph"));
-	page.Run("Component.Set", page.With(R"({"Entities": [$1], "Component": "Animator", "Values": {"Motions": [
-		{"Name": "Idle", "Clips": [{"Clip": $2}]}, {"Name": "Walk", "Clips": [{"Clip": $3}]}]}})",
-								  {page.Hero.Figure, page.Hero.Clips["Idle"], page.Hero.Clips["Walk"]}));
-	page.Rest();
-	REQUIRE(page.Has("New from What It Does"));
-	const size_t before = page.Steps();
-	page.Click("New from What It Does");
-	page.Rest();
-	const auto played = [&]
-	{
-		const World& world = page.Editor->Scene();
-		return world.TryGet<Animator>(world.Find(*EntityId::Parse(page.Hero.Figure)))->Graph;
-	};
-	const AssetId first = played();
-	REQUIRE(first);
-	const AnimationGraph graph = **page.Editor->Assets().Load<AnimationGraph>(first);
-	CHECK_EQ(graph.States.size(), 2);
-	CHECK(page.Has("out Motions"));
-	CHECK_LE(page.Steps(), before + 2);
-
-	// Another one is chosen by its name, and given to the character.
-	page.Click("Mannequin Graph###graph");
-	page.Rest();
-	page.Click("New Graph");
-	page.Rest();
-	CHECK(page.Has("Mannequin Graph 2###graph"));
-	CHECK(played());
-	CHECK_NE(played(), first);
 }
 
 TEST_CASE_FIXTURE(PanelFixture, "While a game is played it shows the game's character and changes nothing")

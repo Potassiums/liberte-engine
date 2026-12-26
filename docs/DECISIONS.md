@@ -1019,3 +1019,23 @@ know nothing of it.
 **206. A dragged key stops at other keys before it stops at whole frames.** Clips from files have their keys between two frames,
 and there one wants to be exactly over them. A line from the one to the other says at which it stopped. On its own curve a key
 never stops at another one: that one would be lost under it.
+
+**207. Every page begins empty and ready, also those that are still to come** (the user, 26 December 2026, after 196: "From now
+on any future workspace we add will follow that rule"). A page never makes anybody press a button first. What it works on is
+there from the start without a file: a graph with its Output, a state machine with Entry and Any state, a clip without keys, an
+effect without emitters. The first thing that is done to it makes the file, in the same step of the history, and gives it to the
+character or the source that is selected and has none, or only names what is gone; so does the first thing after that step was
+undone. What cannot be done, because a game is played or something that it names is missing, leaves no file behind. Looking at a
+page, and moving what lies there by itself, makes nothing. A character that has something is shown with it, never with an empty
+page, and one that has nothing never with what was made for another: its keys would go into that. A source that plays an effect
+is shown with it as well. A note in place of the page may only say what the page cannot make: that no character is selected, or
+why a file cannot be read. An empty graph is no mistake either, so nothing warns of it. `TestBlankPages.cpp` has a test for each
+page.
+
+**208. The small picture of what a camera sees begins in 16:9 and can be pulled to any shape** (the user, 26 December 2026, who
+chose this size and shape from a picture: 28 % of the viewport's width, but not more than 40 % of its height). It had the shape
+of the viewport, which is long and low above an open page and says nothing about the screen of a player. A camera has no shape
+of its own: it says how much is seen from top to bottom, and the screen on which the game is played says how wide that is. So
+the small picture is where one tries that out, for a phone as well, and the lines of all cameras in the scene have that shape,
+also while the picture is switched off. It changes neither the camera nor the game, and is kept with what the user set for
+themself.

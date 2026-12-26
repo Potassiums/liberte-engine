@@ -542,7 +542,7 @@ void TimelinePanel::Pan()
 bool TimelinePanel::CanEdit(AssetId clip)
 {
 	const AssetEntry* entry = m_Workspace.Edited.Assets().Find(clip);
-	if (!entry)
+	if (!entry && (clip || !m_Desk.HasClip())) // The empty one has no file yet.
 		return false;
 	if (m_Workspace.IsEditing() && !m_Desk.IsLocked(clip))
 		return true;

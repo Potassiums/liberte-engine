@@ -14,6 +14,7 @@
 
 #include <chrono>
 #include <cstdlib>
+#include <filesystem>
 #include <functional>
 #include <iostream>
 #include <map>
@@ -265,6 +266,20 @@ TEST_CASE("What the selected camera sees, in the corner of the viewport")
 		if (stage.Editor->Scene().Has<Camera>(entry.At))
 			stage.Shared().Select({stage.Editor->Scene().IdOf(entry.At)});
 	CHECK(Tests::CheckAgainstReference("WindowCameraPreview", stage.Picture()) == "");
+	// In the shape somebody pulled it to, which the camera's lines have as well.
+	stage.Shared().Settings().Overlays.CameraPreviewWidth = 0.2f;
+	stage.Shared().Settings().Overlays.CameraPreviewShape = 0.7f;
+	CHECK(Tests::CheckAgainstReference("WindowCameraPreviewTall", stage.Picture()) == "");
+	// Which they keep without the picture, and where several cameras are selected.
+	stage.Run("Entity.Create", R"({"Name": "Second", "Components": {"Transform": {"Position": [-2, 1.5, 2]},
+		"Camera": {}}})");
+	std::vector<EntityId> cameras;
+	for (const World::OutlineEntry& entry : stage.Editor->Scene().Outline())
+		if (stage.Editor->Scene().Has<Camera>(entry.At))
+			cameras.push_back(stage.Editor->Scene().IdOf(entry.At));
+	stage.Shared().Select(cameras);
+	stage.Shared().Settings().Overlays.CameraPreview = false;
+	CHECK(Tests::CheckAgainstReference("WindowCameraLines", stage.Picture()) == "");
 	CHECK_EQ(stage.Complaints(), "");
 }
 
@@ -811,6 +826,38 @@ TEST_CASE("The Timeline: the keys of a clip, its curves and the character in tha
 	CHECK(Tests::CheckAgainstReference("TimelineInLine", stage.Picture()) == "");
 	stage.Press(ImGuiKey_Escape);
 	stage.Button(false);
+	CHECK_EQ(stage.Complaints(), "");
+}
+
+TEST_CASE("The pages of the Animation workspace while nothing is open in them, ready to begin")
+{
+	WindowStage stage({1600, 1200});
+	stage.MakeProject();
+	stage.HalveBelowViewport();
+	WalkingGraph hero;
+	PlaceMannequin(stage, hero);
+	stage.Click("Animation");
+	stage.Rest();
+	const auto picture = [&](const char* name)
+	{
+		stage.Shared().LastRemark = {};
+		stage.MoveTo(stage.PlaceOf("character picture"));
+		CHECK(Tests::CheckAgainstReference(name, stage.Picture()) == "");
+	};
+	for (const auto& [panel, name] :
+		{std::pair("Animation Graph", "AnimationGraphBlank"), std::pair("State Machine", "StateMachineBlank")})
+	{
+		stage.ClickTab(panel);
+		stage.Rest();
+		picture(name);
+	}
+	// The Timeline shows what a character has, so it takes one that has nothing.
+	stage.Run("Entity.Delete", stage.With(R"({"Entities": [$1]})", {hero.Figure}));
+	const std::string figure = PlaceStill(stage, "Assets/Mannequin/Mannequin.glb", "Figure");
+	stage.Run("Selection.Set", stage.With(R"({"Entities": [$1]})", {figure}));
+	stage.ClickTab("Timeline");
+	stage.Rest();
+	picture("TimelineBlank");
 	CHECK_EQ(stage.Complaints(), "");
 }
 

@@ -147,7 +147,9 @@ one; the Timeline does that by itself. `Animation.Read`, `Animation.SetKeys` and
 ## The Timeline
 
 A panel of the page Animation (the buttons at the lower left of the window, or Shift+F12). It shows the character that is
-selected, or a model from the project, and one clip: those the character plays, then all others that fit it.
+selected, or a model from the project, and one clip: those the character plays, then all others that fit it. A character
+without one has an empty one, `New Clip`: its first key makes the file in the folder `Animations`, and if the character did
+nothing so far, neither by motions nor by a graph, it does this from then on.
 
 - Every clip can be changed at once. With the first change one that is part of a model's file gets a file of its own in the
   folder Animations, and the character plays that one from then on, in its motions and in its graph: all of it is one step.
@@ -193,8 +195,10 @@ that runs ahead of the asset while something is dragged; when the mouse is let g
 ## The Animation Graph and the State Machine
 
 The two other panels of the page. Both show one graph: that of the character that is selected, or the one that was clicked last
-in the Content Browser. Without one, **New Graph** makes it, and **New from What It Does** makes one with a state for each
-motion of the character. The first shows nodes, the second the states of a machine; a double click leads from one into the
+in the Content Browser. Without one both are empty and ready: the first has the Output, the second Entry and Any state. The
+first node, state or parameter makes the graph as a file in the folder `Animations`, and the character plays it from then on. A
+graph without a state machine gets one with its first state, and it goes to the Output if nothing does yet. The menu of graphs
+has **New Graph**, and **New from What It Does**, which makes one with a state for each motion of the character. The first shows nodes, the second the states of a machine; a double click leads from one into the
 other, Backspace and the path at the top left lead back out.
 
 The character at the side plays the graph all the time. The box **Parameters** says what they are now: whatever is set there

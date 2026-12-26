@@ -28,33 +28,9 @@ void StatesPanel::Restart()
 		m_Renamed = 0;
 }
 
-void StatesPanel::DrawNoSheet()
-{
-	EmptyNote(Icon::States, "There is no state machine in this graph",
-		"It has states that follow each other by conditions, as standing, walking and falling do");
-	const float width = Pixels(190);
-	const ImVec2 at = ImGui::GetWindowPos(), size = ImGui::GetWindowSize();
-	ImGui::SetCursorScreenPos({at.x + std::floor((size.x - width) / 2),
-		at.y + std::min(std::floor(size.y / 2) + Pixels(44), size.y - Pixels(36))});
-	if (!Button("New State Machine", Icon::Plus, {.IsEnabled = m_Shared.IsEditing(), .IsFlat = false, .Width = width},
-			"A node of the graph, which goes to the Output if nothing does yet"))
-		return;
-	AnimationGraph& graph = m_Desk.Graph;
-	const GraphNode output = *graph.OutputOf(0);
-	GraphNode node = MakeGraphNode(GraphNodeKind::StateMachine, output.Position - vec2(300, 0));
-	node.Id = graph.FreeId();
-	const uint32_t id = node.Id;
-	graph.Nodes.push_back(std::move(node));
-	if (!graph.WireInto(output.Id, "Pose"))
-		static_cast<void>(graph.Connect({id, output.Id, "Pose"}));
-	if (m_Desk.Commit("Add State Machine"))
-		m_Desk.OpenPart(id);
-}
-
 std::optional<uint32_t> StatesPanel::Above() const
 {
-	const GraphNode* machine = m_Desk.Graph.Find(m_Desk.Machine());
-	return machine ? std::optional(machine->State) : std::nullopt;
+	return Machine().State;
 }
 
 void StatesPanel::ArrangeSheet()
@@ -81,7 +57,7 @@ void StatesPanel::AddFromHeader(ImVec2 at)
 void StatesPanel::DrawPopups()
 {
 	constexpr std::array ids = {"", "add state", "state", "transition", "clip of state", "clip to add"};
-	if (const Menu menu = std::exchange(m_ToOpen, Menu::None); menu != Menu::None && HasSheet())
+	if (const Menu menu = std::exchange(m_ToOpen, Menu::None); menu != Menu::None && m_Desk.HasGraph())
 	{
 		m_Words.clear();
 		ImGui::OpenPopup(ids[static_cast<size_t>(menu)]);
@@ -94,7 +70,7 @@ void StatesPanel::DrawPopups()
 							 : menu == Menu::Transition ? m_Desk.Graph.FindTransition(View().Active) != nullptr
 							 : menu == Menu::Clips      ? m_Desk.Graph.FindState(m_MenuState) != nullptr
 														: true;
-		if (HasSheet() && isThere)
+		if (m_Desk.HasGraph() && isThere)
 			fill();
 		else
 			ImGui::CloseCurrentPopup();
@@ -221,6 +197,7 @@ StatesPanel::Playing StatesPanel::PlayingOf(uint32_t state) const
 
 uint32_t StatesPanel::MakeState(AssetId clip, vec2 middle)
 {
+	m_Desk.NeedMachine();
 	AnimationGraph& graph = m_Desk.Graph;
 	const std::string name = graph.FreeStateName(m_Desk.Machine(), clip ? m_Desk.NameOfClip(clip) : "State");
 	const vec2 size = SizeOfState(name), at = FreePlace(middle, size);

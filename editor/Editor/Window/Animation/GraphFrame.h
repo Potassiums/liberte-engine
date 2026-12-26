@@ -28,9 +28,7 @@ protected:
 	GraphFrame(const Parts& parts, PanelId panel, bool GraphSettings::* side, const char* dropNote);
 
 	virtual void Restart() = 0; // The graph became another one: whatever the mouse was in the middle of is over.
-	virtual bool HasSheet() const { return m_Desk.HasGraph(); }
 	virtual void DrawSheet(ImVec2 size) = 0;
-	virtual void DrawNoSheet() {}                 // In place of it, though there is a graph.
 	virtual void DrawDetails(float width) = 0;    // Below the character, in a window that can be scrolled.
 	virtual uint32_t ShownPart() const = 0;       // Whose way is shown on the canvas. 0: the graph.
 	virtual std::optional<uint32_t> Above() const // Where Backspace goes. None: nowhere.
@@ -59,7 +57,7 @@ private:
 	void DrawHeader();
 	void DrawGraphMenu(ImVec2 at, float width);
 	void DrawPlayback(float x, float y, bool hasOuter, bool hasSpeed);
-	void DrawNoGraph(ImVec2 size);
+	void DrawUnreadable(ImVec2 size);
 	void DrawSide(ImVec2 size);
 	ImVec4 DrawPath(ImVec2 at, float most);
 	void DrawMachineMenu(ImVec2 at);                            // To go to another machine of the graph.

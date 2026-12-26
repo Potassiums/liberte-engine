@@ -19,7 +19,11 @@ struct ViewportOverlays // What lies over the picture of the scene.
 	bool Compass = true;
 	bool CameraPreview = true;
 	float CameraPreviewWidth = 0; // The share of the viewport's width that somebody dragged it to. 0: nobody did.
+	float CameraPreviewShape = 0; // Its width by its height, also dragged. 0: 16:9, as most screens.
 	bool FrameTime = false;
+
+	static constexpr float WidestCameraPreview = 0.7f, LongestCameraPreview = 100;
+	float ShapeOfCameras() const; // Width by height, for all that shows what a camera sees.
 };
 void Describe(StructBuilder<ViewportOverlays>& type);
 

@@ -119,6 +119,18 @@ Commands CommandsBetween(const AnimationGraph& before, const AnimationGraph& aft
 	return out;
 }
 
+// Nothing but where nodes lie and which are folded: that is worth no file.
+bool IsOnlyArranged(const AnimationGraph& before, AnimationGraph after)
+{
+	for (GraphNode& node : after.Nodes)
+		if (const GraphNode* old = before.Find(node.Id))
+		{
+			node.Position = old->Position;
+			node.IsFolded = old->IsFolded;
+		}
+	return CommandsBetween(before, after, {}).empty();
+}
+
 } // namespace
 
 // --- which graph ---
@@ -146,6 +158,9 @@ void GraphDesk::Follow()
 	}
 	if (m_Id && !assets.Find(m_Id))
 		Open({});
+	// The empty page is for a character that plays nothing: what is begun there would come in the place of its graph.
+	if (IsDraft() && own && assets.Find(own))
+		Open(own);
 	Load();
 	TurnToWanted();
 	Play();
@@ -154,7 +169,7 @@ void GraphDesk::Follow()
 std::string GraphDesk::Name() const
 {
 	const AssetEntry* entry = m_Workspace.Edited.Assets().Find(m_Id);
-	return entry ? entry->Name : "";
+	return entry ? entry->Name : "Graph";
 }
 
 void GraphDesk::Open(AssetId graph)
@@ -168,6 +183,9 @@ void GraphDesk::Open(AssetId graph)
 	m_Sheet = m_Machine = 0;
 	m_Wanted.reset();
 	m_Own = {};
+	m_NextMachine = MakeGraphNode(GraphNodeKind::StateMachine);
+	if (!graph) // An empty page begins as it always does.
+		std::erase_if(m_Views, [](const auto& view) { return !view.first.first; });
 	Load();
 	const World& world = m_Workspace.Edited.Shown();
 	const Animator* animator = m_Characters.AnimatorNow();
@@ -187,7 +205,7 @@ void GraphDesk::Open(AssetId graph)
 							   : m_Characters.TakeModel(all.front().Asset);
 }
 
-void GraphDesk::Create(bool isFromMotions)
+AssetId GraphDesk::MakeFile(bool isFromMotions)
 {
 	const std::string who = m_Characters.NameOfCharacter();
 	Json arguments = Json::MakeObject(
@@ -196,9 +214,15 @@ void GraphDesk::Create(bool isFromMotions)
 	if (isFromMotions && object)
 		arguments.Set("From", object.ToText());
 	const std::optional<Json> made = m_Workspace.Run("AnimationGraph.Create", arguments);
+	return made ? FromJson<AssetId>(*made->Find("Asset"), "Asset").Take() : AssetId();
+}
+
+void GraphDesk::Create(bool isFromMotions)
+{
+	const AssetId made = MakeFile(isFromMotions);
 	if (!made)
 		return;
-	Open(FromJson<AssetId>(*made->Find("Asset"), "Asset").Take());
+	Open(made);
 	if (CanBeGiven())
 		GiveToCharacter();
 }
@@ -231,8 +255,16 @@ void GraphDesk::GiveToCharacter()
 
 void GraphDesk::Load()
 {
-	const auto graph = m_Id ? m_Workspace.Edited.Assets().Load<AnimationGraph>(m_Id)
-							: Result<std::shared_ptr<const AnimationGraph>>(nullptr);
+	if (IsDraft())
+	{
+		if (m_Loaded)
+			return;
+		m_Revision++;
+		m_IsDragging = false;
+		Take(std::make_shared<const AnimationGraph>());
+		return;
+	}
+	const auto graph = m_Workspace.Edited.Assets().Load<AnimationGraph>(m_Id);
 	if (!graph || !*graph)
 	{
 		if (m_Loaded)
@@ -254,7 +286,8 @@ void GraphDesk::Take(std::shared_ptr<const AnimationGraph> graph)
 	m_Loaded = std::move(graph);
 	m_IsStale = true;
 	Graph = *m_Loaded;
-	m_Problems = ProblemsOf(Graph);
+	// With nothing but the Output nobody has begun yet, and that is no mistake.
+	m_Problems = Graph.Nodes.size() > 1 ? ProblemsOf(Graph) : std::vector<GraphProblem>();
 	std::ranges::stable_sort(Graph.Nodes, {}, [&](const GraphNode& node)
 		{ return std::ranges::find(m_Order, node.Id) - m_Order.begin(); }); // New ones on top.
 	m_Order.clear();
@@ -348,6 +381,22 @@ std::vector<GraphDesk::PathStep> GraphDesk::PathTo(uint32_t id) const
 	return path;
 }
 
+void GraphDesk::NeedMachine()
+{
+	if (m_Machine)
+		return;
+	const GraphNode output = *Graph.OutputOf(0);
+	GraphNode node = m_NextMachine;
+	node.Id = Graph.FreeId();
+	node.Position = output.Position - vec2(300, 0);
+	const uint32_t id = node.Id;
+	Graph.Nodes.push_back(std::move(node));
+	if (!Graph.WireInto(output.Id, "Pose"))
+		static_cast<void>(Graph.Connect({id, output.Id, "Pose"}));
+	m_Views[{m_Id, id}] = StatesView(); // It is seen as it was.
+	m_Machine = id;
+}
+
 std::string GraphDesk::NameOfPart(uint32_t id) const
 {
 	if (const GraphState* state = Graph.FindState(id))
@@ -372,6 +421,8 @@ bool GraphDesk::Commit(const std::string& label, bool isDone)
 {
 	if (!m_Loaded)
 		return false;
+	if (IsDraft()) // Nothing in it can be dragged but what only lies elsewhere then, and that comes when it is done.
+		return CommitDraft(label);
 	Session& session = m_Workspace.Edited;
 	const Commands commands = CommandsBetween(*m_Loaded, Graph, m_Id);
 	const bool isDrag = !isDone || m_IsDragging;
@@ -386,6 +437,8 @@ bool GraphDesk::Commit(const std::string& label, bool isDone)
 		for (const auto& [command, arguments] : commands)
 			if (isGood)
 				isGood = m_Workspace.Run(command, arguments).has_value();
+		if (isGood && IsBegunAnew())
+			GiveToCharacter();
 		static_cast<void>(isGood ? session.EndGroup() : session.CancelGroup());
 	}
 	if (isDone)
@@ -393,6 +446,59 @@ bool GraphDesk::Commit(const std::string& label, bool isDone)
 	if (const auto now = session.Assets().Load<AnimationGraph>(m_Id))
 		Take(*now);
 	return isGood;
+}
+
+bool GraphDesk::CommitDraft(const std::string& label)
+{
+	if (IsOnlyArranged(*m_Loaded, Graph))
+	{
+		Take(std::make_shared<const AnimationGraph>(Graph));
+		return true;
+	}
+	if (!CanBegin(m_Workspace, Graph, CheckAnimationGraph(Graph)))
+	{
+		TakeBack();
+		return false;
+	}
+	Session& session = m_Workspace.Edited;
+	session.BeginGroup(label);
+	const AssetId made = MakeFile(false);
+	bool isGood = bool(made);
+	for (const auto& [command, arguments] : CommandsBetween(AnimationGraph(), Graph, made))
+		if (isGood)
+			isGood = m_Workspace.Run(command, arguments).has_value();
+	if (!isGood)
+	{
+		static_cast<void>(session.CancelGroup());
+		TakeBack();
+		return false;
+	}
+	m_Id = m_Begun = made;
+	for (auto view = m_Views.begin(); view != m_Views.end();) // Whoever has hold of one keeps it.
+	{
+		const auto each = view++;
+		if (each->first.first)
+			continue;
+		auto moved = m_Views.extract(each);
+		moved.key().first = made;
+		m_Views.insert(std::move(moved));
+	}
+	const bool isGiven = CanBeGiven();
+	if (isGiven)
+		GiveToCharacter();
+	static_cast<void>(session.EndGroup());
+	if (const auto now = session.Assets().Load<AnimationGraph>(made))
+		Take(*now);
+	m_Workspace.Say(std::format("{} is a file of the project now{}", session.Assets().Find(made)->Path,
+		isGiven ? std::format(", and {} plays it", m_Characters.NameOfCharacter()) : ""));
+	return true;
+}
+
+bool GraphDesk::IsBegunAnew() const
+{
+	const Animator* animator = m_Characters.AnimatorNow();
+	return m_Id == m_Begun && animator && !m_Workspace.Edited.Assets().Find(animator->Graph) &&
+		   m_Loaded->Nodes.size() == 1 && m_Loaded->Parameters.empty() && !IsOnlyArranged(*m_Loaded, Graph);
 }
 
 void GraphDesk::Raise(uint32_t node)
@@ -442,6 +548,8 @@ std::vector<uint32_t> GraphDesk::Paste(vec2 at, bool isOfStates)
 		m_Workspace.Say(wrong, LogLevel::Warning);
 		return {};
 	}
+	if (isOfStates)
+		NeedMachine();
 	const std::map<uint32_t, uint32_t> now = PutParts(Graph, *parts, m_Sheet, m_Machine, at - CornerOf(*parts));
 	std::vector<uint32_t> made;
 	for (const auto& [from, to] : now)
@@ -519,7 +627,8 @@ bool GraphDesk::RunForGraph(const char* command, const char* what, Json list, co
 std::string GraphDesk::AddParameter(ParameterKind kind, const std::string& name)
 {
 	const GraphParameter made{.Name = Graph.FreeParameterName(name), .Kind = kind};
-	return RunForGraph("AnimationGraph.Add", "Parameters", Json::MakeArray({ToJson(made)})) ? made.Name : "";
+	Graph.Parameters.push_back(made);
+	return Commit("Add " + made.Name) ? made.Name : "";
 }
 
 bool GraphDesk::SetParameter(const std::string& name, Json changes, const std::string& label, bool isDone)
@@ -557,7 +666,7 @@ size_t GraphDesk::CountUses(std::string_view parameter) const
 const Animator* GraphDesk::FindInGame() const
 {
 	const Animator* animator = m_Workspace.IsPlaying() ? m_Characters.AnimatorNow() : nullptr;
-	return animator && animator->Graph == m_Id ? animator : nullptr;
+	return animator && m_Id && animator->Graph == m_Id ? animator : nullptr;
 }
 
 void GraphDesk::Play()
@@ -588,7 +697,7 @@ void GraphDesk::Play()
 	const Entity stands = world.Find(m_Characters.Object()); // Where in the world, for those that look at something.
 	const mat4 place = stands == Entity::None ? mat4(1.0f) : WorldMatrix(world, stands, player);
 	player.PlaceJoints(m_InGame ? *m_InGame : m_Own, m_Places, place);
-	if (m_IsRunning || m_InGame)
+	if ((m_IsRunning && !IsDraft()) || m_InGame) // Nothing moves in an empty one.
 		m_Workspace.StayAwake();
 }
 

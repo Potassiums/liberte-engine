@@ -3,6 +3,7 @@
 #include "Engine/Animation/Animation.h"
 #include "Engine/Core/File.h"
 #include "Engine/Core/Log.h"
+#include "Engine/Interface/InterfaceComponents.h"
 #include "Engine/Reflect/Value.h"
 
 #include <algorithm>
@@ -25,8 +26,17 @@ void Describe(StructBuilder<ViewportOverlays>& type)
 	type.Field("CameraPreviewWidth", &ViewportOverlays::CameraPreviewWidth,
 		{.Note = "The share of the viewport's width it takes, as far as there is room. 0: the usual size",
 			.Min = 0,
-			.Max = 0.7});
+			.Max = 0.7}); // WidestCameraPreview, as it is written in a file.
+	type.Field("CameraPreviewShape", &ViewportOverlays::CameraPreviewShape,
+		{.Note = "Its width by its height, such as 1.33 for 4:3. 0: 16:9, as most screens",
+			.Min = 0,
+			.Max = ViewportOverlays::LongestCameraPreview});
 	type.Field("FrameTime", &ViewportOverlays::FrameTime);
+}
+
+float ViewportOverlays::ShapeOfCameras() const
+{
+	return CameraPreviewShape > 0 ? CameraPreviewShape : Canvas::UsualSize.x / Canvas::UsualSize.y;
 }
 
 void Describe(EnumBuilder<EditMode>& type)

@@ -3,6 +3,10 @@
 // it. The graph is a copy that runs ahead of the asset while something is dragged. Whatever was done to it, Commit
 // finds out what became different and has the commands of the session do the same to the asset.
 //
+// Where no graph is open it is a draft: an empty one that has no file. The first thing that is done to it, beside
+// moving what lies there, makes the file in the same step of the history, and the character plays it from then on. A
+// graph without a state machine has an empty one to show in the same way.
+//
 // While a game is played it is the game's character that is shown, as it is now. Else it is one that belongs to the
 // panels alone: its parameters can be tried out without changing anything.
 #include "Editor/Window/Animation/AnimationDesk.h"
@@ -40,8 +44,9 @@ public:
 
 	// --- which graph ---
 
-	AssetId Id() const { return m_Id; }
-	bool HasGraph() const { return m_Loaded != nullptr; }
+	AssetId Id() const { return m_Id; } // Null: a draft.
+	bool IsDraft() const { return !m_Id; }
+	bool HasGraph() const { return m_Loaded != nullptr; } // Or a draft. Else its file cannot be read.
 	std::string Name() const;
 	void Open(AssetId graph);
 	// A new one, which the character of the scene plays from now on. `isFromMotions`: it does what that did before.
@@ -59,12 +64,15 @@ public:
 	// --- which part of it ---
 
 	uint32_t Sheet() const { return m_Sheet; }     // The state whose nodes are shown. 0: those of the graph itself.
-	uint32_t Machine() const { return m_Machine; } // Whose states are shown. 0: there is none.
+	uint32_t Machine() const { return m_Machine; } // Whose states are shown. 0: one that is not in the graph yet,
+	GraphNode& ShownMachine() { return m_Machine ? *Graph.Find(m_Machine) : m_NextMachine; }
+	const GraphNode& ShownMachine() const { return m_Machine ? *Graph.Find(m_Machine) : m_NextMachine; }
+	void NeedMachine(); // and this puts it there, for the first state. It goes to the Output if nothing does so far.
 	// In the panel that shows it, from the next picture on: what is in a state or a machine, or with 0 in the graph.
 	void OpenPart(uint32_t id);
 	void ShowPart(uint32_t id); // A node, a state or a transition, and picks it.
 	CanvasView& NodesView() { return m_Views[{m_Id, m_Sheet}]; }
-	CanvasView& StatesView() { return m_Views[{m_Id, m_Machine}]; }
+	CanvasView& StatesView() { return m_Views[{m_Id, m_Machine ? m_Machine : s_NextMachineId}]; }
 	std::vector<PathStep> PathTo(uint32_t id) const; // From the graph down to a state or a machine.
 	std::string NameOfPart(uint32_t id) const;       // Of a transition: "Idle > Walk".
 
@@ -121,8 +129,13 @@ public:
 	std::shared_ptr<const Animation> ClipOf(AssetId clip); // Null: it cannot be read.
 
 private:
+	static constexpr uint32_t s_NextMachineId = 0xfffffffd; // For its view: 0 is the graph's own.
+
 	void Load();
 	void Take(std::shared_ptr<const AnimationGraph> graph);
+	AssetId MakeFile(bool isFromMotions);
+	bool CommitDraft(const std::string& label);
+	bool IsBegunAnew() const; // Its first step was undone, and something is in it again.
 	const Animator* FindInGame() const;
 	void Play();
 	void TurnToWanted();
@@ -131,7 +144,9 @@ private:
 	Workspace& m_Workspace;
 	AnimationDesk& m_Characters;
 	AssetId m_Id;
-	std::shared_ptr<const AnimationGraph> m_Loaded; // The asset as Graph began, or as it was committed.
+	std::shared_ptr<const AnimationGraph> m_Loaded; // The asset or the draft as Graph began, or as it was committed.
+	GraphNode m_NextMachine = MakeGraphNode(GraphNodeKind::StateMachine);
+	AssetId m_Begun; // The last one whose file was made of a draft.
 	std::vector<GraphProblem> m_Problems;
 	std::vector<uint32_t> m_Order; // Of the nodes: the last one lies on top.
 	uint32_t m_Sheet = 0, m_Machine = 0;

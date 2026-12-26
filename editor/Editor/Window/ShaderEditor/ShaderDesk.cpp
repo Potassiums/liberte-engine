@@ -278,7 +278,7 @@ bool ShaderDesk::CommitDraft(const std::string& label)
 {
 	const ShaderGraph wanted = Graph;
 	const View seen = Now();
-	bool isGood = MakeFiles(label);
+	bool isGood = CanBegin(m_Workspace, Graph, CheckShaderGraph(Graph), m_Loaded.get()) && MakeFiles(label);
 	const auto begun = isGood ? m_Workspace.Edited.Assets().Load<ShaderGraph>(m_Shader)
 							  : Result<std::shared_ptr<const ShaderGraph>>(nullptr);
 	if (begun && *begun)

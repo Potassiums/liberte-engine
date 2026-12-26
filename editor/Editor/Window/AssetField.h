@@ -10,6 +10,7 @@ struct AssetFieldLook
 {
 	bool IsMixed = false;      // Of several things that have different ones.
 	const char* None = "None"; // What it is called when there is none.
+	bool HasNone = true;       // Whether that can be chosen.
 };
 
 class AssetField

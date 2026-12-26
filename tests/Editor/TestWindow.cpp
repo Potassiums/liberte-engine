@@ -484,8 +484,7 @@ TEST_CASE_FIXTURE(UseFixture, "What the selected camera sees is shown in a corne
 	const ImRect picture = Item("Viewport/picture").Place, small = Item(preview).Place;
 	CHECK(picture.Contains(small));
 	CHECK(small.GetWidth() < picture.GetWidth() * 0.3f);
-	CHECK(small.GetWidth() / small.GetHeight() ==
-		  doctest::Approx(picture.GetWidth() / picture.GetHeight()).epsilon(0.02));
+	CHECK(small.GetHeight() < picture.GetHeight() / 2);
 
 	// It lies on the scene: a click on it does not reach what is behind, which would select nothing.
 	ClickAt(small.GetCenter());
@@ -513,26 +512,25 @@ TEST_CASE_FIXTURE(UseFixture, "What the selected camera sees is shown in a corne
 	CHECK(!Has(preview));
 }
 
-TEST_CASE_FIXTURE(UseFixture, "The picture of what the selected camera sees is as large as one pulls it")
+TEST_CASE_FIXTURE(UseFixture, "The picture of what the selected camera sees has the size and the shape one pulls it to")
 {
 	MakeProject();
 	const Json made = Run("Entity.Create", R"({"Name": "Eye", "Components": {"Transform": {}, "Camera": {}}})");
 	Run("Selection.Set", WriteJson(Json::MakeObject({{"Entities", Json::MakeArray({*made.Find("Entity")})}})));
 	Rest();
-	const char *preview = "Viewport/camera preview", *corner = "Viewport/camera preview corner";
-	const float& chosen = Shared().Settings().Overlays.CameraPreviewWidth;
+	const char *preview = "Viewport/camera preview", *corner = "Viewport/camera preview corner",
+			   *right = "Viewport/camera preview right edge", *upper = "Viewport/camera preview upper edge";
+	const ViewportOverlays& chosen = Shared().Settings().Overlays;
 	const ImRect picture = Item("Viewport/picture").Place, usual = Item(preview).Place;
-	const float shape = picture.GetWidth() / picture.GetHeight();
 	const size_t steps = Editor->GetHistory().Steps().size();
 	const vec3 stood = Editor->View().Position;
-	// Its lower left corner stays, and it keeps its shape.
-	const auto widthNow = [&]
+	const auto check = [&](float width, float height) // Its lower left corner stays.
 	{
 		const ImRect place = Item(preview).Place;
 		CHECK(place.Min.x == usual.Min.x);
 		CHECK(place.Max.y == usual.Max.y);
-		CHECK(place.GetWidth() / place.GetHeight() == doctest::Approx(shape).epsilon(0.03));
-		return place.GetWidth();
+		CHECK(std::abs(place.GetWidth() - width) <= 1);
+		CHECK(std::abs(place.GetHeight() - height) <= 1);
 	};
 	const auto pull = [&](const char* hold, ImVec2 way)
 	{
@@ -540,45 +538,159 @@ TEST_CASE_FIXTURE(UseFixture, "The picture of what the selected camera sees is a
 		Drag(at, {at.x + way.x, at.y + way.y});
 	};
 
+	// Until then it has the shape of most screens, whatever that of the viewport is, and the same share of any
+	// viewport.
+	const ImVec2 began = Size;
+	for (const ImVec2 other : {ImVec2(2560, 1440), ImVec2(3840, 2160), ImVec2(2560, 900), ImVec2(1200, 1400), began})
+	{
+		Size = other;
+		Rest();
+		const ImRect place = Item(preview).Place, all = Item("Viewport/picture").Place;
+		CHECK(place.GetWidth() / place.GetHeight() == doctest::Approx(16.0f / 9).epsilon(0.01));
+		const float across = place.GetWidth() / all.GetWidth(), up = place.GetHeight() / all.GetHeight();
+		CHECK(std::max(across / 0.28f, up / 0.4f) == doctest::Approx(1).epsilon(0.01));
+	}
+
+	// Each edge moves alone, and the corner takes both along.
+	float width = usual.GetWidth(), height = usual.GetHeight();
+	MoveTo(PlaceOf(right));
+	CHECK(ImGui::GetMouseCursor() == ImGuiMouseCursor_ResizeEW);
+	pull(right, {90, 25});
+	check(width += 90, height);
+	MoveTo(PlaceOf(upper));
+	CHECK(ImGui::GetMouseCursor() == ImGuiMouseCursor_ResizeNS);
+	pull(upper, {40, -20});
+	check(width, height += 20);
 	MoveTo(PlaceOf(corner));
 	CHECK(ImGui::GetMouseCursor() == ImGuiMouseCursor_ResizeNESW);
-	pull(corner, {80, -80 / shape});
-	float width = usual.GetWidth() + 80;
-	CHECK(widthNow() == doctest::Approx(width).epsilon(0.01));
-	pull("Viewport/camera preview right edge", {60, 0});
-	width += 60;
-	CHECK(widthNow() == doctest::Approx(width).epsilon(0.01));
-	pull("Viewport/camera preview upper edge", {0, 30});
-	width -= 30 * shape;
-	CHECK(widthNow() == doctest::Approx(width).epsilon(0.01));
+	pull(corner, {-70, -10});
+	check(width -= 70, height += 10);
 
-	// It is kept from one day to the next.
-	CHECK(chosen == doctest::Approx(width / picture.GetWidth()).epsilon(0.01));
+	// With Shift the corner keeps the shape.
+	Hold(ImGuiMod_Shift, true);
+	pull(corner, {width * 0.2f, -height * 0.2f});
+	Hold(ImGuiMod_Shift, false);
+	check(width *= 1.2f, height *= 1.2f);
+
+	// It is kept from one day to the next, and in a viewport of another size.
 	REQUIRE(SavePreferences(Folder / "Editor.json", Shared().Settings()).IsOk());
-	CHECK(LoadPreferences(Folder / "Editor.json").Overlays.CameraPreviewWidth == chosen);
+	const ViewportOverlays read = LoadPreferences(Folder / "Editor.json").Overlays;
+	CHECK(read.CameraPreviewWidth == chosen.CameraPreviewWidth);
+	CHECK(read.CameraPreviewShape == chosen.CameraPreviewShape);
+	const ImVec2 size = Size;
+	for (const ImVec2 other : {ImVec2(size.x - 200, size.y), ImVec2(size.x, size.y - 150)})
+	{
+		Size = other;
+		Rest();
+		const ImRect place = Item(preview).Place;
+		CHECK(place.GetWidth() / place.GetHeight() == doctest::Approx(width / height).epsilon(0.01));
+		CHECK(place.Min.y > Item("Viewport/Scale").Place.Max.y);
+	}
+	Size = size;
+	Rest();
+	check(width, height);
 
 	// Never over the tools, and never so small that nothing is seen.
-	const ImVec2 at = PlaceOf(corner);
-	Drag(at, {picture.Max.x - 5, picture.Min.y + 5});
-	CHECK(widthNow() > width);
-	CHECK(widthNow() <= picture.GetWidth() * 0.7f);
-	CHECK(Item(preview).Place.Min.y > Item("Viewport/Scale").Place.Max.y);
+	Drag(PlaceOf(corner), {picture.Max.x - 5, picture.Min.y + 5});
+	const ImRect largest = Item(preview).Place;
+	CHECK(largest.GetWidth() == doctest::Approx(picture.GetWidth() * 0.7f).epsilon(0.01));
+	CHECK(largest.GetHeight() > height);
+	CHECK(largest.Min.y > Item("Viewport/Scale").Place.Max.y);
+	Hold(ImGuiMod_Shift, true);
+	pull(corner, {-300, 0}); // As far as the shape allows, not further.
+	Hold(ImGuiMod_Shift, false);
+	const ImRect smaller = Item(preview).Place;
+	CHECK(smaller.GetWidth() < largest.GetWidth());
+	CHECK(smaller.GetWidth() / smaller.GetHeight() ==
+		  doctest::Approx(largest.GetWidth() / largest.GetHeight()).epsilon(0.02));
 	Drag(PlaceOf(corner), {usual.Min.x, usual.Max.y});
-	CHECK(widthNow() == doctest::Approx(140).epsilon(0.01));
+	check(140, 60);
 
-	const float before = chosen;
+	const ViewportOverlays before = chosen;
 	ClickAt(PlaceOf(corner)); // Without a way it was no pull.
-	CHECK(chosen == before);
+	CHECK(chosen.CameraPreviewWidth == before.CameraPreviewWidth);
+	CHECK(chosen.CameraPreviewShape == before.CameraPreviewShape);
 	DoubleClick(preview);
-	CHECK(chosen == 0);
-	CHECK(widthNow() == usual.GetWidth());
+	CHECK(chosen.CameraPreviewWidth == 0);
+	CHECK(chosen.CameraPreviewShape == 0);
+	check(usual.GetWidth(), usual.GetHeight());
 	ClickAt(PlaceOf(corner));
-	CHECK(chosen == 0);
+	CHECK(chosen.CameraPreviewWidth == 0);
 
 	// All of that was about the window, not about the scene.
 	CHECK(SelectedNames() == "Eye");
 	CHECK(Editor->GetHistory().Steps().size() == steps);
 	CHECK(Editor->View().Position == stood);
+}
+
+TEST_CASE("The picture of what the selected camera sees can be drawn, and its size kept, in every shape")
+{
+	const char *preview = "Viewport/camera preview", *corner = "Viewport/camera preview corner";
+	const auto show = [](WindowFixture& window)
+	{
+		window.MakeProject();
+		const Json made =
+			window.Run("Entity.Create", R"({"Name": "Eye", "Components": {"Transform": {}, "Camera": {}}})");
+		window.Run(
+			"Selection.Set", WriteJson(Json::MakeObject({{"Entities", Json::MakeArray({*made.Find("Entity")})}})));
+		window.Rest();
+	};
+	const auto isKept = [](WindowFixture& window)
+	{
+		const ViewportOverlays& chosen = window.Shared().Settings().Overlays;
+		REQUIRE(SavePreferences(window.Folder / "Editor.json", window.Shared().Settings()).IsOk());
+		const ViewportOverlays read = LoadPreferences(window.Folder / "Editor.json").Overlays;
+		return read.CameraPreviewWidth == chosen.CameraPreviewWidth &&
+			   read.CameraPreviewShape == chosen.CameraPreviewShape;
+	};
+	SUBCASE("that the settings take")
+	{
+		for (const float scale : {1.0f, 0.5f})
+		{
+			WindowFixture window(false, {1600, 900}, scale);
+			show(window);
+			for (const vec2 chosen : {vec2(0, 0.001f), vec2(0.01f, 100)})
+			{
+				window.Shared().Settings().Overlays.CameraPreviewWidth = chosen.x;
+				window.Shared().Settings().Overlays.CameraPreviewShape = chosen.y;
+				window.Rest();
+				const ImRect place = window.Item(preview).Place; // Nothing to draw into would be an error of the card.
+				CHECK(place.GetWidth() >= 139 * scale);
+				CHECK(place.GetHeight() >= 59 * scale);
+				CHECK(window.Item("Viewport/picture").Place.Contains(place));
+			}
+		}
+	}
+	SUBCASE("that it is pulled to with Shift, out to its largest width")
+	{
+		WindowFixture window(false, {2560, 1300});
+		show(window);
+		ViewportOverlays& chosen = window.Shared().Settings().Overlays;
+		const float room = window.Item("Viewport/picture").Place.GetWidth();
+		size_t lost = 0;
+		for (int width = 600; width < 660; width++)
+		{
+			chosen.CameraPreviewWidth = (static_cast<float>(width) + 0.5f) / room;
+			chosen.CameraPreviewShape = static_cast<float>(width) / 150;
+			window.Rest();
+			const ImVec2 at = window.PlaceOf(corner);
+			window.Hold(ImGuiMod_Shift, true);
+			window.Drag(at, {at.x + 1500, at.y - 500});
+			window.Hold(ImGuiMod_Shift, false);
+			REQUIRE(chosen.CameraPreviewWidth == doctest::Approx(0.7f).epsilon(0.001));
+			lost += !isKept(window);
+		}
+		CHECK(lost == 0);
+	}
+	SUBCASE("that it is pulled to in a very large window")
+	{
+		WindowFixture window(false, {7680, 2160}, 0.5f);
+		show(window);
+		const ImVec2 at = window.PlaceOf(corner);
+		window.Drag(at, {window.Size.x - 10, window.Item(preview).Place.Max.y - 2});
+		CHECK(window.Item(preview).Place.GetWidth() > 99 * window.Item(preview).Place.GetHeight());
+		CHECK(isKept(window));
+	}
 }
 
 TEST_CASE_FIXTURE(UseFixture, "The right button looks around, and with it the keys fly")

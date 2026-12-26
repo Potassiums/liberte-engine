@@ -20,6 +20,7 @@
 #include <format>
 #include <set>
 #include <system_error>
+#include <unordered_set>
 
 namespace Engine
 {
@@ -568,6 +569,29 @@ Result<const AssetEntry*> AssetDatabase::Expect(AssetId id, std::string_view kin
 	if (const auto missing = m_Missing.find(id); missing != m_Missing.end())
 		return Error{std::format("the file of the {} {} is missing: {}", kind, id.ToText(), missing->second)};
 	return Error{std::format("there is no asset {} (one of the kind {} is needed here)", id.ToText(), kind)};
+}
+
+Result<void> AssetDatabase::ExpectAllIn(
+	const Type& type, const void* value, const std::string& name, const void* before) const
+{
+	std::unordered_set<AssetId> known;
+	if (before)
+		static_cast<void>(CheckAssets(
+			type, before,
+			[&](AssetId id, const std::string&) -> Result<void>
+			{
+				known.insert(id);
+				return {};
+			},
+			name));
+	return CheckAssets(
+		type, value,
+		[&](AssetId id, const std::string& kind) -> Result<void>
+		{
+			const Result<const AssetEntry*> found = Expect(id, kind);
+			return found || known.contains(id) ? Result<void>() : found.GetError();
+		},
+		name);
 }
 
 Result<std::shared_ptr<const void>> AssetDatabase::Load(AssetId id, std::string_view kind)

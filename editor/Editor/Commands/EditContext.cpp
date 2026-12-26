@@ -395,24 +395,7 @@ Result<void> EditContext::SetProject(const Json& values)
 Result<void> EditContext::CheckReferences(
 	const Type& type, const void* before, const void* after, const std::string& name) const
 {
-	std::unordered_set<AssetId> known;
-	if (before)
-		static_cast<void>(CheckAssets(
-			type, before,
-			[&](AssetId id, const std::string&) -> Result<void>
-			{
-				known.insert(id);
-				return {};
-			},
-			name));
-	return CheckAssets(
-		type, after,
-		[&](AssetId id, const std::string& kind) -> Result<void>
-		{
-			const Result<const AssetEntry*> found = m_Assets.Expect(id, kind);
-			return found || known.contains(id) ? Result<void>() : found.GetError();
-		},
-		name);
+	return m_Assets.ExpectAllIn(type, after, name, before);
 }
 
 Result<void> EditContext::SetAsset(AssetId id, const Json& values)

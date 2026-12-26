@@ -54,6 +54,10 @@ public:
 	std::vector<const AssetEntry*> All() const override;
 	// Whether it is there and of this kind; the message says what is wrong otherwise.
 	Result<const AssetEntry*> Expect(AssetId id, std::string_view kind) const;
+	// The same of every asset that is named anywhere in a value. `name`: of that, for the message. `before`: the value
+	// as it was, if there is one. What that names already may be missing.
+	Result<void> ExpectAllIn(
+		const Type& type, const void* value, const std::string& name, const void* before = nullptr) const;
 
 	using AssetView::Load;
 	Result<std::shared_ptr<const void>> Load(AssetId id, std::string_view kind) override;

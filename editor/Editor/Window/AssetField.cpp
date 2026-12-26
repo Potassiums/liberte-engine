@@ -44,7 +44,7 @@ bool AssetField::Draw(
 	if (BeginPicker("assets", isPressed, m_Words, wide))
 	{
 		ImGui::BeginChild("list", {wide, Pixels(320)});
-		if (ChoiceRow(look.None, Icon::None, !id && !look.IsMixed))
+		if (look.HasNone && ChoiceRow(look.None, Icon::None, !id && !look.IsMixed))
 		{
 			asset = {};
 			isChanged = true;

@@ -122,9 +122,8 @@ private:
 	std::optional<ImVec2> m_NavigationAt, m_CompassAt;
 	Entity m_PreviewedCamera = Entity::None; // None: there is no preview.
 	ImVec4 m_CameraPreview;                  // As the bars.
-	std::optional<vec2> m_PreviewPull;       // Its size is dragged: how much a way across and up counts.
-	float m_ShareBefore = 0;                 // Of the viewport's width, when that began.
-	uvec2 m_PreviewPixels{0};                // Of its picture.
+	std::optional<vec2> m_PreviewPull;       // Its size is dragged: whether across and up, with 1 for yes.
+	vec2 m_SizeBefore{0};                    // When that began.
 	float m_ShownSpeed = -1;                 // Share of the bar.
 	float m_ShownTime = 0;
 };

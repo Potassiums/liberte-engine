@@ -149,12 +149,18 @@ void EffectsPanel::DrawCards(ImVec2 size)
 	const ImVec2 begin = ImGui::GetCursorScreenPos();
 	const float gap = Pixels(s_Gap), width = Pixels(s_CardWidth), top = begin.y + gap,
 				high = std::max(ImGui::GetContentRegionAvail().y - 2 * gap, Pixels(80));
-	const size_t count = m_Effect->Emitters.size();
+	const size_t count = m_Effect ? m_Effect->Emitters.size() : 0; // None: the page is empty.
+	// They move along with the cards.
+	if (const CanvasSettings& settings = m_Workspace.Settings().Canvas; settings.Grid)
+		DrawDots(window->DrawList,
+			{window->InnerRect.Min, window->InnerRect.Max,
+				{ImGui::GetScrollX() / ThemeScale(), ImGui::GetScrollY() / ThemeScale()}, ThemeScale()},
+			settings.Step);
 
 	// On the ground itself. The cards lie on top of it.
 	const bool isOver = ImGui::IsWindowHovered();
 	float x = begin.x + gap;
-	if (std::exchange(m_HasToShow, false) && m_Chosen.What != Part::Effect)
+	if (std::exchange(m_HasToShow, false) && m_Effect && m_Chosen.What != Part::Effect)
 	{
 		const float left = x + static_cast<float>(m_Chosen.Emitter) * (width + gap) - window->InnerRect.Min.x,
 					room = window->InnerRect.GetWidth();
@@ -174,15 +180,11 @@ void EffectsPanel::DrawCards(ImVec2 size)
 	}
 	const float side = Pixels(36);
 	ImGui::SetCursorScreenPos({x, top});
-	if (Button("##another emitter", Icon::Plus,
-			{.IsEnabled = CanEdit(), .IsFlat = false, .Width = side, .Height = side}, "Another source of particles",
-			"Shift+A"))
+	if (Button("##another emitter", Icon::Plus, {.IsEnabled = CanAdd(), .IsFlat = false, .Width = side, .Height = side},
+			"Another source of particles", "Shift+A"))
 		Open(Menu::AddEmitter, {x, top + side + Pixels(2)});
 	ImGui::SetCursorScreenPos({x + side + gap, top});
 	ImGui::Dummy({0, 0});
-	if (count == 0)
-		TextIn(window->DrawList, {x + side + Pixels(12), top}, {window->InnerRect.Max.x, top + side},
-			"It makes nothing yet: add an emitter", s_Colors.Dim);
 	AcceptEmitter({begin.x, top}, {std::max(x, window->InnerRect.Max.x), top + high}, begin.x + gap);
 
 	if (isOver && !ImGui::IsAnyItemHovered())

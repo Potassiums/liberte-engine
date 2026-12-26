@@ -308,7 +308,8 @@ void NodeCanvas::OpenMenuFor(ImVec2 at)
 	const NodeEnd end = EndAt(at);
 	if (!end)
 	{
-		OpenAddMenu(at);
+		if (m_Workspace.IsEditing())
+			OpenAddMenu(at);
 		return;
 	}
 	if (View().IsPicked(end.Node))
@@ -362,7 +363,7 @@ void NodeCanvas::DropWire()
 		return;
 	}
 	// In the open: there comes a new node for it.
-	if (!to && !m_Taken && DistanceOf(mouse, m_FromScreen) > Pixels(12) &&
+	if (!to && !m_Taken && m_Workspace.IsEditing() && DistanceOf(mouse, m_FromScreen) > Pixels(12) &&
 		ImGui::IsMouseHoveringRect(m_Paper.Low, m_Paper.High, false))
 	{
 		m_PutFor = m_Loose;

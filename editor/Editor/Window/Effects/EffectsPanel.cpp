@@ -25,6 +25,11 @@ std::string TitleOf(const ParticleModule& module)
 	return InfoOf(module.Kind).Name;
 }
 
+std::string NameOfEffect(EmitterStart start)
+{
+	return start == EmitterStart::Empty ? "New Effect" : NameOf(start);
+}
+
 } // namespace
 
 std::string NameOf(EmitterStart start)
@@ -86,7 +91,7 @@ EntityId EffectsPanel::SourceWithout() const
 	const World& world = m_Workspace.Edited.Scene();
 	const Entity entity = world.Find(selected.back());
 	const ParticleSource* source = entity == Entity::None ? nullptr : world.TryGet<ParticleSource>(entity);
-	return source && !source->Effect ? selected.back() : EntityId();
+	return source && !m_Workspace.Edited.Assets().Find(source->Effect) ? selected.back() : EntityId();
 }
 
 void EffectsPanel::Follow()
@@ -96,9 +101,10 @@ void EffectsPanel::Follow()
 		TurnTo({});
 		m_IsPinned = false;
 	}
-	// What has no effect changes nothing here: one looks at a light and goes on with the smoke.
+	// What has no effect changes nothing here: one looks at a light and goes on with the smoke. But the page is not
+	// empty while something is selected that has one.
 	const AssetId clicked = Clicked();
-	if (clicked == m_LastClicked)
+	if (clicked == m_LastClicked && (m_Asset || !clicked))
 		return;
 	m_LastClicked = clicked;
 	if (clicked && !m_IsPinned)
@@ -212,6 +218,11 @@ bool EffectsPanel::CanEdit() const
 	return m_Workspace.IsEditing() && m_Asset && m_Workspace.Edited.Assets().EditableTypeOf(m_Asset);
 }
 
+bool EffectsPanel::CanAdd() const
+{
+	return m_Asset ? m_Effect && CanEdit() : m_Workspace.IsEditing();
+}
+
 // --- the frame ---
 
 void EffectsPanel::Draw(Workspace&)
@@ -223,8 +234,10 @@ void EffectsPanel::Draw(Workspace&)
 	const ImVec2 at = ImGui::GetCursorScreenPos(), room = ImGui::GetContentRegionAvail();
 	if (room.y > Pixels(20) && room.x > Pixels(40))
 	{
-		if (!m_Effect)
-			DrawNothing(m_Problem.empty() ? nullptr : m_Problem.c_str());
+		if (!m_Problem.empty())
+			DrawUnreadable();
+		else if (!m_Effect)
+			DrawCards(room);
 		else
 		{
 			// On a narrow page the values take the room of the picture: without them nothing can be changed.
@@ -246,34 +259,16 @@ void EffectsPanel::Draw(Workspace&)
 	}
 	ImGui::PopStyleVar();
 	DrawPopups();
-	if (m_Effect)
-		UseKeys();
+	UseKeys();
 	m_Rows.CarryOut();
 }
 
-void EffectsPanel::DrawNothing(const char* problem)
+void EffectsPanel::DrawUnreadable()
 {
 	ImGui::PushStyleColor(ImGuiCol_ChildBg, s_CanvasGround);
 	ImGui::BeginChild("no effect", ImGui::GetContentRegionAvail());
 	ImGui::PopStyleColor();
-	if (problem)
-	{
-		EmptyNote(Icon::Warning, "The effect cannot be read", problem);
-		ImGui::EndChild();
-		return;
-	}
-	const float width = Pixels(150);
-	const World& world = m_Workspace.Edited.Scene();
-	if (const EntityId without = SourceWithout())
-		EmptyNote(Icon::Effect, std::format("{} has no effect yet", world.NameOf(world.Find(without))).c_str(),
-			"Fire, smoke, sparks: begin with one that works", width);
-	else
-		EmptyNote(Icon::Effect, "No effect is selected",
-			"Click an effect in the Content Browser, or something in the scene that plays one", width);
-	if (Button("New Effect", Icon::Plus,
-			{.IsEnabled = m_Workspace.IsEditing(), .IsFlat = false, .Opens = true, .Width = width},
-			"Begins with an emitter that works"))
-		Open(Menu::NewEffect, {ImGui::GetItemRectMin().x, ImGui::GetItemRectMax().y + Pixels(2)});
+	EmptyNote(Icon::Warning, "The effect cannot be read", m_Problem.c_str());
 	ImGui::EndChild();
 }
 
@@ -298,7 +293,7 @@ void EffectsPanel::DrawHeader()
 	};
 	menu("New Effect", Icon::CreateNew, Menu::NewEffect, m_Workspace.IsEditing(),
 		"Another effect, in a file of its own. It begins with an emitter that works");
-	menu("Add Emitter", Icon::Plus, Menu::AddEmitter, m_Effect && CanEdit(), "Another source of particles in this one");
+	menu("Add Emitter", Icon::Plus, Menu::AddEmitter, CanAdd(), "Another source of particles in this one");
 
 	float right = at.x + width - Pixels(5) - each;
 	EffectSettings& settings = m_Workspace.Settings().Effects;
@@ -333,9 +328,13 @@ void EffectsPanel::DrawSubject(float left, float right, float y)
 		window->Pos.x + (window->Size.x - all) / 2, left, std::max(left, right - all))); // In the middle, if it can be.
 	ImGui::SetCursorScreenPos({x, y});
 	AssetId shown = m_Asset;
-	if (m_Field.Draw(m_Workspace, shown, ParticleEffect::s_AssetKind, name, {.None = "No Effect"}))
+	const bool isFollowed = !m_IsPinned && !m_Workspace.IsAssetInDetails && Clicked(); // It would be shown again.
+	if (m_Field.Draw(
+			m_Workspace, shown, ParticleEffect::s_AssetKind, name, {.None = "No Effect", .HasNone = !isFollowed}))
 	{
 		TurnTo(shown);
+		if (!shown && !m_IsPinned && m_Workspace.IsAssetInDetails && Clicked())
+			m_Workspace.IsAssetInDetails = false; // What is selected in the scene is meant again, as in Details.
 		if (shown && !m_IsPinned) // As if it had been clicked, so that everything else is about it as well.
 		{
 			m_Workspace.SelectedAssets = {shown};
@@ -389,11 +388,11 @@ void EffectsPanel::DrawPopups()
 			MenuHeading("Begin With");
 			starts([&](EmitterStart start) { NewEffect(start); });
 		});
-	draw(Menu::AddEmitter, canEdit, [&] { starts([&](EmitterStart start) { AddEmitter(start); }); });
+	draw(Menu::AddEmitter, CanAdd(), [&] { starts([&](EmitterStart start) { AddEmitter(start); }); });
 	draw(Menu::AddModule, canEdit && m_AddTo.Emitter < m_Effect->Emitters.size(), [&] { DrawModuleKinds(); });
 	draw(Menu::Emitter, m_Effect && m_Chosen.What == Part::Emitter, [&] { DrawEmitterMenu(); });
 	draw(Menu::Module, m_Effect && ChosenModule(), [&] { DrawModuleMenu(); });
-	draw(Menu::Ground, canEdit,
+	draw(Menu::Ground, CanAdd(),
 		[&]
 		{
 			if (BeginMenu("Add Emitter", Icon::Plus))
@@ -495,6 +494,14 @@ void EffectsPanel::UseKeys()
 		ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel))
 		return;
 	const auto isPressed = [](ImGuiKeyChord keys) { return ImGui::IsKeyChordPressed(keys); };
+	if (!m_Effect)
+	{
+		if (CanAdd() && isPressed(ImGuiMod_Shift | ImGuiKey_A))
+			Open(Menu::AddEmitter, io.MousePos);
+		else if (CanAdd() && isPressed(ImGuiMod_Ctrl | ImGuiKey_V))
+			Paste();
+		return;
+	}
 	const auto isWalked = [&](ImGuiKey key) { return io.KeyMods == 0 && ImGui::IsKeyPressed(key); }; // Goes on.
 	const bool canEdit = CanEdit(), isEmitter = m_Chosen.What == Part::Emitter,
 			   isPart = isEmitter || IsModule(m_Chosen.What);
@@ -613,36 +620,80 @@ void EffectsPanel::SetEmitters(
 		});
 }
 
+AssetId EffectsPanel::MakeEffect(const std::string& name, const std::vector<ParticleEmitter>& emitters)
+{
+	const EntityId source = SourceWithout();
+	const std::optional<Json> made = m_Workspace.Run("Asset.Create",
+		Json::MakeObject(
+			{{"Path", FreePath(m_Workspace.Edited, "Effects", FileNameFrom(name, "New Effect") + ".particles")},
+				{"Values", Json::MakeObject({{"Emitters", ToJson(emitters)}})}}));
+	const std::optional<AssetId> effect =
+		made ? AssetId::Parse(made->Find("Asset")->AsString()) : std::optional<AssetId>();
+	if (!effect)
+		return {};
+	m_Workspace.NoteUse(*effect);
+	TurnTo(*effect);
+	if (source) // It was waiting for one.
+		GiveTo(source, *effect);
+	else
+	{
+		m_Workspace.SelectedAssets = {*effect};
+		m_Workspace.IsAssetInDetails = true;
+	}
+	m_LastClicked = *effect;
+	return *effect;
+}
+
+bool EffectsPanel::GiveTo(EntityId source, AssetId effect)
+{
+	return m_Workspace
+		.Run("Component.Set",
+			Json::MakeObject({{"Entities", ToJson(std::vector{source})}, {"Component", "ParticleSource"},
+				{"Values", Json::MakeObject({{"Effect", effect.ToText()}})}}))
+		.has_value();
+}
+
 void EffectsPanel::NewEffect(EmitterStart start)
 {
+	m_Rows.Later([this, start] { MakeEffect(NameOfEffect(start), {MakeEmitter(start)}); });
+}
+
+bool EffectsPanel::IsBlank() const
+{
+	return !m_Effect || (m_Asset == m_Begun && m_Effect->Emitters.empty());
+}
+
+void EffectsPanel::BeginEffect(const std::string& name, ParticleEmitter emitter)
+{
+	ParticleEffect whole = m_Effect ? *m_Effect : ParticleEffect();
+	whole.Emitters = {std::move(emitter)};
 	m_Rows.Later(
-		[this, start, source = SourceWithout()]
+		[this, name, whole = std::move(whole), before = m_Effect ? m_Asset : AssetId()]
 		{
-			const std::string name = start == EmitterStart::Empty ? "New Effect" : NameOf(start);
-			const std::optional<Json> made = m_Workspace.Run("Asset.Create",
-				Json::MakeObject({{"Path", FreePath(m_Workspace.Edited, "Effects", name + ".particles")},
-					{"Values", Json::MakeObject({{"Emitters", ToJson(std::vector{MakeEmitter(start)})}})}}));
-			const std::optional<AssetId> effect =
-				made ? AssetId::Parse(made->Find("Asset")->AsString()) : std::optional<AssetId>();
-			if (!effect)
+			if (!CanBegin(m_Workspace, whole, CheckParticleEffect(whole)))
 				return;
-			m_Workspace.NoteUse(*effect);
-			TurnTo(*effect);
-			if (source) // It was waiting for one.
-				m_Workspace.Run("Component.Set",
-					Json::MakeObject({{"Entities", ToJson(std::vector{source})}, {"Component", "ParticleSource"},
-						{"Values", Json::MakeObject({{"Effect", effect->ToText()}})}}));
-			else
-			{
-				m_Workspace.SelectedAssets = {*effect};
-				m_Workspace.IsAssetInDetails = true;
-			}
-			m_LastClicked = *effect;
+			Session& session = m_Workspace.Edited;
+			session.BeginGroup("Add " + whole.Emitters[0].Name);
+			const EntityId source = before ? SourceWithout() : EntityId();
+			const AssetId effect = before ? before : MakeEffect(name, {});
+			const bool isGood = effect &&
+								m_Workspace.Run("Asset.Set",
+									Json::MakeObject({{"Asset", effect.ToText()},
+										{"Values", Json::MakeObject({{"Emitters", ToJson(whole.Emitters)}})}})) &&
+								(!source || GiveTo(source, effect));
+			static_cast<void>(isGood ? session.EndGroup() : session.CancelGroup());
+			if (!isGood)
+				return;
+			m_Begun = effect;
+			m_Effect.reset();
+			ChooseShown({.What = Part::Emitter});
 		});
 }
 
 void EffectsPanel::AddEmitter(EmitterStart start)
 {
+	if (IsBlank())
+		return BeginEffect(NameOfEffect(start), MakeEmitter(start));
 	m_Rows.Later(
 		[this, id = m_Asset, start, count = m_Effect->Emitters.size()]
 		{
@@ -791,7 +842,7 @@ void EffectsPanel::Paste()
 	if (const Json* one = copied.Find(s_CopiedModule))
 	{
 		const Result<ParticleModule> module = FromJson<ParticleModule>(*one, s_CopiedModule);
-		if (!module || m_Chosen.What == Part::Effect)
+		if (!module || !m_Effect || m_Chosen.What == Part::Effect)
 		{
 			m_Workspace.Say(module ? "Choose the emitter first that the module is for" : module.GetError().Describe(),
 				LogLevel::Warning);
@@ -810,6 +861,8 @@ void EffectsPanel::Paste()
 		m_Workspace.Say(emitter.GetError().Describe(), LogLevel::Warning);
 		return;
 	}
+	if (IsBlank())
+		return BeginEffect(emitter->Name, *emitter);
 	emitter->Name = m_Effect->FreeEmitterName(emitter->Name);
 	const size_t to = m_Chosen.What == Part::Effect ? m_Effect->Emitters.size() : m_Chosen.Emitter + 1;
 	SetEmitters([&](std::vector<ParticleEmitter>& all)

@@ -520,15 +520,7 @@ Result<Json> Create(Session& session, const CreateArguments& arguments)
 		importer->StartContent(PathToUtf8(PathFromUtf8(arguments.Path).stem()), content.Data());
 	if (const Result<void> good = SetFields(type, content.Data(), arguments.Values, importer->Kind); !good)
 		return good.GetError();
-	const Result<void> good = CheckAssets(
-		type, content.Data(),
-		[&](AssetId id, const std::string& kind) -> Result<void>
-		{
-			const Result<const AssetEntry*> found = assets.Expect(id, kind);
-			return found ? Result<void>() : found.GetError();
-		},
-		importer->Kind);
-	if (!good)
+	if (const Result<void> good = assets.ExpectAllIn(type, content.Data(), importer->Kind); !good)
 		return good.GetError();
 	const Result<AssetId> made = assets.Create(arguments.Path, content);
 	if (!made)

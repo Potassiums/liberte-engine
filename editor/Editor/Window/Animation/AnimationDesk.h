@@ -7,6 +7,9 @@
 #include "Engine/Animation/Animation.h"
 #include "Engine/Animation/Skeleton.h"
 
+#include <map>
+#include <set>
+
 namespace Engine::Editor::Ui
 {
 
@@ -41,6 +44,7 @@ public:
 	AssetId SkeletonId() const { return m_BonesId; } // Null: there is no character.
 	const std::shared_ptr<const Skeleton>& Bones() const { return m_Bones; }
 	std::string NameOfCharacter() const;
+	std::string WhyNoBones() const;             // If there is a character, but no Bones.
 	const struct Animator* AnimatorNow() const; // Of the entity: in the game, while one is played. Null: it has none.
 	std::vector<Listed> Characters() const;     // Those of the scene, then the models that have a skeleton.
 	void TakeEntity(EntityId entity);
@@ -48,8 +52,10 @@ public:
 
 	// --- the clip ---
 
+	// A character for whom none is open has an empty one without a file: HasClip, but this is null. The first thing
+	// that is done to it makes the file, in the same step of the history.
 	AssetId Clip() const { return m_Clip; }
-	std::string NameOfClip() const;
+	std::string NameOfClip() const; // Or what the file will be called.
 	bool HasClip() const { return m_IsLoaded; }
 	const std::string& Problem() const { return m_Problem; } // Why it has not, if there is one.
 	// Now. A clip that is a part of a model's file gets a file of its own by the first change, in the same step of the
@@ -91,6 +97,13 @@ public:
 
 private:
 	LockedClip LockOf(AssetId clip) const;
+	struct ClipFacts // As they were read, with the version of its file then.
+	{
+		uint32_t Version = 0;
+		bool IsLocked = false;
+		AssetId Skeleton; // That it was made for.
+	};
+	const ClipFacts& ReadFacts(AssetId clip) const;
 	struct MadeOwn // By a step of the history: undoing that shows the model's clip again.
 	{
 		AssetId Part, Own;
@@ -102,14 +115,19 @@ private:
 	bool Fits(const Animation& clip) const;
 	void TakeBones(AssetId skeleton);
 	void OpenFirst();
+	AssetId FirstClip();
+	size_t StampOfCharacter() const; // Another one when it may have other clips.
 	void Load();
+	void Draft();
 	void Bind();
 	uint64_t LastStep() const; // Of those that are done. 0: there is none.
 	void FollowHistory();
+	AssetId MakeEmpty(const std::string& name);
 	AssetId MakeOwn(const std::string& name);
 	bool PutIntoGraph(AssetId graph, AssetId clip);
 	bool Change(const std::string& label, const std::string& name, const std::function<bool(AssetId clip)>& change,
 		const std::string& remark = {});
+	bool GiveFirst(AssetId clip); // To the character, if that does nothing yet. False: it could not be done.
 	bool SetMotions(const std::vector<struct Motion>& motions, const std::string& label);
 
 	Workspace& m_Workspace;
@@ -120,9 +138,12 @@ private:
 	AssetId m_LastAsset; // What was selected when it was looked the last time.
 	EntityId m_LastObject;
 	bool m_HasLooked = false;
+	uint64_t m_ModelReadAt = 0; // AssetDatabase::Revision, when m_Model had no skeleton.
 
 	AssetId m_Clip;
-	uint32_t m_Version = 0; // Of the asset, as it was read.
+	std::set<AssetId> m_Begun; // Those whose files were made of empty pages.
+	size_t m_SearchedAt = 0;   // StampOfCharacter, when nothing was found for the empty page.
+	uint32_t m_Version = 0;    // Of the asset, as it was read.
 	bool m_IsLoaded = false;
 	bool m_IsOwnChange = false;
 	std::string m_Problem;
@@ -132,8 +153,8 @@ private:
 	std::vector<int> m_InClip, m_InCharacter;
 	uint64_t m_Revision = 1, m_Opened = 0;
 	std::vector<MadeOwn> m_MadeOwn;
-	uint64_t m_LastStep = 0;                                      // When m_MadeOwn was compared with the history.
-	mutable std::map<AssetId, std::pair<uint32_t, bool>> m_Locks; // As they were read, with the version of the file.
+	uint64_t m_LastStep = 0; // When m_MadeOwn was compared with the history.
+	mutable std::map<AssetId, ClipFacts> m_Facts;
 
 	std::vector<ClipGroup> m_Groups;
 	uint64_t m_GroupsOf = 0; // What they were gathered of.

@@ -176,16 +176,6 @@ void StatesPanel::DrawThings()
 void StatesPanel::DrawOnTop()
 {
 	DrawOnSheet(m_Paper.Low, m_Paper.High, m_OnTop);
-	if (m_Boxes.size() == 2) // There are only the two that every machine has.
-	{
-		const StateBox entry = Shown(*FindBox(s_EntryId)), any = Shown(*FindBox(s_AnyId));
-		const float x = std::max(entry.High.x, any.High.x) + Pixels(24), row = Pixels(22),
-					y = std::floor((entry.Low.y + any.High.y) / 2 - row);
-		ImDrawList* list = ImGui::GetWindowDrawList();
-		TextIn(list, {x, y}, {m_Paper.High.x, y + row}, "No states yet", s_Colors.Text);
-		TextIn(list, {x, y + row}, {m_Paper.High.x, y + 2 * row}, "Double-click to make one, or drag a clip here",
-			s_Colors.Dim);
-	}
 	for (const StateBox& box : m_Boxes)
 		DrawBubble(box);
 	DrawNameField();

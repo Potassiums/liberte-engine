@@ -900,7 +900,8 @@ TEST_CASE_FIXTURE(TimelineFixture, "Clips are copied, renamed and deleted, from 
 	REQUIRE_FALSE(thrown.empty());
 	CHECK_EQ(thrown[0], "Yes.animation");
 	CHECK_FALSE(Has("clip Yes"));
-	CHECK_FALSE(Has("##lock clip")); // Nothing is open.
+	CHECK(Has("##lock clip")); // Its own is open again, out of the model's file.
+	CHECK_FALSE(ShowsOwn());
 
 	// The menu of one that is not open. A part of a model's file cannot be deleted.
 	Click("clip Run", 1);
@@ -1072,12 +1073,15 @@ TEST_CASE_FIXTURE(TimelineFixture, "What somebody else changes is seen, and a cl
 	OpenNod();
 	Click("joint Head");
 	Rest();
-	Run("Animation.SetKeys", With(R"({"Animation": $1, "Keys": [["Head", "Rotation.X", 0.2, 5]]})", {Nod}));
+	Run("Animation.SetKeys", With(R"({"Animation": $1, "Keys": [["Head", "Rotation.X", 0.23333, 5]]})", {Nod}));
 	Rest();
-	CHECK(Has("mark Head 6"));
+	CHECK(Has("mark Head 7"));
+	CHECK(ShowsOwn());
 	Run("File.Delete", R"({"Paths": ["Nod.animation"]})");
 	Rest();
-	CHECK_FALSE(Has("mark Head 6"));
+	CHECK_FALSE(Has("mark Head 7")); // Those of its model have keys in every second frame.
+	CHECK(Has("##lock clip"));
+	CHECK_FALSE(ShowsOwn());
 	CHECK(Ui::IsSeen(Ui::PanelId::Timeline));
 }
 

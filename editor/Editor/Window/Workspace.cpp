@@ -159,6 +159,18 @@ bool IsFileName(Workspace& workspace, const std::string& name)
 	return false;
 }
 
+bool CanBegin(Workspace& workspace, const Type& type, const void* content, const std::string& kind,
+	const Result<void>& good, const void* before)
+{
+	const Result<void> can = !workspace.IsEditing()
+								 ? Error{"The game is being played, and nothing is changed meanwhile. Stop it first"}
+							 : !good ? good
+									 : workspace.Edited.Assets().ExpectAllIn(type, content, kind, before);
+	if (!can)
+		workspace.Say(can.GetError().Describe(), LogLevel::Warning);
+	return can.IsOk();
+}
+
 std::string WordsOf(std::string_view name)
 {
 	// "IsOrthographic", but not "Island".

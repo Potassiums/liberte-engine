@@ -119,7 +119,8 @@ Measured in release: 50,000 entities are saved in 0.3 s and loaded in 0.6 s; one
   steps; a gizmo that turns the view, a compass, icons for lamps and cameras, lines for what they reach. The mouse is asked
   as late as possible, so that the view does not lag behind it (`RENDERER.md`, "How old a picture is").
 - What is selected has an outline in the blue of the Z axis. A brighter blue goes round it with a faint glow, as long as the
-  window is looked at. A small picture shows what the selected camera sees, and is pulled larger at its edges.
+  window is looked at. A small picture shows what the selected camera sees, and is pulled to any size and shape at its edges.
+- Every page begins empty and ready to be worked on, and the first thing that is done there makes the file.
 - The sun has an icon in the scene that can be put anywhere. Turned it turns the sun, scaled it makes the sun in the sky larger.
 - The Outliner with a search, an eye for each row, dragging, and blue dots for what is not saved. Details for every described
   type, several entities at once, and materials. Lighting for the sun and the sky, *Simple* with what one mostly turns, among

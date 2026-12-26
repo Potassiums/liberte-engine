@@ -224,8 +224,6 @@ void StatesPanel::Frame(bool isAll)
 			low = glm::min(low, box.Low);
 			high = glm::max(high, box.High);
 		}
-	if (m_Boxes.size() == 2) // Room for the note beside them.
-		high.x += 330;
 	FrameBox(low - vec2(0, 30), high, parts); // For the bubble over the state it is in.
 }
 
