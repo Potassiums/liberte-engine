@@ -307,7 +307,7 @@ Measured in release: 50,000 entities are saved in 0.3 s and loaded in 0.6 s; one
 - Ten panels with texts cost 0.02 ms on the card and up to 0.05 ms on the processor; 510 of them 0.35 and 0.33 ms.
 - The page was gone through a second time on 25 December: some forty things were put right, among them texts that lay over each
   other on an empty page, `Ctrl+G` on a Box at the top, which stopped the editor, and tools that a narrow page had no room for.
-- 201 tests without a card, 110 of them about the page with a made-up mouse; 17 draw, and their new reference pictures were looked
+- 201 tests without a card, 110 of them about the page with a made-up mouse; 20 draw, and their new reference pictures were looked
   at before they were accepted. **The user has begun to use the page with a real mouse**; no real gamepad was tried.
 
 ## What is missing from milestones 0 to 3B

@@ -552,6 +552,34 @@ TEST_CASE("The Interface page: the Canvases of a game with one thing selected")
 	CHECK_EQ(stage.Complaints(), "");
 }
 
+TEST_CASE("The Interface page: arrows to the Canvases that are opened, and what is asked at one of them")
+{
+	WindowStage stage;
+	stage.MakeProject();
+	stage.HalveBelowViewport();
+	FillScene(stage);
+	GameInterface made(stage);
+	const std::string options = made.Make(R"({"Kind": "Canvas", "Name": "Options", "Size": [1280, 720]})");
+	const std::string back = made.Make(
+		R"({"Kind": "Button", "Name": "Back", "Parent": "$", "Text": "Back", "Low": [480, 560], "Size": [320, 80]})",
+		options);
+	const auto link = [&](const std::string& from, const std::string& to, const std::string& by)
+	{
+		stage.Run("Interface.Link", std::format(R"({{"From": "{}", "To": "{}"{}}})", from, to,
+										by.empty() ? "" : std::format(R"(, "By": "{}")", by)));
+	};
+	link(made.Play, made.Menu, ""); // Nobody has said yet what opens it.
+	link(made.Menu, options, made.Buttons[1]);
+	link(options, made.Menu, back);
+	stage.Run("Selection.Set", R"({"Entities": []})");
+	stage.Shared().Show(Ui::PanelId::GameInterface);
+	stage.Rest();
+	stage.Click("Interface/arrow Pause Options");
+	stage.Rest();
+	CHECK(Tests::CheckAgainstReference("InterfacePageLinks", stage.Picture()) == "");
+	CHECK_EQ(stage.Complaints(), "");
+}
+
 TEST_CASE("The Interface page: a Canvas is filled with its colour, and nothing beside it is")
 {
 	WindowStage stage;
