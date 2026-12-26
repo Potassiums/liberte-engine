@@ -3,6 +3,7 @@
 #include "Editor/Window/BrowserPanel.h"
 #include "Editor/Window/CreateMenu.h"
 #include "Editor/Window/DetailsPanel.h"
+#include "Editor/Window/Effects/EffectsPanel.h"
 #include "Editor/Window/GameInterface/InterfacePanel.h"
 #include "Editor/Window/LightingPanel.h"
 #include "Editor/Window/LogPanels.h"
@@ -46,6 +47,7 @@ constexpr PanelText s_PanelTexts[s_PanelCount] = {
 	{"Animation Graph", Icon::Nodes, ActionId::AnimationGraph},
 	{"State Machine", Icon::States, ActionId::StateMachine},
 	{"Interface", Icon::Screen, ActionId::Interface},
+	{"VFX", Icon::Effect, ActionId::Effects},
 };
 
 } // namespace
@@ -116,9 +118,7 @@ Shell::Shell(Session& session)
 	put(PanelId::Viewport, std::move(viewport));
 	put(PanelId::Modelling, std::make_unique<ModellingPanel>());
 	put(PanelId::Outliner, std::make_unique<OutlinerPanel>());
-	auto details = std::make_unique<DetailsPanel>();
-	m_Details = details.get();
-	put(PanelId::Details, std::move(details));
+	put(PanelId::Details, std::make_unique<DetailsPanel>());
 	put(PanelId::Lighting, std::make_unique<LightingPanel>());
 	put(PanelId::Browser, std::make_unique<BrowserPanel>());
 	put(PanelId::Log, std::make_unique<LogPanel>());
@@ -132,6 +132,9 @@ Shell::Shell(Session& session)
 	auto screens = std::make_unique<InterfacePanel>(m_Workspace);
 	m_Interface = screens.get();
 	put(PanelId::GameInterface, std::move(screens));
+	auto effects = std::make_unique<EffectsPanel>(m_Workspace);
+	m_Effects = effects.get();
+	put(PanelId::Effects, std::move(effects));
 	AddActions();
 	AddPanelActions();
 }
@@ -145,9 +148,9 @@ void Shell::DrawPictures(nvrhi::ICommandList* commands)
 {
 	m_Viewport->DrawPicture(m_Workspace, commands);
 	m_Shaders->DrawPictures(commands);
-	m_Details->DrawPictures(m_Workspace, commands);
 	m_Animation.DrawPictures(commands);
 	m_Interface->DrawPictures(commands);
+	m_Effects->DrawPictures(commands);
 	if (!m_Pictures)
 	{
 		m_Pictures = std::make_unique<CardShelf>(commands->getDevice());
@@ -532,6 +535,7 @@ void Shell::AddPanelActions()
 	panel(PanelId::AnimationGraph, 0, "How a character's clips are mixed, as nodes");
 	panel(PanelId::StateMachine, 0, "What a character does, and when it goes over to something else");
 	panel(PanelId::GameInterface, ImGuiMod_Shift | ImGuiKey_F4, "Menus, bars and texts of a game, drawn on a canvas");
+	panel(PanelId::Effects, ImGuiMod_Shift | ImGuiKey_F5, "Fire, smoke, sparks: effects made of particles");
 
 	const auto resize = [this](float times)
 	{
@@ -702,6 +706,7 @@ void Shell::DefaultLayout(ImGuiID space, ImVec2 size)
 	dock(PanelId::AnimationGraph, bottom);
 	dock(PanelId::StateMachine, bottom);
 	dock(PanelId::GameInterface, bottom);
+	dock(PanelId::Effects, bottom);
 	m_Workspace.Settings().Page = WindowPage::General;
 	ImGui::DockBuilderFinish(space);
 	// Each new window takes the front of its place, so once they are there the first ones are brought back.

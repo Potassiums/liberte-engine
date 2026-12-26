@@ -229,6 +229,22 @@ Result<std::vector<Entity>> FindBoxes(const EditContext& edit, const std::vector
 	return boxes;
 }
 
+// Those that hold others come first when several are moved: where they are decides where the others are.
+int DepthOf(const World& world, Entity entity)
+{
+	int depth = 0;
+	for (Entity at = entity; at != Entity::None; at = world.ParentOf(at))
+		depth++;
+	return depth;
+}
+
+// Everything is made for a Screen that is 1080 units high; on a smaller one, as for pixel art, it is smaller, but in
+// whole units, which are its pixels.
+float UnitsOn(vec2 screen, float size)
+{
+	return std::max(std::round(size * screen.y / Screen::UsualSize.y), 1.0f);
+}
+
 // A colour as programs for pictures write it.
 vec4 Rgb(uint32_t hex, float opacity = 1)
 {
@@ -244,14 +260,13 @@ struct Made
 	BoxFit Fits = BoxFit::Nothing;
 };
 
-// Everything is made for a Screen that is 1080 units high; on a smaller one, as for pixel art, it is smaller.
 class Maker
 {
 public:
 	Maker(EditContext& edit, const CreateArguments& arguments, vec2 screen)
 		: m_Edit(edit),
 		  m_Arguments(arguments),
-		  m_Scale(screen.y / Screen::UsualSize.y)
+		  m_Screen(screen)
 	{
 	}
 
@@ -337,19 +352,20 @@ public:
 	}
 
 private:
-	// To whole units, which on a screen for pixel art are its pixels.
-	float Units(float size) const { return std::max(std::round(size * m_Scale), 1.0f); }
+	float Units(float size) const { return UnitsOn(m_Screen, size); }
 	vec2 Units(vec2 size) const { return {Units(size.x), Units(size.y)}; }
-	float Letters(float size) const { return std::max(std::round(size * m_Scale), 8.0f); }
+	float Letters(float size) const { return std::max(Units(size), 8.0f); }
 	std::string TextOr(const char* usual) const { return m_Arguments.Text.empty() ? usual : m_Arguments.Text; }
 
 	EditContext& m_Edit;
 	const CreateArguments& m_Arguments;
-	float m_Scale;
+	vec2 m_Screen;
 };
 
-Result<Json> CreateScreen(EditContext& edit, const CreateArguments& arguments)
+Result<Json> CreateScreen(EditContext& edit, const CreateArguments& arguments, bool isInPrefab)
 {
+	if (isInPrefab)
+		return Error{"a Screen goes to the top, and a prefab begins with one thing only: close the prefab first"};
 	if (arguments.Parent)
 		return Error{"a Screen is not in another one: it goes to the top. Leave out Parent"};
 	Screen screen;
@@ -390,7 +406,7 @@ Result<Entity> UsualParent(EditContext& edit, bool isInPrefab)
 Result<Json> Create(EditContext& edit, const CreateArguments& arguments, bool isInPrefab)
 {
 	if (arguments.Kind == InterfacePart::Screen)
-		return CreateScreen(edit, arguments);
+		return CreateScreen(edit, arguments, isInPrefab);
 	const World& world = edit.Scene();
 	const Result<Entity> parent = arguments.Parent ? edit.Find(arguments.Parent) : UsualParent(edit, isInPrefab);
 	if (!parent)
@@ -413,7 +429,9 @@ Result<Json> Create(EditContext& edit, const CreateArguments& arguments, bool is
 		const Result<vec2> size = ReadPair(arguments.Size, "Interface.Create.Size");
 		if (!size)
 			return size.GetError();
-		box.Size = glm::max(*size, vec2(0));
+		if (size->x < 0 || size->y < 0)
+			return Error{"a Box cannot be smaller than nothing"};
+		box.Size = *size;
 		box.Fits = arguments.Kind == InterfacePart::Text ? BoxFit::Height : BoxFit::Nothing;
 	}
 	edit.SetComponent(*entity, box);
@@ -455,23 +473,15 @@ Result<Json> Place(EditContext& edit, const PlaceArguments& arguments)
 			return Error{std::format("\"{}\" is named twice", world.NameOf(*entity))};
 		wanted.emplace_back(*entity, &placement);
 	}
-	// Those that hold others first: how large they are decides where the others are.
-	const auto depthOf = [&](Entity entity)
-	{
-		int depth = 0;
-		for (Entity at = entity; at != Entity::None; at = world.ParentOf(at))
-			depth++;
-		return depth;
-	};
-	std::ranges::stable_sort(wanted, {}, [&](const auto& one) { return depthOf(one.first); });
+	std::ranges::stable_sort(wanted, {}, [&](const auto& one) { return DepthOf(world, one.first); });
 	InterfaceMap map(world, TextsOf(edit));
-	int mapped = wanted.empty() ? 0 : depthOf(wanted.front().first);
+	int mapped = wanted.empty() ? 0 : DepthOf(world, wanted.front().first);
 	for (const auto& [entity, placement] : wanted)
 	{
 		// What lies beside it changes nothing about it, unless both are held by something that is as large as they are.
 		const Entity parent = world.ParentOf(entity);
 		const Box* around = parent == Entity::None ? nullptr : world.TryGet<Box>(parent);
-		if (const int depth = depthOf(entity); depth != mapped || (around && around->Fits != BoxFit::Nothing))
+		if (const int depth = DepthOf(world, entity); depth != mapped || (around && around->Fits != BoxFit::Nothing))
 		{
 			map = InterfaceMap(world, TextsOf(edit));
 			mapped = depth;
@@ -515,7 +525,18 @@ Result<Json> Place(EditContext& edit, const PlaceArguments& arguments)
 			}
 		}
 		if (room.IsStack)
-			box.Size = size;
+		{
+			// The Stack may show it larger than its Size. Only what is to be different is written, or a Box that grows
+			// would take what it was given for its own and grow again.
+			const int along = world.TryGet<Stack>(parent)->Direction == StackDirection::Row ? 0 : 1;
+			for (int axis = 0; axis < 2; axis++)
+				if (std::abs(size[axis] - now.Size[axis]) > 0.01f)
+				{
+					box.Size[axis] = size[axis];
+					if (axis == along) // Whoever says how long it is does not want it to take what is left.
+						box.Grow = 0;
+				}
+		}
 		else
 			box = Placed(box, room.Size, low, size);
 		edit.SetComponent(entity, box);
@@ -538,7 +559,7 @@ Result<Json> SetAnchor(EditContext& edit, const AnchorArguments& arguments)
 		box.Anchor = arguments.Anchor;
 		if (arguments.KeepPlace && !room.IsStack)
 			box = Placed(box, room.Size, now.Low, now.Size);
-		else
+		else if (!room.IsStack) // In a Stack it counts only once the Box is taken out of there.
 		{
 			const AnchorSides sides = SidesOf(box.Anchor);
 			if (sides.IsStretchedX)
@@ -561,11 +582,12 @@ Result<Json> Align(EditContext& edit, const AlignArguments& arguments)
 	if (boxes->empty())
 		return Error{"Entities is empty"};
 	const World& world = edit.Scene();
-	const InterfaceMap map(world, TextsOf(edit));
+	InterfaceMap map(world, TextsOf(edit));
 	struct One
 	{
 		Entity At;
 		BoxSpot Spot;
+		vec2 Room; // That it takes on the Screen, which is less if what it lies in is scaled down.
 	};
 	std::vector<One> all;
 	for (const Entity entity : *boxes)
@@ -575,44 +597,56 @@ Result<Json> Align(EditContext& edit, const AlignArguments& arguments)
 				world.NameOf(entity), world.NameOf(world.ParentOf(entity)))};
 		if (map.RoomOf(entity).Top != map.RoomOf(boxes->front()).Top)
 			return Error{"they lie on different Screens"};
-		all.push_back({entity, *map.SpotOf(entity)});
+		const BoxSpot spot = *map.SpotOf(entity);
+		const FlatPlace place = map.RoomOf(entity).Place;
+		all.push_back({entity, spot, place.IsUpright() ? spot.Size * glm::abs(vec2(place.X.x, place.Y.y)) : spot.Size});
 	}
 	const bool spreads = arguments.To == BoxAlign::SpreadX || arguments.To == BoxAlign::SpreadY;
 	const int axis = arguments.To <= BoxAlign::Right || arguments.To == BoxAlign::SpreadX ? 0 : 1;
+	const float share = float(static_cast<int>(arguments.To) % 3) * 0.5f;
+	if (all.size() == 1 && !spreads) // With what it lies in, and in the units of that.
+	{
+		const BoxRoom room = map.RoomOf(all[0].At);
+		const BoxPlace& now = *map.Find(all[0].At);
+		vec2 to = now.Low;
+		to[axis] = (room.Size[axis] - now.Size[axis]) * share;
+		edit.SetComponent(all[0].At, Placed(*world.TryGet<Box>(all[0].At), room.Size, to, now.Size));
+		return Json::MakeObject();
+	}
 	float low = std::numeric_limits<float>::max(), high = std::numeric_limits<float>::lowest(), sum = 0;
 	for (const One& one : all)
 	{
 		low = std::min(low, one.Spot.Low[axis]);
-		high = std::max(high, one.Spot.Low[axis] + one.Spot.Size[axis]);
-		sum += one.Spot.Size[axis];
+		high = std::max(high, one.Spot.Low[axis] + one.Room[axis]);
+		sum += one.Room[axis];
 	}
 	if (spreads)
 	{
 		if (all.size() < 3)
 			return Error{"it takes three or more to spread them"};
-		std::ranges::stable_sort(all, {}, [&](const One& one) { return one.Spot.Low[axis] + one.Spot.Size[axis] / 2; });
+		std::ranges::stable_sort(all, {}, [&](const One& one) { return one.Spot.Low[axis] + one.Room[axis] / 2; });
 		const float gap = (high - low - sum) / float(all.size() - 1);
 		float at = low;
 		for (One& one : all)
 		{
 			one.Spot.Low[axis] = at;
-			at += one.Spot.Size[axis] + gap;
+			at += one.Room[axis] + gap;
 		}
 	}
 	else
-	{
-		if (all.size() == 1) // To what it lies in.
-		{
-			const BoxRoom room = map.RoomOf(all[0].At);
-			low = room.Place(vec2(0))[axis];
-			high = low + room.Size[axis];
-		}
-		const float share = float(static_cast<int>(arguments.To) % 3) * 0.5f;
 		for (One& one : all)
-			one.Spot.Low[axis] = low + (high - low - one.Spot.Size[axis]) * share;
-	}
+			one.Spot.Low[axis] = low + (high - low - one.Room[axis]) * share;
+	std::ranges::stable_sort(all, {}, [&](const One& one) { return DepthOf(world, one.At); });
+	int mapped = DepthOf(world, all.front().At);
 	for (const One& one : all)
+	{
+		if (const int depth = DepthOf(world, one.At); depth != mapped)
+		{
+			map = InterfaceMap(world, TextsOf(edit));
+			mapped = depth;
+		}
 		edit.SetComponent(one.At, map.PutTo(one.At, one.Spot));
+	}
 	return Json::MakeObject();
 }
 
@@ -628,12 +662,18 @@ Result<Json> Wrap(EditContext& edit, const WrapArguments& arguments)
 		return Error{"Entities is empty"};
 	const World& world = edit.Scene();
 	const Entity parent = world.ParentOf(boxes->front());
+	if (parent == Entity::None)
+		return Error{std::format(
+			"\"{}\" lies at the top, where there is nothing to put them into", world.NameOf(boxes->front()))};
 	BoxSpot around{vec2(std::numeric_limits<float>::max())};
 	vec2 high(std::numeric_limits<float>::lowest());
 	std::vector<std::pair<Entity, BoxSpot>> inside;
 	size_t index = 0;
+	vec2 screen = Screen::UsualSize;
 	{
 		const InterfaceMap map(world, TextsOf(edit));
+		if (const Screen* top = world.TryGet<Screen>(map.RoomOf(boxes->front()).Top))
+			screen = top->Size;
 		for (const Entity entity : *boxes)
 		{
 			if (world.ParentOf(entity) != parent)
@@ -653,16 +693,9 @@ Result<Json> Wrap(EditContext& edit, const WrapArguments& arguments)
 	else // One covers the other as before.
 		std::ranges::sort(inside, {}, [&](const auto& one) { return world.IndexOf(one.first); });
 
-	CreateArguments create{.Kind = arguments.Kind,
-		.Parent = world.IdOf(parent),
-		.Index = static_cast<int>(index),
-		.Name = arguments.Name,
-		.Low = ToJson(around.Low),
-		.Size = ToJson(around.Size)};
-	if (parent == Entity::None)
-		return Error{std::format(
-			"\"{}\" lies at the top, where there is nothing to put them into", world.NameOf(boxes->front()))};
-	const float edge = arguments.Kind == InterfacePart::Panel ? 24.0f : 0.0f;
+	CreateArguments create{
+		.Kind = arguments.Kind, .Parent = world.IdOf(parent), .Index = static_cast<int>(index), .Name = arguments.Name};
+	const float edge = arguments.Kind == InterfacePart::Panel ? UnitsOn(screen, 24) : 0.0f;
 	create.Low = ToJson(around.Low - edge);
 	create.Size = ToJson(around.Size + edge * 2);
 	const Result<Json> made = Create(edit, create, false);

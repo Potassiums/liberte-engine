@@ -109,18 +109,22 @@ void DrawWell(ImDrawList* list, ImVec2 low, ImVec2 high, bool isHovered)
 	list->AddRect(low, high, isHovered ? s_Colors.EdgeHot : s_Colors.Edge, Pixels(3));
 }
 
-void EmptyNote(Icon icon, const char* text, const char* more)
+void EmptyNote(Icon icon, const char* text, const char* more, float button)
 {
 	const ImVec2 at = ImGui::GetCursorScreenPos(), room = ImGui::GetContentRegionAvail();
 	ImDrawList* list = ImGui::GetWindowDrawList();
 	const float size = Pixels(32), line = ImGui::GetTextLineHeight() + Pixels(2),
-				height = size + Pixels(8) + line * (more ? 2.0f : 1.0f);
+				height = size + Pixels(8) + line * (more ? 2.0f : 1.0f) + (button > 0 ? Pixels(12) + FieldHeight() : 0);
 	float y = std::floor(at.y + std::max(Pixels(8), (room.y - height) * 0.42f));
 	DrawIcon(list, icon, {at.x + (room.x - size) / 2, y}, size, s_Colors.Faint);
 	y += size + Pixels(8);
-	TextIn(list, {at.x, y}, {at.x + room.x, y + line}, text, s_Colors.Text, 0.5f);
+	const float left = at.x + Pixels(8), right = at.x + room.x - Pixels(8);
+	TextIn(list, {left, y}, {right, y + line}, text, s_Colors.Text, 0.5f);
 	if (more)
-		TextIn(list, {at.x, y + line}, {at.x + room.x, y + 2 * line}, more, s_Colors.Dim, 0.5f);
+		TextIn(list, {left, y + line}, {right, y + 2 * line}, more, s_Colors.Dim, 0.5f);
+	if (button > 0)
+		ImGui::SetCursorScreenPos(
+			{std::floor(at.x + (room.x - button) / 2), y + line * (more ? 2.0f : 1.0f) + Pixels(12)});
 }
 
 void Hint(std::string_view text, const char* keys)
@@ -213,7 +217,9 @@ bool Button(const char* label, Icon icon, const ButtonLook& look, std::string_vi
 	const ImVec2 at = window->DC.CursorPos;
 	const ImRect box(at, {at.x + (look.Width > 0 ? look.Width : std::ceil(natural)), at.y + height});
 	ImGui::ItemSize(box, std::max(0.0f, (height - ImGui::GetTextLineHeight()) / 2));
-	ImGui::BeginDisabled(!look.IsEnabled);
+	// Or because all around it is.
+	const bool isEnabled = look.IsEnabled && !(ImGui::GetCurrentContext()->CurrentItemFlags & ImGuiItemFlags_Disabled);
+	ImGui::BeginDisabled(!isEnabled);
 	bool isPressed = false;
 	if (ImGui::ItemAdd(box, id))
 	{
@@ -233,14 +239,14 @@ bool Button(const char* label, Icon icon, const ButtonLook& look, std::string_vi
 			body = s_Colors.ButtonHot;
 		else if (!look.IsFlat || look.IsOn)
 			body = s_Colors.Button;
-		const float solid = look.IsEnabled ? 1.0f : 0.5f;
+		const float solid = isEnabled ? 1.0f : 0.5f;
 		if (body)
 			list->AddRectFilled(box.Min, box.Max, Fade(body, solid), Pixels(3), look.Corners);
 		if (isLit)
 			list->AddRect(box.Min, box.Max, Fade(s_Colors.Accent, 0.75f * solid), Pixels(3), 1.0f, look.Corners);
 		ImGui::RenderNavCursor(box, id);
 
-		const float opacity = !look.IsEnabled ? 0.35f : look.IsQuiet && !look.IsOn ? 0.62f : 1.0f;
+		const float opacity = !isEnabled ? 0.35f : look.IsQuiet && !look.IsOn ? 0.62f : 1.0f;
 		const ImU32 ink = Fade(look.IsOn || isHovered ? s_Colors.Bright : s_Colors.Text, opacity);
 		float x = box.Min.x + padding;
 		if (look.Width > natural && !look.Opens)
@@ -271,7 +277,7 @@ bool Button(const char* label, Icon icon, const ButtonLook& look, std::string_vi
 	}
 	ImGui::EndDisabled();
 	Hint(hint, keys);
-	return isPressed && look.IsEnabled;
+	return isPressed && isEnabled;
 }
 
 void ToolGap()

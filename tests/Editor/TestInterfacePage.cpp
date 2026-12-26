@@ -62,6 +62,28 @@ struct PageFixture : WindowFixture
 		Rest();
 	}
 
+	// The Content Browser is on another page. Whoever drags something waits on the button of this one.
+	void Bring(std::string_view asset)
+	{
+		Shared().Show(Ui::PanelId::Browser);
+		Rest();
+		const ImVec2 from = PlaceOf(std::format("Content Browser/{}", asset));
+		MoveTo(from);
+		Button(true);
+		MoveTo({from.x + 10, from.y + 5});
+		MoveTo(PlaceOf("##shell/Interface###page Interface"));
+		for (int i = 0; i < 40; i++)
+			Step();
+	}
+	void LetGo(ImVec2 at)
+	{
+		MoveTo({at.x + 5, at.y});
+		MoveTo(at);
+		Step();
+		Button(false);
+		Rest();
+	}
+
 	std::string PlaceNow(const std::string& id) // "20 30 400 32", as the numbers at the side say it.
 	{
 		const Json read = Run("Interface.Read", R"({"Width": 480, "Height": 270})");
@@ -100,6 +122,13 @@ struct PageFixture : WindowFixture
 } // namespace
 
 TEST_SUITE_BEGIN("InterfacePage");
+
+TEST_CASE_FIXTURE(PageFixture, "A distance to the left or upward is as long as one to the right or down")
+{
+	for (const float points : {0.2f, 1.0f, 32.0f, 53.5f})
+		CHECK_EQ(Ui::Pixels(-points), -Ui::Pixels(points));
+	CHECK_EQ(Ui::Pixels(0), 0);
+}
 
 TEST_CASE_FIXTURE(PageFixture, "A scene without a Screen gets one of a size that one chooses")
 {
@@ -336,6 +365,383 @@ TEST_CASE_FIXTURE(PageFixture, "Alt drags a copy, and Esc takes it away again")
 	Hold(ImGuiMod_Alt, false);
 	Rest();
 	CHECK_EQ(Text(), before);
+	CHECK_EQ(Selected(), "Life 2"); // As before.
+}
+
+TEST_CASE_FIXTURE(
+	PageFixture, "A copy out of the menu lies a little aside, and nothing of it hangs on what is dragged next")
+{
+	MakeScreen();
+	Put("Panel", "A", {20, 30}, {100, 60});
+	const std::string other = Put("Panel", "B", {300, 30}, {100, 60});
+	const size_t steps = Steps();
+	ClickAt(PlaceOf("Interface/box A"), 1);
+	Rest();
+	Click("Duplicate");
+	Rest();
+	const std::string tree = Tree();
+	CHECK_EQ(Selected(), "A 2");
+	CHECK_EQ(PlaceNow(Named("A 2")), "25 35 100 60");
+	CHECK_EQ(Steps(), steps + 1);
+
+	const ImVec2 at = PlaceOf("Interface/box B");
+	MoveTo(at);
+	Button(true);
+	MoveTo({at.x + 20, at.y + 20});
+	MoveTo({at.x + 40, at.y + 40});
+	Press(ImGuiKey_Escape);
+	Button(false);
+	Rest();
+	CHECK_EQ(Tree(), tree);
+	CHECK_EQ(PlaceNow(other), "300 30 100 60");
+	CHECK_EQ(Steps(), steps + 1);
+	DragBy("Interface/box B", 10, 0);
+	CHECK_EQ(Steps(), steps + 2);
+}
+
+TEST_CASE_FIXTURE(PageFixture, "What was cut waits until it has found a place")
+{
+	MakeScreen();
+	Put("Panel", "A", {20, 30}, {100, 60});
+	Put("Panel", "B", {300, 30}, {100, 100});
+	const auto pasteInside = [&](const char* box)
+	{
+		ClickAt(PlaceOf(box), 1);
+		Rest();
+		Click("Paste Inside");
+		Rest();
+	};
+	ClickAt(PlaceOf("Interface/box A"));
+	Press(ImGuiMod_Ctrl | ImGuiKey_X);
+	pasteInside("Interface/box A"); // It cannot lie in itself.
+	CHECK_EQ(Tree(), "Screen(A B)");
+	pasteInside("Interface/box B");
+	CHECK_EQ(Tree(), "Screen(B(A))");
+}
+
+TEST_CASE_FIXTURE(
+	PageFixture, "Pasted again it does not cover what was pasted before, and in the menu it goes where one clicked")
+{
+	MakeScreen();
+	Put("Panel", "A", {20, 30}, {100, 60});
+	ClickAt(PlaceOf("Interface/box A"));
+	Press(ImGuiMod_Ctrl | ImGuiKey_C);
+	Press(ImGuiMod_Ctrl | ImGuiKey_V);
+	Rest();
+	Press(ImGuiMod_Ctrl | ImGuiKey_V);
+	Rest();
+	CHECK_EQ(PlaceNow(Named("A 2")), "25 35 100 60");
+	CHECK_EQ(PlaceNow(Named("A 3")), "30 40 100 60");
+
+	ClickAt(At(300, 200), 1);
+	Rest();
+	Click("Paste");
+	Rest();
+	CHECK_EQ(PlaceNow(Named("A 4")), "250 170 100 60");
+
+	// A Screen is no part of another one. What was copied before is still there.
+	ClickAt(PlaceOf("Interface/sheet Screen"));
+	Press(ImGuiMod_Ctrl | ImGuiKey_C);
+	CHECK_NE(Shared().LastRemark.Text.find("Duplicate"), std::string::npos);
+	Press(ImGuiMod_Ctrl | ImGuiKey_V);
+	Rest();
+	CHECK_EQ(PlaceNow(Named("A 5")), "35 45 100 60");
+}
+
+TEST_CASE_FIXTURE(PageFixture, "The menu selects what something lies in")
+{
+	MakeScreen();
+	const std::string frame = Put("Panel", "Frame", {40, 40}, {300, 180}),
+					  item = Put("Panel", "Item", {20, 20}, {200, 100}, frame);
+	Run("Selection.Set", R"({"Entities": [")" + item + "\"]}");
+	Rest();
+	ClickAt(PlaceOf("Interface/box Item"), 1);
+	Rest();
+	Click("Select What It Lies In");
+	Rest();
+	CHECK_EQ(Selected(), "Frame");
+}
+
+TEST_CASE_FIXTURE(PageFixture, "What lies in an entity without a Box stays in there")
+{
+	MakeScreen();
+	const std::string group = Run("Entity.Create", SessionFixture::With(R"({"Name": "Group", "Parent": $1})", {Top}))
+								  .Find("Entity")
+								  ->AsString();
+	const std::string life = Put("Panel", "Life", {20, 30}, {100, 60}, group);
+	DragBy("Interface/box Life", 50, 40);
+	CHECK_EQ(Tree(), "Screen(Group(Life))");
+	CHECK_EQ(PlaceNow(life), "70 70 100 60");
+}
+
+TEST_CASE_FIXTURE(PageFixture, "A Box that lies at the top, as in a prefab, is worked on like any other")
+{
+	const std::string bar = Run("Entity.Create", R"({"Name": "Bar", "Components": {"Box": {"Size": [300, 100]},
+		"Picture": {}, "Stack": {}}})")
+								.Find("Entity")
+								->AsString();
+	const std::string item = Put("Panel", "Item", {0, 0}, {60, 40}, bar);
+	Click("Interface/canvas"); // The keys belong to this page now.
+	Run("Selection.Set", SessionFixture::With(R"({"Entities": [$1, $2]})", {item, bar}));
+	Rest();
+	Press(ImGuiKey_F);
+	Click("Interface/plain size"); // Around the middle, which is now that of the Bar.
+	Rest();
+	CHECK(Has("Interface/##width"));
+
+	const std::string said = Shared().LastRemark.Text;
+	Run("Selection.Set", SessionFixture::With(R"({"Entities": [$1]})", {bar}));
+	Rest();
+	const ImVec2 at = PlaceOf("Interface/box Bar");
+	Drag({at.x + 100, at.y}, {at.x + 130, at.y + 20});
+	Rest();
+	CHECK_EQ(Get<Box>(bar).Position, vec2(30, 20));
+	CHECK_EQ(Shared().LastRemark.Text, said);
+
+	Press(ImGuiMod_Ctrl | ImGuiKey_G); // Into what?
+	Rest();
+	CHECK_EQ(Tree(), "Bar(Item)");
+	CHECK_NE(Shared().LastRemark.Text.find("nothing to put"), std::string::npos);
+}
+
+TEST_CASE_FIXTURE(PageFixture, "With Esc a number is what it was, and the rest of the Box as well")
+{
+	MakeScreen();
+	Put("Text", "Words", {20, 30}, {200, 40});
+	const std::string words = Named("Words");
+	Run("Component.Set",
+		SessionFixture::With(R"({"Entities": [$1], "Component": "Box", "Values": {"Fits": "Both"}})", {words}));
+	Run("Component.Set",
+		SessionFixture::With(R"({"Entities": [$1], "Component": "Label", "Values": {"Wraps": false}})", {words}));
+	Run("Selection.Set", SessionFixture::With(R"({"Entities": [$1]})", {words}));
+	Rest();
+	const std::string before = Text();
+	const size_t steps = Steps();
+	const ImVec2 at = PlaceOf("Interface/##width");
+	MoveTo(at);
+	Button(true);
+	MoveTo({at.x - 10, at.y});
+	MoveTo({at.x - 30, at.y});
+	Rest();
+	CHECK_NE(Text(), before);
+	CHECK(Get<Label>(words).Wraps); // Else it would run out of its Box.
+	Press(ImGuiKey_Escape);
+	Button(false);
+	Rest();
+	CHECK_EQ(Text(), before);
+	CHECK_EQ(Steps(), steps);
+
+	// The key belongs to the canvas again, and not to the next number.
+	Put("Panel", "Next", {20, 100}, {200, 40});
+	Run("Selection.Set", SessionFixture::With(R"({"Entities": [$1]})", {words}));
+	Rest();
+	Drag(PlaceOf("Interface/##x"), {PlaceOf("Interface/##x").x + 10, PlaceOf("Interface/##x").y});
+	Press(ImGuiKey_Tab);
+	Rest();
+	CHECK_EQ(Selected(), "Next");
+	CHECK_FALSE(ImGui::GetIO().WantTextInput);
+}
+
+TEST_CASE_FIXTURE(PageFixture, "What is drawn in a row stands where one began")
+{
+	MakeScreen();
+	const std::string row = Put("Row", "Slots", {20, 20}, {360, 80});
+	Put("Panel", "A", {0, 0}, {60, 60}, row);
+	Put("Panel", "B", {0, 0}, {60, 60}, row);
+	const ImVec2 a = PlaceOf("Interface/box A");
+	Press(ImGuiKey_R);
+	Drag({a.x - 26, a.y - 10}, {a.x + 10, a.y + 20});
+	Rest();
+	CHECK_EQ(Tree(), "Screen(Slots(Panel A B))");
+	Press(ImGuiKey_B);
+	With(ImGuiMod_Ctrl, [&] { ClickAt(PlaceOf("Interface/box B")); }); // On the Screen itself.
+	CHECK_EQ(Tree(), "Screen(Slots(Panel A B) Button(Label))");
+}
+
+TEST_CASE_FIXTURE(PageFixture, "At any size of the paper things begin at whole units")
+{
+	MakeScreen();
+	Click("Interface/##smaller");
+	Click("Interface/##smaller");
+	Rest();
+	const ImVec2 title = PlaceOf("Interface/sheet Screen");
+	Press(ImGuiKey_T);
+	ClickAt({title.x + 101, title.y + 77});
+	Rest();
+	Press(ImGuiKey_Escape);
+	Rest();
+	const vec2 at = Get<Box>(Named("Text")).Position;
+	CHECK_EQ(at, glm::round(at));
+}
+
+TEST_CASE_FIXTURE(PageFixture, "Beside a corner a click takes what lies there, and the right button opens its menu")
+{
+	MakeScreen();
+	Put("Panel", "A", {20, 30}, {100, 60});
+	Put("Panel", "B", {20, 94}, {100, 60});
+	ClickAt(PlaceOf("Interface/box A"));
+	CHECK_EQ(Selected(), "A");
+	ClickAt(At(30, 104)); // Near enough to the corner of A to turn that one, if one pulls.
+	Rest();
+	CHECK_EQ(Selected(), "B");
+	ClickAt(At(120, 154), 1); // Its own corner.
+	Rest();
+	CHECK(Has("Put Into"));
+	Press(ImGuiKey_Escape);
+}
+
+TEST_CASE_FIXTURE(PageFixture, "Something very small can be pulled larger")
+{
+	MakeScreen();
+	const std::string dot = Put("Panel", "Dot", {100, 100}, {2, 2});
+	Run("Selection.Set", SessionFixture::With(R"({"Entities": [$1]})", {dot}));
+	Rest();
+	Drag(At(101, 101), At(141, 131));
+	Rest();
+	CHECK_EQ(PlaceNow(dot), "100 100 42 32");
+}
+
+TEST_CASE_FIXTURE(PageFixture, "What is selected on two Screens moves on both")
+{
+	MakeScreen();
+	const std::string other = Make(R"({"Kind": "Screen", "Name": "Other", "Size": [480, 270]})");
+	const std::string a = Put("Panel", "A", {20, 30}, {100, 60}), b = Put("Panel", "B", {40, 50}, {100, 60}, other);
+	Run("Selection.Set", SessionFixture::With(R"({"Entities": [$1, $2]})", {b, a}));
+	Rest();
+	DragBy("Interface/box A", 30, 20);
+	CHECK_EQ(Tree(), "Screen(A) Other(B)");
+	CHECK_EQ(PlaceNow(a) + ", " + PlaceNow(b), "50 50 100 60, 70 70 100 60");
+}
+
+TEST_CASE_FIXTURE(PageFixture, "Esc puts the tool away first")
+{
+	MakeScreen();
+	Put("Panel", "A", {20, 30}, {100, 60});
+	ClickAt(PlaceOf("Interface/box A"));
+	Press(ImGuiKey_R);
+	Press(ImGuiKey_Escape);
+	CHECK_EQ(Selected(), "A");
+	ClickAt(At(300, 200)); // There is no tool any more.
+	Rest();
+	CHECK_EQ(Tree(), "Screen(A)");
+	ClickAt(PlaceOf("Interface/box A"));
+	Press(ImGuiKey_Escape);
+	Rest();
+	CHECK_EQ(Selected(), "");
+}
+
+TEST_CASE_FIXTURE(PageFixture, "In a row the arrows change places in one step, and in a grid in both directions")
+{
+	MakeScreen();
+	const std::string row = Put("Row", "Slots", {20, 20}, {400, 200});
+	for (const char* name : {"A", "B", "C", "D", "E", "F"})
+		Put("Panel", name, {0, 0}, {40, 40}, row);
+	ClickAt(PlaceOf("Interface/box A"));
+	for (int i = 0; i < 30; i++) // So that the next one is no double click.
+		Step();
+	Run("Selection.Set", SessionFixture::With(R"({"Entities": [$1]})", {Named("A")}));
+	Rest();
+	const size_t steps = Steps();
+	Hold(ImGuiKey_RightArrow, true);
+	for (int i = 0; i < 60; i++)
+		Step();
+	Hold(ImGuiKey_RightArrow, false);
+	Rest();
+	CHECK_EQ(Tree(), "Screen(Slots(B C D E F A))");
+	CHECK_EQ(Steps(), steps + 1);
+	Press(ImGuiMod_Ctrl | ImGuiKey_Z);
+	CHECK_EQ(Tree(), "Screen(Slots(A B C D E F))");
+
+	Run("Component.Set",
+		SessionFixture::With(R"({"Entities": [$1], "Component": "Stack", "Values": {"PerLine": 3}})", {row}));
+	Rest();
+	Press(ImGuiKey_DownArrow);
+	Rest();
+	CHECK_EQ(Tree(), "Screen(Slots(B C D A E F))");
+	Press(ImGuiKey_UpArrow);
+	Rest();
+	CHECK_EQ(Tree(), "Screen(Slots(A B C D E F))");
+}
+
+TEST_CASE_FIXTURE(PageFixture, "A prefab that is a Screen stands beside the others, and in a prefab there is one only")
+{
+	MakeScreen();
+	Put("Panel", "A", {20, 30}, {100, 60});
+	Run("Prefab.Create", SessionFixture::With(R"({"Entity": $1, "Path": "Menu.prefab"})", {Top}));
+	Bring("Menu");
+	LetGo(At(240, 130));
+	CHECK_EQ(Tree(), "Screen(A) Menu(A)");
+	CHECK_EQ(Selected(), "Menu");
+
+	Run("Scene.Open", R"({"Path": "Menu.prefab", "DiscardChanges": true})");
+	Shared().Show(Ui::PanelId::GameInterface);
+	Rest();
+	CHECK_NE(FailureOf("Interface.Create", R"({"Kind": "Screen"})").find("prefab"), std::string::npos);
+	const std::string tree = Tree();
+	Press(ImGuiKey_S);
+	CHECK_NE(Shared().LastRemark.Text.find("prefab"), std::string::npos);
+	ClickAt(PlaceOf("Interface/sheet Screen"));
+	Rest();
+	CHECK_EQ(Tree(), tree);
+}
+
+TEST_CASE_FIXTURE(PageFixture, "What is dropped while there is no Screen gets one, in a single step")
+{
+	REQUIRE(SavePng(Folder / "Courtyard" / "Heart.png", Image(20, 10)).IsOk());
+	Run("Asset.Refresh");
+	const std::string life = Make(R"({"Kind": "Panel", "Name": "Life", "Size": [300, 200]})");
+	Run("Prefab.Create", SessionFixture::With(R"({"Entity": $1, "Path": "Life.prefab"})", {life}));
+	const std::string lamp = Run("Entity.Create", R"({"Name": "Lamp"})").Find("Entity")->AsString();
+	Run("Prefab.Create", SessionFixture::With(R"({"Entity": $1, "Path": "Lamp.prefab"})", {lamp}));
+	const auto drop = [&](const char* asset)
+	{
+		Run("Scene.New", R"({"DiscardChanges": true})");
+		Bring(asset);
+		REQUIRE(Has("Interface/New Screen"));
+		LetGo(PlaceOf("Interface/New Screen"));
+	};
+	drop("Heart");
+	CHECK_EQ(Tree(), "Screen(Picture)");
+	CHECK_EQ(Steps(), 1);
+	CHECK_EQ(Get<Box>(Named("Picture")).Size, vec2(20, 10));
+	drop("Life");
+	CHECK_EQ(Tree(), "Screen(Life)");
+	CHECK_EQ(Steps(), 1);
+	drop("Lamp"); // It belongs into the world.
+	CHECK_EQ(Tree(), "");
+}
+
+TEST_CASE_FIXTURE(PageFixture, "On a narrow page nothing is out of reach")
+{
+	MakeScreen();
+	CHECK_FALSE(Has("Interface/##more tools"));
+	Size.x = 700;
+	Rest();
+	const float right = Item("Interface/canvas").Place.Max.x;
+	for (const char* name : {"##tool Select", "##tool Button", "##more tools", "View"})
+	{
+		CAPTURE(name);
+		CHECK_LE(Item(std::format("Interface/{}", name)).Place.Max.x, right);
+	}
+	CHECK_FALSE(Has("Interface/##snap to others")); // It is in the menu, as are the others that found no room.
+	Click("Interface/View");
+	Rest();
+	for (const char* name : {"Shape of the Screens", "The Game", "Snap to Others", "Numbers"})
+	{
+		CAPTURE(name);
+		CHECK(Has(name));
+	}
+	Press(ImGuiKey_Escape);
+	Rest();
+	Click("Interface/##more tools");
+	Rest();
+	Click("Row");
+	Rest();
+	Drag(PlaceOf("Interface/canvas"), {PlaceOf("Interface/canvas").x + 60, PlaceOf("Interface/canvas").y + 30});
+	Rest();
+	CHECK_EQ(Tree(), "Screen(Row)");
+	for (Size.x = 300; Size.x < 1600; Size.x += 20)
+		Step();
 }
 
 TEST_CASE_FIXTURE(PageFixture, "A click takes the outer one, a double click what is in it, and Ctrl what is on top")
@@ -598,24 +1004,11 @@ TEST_CASE_FIXTURE(PageFixture, "Textures, fonts and prefabs are dropped onto a S
 	Run("Asset.Refresh");
 	MakeScreen();
 	const std::string life = Put("Panel", "Life", {20, 30}, {100, 60});
-	// The Content Browser is on another page. Whoever drags something waits on the button of this one.
 	const auto drop = [&](const char* asset, vec2 at)
 	{
-		Shared().Show(Ui::PanelId::Browser);
-		Rest();
-		const ImVec2 from = PlaceOf(std::format("Content Browser/{}", asset));
-		MoveTo(from);
-		Button(true);
-		MoveTo({from.x + 10, from.y + 5});
-		MoveTo(PlaceOf("##shell/Interface###page Interface"));
-		for (int i = 0; i < 40; i++)
-			Step();
+		Bring(asset);
 		REQUIRE(Has("Interface/sheet Screen"));
-		MoveTo(At(at.x + 5, at.y));
-		MoveTo(At(at.x, at.y));
-		Step();
-		Button(false);
-		Rest();
+		LetGo(At(at.x, at.y));
 	};
 	Run("Selection.Set", SessionFixture::With(R"({"Entities": [$1]})", {life}));
 	const size_t steps = Steps();

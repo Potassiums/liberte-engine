@@ -1,6 +1,6 @@
 #pragma once
-// The picture of an effect of particles in Details: it plays over a floor, in a scene of its own. Drawn between two
-// pictures of the window, for as long as it is seen.
+// The picture of an effect of particles on the page VFX: it plays over a floor, in a scene of its own. Drawn between
+// two pictures of the window, for as long as it is seen.
 #include "Editor/Window/Workspace.h"
 #include "Engine/Particles/ParticleSource.h"
 #include "Engine/Render/Components.h"

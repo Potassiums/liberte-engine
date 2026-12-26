@@ -12,6 +12,8 @@
 #include "Editor/Window/Panel.h"
 #include "Editor/Window/Widgets.h"
 
+#include <functional>
+
 namespace Engine::Editor::Ui
 {
 
@@ -76,7 +78,7 @@ private:
 	struct Start // Of one that is moved or pulled.
 	{
 		EntityId Id;
-		Box Before;
+		Engine::Box Before;
 		PulledBox Pulled;
 		bool IsInStack = false;
 	};
@@ -96,9 +98,8 @@ private:
 
 	// --- InterfacePanel.cpp ---
 	void DrawHeader();
-	void DrawTools(float& x, float y);
-	float WidthOfView(float width) const;
-	void DrawView(float x, float y, float width);
+	void DrawTools(float& x, float y, float room);
+	void DrawView(float right, float y, float room);
 	void DrawShapeMenu();
 	void DrawViewMenu();
 	void DrawPopups();
@@ -107,6 +108,7 @@ private:
 	void DrawScreenMenu();
 	void DrawNewScreens(); // The sizes to choose from.
 	void DrawNothing();    // There is no Screen yet.
+	void DropOnNothing();
 	void DrawTextField();
 	void Open(Menu menu, ImVec2 at);
 
@@ -118,17 +120,23 @@ private:
 	// Null: it could not be made, and that was said. What is done to it until EndDrag is the same step.
 	EntityId Make(
 		Tool tool, size_t sheet, EntityId parent, int index, vec2 low, std::optional<vec2> size, AssetId texture = {});
-	void MakeAt(Tool tool, vec2 paper, AssetId texture = {}); // Of its usual size.
+	// Of its usual size. Null: it goes into what lies there.
+	void MakeAt(Tool tool, vec2 paper, AssetId texture = {}, const Target* into = nullptr);
 	void Send(
 		const std::vector<std::pair<EntityId, BoxSpot>>& spots); // Where they are to be, as the canvas shows them.
-	void Order(int by);                                          // Before or behind its neighbours; by 2: all.
+	void Order(int by, bool isAll = false, bool isHeld = false); // Before or behind its neighbours.
+	void StepInStack(vec2 way);                                  // With the arrow keys.
 	void Wrap(const char* kind);
 	EntityId LabelOf(Entity box) const; // Its own, or the one that is written on it. Null: there is none.
 	void EditText(EntityId label);
 	void AnchorByPlace(EntityId box); // To what is near.
+	void DuplicateAside();
 	void Cut();
-	void PasteInto(EntityId parent);
-	EntityId ParentForPaste() const;
+	void PasteAt(vec2 paper); // Where somebody clicked.
+	void PasteInto(const Target& target, std::optional<vec2> middle = {});
+	Target TargetForPaste() const;
+	void PutAside(std::span<const EntityId> ids); // So far that they do not cover what they are copies of.
+	const char* WhyNoScreen() const;              // Null: one can be made now.
 
 	void FollowSelection();                  // What is selected everywhere is picked here.
 	void Choose(std::vector<EntityId> ids);  // And the other way round.
@@ -163,6 +171,7 @@ private:
 	void OpenAddMenu(ImVec2 at) override { Open(Menu::Add, at); }
 	void OpenMenuFor(ImVec2 at) override;
 	void OpenRename() override;
+	bool PutToolAway() override { return std::exchange(m_Tool, Tool::Select) != Tool::Select; }
 	bool IsMenuOpening() const override { return m_ToOpen != Menu::None || m_Written; }
 	void UseOwnKeys() override;
 	float NextZoom(float zoom, int by) const override;
@@ -176,8 +185,12 @@ private:
 	bool HasLostHold() const;         // Somebody else took away what is dragged, or a Screen.
 	void EndNudge();                  // The arrow keys are let go.
 	void CopyPicked();                // The copies are picked then, and their place is not settled yet.
-	void WrapText(const Start& start, ivec2 side);
+	void PutBack(EntityId id, const Engine::Box& before); // Its Box as it was.
+	void WrapText(Entity entity);                         // Whoever makes a text narrower wants it broken into lines.
 	void PutPrefab(AssetId prefab, size_t sheet, vec2 point);
+	void DropScreen(AssetId prefab);
+	bool IsScreen(AssetId prefab) const; // It begins with one,
+	bool HasBox(AssetId prefab) const;   // or with a Box.
 	void PickParent();
 	void PickChild();
 	void PickNext(int by);
@@ -191,6 +204,7 @@ private:
 	Target TargetAt(size_t sheet, vec2 point, std::span<const Entity> moved) const;
 	std::optional<Around> AroundPicked() const;
 	Hold HoldAt(ImVec2 screen) const;
+	uint32_t HotAt(ImVec2 screen); // What a click there takes, whatever is selected. 0: nothing.
 
 	// --- InterfaceLook.cpp ---
 	void DrawGround() override {}
@@ -217,8 +231,8 @@ private:
 	void DrawAlign(float width);
 	void DrawNumbers(float width);
 	void DrawAnchors(float width);
-	void SetField(
-		const char* component, const char* field, Json value, const Edit& edit, std::span<const EntityId> ids);
+	void HoldNumbers(const Edit& edit, const std::function<void()>& change); // Esc brings back all of the Box.
+	void SetScreen(EntityId id, const char* field, Json value, const Edit& edit);
 
 	CanvasView m_View;
 	InterfacePictures m_Pictures;
@@ -240,17 +254,23 @@ private:
 	std::optional<Around> m_AroundBefore;
 	std::vector<PlacedSheet> m_SheetsBefore; // Those that lay there when the drag began.
 	std::optional<vec2> m_By;                // How far they have been moved or pulled.
-	EntityId m_Wrapped;                      // A text that was only broken into lines for that.
+	bool m_AreSpread = false;                // Over several Screens, on which they stay.
+	std::vector<EntityId> m_Wrapped;         // Texts that were only broken into lines for that.
+	uint32_t m_Beneath = 0;                  // What lies beside a corner that is taken hold of to turn something.
 	BoxSpot m_New;                           // What is drawn just now,
 	size_t m_NewSheet = 0;                   // where,
-	EntityId m_NewParent;                    // and what it goes into.
+	Target m_NewTarget;                      // and what it goes into.
 	bool m_HasPulled = false;
-	bool m_IsCopy = false; // What is moved was made for that.
+	bool m_IsCopy = false;              // What is moved was made for that,
+	std::vector<EntityId> m_CopiedFrom; // of these.
 	std::optional<Target> m_Target;
 	std::optional<vec2> m_Ghost; // How far those have been moved that lie in a row, which decides where they are.
 	BoxGuides m_Guides;
 	std::vector<BoxGuide> m_Lines; // At which it stopped.
 	size_t m_LinesOn = 0;
+
+	std::vector<std::pair<EntityId, Engine::Box>> m_NumbersBefore; // While one of them is pulled.
+	bool m_HasRoomForSide = true;
 
 	Menu m_ToOpen = Menu::None;
 	ImVec2 m_MenuAt{};

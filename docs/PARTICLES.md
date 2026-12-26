@@ -16,21 +16,38 @@ much smaller.
 | `ParticleProgram`, `EmitterSchedule` | `Particles/ParticleProgram.h` | An emitter as the card reads it; how many particles have been made at which time |
 | `ParticlePainter` | `Render/ParticlePainter.h` | Memory, moving, sorting and drawing. `ParticleMotion.hlsl` and its neighbours are its shaders |
 | `Particles.…` | `Editor/Commands/ParticleCommands.h` | What agents need beside `Asset.Set` |
-| `EffectPanel`, `EffectPictures` | `Editor/Window` | An effect in Details, and the picture in which it plays |
+| `EffectsPanel`, `EffectPictures` | `Editor/Window/Effects` | The page VFX, and the picture in which an effect plays there |
 
 ## To make an effect
 
-**In the window**: right click in the Content Browser, New, Particle Effect. It has a fountain in it. Clicked, it is in Details:
+**In the window** the tab **VFX** below the viewport (`Shift+F5`) shows the effect that was clicked last, in the Content Browser or
+as a source in the scene; the pin holds on to one. A double click on an effect, or "Edit in VFX" in Details, goes there. **New
+Effect** makes one that begins with an emitter that works: Fountain, Fire, Smoke, Sparks, Explosion, Dust, Shards, or an empty one.
+If a source without an effect is selected, that one gets it. **Put into Scene** adds a source that plays it.
 
-- On top it plays. Drag to look from elsewhere, with Shift to look higher or lower; the wheel goes nearer, a double click goes
-  back. The buttons begin again, hold it, and take the floor away.
-- **Add Emitter** adds one that works: Fountain, Fire, Smoke, Sparks, Explosion, Dust, Shards, or an empty one.
-- Each emitter has its own values, then *When a Particle Begins* and *While It Lives*, two lists of modules, then *What It Looks
-  Like*. The plus adds a module, the eye switches one off, the dots duplicate, move and remove.
-- The small button before a value says where it comes from: Constant, Random, Curve or Parameter.
-- *All of It*, at the end, has the **Parameters** of the effect: numbers, vectors and colours that each source and scripts can
-  change. A value whose button says Parameter is taken from one of them. It goes on being so when that gets another name; one that
-  is in use cannot be taken away.
+- **At the left it plays.** Drag to look from elsewhere, with Shift to look higher or lower; the wheel goes nearer, a double click
+  goes back. The buttons begin again, hold it, slow it down and take the floor away.
+- **Below that is its time**: a bar for each emitter, from its delay to its end, with a line for each burst and a paler part in
+  which its last particles live on. Drag a bar to let it begin later, its end to make it last longer. Drag on the numbers to look
+  at a moment.
+- **In the middle each emitter is a card**, with *When a Particle Begins* and *While It Lives*, two lists of modules, and *What It
+  Looks Like*. Beside each module is its first value. The plus adds one, the eye switches it off. Modules are dragged along a
+  list, into the other one or to another card, and cards change places; with Alt it is a copy.
+- **At the right are the values** of what is chosen. The small button before a value says where it comes from: Constant, Random,
+  Curve or Parameter. The names above lead back to the emitter and to the whole effect.
+- With the whole effect chosen (`Esc`, or a click beside the cards) there are its **Parameters**: numbers, vectors and colours that
+  each source and scripts can change. A value whose button says Parameter is taken from one of them. It goes on being so when
+  that gets another name; one that is in use cannot be taken away.
+- On a narrow page the values take the room of the picture; the button at the right of the header closes them and it is back.
+
+| Keys | |
+|---|---|
+| `Space`, `Home` | Hold it or go on; from the beginning |
+| Arrows, `Esc` | To the next module or card; from a module to its emitter, and to the whole effect |
+| `Shift+A` | Add an emitter |
+| `Ctrl+C`, `Ctrl+X`, `Ctrl+V`, `Ctrl+D` | Copy, cut, paste and duplicate the emitter or the module, also from one effect to another |
+| `H`, `F2`, `Delete` | Switch it off, give the emitter another name, take it away |
+| `Alt` and an arrow | Move it up, down, to the left or to the right |
 
 Dragged into the scene it becomes an entity with a `ParticleSource`. While that is selected it plays in the viewport; all
 others stand still, `ShownAt` seconds into the effect.
@@ -136,5 +153,6 @@ pixels again.
 ## Tests
 
 `UnitTests.Particles` works out what the processor knows: schedules, spans, what is refused. `UnitTests.ParticleCommands` makes
-effects by commands and in Details. `RenderTests.Particles` draws: that a late viewer sees the same, seeds, order, collision,
+effects by commands and on the page VFX, with a mouse and keys that are made up. `RenderTests.Interface` has
+pictures of that page. `RenderTests.Particles` draws: that a late viewer sees the same, seeds, order, collision,
 soft edges, sheets, growth, and one accepted picture of all starters. Nodes on mesh particles are in `RenderTests.ShaderChanges`.

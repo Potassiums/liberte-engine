@@ -114,6 +114,7 @@ protected:
 	virtual void OpenMenuFor(ImVec2 at) = 0; // After a right click: for what is there, or to add something.
 	virtual void OpenRename() = 0;
 	virtual bool IsMenuOpening() const = 0;
+	virtual bool PutToolAway() { return false; } // With Esc. False: there is none in use, and what is picked is let go.
 	virtual void UseOwnKeys() {}
 
 	// --- for those who have it ---

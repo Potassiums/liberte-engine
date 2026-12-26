@@ -44,7 +44,8 @@ void Describe(EnumBuilder<WindowPage>& type)
 		.Value("General", WindowPage::General, "The Content Browser, the Output Log and the History")
 		.Value("Shader", WindowPage::Shader, "The Shader Editor")
 		.Value("Animation", WindowPage::Animation, "The Timeline, the Animation Graph and the State Machine")
-		.Value("Interface", WindowPage::Interface, "What a game shows on the screen: menus, bars and texts");
+		.Value("Interface", WindowPage::Interface, "What a game shows on the screen: menus, bars and texts")
+		.Value("Effects", WindowPage::Effects, "VFX: effects made of particles");
 }
 
 void Describe(EnumBuilder<TextEditor>& type)
@@ -83,6 +84,12 @@ void Describe(StructBuilder<InterfaceSettings>& type)
 	type.Field("Ground", &InterfaceSettings::Ground, {.Note = "What is seen behind an interface while it is made"});
 	type.Field("Snap", &InterfaceSettings::Snap, {.Note = "What is moved stops where it is in line with something"});
 	type.Field("Side", &InterfaceSettings::Side, {.Note = "The numbers of what is selected, beside the canvas"});
+}
+
+void Describe(StructBuilder<EffectSettings>& type)
+{
+	type.Name("EffectSettings");
+	type.Field("Side", &EffectSettings::Side, {.Note = "The values of what is chosen, beside the emitters"});
 }
 
 void Describe(StructBuilder<TimelineSettings>& type)
@@ -167,6 +174,7 @@ void Describe(StructBuilder<Preferences>& type)
 	type.Field("Page", &Preferences::Page, {.Note = "What lies below the viewport"});
 	type.Field("Canvas", &Preferences::Canvas, {.Note = "Of every canvas with nodes or states on it"});
 	type.Field("Interface", &Preferences::Interface);
+	type.Field("Effects", &Preferences::Effects);
 	type.Field("Timeline", &Preferences::Timeline);
 	type.Field("Graph", &Preferences::Graph);
 	type.Field("Window", &Preferences::Window);

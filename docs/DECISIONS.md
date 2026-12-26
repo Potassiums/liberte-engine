@@ -834,9 +834,10 @@ depends on where the camera or the source was cannot be made up later, and `PART
 their number, and the oldest one that can live follows from the longest life. Some slots in the ring are dead already and are
 drawn as nothing. That costs little and saves counting, compacting and reading back.
 
-**164. An effect is made in Details, not on a page of its own.** It is a list of modules with values, which is what Details is for,
-and not a net of nodes. The scene stays in sight beside it, where the same effect plays. A page would have shown the same rows
-with more room around them.
+**164. An effect is made on a page of its own, VFX.** At first it was in Details, because it is a list of modules with values and
+not a net of nodes. The user wanted a workspace beside the others: an effect of three emitters is a list of forty rows, and
+one looks at the picture, the time and the values together. Details says what an effect is made of and leads there, so there
+is one place in which it is changed.
 
 **165. A Two Bone IK is told its first joint only.** The user's list names a start bone and no others. The other two follow from the
 skeleton: the limb goes on with the joint that has the longest chain below it, at the same length with the farther one. Taking the first
@@ -923,3 +924,14 @@ anchors. A change of the anchor leaves a thing where it is, since that is mostly
 **185. What covers the whole Screen does not catch what is dropped or drawn**, unless one has gone into it: a dark veil behind a menu
 would otherwise swallow all that is moved over it. In a row or a column things only change their places while they are dragged,
 and what comes from outside goes between two of them near their edges and into one in its middle.
+
+**186. Each emitter is a card beside the others, not a node and not a section of a long list.** They do not depend on each other,
+so there is nothing to join with wires. Side by side one compares them and drags a module from one to the next. The order of the
+cards is the order in which they are drawn.
+
+**187. What is clicked is shown on the page VFX, but what plays no effect leaves it alone.** Whoever clicks a lamp to see it beside the
+fire wants to go on with the fire. The pin is for those who place one effect while they change another.
+
+**188. Whoever gives something in a row a length wants that length.** A Box that takes what is left of a row (`Grow`) shows a size
+that is not its `Size`. When somebody pulls it or types a number, that is written and `Grow` is switched off, but only for the
+direction that changed: the other one stays as it was.

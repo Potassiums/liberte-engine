@@ -27,6 +27,7 @@ constexpr PageText s_Pages[] = {
 	{WindowPage::Shader, "Shader Editor", Icon::Nodes, "Materials made of nodes"},
 	{WindowPage::Animation, "Animation", Icon::Animation, "How characters move: their clips, and what they do when"},
 	{WindowPage::Interface, "Interface", Icon::Screen, "What a game shows on the screen: menus, bars and texts"},
+	{WindowPage::Effects, "VFX", Icon::Effect, "Fire, smoke, sparks: effects made of particles"},
 };
 
 std::optional<WindowPage> PageOf(PanelId panel)
@@ -45,6 +46,8 @@ std::optional<WindowPage> PageOf(PanelId panel)
 		return WindowPage::Animation;
 	case PanelId::GameInterface:
 		return WindowPage::Interface;
+	case PanelId::Effects:
+		return WindowPage::Effects;
 	default:
 		return {};
 	}

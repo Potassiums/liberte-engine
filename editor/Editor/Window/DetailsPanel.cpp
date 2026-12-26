@@ -3,11 +3,13 @@
 #include "Editor/Window/CreateMenu.h"
 #include "Editor/Window/Widgets.h"
 #include "Engine/Audio/Sound.h"
+#include "Engine/Particles/ParticleProgram.h"
 #include "Engine/Script/Script.h"
 
 #include <imgui_internal.h>
 
 #include <algorithm>
+#include <cmath>
 #include <format>
 
 namespace Engine::Editor::Ui
@@ -224,7 +226,7 @@ void DetailsPanel::DrawAsset(Workspace& workspace, const AssetEntry& entry)
 	}
 	if (entry.Kind == ParticleEffect::s_AssetKind && entry.Problem.empty())
 	{
-		m_Effect.Draw(workspace, entry, m_Sections.Rows());
+		DrawEffect(workspace, entry);
 		return;
 	}
 	if (entry.Kind == Prefab::s_AssetKind)
@@ -312,6 +314,46 @@ void DetailsPanel::DrawAsset(Workspace& workspace, const AssetEntry& entry)
 		DragNamesWidth(workspace.Settings().NamesWidth);
 	ImGui::EndChild();
 	ImGui::PopStyleVar();
+}
+
+void DetailsPanel::DrawEffect(Workspace& workspace, const AssetEntry& entry)
+{
+	const Result<std::shared_ptr<const ParticleEffect>> effect =
+		workspace.Edited.Assets().Load<ParticleEffect>(entry.Id);
+	if (!effect)
+	{
+		EmptyNote(Icon::Warning, "The effect cannot be read", effect.GetError().Describe().c_str());
+		return;
+	}
+	const ImGuiWindow* window = ImGui::GetCurrentWindow();
+	const float left = window->InnerRect.Min.x + Pixels(8), width = window->InnerRect.GetWidth() - Pixels(16),
+				names = std::min(TextWidth("Parameters") + Pixels(14), width / 2);
+	float y = ImGui::GetCursorScreenPos().y;
+	ImGui::SetCursorScreenPos({left, y});
+	if (Button("Edit in VFX", Icon::Effect, {.IsFlat = false, .Width = width},
+			"Its emitters and what they do to their particles, on a page of their own"))
+		workspace.Show(PanelId::Effects);
+	y += FieldHeight() + Pixels(8);
+	const auto line = [&](const char* name, const std::string& text)
+	{
+		TextIn(window->DrawList, {left, y}, {left + names, y + FieldHeight()}, name, s_Colors.Dim);
+		TextIn(window->DrawList, {left + names, y}, {left + width, y + FieldHeight()}, text, s_Colors.Text);
+		y += FieldHeight();
+	};
+	const auto listed = [](const auto& all)
+	{
+		std::string text;
+		for (const auto& each : all)
+			text += (text.empty() ? "" : ", ") + each.Name;
+		return text.empty() ? "None" : text;
+	};
+	const ParticleSpan span = SpanOf(**effect, {});
+	line("Emitters", listed((*effect)->Emitters));
+	line("Parameters", listed((*effect)->Parameters));
+	line("Lasts",
+		std::isfinite(span.Emission) ? std::format("{:.3g} s", span.Emission + span.Life) : "Until it is stopped");
+	ImGui::SetCursorScreenPos({left, y});
+	ImGui::Dummy({0, 0});
 }
 
 } // namespace Engine::Editor::Ui

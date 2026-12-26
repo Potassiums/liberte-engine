@@ -103,6 +103,8 @@ TEST_CASE_FIXTURE(InterfaceFixture, "Every kind of part can be made, and lies in
 
 TEST_CASE_FIXTURE(InterfaceFixture, "What is wrong about a new part is said")
 {
+	CHECK_EQ(FailureOf("Interface.Create", R"({"Kind": "Panel", "Size": [-10, 20]})"),
+		"a Box cannot be smaller than nothing");
 	const std::string screen = Make(R"({"Kind": "Screen"})");
 	CHECK_EQ(FailureOf("Interface.Create", With(R"({"Kind": "Screen", "Parent": $1})", {screen})),
 		"a Screen is not in another one: it goes to the top. Leave out Parent");
@@ -225,6 +227,48 @@ TEST_CASE_FIXTURE(InterfaceFixture, "Boxes are put into line and spread")
 	CHECK_EQ(FailureOf("Interface.Align", R"({"Entities": [], "To": "Left"})"), "Entities is empty");
 }
 
+TEST_CASE_FIXTURE(InterfaceFixture, "A Box goes to the edge of what it lies in, however large that is shown")
+{
+	const std::string panel = Make(R"({"Kind": "Panel", "Low": [100, 100], "Size": [400, 200]})");
+	Do("Component.Set", R"({"Entities": [$1], "Component": "Box", "Values": {"Scale": [0.5, 0.5], "Pivot": [0, 0]}})",
+		{panel});
+	const std::string item = Make(R"({"Kind": "Panel", "Parent": $1, "Low": [10, 20], "Size": [100, 50]})", {panel});
+	Do("Interface.Align", R"({"Entities": [$1], "To": "Right"})", {item});
+	CHECK_EQ(Get<Box>(item).Position, vec2(300, 20));
+	Do("Interface.Align", R"({"Entities": [$1], "To": "MiddleY"})", {item});
+	CHECK_EQ(Get<Box>(item).Position, vec2(300, 75));
+
+	// What holds another one takes it along, also if both are to be put into line with a third.
+	const std::string left = Make(R"({"Kind": "Panel", "Low": [0, 500], "Size": [50, 50]})"),
+					  outer = Make(R"({"Kind": "Panel", "Low": [200, 600], "Size": [300, 200]})"),
+					  inner = Make(R"({"Kind": "Panel", "Parent": $1, "Low": [40, 40], "Size": [100, 50]})", {outer});
+	Do("Interface.Align", R"({"Entities": [$1, $2, $3], "To": "Left"})", {inner, outer, left});
+	CHECK_EQ(Where(outer) + ", " + Where(inner), "0 600 300 200, 0 640 100 50");
+}
+
+TEST_CASE_FIXTURE(InterfaceFixture, "In a Stack only the size that was asked for changes")
+{
+	const std::string row = Make(R"({"Kind": "Row", "Low": [0, 0], "Size": [300, 100]})");
+	Do("Component.Set", R"({"Entities": [$1], "Component": "Stack", "Values": {"Gap": 0}})", {row});
+	std::vector<std::string> items;
+	for (int i = 0; i < 2; i++)
+	{
+		items.push_back(Make(R"({"Kind": "Panel", "Parent": $1, "Size": [60, 40]})", {row}));
+		Do("Component.Set", R"({"Entities": [$1], "Component": "Box", "Values": {"Grow": 1}})", {items.back()});
+	}
+	CHECK_EQ(Where(items[0]), "0 30 150 40");
+	for (int i = 0; i < 3; i++) // As while it is pulled.
+		Do("Interface.Place", R"({"Entities": [{"Entity": $1, "Size": [150, 60]}]})", {items[0]});
+	CHECK_EQ(Where(items[0]), "0 20 150 60");
+	CHECK_EQ(Get<Box>(items[0]).Size, vec2(60, 60));
+	Do("Interface.Anchor", R"({"Entities": [$1], "Anchor": "Middle"})", {items[0]});
+	CHECK_EQ(Get<Box>(items[0]).Size, vec2(60, 60));
+
+	// Whoever says how long it is does not want it to take what is left.
+	Do("Interface.Place", R"({"Entities": [{"Entity": $1, "Size": [100, 60]}]})", {items[0]});
+	CHECK_EQ(Where(items[0]) + ", " + Where(items[1]), "0 20 100 60, 100 30 200 40");
+}
+
 TEST_CASE_FIXTURE(InterfaceFixture, "Several are put into something new without moving")
 {
 	const std::string a = Make(R"({"Kind": "Panel", "Low": [100, 100], "Size": [100, 50], "Name": "A"})");
@@ -253,6 +297,18 @@ TEST_CASE_FIXTURE(InterfaceFixture, "Several are put into something new without 
 		"Interface.Wrap makes a Box, a Panel, a Row or a Column");
 	CHECK_EQ(FailureOf("Interface.Wrap", With(R"({"Entities": [$1]})", {screen})),
 		"\"Screen\" has no Box, so it lies nowhere on a screen");
+
+	const std::string loose =
+		Run("Entity.Create", R"({"Name": "Loose", "Components": {"Box": {}}})").Find("Entity")->AsString();
+	CHECK_EQ(FailureOf("Interface.Wrap", With(R"({"Entities": [$1]})", {loose})),
+		"\"Loose\" lies at the top, where there is nothing to put them into");
+
+	// On a small Screen, as for pixel art, there is less room around them.
+	const std::string small = Make(R"({"Kind": "Screen", "Size": [320, 180]})");
+	const std::string dot = Make(R"({"Kind": "Panel", "Parent": $1, "Low": [100, 100], "Size": [20, 10]})", {small});
+	const std::string frame =
+		Run("Interface.Wrap", With(R"({"Entities": [$1], "Kind": "Panel"})", {dot})).Find("Entity")->AsString();
+	CHECK_EQ(Get<Box>(frame).Size, vec2(28, 18));
 }
 
 TEST_CASE_FIXTURE(InterfaceFixture, "In the tree a Box goes into another one without moving on the screen")

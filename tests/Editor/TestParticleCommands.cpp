@@ -1,8 +1,9 @@
-// Effects made of particles: how agents make them, and how they are made in Details.
+// Effects made of particles: how agents make them, and how they are made on the page VFX.
 #include "Editor/Window/CreateMenu.h"
 #include "Editor/WindowFixture.h"
 #include "Engine/Particles/EmitterStarters.h"
 #include "Engine/Particles/ParticleModules.h"
+#include "Engine/Particles/ParticleProgram.h"
 #include "Engine/Particles/ParticleSource.h"
 
 #include <doctest/doctest.h>
@@ -28,7 +29,9 @@ struct EffectFixture : WindowFixture
 	{
 		Shared().SelectedAssets = {*AssetId::Parse(Effect)};
 		Shared().IsAssetInDetails = true;
+		Shared().Show(Ui::PanelId::Effects);
 		Rest();
+		HalveBelowViewport();
 	}
 	size_t Steps() const { return Editor->GetHistory().Position(); }
 
@@ -109,10 +112,10 @@ TEST_CASE_FIXTURE(EffectFixture, "What makes no sense is refused, with what woul
 	CHECK_EQ(Now(), before);
 }
 
-TEST_CASE_FIXTURE(EffectFixture, "In Details emitters and modules are added, changed, switched off and taken away")
+TEST_CASE_FIXTURE(EffectFixture, "On its page emitters and modules are added, changed, switched off and taken away")
 {
 	Show();
-	CHECK(Has("Details/effect preview"));
+	CHECK(Has("VFX/effect preview"));
 	REQUIRE(Has("emitter 0"));
 	const size_t before = Steps();
 
@@ -130,20 +133,21 @@ TEST_CASE_FIXTURE(EffectFixture, "In Details emitters and modules are added, cha
 	const size_t last = Now().Emitters[0].Update.size() - 1;
 	REQUIRE_EQ(Now().Emitters[0].Update[last].Kind, ParticleModuleKind::Vortex);
 	CHECK_EQ(Steps(), before + 2);
+	CHECK(Has("VFX/Strength")); // What was just added is chosen, and its values are beside it.
 
 	const std::string head = std::format("emitter 0 Update {}", last);
 	Click("##" + head + " on");
 	Rest();
 	CHECK_FALSE(Now().Emitters[0].Update[last].IsOn);
-	Click("##" + head + " menu");
+	Click(head, 1);
 	Rest();
 	Click("Move Up");
 	Rest();
 	CHECK_EQ(Now().Emitters[0].Update[last - 1].Kind, ParticleModuleKind::Vortex);
-	Wheel(PlaceOf("##" + head + " menu"), 100);
+	CHECK(Has("VFX/Strength")); // It is still the one that is chosen.
 	Click("##emitter 0 menu");
 	Rest();
-	Click("Remove");
+	Click("Delete");
 	Rest();
 	REQUIRE_EQ(Now().Emitters.size(), 1);
 	CHECK_EQ(Now().Emitters[0].Name, "Smoke");
@@ -154,15 +158,316 @@ TEST_CASE_FIXTURE(EffectFixture, "In Details emitters and modules are added, cha
 	CHECK_EQ(Steps(), before);
 }
 
-TEST_CASE_FIXTURE(EffectFixture, "In Details a value is taken from a parameter, whatever that is called later")
+TEST_CASE_FIXTURE(EffectFixture, "Modules and emitters are dragged to other places, and with Alt copied")
+{
+	Run("Particles.AddEmitter", With(R"({"Effect": $1, "From": "Smoke"})", {Effect}));
+	Show();
+	const ParticleEffect before = Now();
+	const size_t steps = Steps();
+	const auto kinds = [&](size_t emitter, bool isStart)
+	{
+		std::vector<ParticleModuleKind> all;
+		const ParticleEmitter one = Now().Emitters[emitter];
+		for (const ParticleModule& module : isStart ? one.Start : one.Update)
+			all.push_back(module.Kind);
+		return all;
+	};
+	const auto place = [&](const char* item, float share) // How far down in it.
+	{
+		const ImRect box = Item(item).Place;
+		return ImVec2(box.GetCenter().x, box.Min.y + box.GetHeight() * share);
+	};
+
+	// The first one behind the second.
+	std::vector<ParticleModuleKind> order = kinds(0, true);
+	REQUIRE_GE(order.size(), 3);
+	Drag(PlaceOf("emitter 0 Start 0"), place("emitter 0 Start 1", 0.8f));
+	Rest();
+	std::swap(order[0], order[1]);
+	CHECK_EQ(kinds(0, true), order);
+	CHECK_EQ(Steps(), steps + 1);
+
+	// To another emitter, before its first.
+	const std::vector<ParticleModuleKind> there = kinds(1, true);
+	Drag(PlaceOf("emitter 0 Start 2"), place("emitter 1 Start 0", 0.2f));
+	Rest();
+	CHECK_EQ(kinds(0, true).size(), order.size() - 1);
+	REQUIRE_EQ(kinds(1, true).size(), there.size() + 1);
+	CHECK_EQ(kinds(1, true)[0], order[2]);
+
+	// Life is given once: it cannot be done in every step, so it is not taken there.
+	order = kinds(0, true);
+	const ptrdiff_t life = std::ranges::find(order, ParticleModuleKind::Life) - order.begin();
+	REQUIRE_LT(life, std::ssize(order));
+	const ParticleEffect kept = Now();
+	Drag(PlaceOf(std::format("emitter 0 Start {}", life)), PlaceOf("emitter 0 Update 0"));
+	Rest();
+	CHECK_EQ(Now(), kept);
+
+	// The second emitter before the first, and a copy of it behind both.
+	Drag(PlaceOf("emitter 1"), {Item("emitter 0").Place.Min.x + 10, PlaceOf("emitter 0").y});
+	Rest();
+	REQUIRE_EQ(Now().Emitters.size(), 2);
+	CHECK_EQ(Now().Emitters[0].Name, "Smoke");
+	Interface.MakeCurrent();
+	ImGui::GetIO().AddKeyEvent(ImGuiMod_Alt, true);
+	Drag(PlaceOf("emitter 0"), {Item("##emitter 1 menu").Place.Max.x, PlaceOf("emitter 1").y});
+	ImGui::GetIO().AddKeyEvent(ImGuiMod_Alt, false);
+	Rest();
+	REQUIRE_EQ(Now().Emitters.size(), 3);
+	CHECK_EQ(Now().Emitters[2].Name, "Smoke 2");
+	CHECK_EQ(Now().Emitters[2].Start, Now().Emitters[0].Start);
+
+	while (Steps() > steps)
+		Run("Edit.Undo");
+	CHECK_EQ(Now(), before);
+}
+
+TEST_CASE_FIXTURE(EffectFixture, "The keys of the page copy, paste, switch off and take away what is chosen")
+{
+	Show();
+	const ParticleEffect before = Now();
+	const size_t steps = Steps();
+	Click("emitter 0");
+	Press(ImGuiMod_Ctrl | ImGuiKey_D);
+	Rest();
+	REQUIRE_EQ(Now().Emitters.size(), 2);
+	CHECK_EQ(Now().Emitters[1].Name, "Fountain 2");
+	CHECK(Editor->Scene().Count() == 0); // It was not about the scene.
+
+	Click("emitter 0 Update 0");
+	const ParticleModule module = Now().Emitters[0].Update[0];
+	const size_t count = Now().Emitters[1].Update.size();
+	Press(ImGuiMod_Ctrl | ImGuiKey_C);
+	Click("emitter 1");
+	Press(ImGuiMod_Ctrl | ImGuiKey_V);
+	Rest();
+	REQUIRE_EQ(Now().Emitters[1].Update.size(), count + 1);
+	CHECK_EQ(Now().Emitters[1].Update.back(), module);
+	Press(ImGuiKey_H);
+	Rest();
+	CHECK_FALSE(Now().Emitters[1].Update.back().IsOn);
+	Press(ImGuiMod_Alt | ImGuiKey_UpArrow);
+	Rest();
+	CHECK_FALSE(Now().Emitters[1].Update[count - 1].IsOn);
+	Press(ImGuiKey_Delete);
+	Rest();
+	CHECK_EQ(Now().Emitters[1].Update.size(), count);
+
+	// Esc goes from the module to its emitter; the arrows go along the cards.
+	Press(ImGuiKey_Escape);
+	Press(ImGuiKey_Delete);
+	Rest();
+	REQUIRE_EQ(Now().Emitters.size(), 1);
+	Press(ImGuiKey_DownArrow);
+	Press(ImGuiKey_Delete);
+	Rest();
+	CHECK_EQ(Now().Emitters[0].Start.size(), before.Emitters[0].Start.size() - 1);
+
+	Click("emitter 0");
+	Press(ImGuiMod_Ctrl | ImGuiKey_C);
+	Press(ImGuiMod_Ctrl | ImGuiKey_V);
+	Rest();
+	CHECK_EQ(Now().Emitters.size(), 2);
+	Clipboard = "something else";
+	Press(ImGuiMod_Ctrl | ImGuiKey_V);
+	Rest();
+	CHECK_EQ(Now().Emitters.size(), 2);
+	CHECK_NE(Shared().LastRemark.Text.find("no emitter"), std::string::npos);
+
+	while (Steps() > steps)
+		Run("Edit.Undo");
+	CHECK_EQ(Now(), before);
+}
+
+TEST_CASE_FIXTURE(EffectFixture, "An emitter gets another name where it stands")
+{
+	Show();
+	DoubleClick("emitter 0");
+	Rest();
+	REQUIRE(Has("##emitter name"));
+	Press(ImGuiMod_Ctrl | ImGuiKey_A);
+	Type("Spray");
+	Press(ImGuiKey_Enter);
+	Rest();
+	CHECK_EQ(Now().Emitters[0].Name, "Spray");
+	CHECK_FALSE(Has("##emitter name"));
+	Press(ImGuiKey_F2);
+	Rest();
+	REQUIRE(Has("##emitter name"));
+	Press(ImGuiKey_Escape);
+	Rest();
+	CHECK_FALSE(Has("##emitter name"));
+	CHECK_EQ(Now().Emitters[0].Name, "Spray");
+}
+
+TEST_CASE_FIXTURE(
+	EffectFixture, "In the strip of time one looks at a moment, and drags when an emitter begins and ends")
+{
+	Run("Asset.Set", With(R"({"Asset": $1, "Values": {"Emitters[0].Loops": false, "Emitters[0].Duration": 2,
+		"Emitters[0].Delay": 0.5}})",
+						 {Effect}));
+	Show();
+	const size_t steps = Steps();
+	const auto now = [&] { return Now().Emitters[0]; };
+	const ImRect bar = Item("bar 0").Place;
+	const ParticleSpan span = SpanOf(Now(), {});
+	const float perSecond = bar.GetWidth() / static_cast<float>(span.Emission + span.Life), y = bar.GetCenter().y;
+
+	Drag({bar.Min.x + 1.5f * perSecond, y}, {bar.Min.x + 2.5f * perSecond, y});
+	Rest();
+	CHECK_EQ(now().Delay, doctest::Approx(1.5f).epsilon(0.05));
+	CHECK_EQ(now().Duration, 2);
+	CHECK_EQ(Steps(), steps + 1);
+	Run("Edit.Undo");
+	Rest();
+	CHECK_EQ(now().Delay, 0.5f);
+
+	Drag({bar.Min.x + 2.5f * perSecond, y}, {bar.Min.x + 1.5f * perSecond, y});
+	Rest();
+	CHECK_EQ(now().Duration, doctest::Approx(1).epsilon(0.06));
+	CHECK_EQ(now().Delay, 0.5f);
+	CHECK_EQ(Steps(), steps + 1);
+
+	// Esc takes it back while it is dragged.
+	const float before = now().Duration;
+	MoveTo({bar.Min.x + 1, y});
+	Rest();
+	const ParticleSpan shorter = SpanOf(Now(), {});
+	const float each = bar.GetWidth() / static_cast<float>(shorter.Emission + shorter.Life);
+	MoveTo({bar.Min.x + 1.0f * each, y});
+	Button(true);
+	MoveTo({bar.Min.x + 1.4f * each, y});
+	MoveTo({bar.Min.x + 1.8f * each, y});
+	CHECK_GT(now().Delay, 0.6f);
+	Press(ImGuiKey_Escape);
+	Button(false);
+	Rest();
+	CHECK_EQ(now().Delay, 0.5f);
+	CHECK_EQ(now().Duration, before);
+
+	// A click on the numbers holds it there.
+	const ImRect time = Item("time of effect").Place;
+	ClickAt({time.GetCenter().x, time.GetCenter().y});
+	const auto isHeld = [&] { return Has("##hold effect") && !Shared().IsAwake; };
+	Shared().IsAwake = false;
+	Step();
+	CHECK(isHeld());
+	Press(ImGuiKey_Space);
+	Shared().IsAwake = false;
+	Step();
+	CHECK_FALSE(isHeld());
+}
+
+TEST_CASE_FIXTURE(EffectFixture, "The page shows what was clicked, until it is pinned, and Details lead to it")
+{
+	const std::string smoke = Run("Asset.Create", R"({"Path": "Effects/Haze.particles"})").Find("Asset")->AsString();
+	Run("Asset.Set", With(R"({"Asset": $1, "Values": {"Emitters[0].Name": "Haze"}})", {smoke}));
+	const auto show = [&](const std::string& effect)
+	{
+		Shared().SelectedAssets = {*AssetId::Parse(effect)};
+		Shared().IsAssetInDetails = true;
+		Rest();
+	};
+	const auto shown = [&] { return Shared().Edited.Assets().Find(*AssetId::Parse(Effect))->Name; };
+	CHECK_EQ(shown(), "Fire");
+
+	// Its page is one click away, and there is no second place to change it.
+	show(Effect);
+	CHECK_FALSE(Has("effect preview"));
+	Click("Details/Edit in VFX");
+	Rest();
+	REQUIRE(Has("VFX/effect preview"));
+	CHECK_FALSE(Has("Details/Add Emitter"));
+	const auto has = [&](const char* effect) { return Has(std::format("VFX/{}###asset", effect)); };
+	CHECK(has("Fire"));
+	show(smoke);
+	CHECK(has("Haze"));
+	Click("##pin effect");
+	show(Effect);
+	CHECK(has("Haze"));
+	Click("##pin effect");
+	Rest();
+	CHECK(has("Fire"));
+
+	// What plays one shows it too, and what plays none changes nothing.
+	Ui::PlaceAsset(Shared(), *AssetId::Parse(smoke), {});
+	Rest();
+	Shared().Show(Ui::PanelId::Effects);
+	Rest();
+	CHECK(has("Haze"));
+	Run("Entity.Create", R"({"Name": "Lamp"})");
+	Rest();
+	CHECK(has("Haze"));
+	std::filesystem::remove(Editor->ProjectFolder() / "Effects/Haze.particles");
+	Run("Asset.Refresh");
+	Rest();
+	CHECK_FALSE(Has("effect preview"));
+	CHECK(Has("New Effect"));
+}
+
+TEST_CASE_FIXTURE(EffectFixture, "The page has room for its parts in a window of any width")
+{
+	Show();
+	for (const bool hasSide : {true, false})
+	{
+		Shared().Settings().Effects.Side = hasSide;
+		for (Size.x = 300; Size.x < 1600; Size.x += 20)
+			Step();
+		CHECK(Has("VFX/emitter 0"));
+	}
+	// The values go before the picture.
+	Shared().Settings().Effects.Side = true;
+	Size.x = 960;
+	Rest();
+	CHECK_FALSE(Has("effect preview"));
+	Click("VFX/emitter 0");
+	Rest();
+	CHECK(Has("VFX/Duration"));
+}
+
+TEST_CASE_FIXTURE(EffectFixture, "A new effect goes to the source that has none yet")
+{
+	const std::string source =
+		Run("Entity.Create", R"({"Name": "Torch", "Components": {"Transform": {}, "ParticleSource": {}}})")
+			.Find("Entity")
+			->AsString();
+	Run("Selection.Set", With(R"({"Entities": [$1]})", {source}));
+	Shared().Show(Ui::PanelId::Effects);
+	Rest();
+	CHECK_FALSE(Has("effect preview"));
+	Click("VFX/New Effect");
+	Rest();
+	Click("Smoke");
+	Rest();
+	CHECK(Has("effect preview"));
+	const World& world = Editor->Scene();
+	const AssetId made = world.TryGet<ParticleSource>(world.Find(*EntityId::Parse(source)))->Effect;
+	REQUIRE(made);
+	CHECK_EQ(Editor->Assets().Find(made)->Path, "Effects/Smoke.particles");
+	CHECK_EQ((**Editor->Assets().Load<ParticleEffect>(made)).Emitters.at(0).Name, "Smoke");
+	CHECK_EQ(Shared().Selected().size(), 1);
+
+	// Put into the scene it plays there as well.
+	const size_t count = world.Count();
+	Click("Put into Scene");
+	Rest();
+	CHECK_EQ(world.Count(), count + 1);
+}
+
+TEST_CASE_FIXTURE(EffectFixture, "On its page a value is taken from a parameter, whatever that is called later")
 {
 	Show();
 	// Something in the row of this name, wherever that has to be scrolled to.
 	const auto item = [&](std::string_view row, std::string_view label) -> const Ui::ItemBook::Item&
 	{
-		const ImRect panel = ImGui::FindWindowByName(Ui::PanelName("Details").c_str())->InnerRect;
-		const ImVec2 below(panel.GetCenter().x, panel.Max.y - 30);
-		const std::string name = std::format("Details/{}", row);
+		const ImRect panel = ImGui::FindWindowByName(Ui::PanelName("VFX").c_str())->InnerRect;
+		const ImVec2 below(panel.Max.x - 60, panel.Max.y - 30);
+		const std::string name = std::format("VFX/{}", row);
+		Click("emitter 0");
+		if (row.starts_with("Parameters")) // They belong to all of the effect.
+			Click("crumb 0");
+		Rest();
 		if (!Has(name))
 			Wheel(below, 100);
 		for (int i = 0; i < 50 && !Has(name); i++)

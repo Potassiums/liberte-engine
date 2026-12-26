@@ -15,6 +15,7 @@ namespace
 {
 
 constexpr float s_HeaderHeight = 34, s_SideWidth = 236;
+constexpr float s_ToolStep = 30, s_ViewWidth = 48; // In the header: a button, and the menu View.
 
 struct ScreenChoice
 {
@@ -64,7 +65,7 @@ const InterfacePanel::ToolText& InterfacePanel::TextOfTool(Tool tool)
 	static constexpr ToolText texts[] = {
 		{"Select", Icon::Select, ImGuiKey_V, "Click on something, or drag around it"},
 		{"Screen", Icon::Screen, ImGuiKey_S,
-			"A menu, or what is seen while one plays: a click makes one, a drag gives it a size"},
+			"A menu, or what is seen while one plays: a click asks for its size, a drag gives it one"},
 		{"Panel", Icon::Panel, ImGuiKey_R, "An area with round corners"},
 		{"Picture", Icon::Picture, ImGuiKey_P, "Shows a texture. They can also be dragged out of the Content Browser"},
 		{"Text", Icon::Letters, ImGuiKey_T, "Click where it is to begin, or drag for one that is broken into lines"},
@@ -217,7 +218,7 @@ void InterfacePanel::Draw(Workspace&)
 		}
 		else
 		{
-			const bool hasSide = m_Workspace.Settings().Interface.Side && room.x > Pixels(560);
+			const bool hasSide = m_Workspace.Settings().Interface.Side && m_HasRoomForSide;
 			const float side = hasSide ? Pixels(s_SideWidth) : 0;
 			const std::vector<uint32_t> picked = m_View.Picked;
 			const uint32_t active = m_View.Active;
@@ -256,50 +257,75 @@ void InterfacePanel::DrawHeader()
 	const float width = ImGui::GetContentRegionAvail().x, height = Pixels(s_HeaderHeight),
 				y = at.y + std::floor((height - FieldHeight()) / 2);
 	list->AddRectFilled({at.x, at.y + height - 1}, {at.x + width, at.y + height}, s_Colors.Line);
+	m_HasRoomForSide = width > Pixels(560);
 	float x = at.x + Pixels(6);
-	DrawTools(x, y);
-	const float room = at.x + width - Pixels(5) - x, wide = std::min(WidthOfView(room), room);
-	DrawView(at.x + width - Pixels(5) - wide, y, room);
+	DrawTools(x, y, width - 3 * Pixels(s_ToolStep) - Pixels(s_ViewWidth) - Pixels(16)); // View has the rest in it.
+	const float right = at.x + width - Pixels(5);
+	DrawView(right, y, right - x);
 	ImGui::SetCursorScreenPos({at.x, at.y + height});
 	ImGui::Dummy({0, 0}); // Dear ImGui wants something there if nothing follows.
 }
 
-void InterfacePanel::DrawTools(float& x, float y)
+void InterfacePanel::DrawTools(float& x, float y, float room)
 {
+	// On a narrow page those that have no key are in a menu.
+	const bool isNarrow = float(Tool::Count) * Pixels(s_ToolStep) + 2 * Pixels(9) > room;
 	ImGui::BeginDisabled(!CanEdit());
 	for (int i = 0; i < int(Tool::Count); i++)
 	{
 		const Tool tool = Tool(i);
 		const ToolText& text = TextOfTool(tool);
+		if (isNarrow && text.Key == ImGuiKey_None)
+			continue;
 		if (tool == Tool::Panel || tool == Tool::Row)
 			x += Pixels(9);
 		ImGui::SetCursorScreenPos({x, y});
 		const std::string keys = text.Key == ImGuiKey_None ? "" : NameOfKeys(text.Key);
+		const char* problem = tool == Tool::Screen ? WhyNoScreen() : nullptr;
 		if (Button(std::format("##tool {}", text.Name).c_str(), text.Look,
-				{.IsOn = m_Tool == tool, .Width = Pixels(28)}, std::format("{}\n{}", text.Name, text.Note),
-				keys.c_str()))
+				{.IsOn = m_Tool == tool, .IsEnabled = !problem, .Width = Pixels(28)},
+				std::format("{}\n{}", text.Name, problem ? problem : text.Note), keys.c_str()))
 			m_Tool = m_Tool == tool ? Tool::Select : tool;
-		x += Pixels(30);
+		x += Pixels(s_ToolStep);
+	}
+	if (isNarrow)
+	{
+		ImGui::SetCursorScreenPos({x, y});
+		if (Button("##more tools", Icon::Dots, {.IsOn = TextOfTool(m_Tool).Key == ImGuiKey_None, .Width = Pixels(28)},
+				"Bars, rows, columns, boxes"))
+			ImGui::OpenPopup("more tools");
+		x += Pixels(s_ToolStep);
 	}
 	ImGui::EndDisabled();
+	if (!BeginPopupMenu("more tools", {x - Pixels(s_ToolStep), y + FieldHeight() + Pixels(2)}))
+		return;
+	for (int i = 0; i < int(Tool::Count); i++)
+		if (const ToolText& text = TextOfTool(Tool(i));
+			text.Key == ImGuiKey_None && ChoiceRow(text.Name, text.Look, m_Tool == Tool(i), text.Note))
+		{
+			m_Tool = Tool(i);
+			ImGui::CloseCurrentPopup();
+		}
+	EndPopupMenu();
 }
 
-float InterfacePanel::WidthOfView(float width) const
+const char* InterfacePanel::WhyNoScreen() const
 {
-	const float buttons = 3 * Pixels(30), zoom = 2 * Pixels(28) + Pixels(54) + Pixels(10), shape = Pixels(136),
-				view = Pixels(48);
-	float sum = buttons;
-	for (const float part : {view, zoom, shape})
-		if (sum + part <= width)
-			sum += part;
-	return sum;
+	return !CanEdit()                        ? "The game is played. Stop it to change something"
+		   : m_Workspace.Edited.OpenPrefab() ? "A prefab begins with one thing only. Close it to make a Screen"
+											 : nullptr;
 }
 
-void InterfacePanel::DrawView(float x, float y, float width)
+// At the right of the header. What finds no room is in the menu View, which therefore is the last to go.
+void InterfacePanel::DrawView(float right, float y, float room)
 {
 	InterfaceSettings& settings = m_Workspace.Settings().Interface;
-	const float buttons = 3 * Pixels(30), zoom = 2 * Pixels(28) + Pixels(54) + Pixels(10), shape = Pixels(136),
-				view = Pixels(48);
+	const float view = Pixels(s_ViewWidth), switches = 3 * Pixels(s_ToolStep),
+				zoom = 2 * Pixels(28) + Pixels(54) + Pixels(10), shape = Pixels(136);
+	const bool hasView = view <= room, hasSwitches = view + switches <= room, hasZoom = view + switches + zoom <= room,
+			   hasShape = view + switches + zoom + shape <= room;
+	float x =
+		right - (hasView ? view : 0) - (hasSwitches ? switches : 0) - (hasZoom ? zoom : 0) - (hasShape ? shape : 0);
 	const auto menu = [&](const char* label, const char* id, Icon icon, float wide, const char* hint, const auto& fill)
 	{
 		ImGui::SetCursorScreenPos({x, y});
@@ -313,15 +339,15 @@ void InterfacePanel::DrawView(float x, float y, float width)
 			EndPopupMenu();
 		}
 	};
-	const auto button = [&](const char* id, Icon icon, bool isOn, bool isQuiet, const char* hint, float wide)
+	const auto button =
+		[&](const char* id, Icon icon, bool isOn, bool isQuiet, const char* hint, float wide, bool isEnabled = true)
 	{
 		ImGui::SetCursorScreenPos({x, y});
 		x += wide;
-		return Button(id, icon, {.IsOn = isOn, .IsQuiet = isQuiet, .Width = wide - Pixels(2)}, hint);
+		return Button(
+			id, icon, {.IsOn = isOn, .IsEnabled = isEnabled, .IsQuiet = isQuiet, .Width = wide - Pixels(2)}, hint);
 	};
 	ImGui::BeginDisabled(m_Sheets.empty());
-	const bool hasView = buttons + view <= width, hasZoom = buttons + view + zoom <= width,
-			   hasShape = buttons + view + zoom + shape <= width;
 	if (hasShape)
 	{
 		const auto now = std::ranges::find(s_Shapes, m_Shape, &ShapeChoice::Shape);
@@ -341,17 +367,24 @@ void InterfacePanel::DrawView(float x, float y, float width)
 	}
 	if (hasView)
 		menu("View", "view menu", Icon::None, view, "", [&] { DrawViewMenu(); });
-	if (button("##snap to others", Icon::Magnet, settings.Snap, false,
-			settings.Snap
-				? "Things stop where they are in line with others\nHold Ctrl while dragging to move them freely"
-				: "Things move freely\nHold Ctrl while dragging to stop in line with others",
-			Pixels(30)))
-		settings.Snap = !settings.Snap;
-	const bool isGame = settings.Ground == PaperGround::Game;
-	if (button("##game behind", Icon::Camera, isGame, true, "Show what the game's camera sees behind it", Pixels(30)))
-		settings.Ground = isGame ? PaperGround::Dark : PaperGround::Game;
-	if (button("##numbers", Icon::Drawer, settings.Side, true, "Show the numbers of what is selected", Pixels(30)))
-		settings.Side = !settings.Side;
+	if (hasSwitches)
+	{
+		if (button("##snap to others", Icon::Magnet, settings.Snap, false,
+				settings.Snap
+					? "Things stop where they are in line with others\nHold Ctrl while dragging to move them freely"
+					: "Things move freely\nHold Ctrl while dragging to stop in line with others",
+				Pixels(s_ToolStep)))
+			settings.Snap = !settings.Snap;
+		const bool isGame = settings.Ground == PaperGround::Game;
+		if (button("##game behind", Icon::Camera, isGame, true, "Show what the game's camera sees behind it",
+				Pixels(s_ToolStep)))
+			settings.Ground = isGame ? PaperGround::Dark : PaperGround::Game;
+		if (button("##numbers", Icon::Drawer, settings.Side && m_HasRoomForSide, true,
+				m_HasRoomForSide ? "Show the numbers of what is selected"
+								 : "The numbers of what is selected\nThis page is too narrow for them",
+				Pixels(s_ToolStep), m_HasRoomForSide))
+			settings.Side = !settings.Side;
+	}
 	ImGui::EndDisabled();
 }
 
@@ -374,6 +407,11 @@ void InterfacePanel::DrawViewMenu()
 		Frame(true);
 	if (MenuItem("Frame Selected", Icon::Target, "F", false, !m_View.Picked.empty()))
 		Frame(false);
+	if (BeginMenu("Shape of the Screens", Icon::Screen)) // On a narrow page it is nowhere else.
+	{
+		DrawShapeMenu();
+		EndMenu();
+	}
 	ImGui::Separator();
 	MenuHeading("Behind the Screens");
 	const auto ground = [&](const char* name, Icon icon, PaperGround which)
@@ -392,7 +430,10 @@ void InterfacePanel::DrawViewMenu()
 	};
 	turn("Snap to Others", Icon::Magnet, settings.Interface.Snap);
 	turn("Minimap", Icon::Map, settings.Canvas.Minimap);
-	turn("Numbers", Icon::Drawer, settings.Interface.Side);
+	if (MenuItem("Numbers", Icon::Drawer, nullptr, settings.Interface.Side, m_HasRoomForSide))
+		settings.Interface.Side = !settings.Interface.Side;
+	if (!m_HasRoomForSide)
+		Hint("This page is too narrow for them");
 }
 
 void InterfacePanel::DrawNothing()
@@ -400,22 +441,21 @@ void InterfacePanel::DrawNothing()
 	ImGui::PushStyleColor(ImGuiCol_ChildBg, s_CanvasGround);
 	ImGui::BeginChild("nothing", ImGui::GetContentRegionAvail());
 	ImGui::PopStyleColor();
-	const ImVec2 at = ImGui::GetWindowPos(), size = ImGui::GetWindowSize();
-	const float width = Pixels(150), y = std::floor(at.y + size.y / 2);
-	ImDrawList* list = ImGui::GetWindowDrawList();
-	const auto line = [&](float from, float to, const char* text, ImU32 color)
-	{
-		TextIn(
-			list, {at.x + Pixels(8), y + Pixels(from)}, {at.x + size.x - Pixels(8), y + Pixels(to)}, text, color, 0.5f);
-	};
-	DrawIcon(
-		list, Icon::Screen, {std::floor(at.x + size.x / 2 - Pixels(16)), y - Pixels(92)}, Pixels(32), s_Colors.Faint);
-	line(-54, -32, "This scene shows nothing on the screen yet", s_Colors.Text);
-	line(-32, -12, "Menus, health bars and texts lie on a Screen, over what the camera sees", s_Colors.Dim);
-	ImGui::SetCursorScreenPos({std::floor(at.x + (size.x - width) / 2), y + Pixels(4)});
-	if (Button("New Screen", Icon::Plus, {.IsEnabled = CanEdit(), .IsFlat = false, .Opens = true, .Width = width},
-			"The sheet that everything else is put on"))
+	const float width = Pixels(150);
+	const char* problem = WhyNoScreen();
+	EmptyNote(Icon::Screen,
+		m_Workspace.Edited.OpenPrefab() ? "Nothing of this prefab is seen on the screen"
+										: "This scene shows nothing on the screen yet",
+		"Menus, health bars and texts lie on a Screen, over what the camera sees", width);
+	if (Button("New Screen", Icon::Plus, {.IsEnabled = !problem, .IsFlat = false, .Opens = true, .Width = width},
+			problem ? problem : "The sheet that everything else is put on"))
 		Open(Menu::NewScreen, {ImGui::GetItemRectMin().x, ImGui::GetItemRectMax().y + Pixels(2)});
+	const ImVec2 low = ImGui::GetWindowPos(), size = ImGui::GetWindowSize();
+	if (ImGui::BeginDragDropTargetCustom({low, {low.x + size.x, low.y + size.y}}, ImGui::GetID("drop")))
+	{
+		DropOnNothing();
+		ImGui::EndDragDropTarget();
+	}
 	ImGui::EndChild();
 }
 
@@ -468,15 +508,20 @@ void InterfacePanel::DrawAddMenu()
 			ImGui::Separator();
 		if (MenuItem(text.Name, text.Look, nullptr, false, isOnSheet))
 			MakeAt(Tool(i), m_PutAt);
+		if (!isOnSheet)
+			Hint("Click on a Screen with the right button: only what lies there is seen in the game");
 	}
 	ImGui::Separator();
-	if (BeginMenu("New Screen", Icon::Screen))
+	const char* problem = WhyNoScreen();
+	if (BeginMenu("New Screen", Icon::Screen, !problem))
 	{
 		DrawNewScreens();
 		EndMenu();
 	}
+	else if (problem)
+		Hint(problem);
 	if (MenuItem("Paste", Icon::Paste, "Ctrl+V", false, !m_Copied.empty()))
-		Paste(m_PutAt);
+		PasteAt(m_PutAt);
 	ImGui::Separator();
 	if (MenuItem("Frame All", Icon::FrameAll, "Home"))
 		Frame(true);
@@ -502,7 +547,7 @@ void InterfacePanel::DrawScreenMenu()
 	if (MenuItem("Duplicate", Icon::Duplicate, "Ctrl+D", false, canEdit))
 		Duplicate();
 	if (MenuItem("Paste", Icon::Paste, "Ctrl+V", false, canEdit && !m_Copied.empty()))
-		PasteInto(id);
+		PasteInto({.Parent = id});
 	if (MenuItem("Delete", Icon::Trash, "Del", false, canEdit))
 		Remove(false);
 }
@@ -518,26 +563,26 @@ void InterfacePanel::DrawBoxesMenu()
 	if (MenuItem("Rename", Icon::Rename, "F2", false, canEdit))
 		OpenRename();
 	if (MenuItem("Duplicate", Icon::Duplicate, "Ctrl+D", false, canEdit))
-		Duplicate();
+		DuplicateAside();
 	if (MenuItem("Cut", Icon::Cut, "Ctrl+X", false, canEdit))
 		Cut();
 	if (MenuItem("Copy", Icon::Copy, "Ctrl+C", false, canEdit))
 		Copy();
 	if (MenuItem("Paste", Icon::Paste, "Ctrl+V", false, canEdit && !m_Copied.empty()))
-		PasteInto(ParentForPaste());
+		PasteInto(TargetForPaste());
 	if (MenuItem("Paste Inside", Icon::Paste, nullptr, false, canEdit && isOne && !m_Copied.empty()))
-		PasteInto(ids.back());
+		PasteInto({.Parent = ids.back()});
 	ImGui::Separator();
 	if (BeginMenu("Order", Icon::Layers, canEdit))
 	{
 		if (MenuItem("To the Front", Icon::None, "Shift+]"))
-			Order(2);
+			Order(1, true);
 		if (MenuItem("Forward", Icon::None, "]"))
 			Order(1);
 		if (MenuItem("Backward", Icon::None, "["))
 			Order(-1);
 		if (MenuItem("To the Back", Icon::None, "Shift+["))
-			Order(-2);
+			Order(-1, true);
 		EndMenu();
 	}
 	if (BeginMenu("Put Into", Icon::Frame, canEdit))
@@ -608,13 +653,13 @@ void InterfacePanel::AnchorByPlace(EntityId id)
 		true);
 }
 
-void InterfacePanel::MakeAt(Tool tool, vec2 paper, AssetId texture)
+void InterfacePanel::MakeAt(Tool tool, vec2 paper, AssetId texture, const Target* into)
 {
 	const std::optional<size_t> sheet = SheetAt(paper);
 	if (!sheet)
 		return;
-	const vec2 point = OnSheet(*sheet, paper);
-	const Target target = TargetAt(*sheet, point, {});
+	const vec2 point = glm::round(OnSheet(*sheet, paper));
+	const Target target = into ? *into : TargetAt(*sheet, point, {});
 	const EntityId made = Make(tool, *sheet, target.Parent, target.Slot ? target.Slot->Index : -1, point, {}, texture);
 	// In the middle of the pointer, except for texts: those begin where one clicked.
 	if (made && !target.Slot && tool != Tool::Text)
@@ -649,7 +694,7 @@ void InterfacePanel::Send(const std::vector<std::pair<EntityId, BoxSpot>>& spots
 	Do("Interface.Place", Json::MakeObject({{"Entities", std::move(entities)}, {"OnScreen", true}}), true);
 }
 
-void InterfacePanel::Order(int by)
+void InterfacePanel::Order(int by, bool isAll, bool isHeld)
 {
 	const World& world = Scene();
 	const std::vector<Entity> picked = PickedEntities();
@@ -667,10 +712,11 @@ void InterfacePanel::Order(int by)
 		}
 		else
 			others++;
-	const int index = by >= 2 ? others : by <= -2 ? 0 : std::clamp(before + by, 0, others);
+	const int index = std::clamp(isAll ? by * others : before + by, 0, others);
 	Do("Entity.Reparent",
 		Json::MakeObject({{"Entities", ToJson(moved)},
-			{"Parent", ToJson(parent == Entity::None ? EntityId() : world.IdOf(parent))}, {"Index", index}}));
+			{"Parent", ToJson(parent == Entity::None ? EntityId() : world.IdOf(parent))}, {"Index", index}}),
+		isHeld);
 }
 
 void InterfacePanel::Wrap(const char* kind)

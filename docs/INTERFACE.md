@@ -37,22 +37,29 @@ game shows them, with what its camera sees behind them. Drag with the right butt
 |---|---|
 | `V` | Select. A click takes the outer one, a double click what is in it, `Ctrl` what is on top |
 | `S` | A Screen: a click asks for its size, a drag gives it one |
-| `R` `P` `T` `B` | Panel, Picture, Text, Button: click where it goes, or drag to give it a size. It belongs to what it is drawn on and holds on to the nearest edges. Bars, rows, columns and empty Boxes have no key |
+| `R` `P` `T` `B` | Panel, Picture, Text, Button: click where it goes, or drag to give it a size. It belongs to what it is drawn on, with `Ctrl` to the Screen itself, and holds on to the nearest edges. In a row a line shows where it goes. Bars, rows, columns and empty Boxes have no key |
 | Drag | Moves it. It stops in line with others (the magnet, or `Ctrl` for the other way round). Dropped on another Box it belongs to that one; `Space` keeps it where it belongs |
 | In a row or a column | A line shows between which two it goes |
-| Handles | Its size. `Shift` keeps the shape, `Alt` pulls both sides. Beside a corner it is turned |
+| Handles | Its size. `Shift` keeps the shape, `Alt` pulls both sides. Beside a corner it is turned; a click there takes what lies there |
 | `Alt`+drag, `Ctrl+D` | A copy |
+| `Ctrl+C` `X` `V` | Pasted beside what is selected, or, with **Paste** in the menu, where one clicked |
+| `G` | It hangs on the mouse until a click |
 | `Alt` held | How far it is from the edges, or from what the mouse is over |
-| Arrow keys | One unit, ten with `Shift`. In a row they change its place |
+| Arrow keys | One unit, ten with `Shift`. In a row they change its place, in a grid also from line to line |
 | `[` `]` | Behind or before its neighbours, with `Shift` all of them |
 | `Ctrl+G` | A Box around what is selected. **Put Into** in the menu makes a row, a column or a panel around it |
 | `Enter`, `Shift+Enter`, `Tab` | What is in it, what it lies in, its neighbour |
 | Double click on a text or a button | Its words. `Enter` ends, `Shift+Enter` begins a line, `Esc` takes it back |
-| From the Content Browser | A texture becomes a Picture, a font goes to the text it is dropped on, a prefab with a Box becomes a copy. Wait on the button "Interface" at the bottom while dragging, and this page comes to the front |
+| `Esc` | Takes back what is being dragged, puts the tool away, selects nothing: one after the other |
+| From the Content Browser | A texture becomes a Picture, a font goes to the text it is dropped on, a prefab with a Box becomes a copy, and one that is a Screen stands beside the others. Wait on the button "Interface" at the bottom while dragging, and this page comes to the front |
 
 At the right are its numbers, what puts several in line, and the sixteen anchors. A click on one changes what it holds on to and
-leaves it where it is; `Shift` puts it there. **As Designed** in the header shows the Screens in other shapes: what a phone or a
-wide display would make of them. One can go on working in that view.
+leaves it where it is; `Shift` puts it there. `Esc` brings back a number that is being pulled, with all that followed from it.
+What lies on several Screens is moved together and stays on them.
+
+**As Designed** in the header shows the Screens in other shapes: what a phone or a wide display would make of them. One can go on
+working in that view. On a narrow page the header has no room for all of this: the tools without a key are then behind the three
+dots, everything else is in **View**, and there are no numbers.
 
 What is not shown yet (`IsShown`) appears for as long as it or something in it is selected. While a game is played the page shows
 that game and changes nothing.

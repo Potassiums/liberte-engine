@@ -22,7 +22,6 @@ All of it is in `editor/Editor/Window`, namespace `Engine::Editor::Ui`.
 | `PrefabParts` | The row in Details that says what something is a copy of, the list of what is different about it, and the menu Prefab (`PREFABS.md`) |
 | `ScriptRows` | The scripts of an entity in Details, with the values each wants to be given (`LUA.md`) |
 | `ParameterRows` | What an entity in Details tells the asset it plays: a row for each parameter of an Animator's graph (`ANIMATION.md`) or of a ParticleSource's effect (`PARTICLES.md`) |
-| `EffectPanel`, `EffectPictures` | An effect made of particles in Details: how it plays, its emitters and their modules (`PARTICLES.md`) |
 | `ScriptEditorMenu` | The menu in which the user chooses the program that scripts are opened in |
 | `CodeView` | A script's text to read, with coloured words and the places of mistakes, where a material shows its values |
 | `SettingRows` | The same look for values that belong to no component: the settings of a tool |
@@ -33,6 +32,7 @@ All of it is in `editor/Editor/Window`, namespace `Engine::Editor::Ui`.
 | `ShaderEditor/` | The Shader Editor (`SHADERS.md`), on a `NodeCanvas` |
 | `Animation/` | The page Animation (`ANIMATION.md`): Timeline, Animation Graph on a `NodeCanvas`, State Machine on a `Canvas`. `AnimationDesk` and `GraphDesk` are what they share, `CharacterPictures` draws the character for them |
 | `GameInterface/` | The page Interface (`INTERFACE.md`), on a `Canvas`: the Screens of a game. Not to be mixed up with `Interface`, which is Dear ImGui |
+| `Effects/` | The page VFX (`PARTICLES.md`): an effect made of particles, how it plays, its time, its emitters as cards, and their values |
 | `OwnPicture` | A picture a panel draws for itself with a renderer of its own, and the room that lights it |
 | `Widgets`, `Icons`, `Theme` | Buttons, fields, pills and speech bubbles; icons as outlines; colours and fonts |
 | `Interface`, `InterfaceRenderer` | Dear ImGui with these settings, and its picture through NVRHI |
@@ -71,8 +71,8 @@ A new starter: a folder in `editor/Resources/Starters` with a `Scenes/Main.scene
 
 ## Pages
 
-General (Content Browser, Output Log, History), the Shader Editor, Animation and Interface share one dock below the viewport, so it stays as
-high as the user made it whichever page is shown. The panels of the other pages are left out, and each page comes back with the
+General (Content Browser, Output Log, History), the Shader Editor, Animation, Interface and VFX share one dock below the viewport, so
+it stays as high as the user made it whichever page is shown. The panels of the other pages are left out, and each page comes back with the
 panel in front that was seen last. A panel that the user has put elsewhere belongs to no page and stays. `Show` turns to the
 page of a panel by itself, and so does whoever waits on a page's button while dragging something. In a layout from when each page had a dock of its own, `Pages::ShareOneDock` moves them into that of
 General; one from before there were pages gets the new panels added.

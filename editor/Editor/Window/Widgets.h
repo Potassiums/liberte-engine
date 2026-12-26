@@ -33,8 +33,8 @@ bool TextIn(ImDrawList* list, ImVec2 low, ImVec2 high, std::string_view text, Im
 bool HasWords(std::string_view text, std::string_view words);
 void DrawIconIn(ImDrawList* list, Icon icon, ImVec2 low, ImVec2 high, float size, ImU32 color); // In the middle.
 void DrawWell(ImDrawList* list, ImVec2 low, ImVec2 high, bool isHovered);                       // Behind a field.
-// For an empty panel, in its middle.
-void EmptyNote(Icon icon, const char* text, const char* more = nullptr);
+// For an empty panel, in its middle. If a button is to be below it, that has its width and is drawn next.
+void EmptyNote(Icon icon, const char* text, const char* more = nullptr, float button = 0);
 // What hovering over the last item tells.
 void Hint(std::string_view text, const char* keys = nullptr);
 

@@ -426,7 +426,7 @@ void Canvas::UseKeys()
 		Frame(!isAny);
 	else if (isPressed(ImGuiKey_A) || isPressed(ImGuiMod_Ctrl | ImGuiKey_A))
 		PickAll();
-	else if (isPressed(ImGuiMod_Alt | ImGuiKey_A) || isPressed(ImGuiKey_Escape))
+	else if (isPressed(ImGuiMod_Alt | ImGuiKey_A) || (isPressed(ImGuiKey_Escape) && !PutToolAway()))
 		View().Pick(0);
 	else if (isPressed(ImGuiMod_Ctrl | ImGuiKey_C))
 		Copy();

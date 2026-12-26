@@ -1,4 +1,4 @@
-#include "Editor/Window/EffectPictures.h"
+#include "Editor/Window/Effects/EffectPictures.h"
 
 #include "Editor/Window/InterfaceRenderer.h"
 #include "Editor/Window/OwnPicture.h"

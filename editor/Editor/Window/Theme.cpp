@@ -68,7 +68,10 @@ float ThemeScale()
 
 float Pixels(float points)
 {
-	return points == 0 ? 0.0f : std::max(1.0f, std::floor(points * s_Scale + 0.5f));
+	if (points == 0)
+		return 0;
+	const float whole = std::max(1.0f, std::floor(std::abs(points) * s_Scale + 0.5f));
+	return points < 0 ? -whole : whole;
 }
 
 float RowHeight()

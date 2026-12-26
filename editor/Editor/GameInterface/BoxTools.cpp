@@ -125,6 +125,8 @@ BoxSpot PulledFrame(const BoxSpot& around, const BoxPull& pull)
 																		 : times.y;
 		size = glm::max(around.Size * by, vec2(1));
 	}
+	if (pull.IsWhole)
+		size = glm::max(glm::round(size), vec2(1));
 	const vec2 fixed = pull.IsFromMiddle ? vec2(0.5f) : (vec2(1) - side) / 2.0f;
 	return {around.Low + fixed * (around.Size - size), size};
 }

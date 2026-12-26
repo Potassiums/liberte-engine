@@ -9,7 +9,6 @@
 #include <functional>
 #include <span>
 #include <unordered_map>
-#include <unordered_set>
 
 namespace Engine
 {
@@ -49,6 +48,9 @@ struct PropertySource
 	int Depth = 0;           // How far its rows are moved in.
 	const ParticleEffect* Effect = nullptr; // What it is a part of: values can be taken from its Parameters.
 };
+
+// How a value of a particle module goes over the time: of a colour its band, of numbers their lines.
+void DrawParticleCurve(ImDrawList* list, const Type& type, const void* value, ImVec2 low, ImVec2 high);
 
 class PropertyRows
 {
@@ -103,6 +105,9 @@ private:
 	static ptrdiff_t IndexOf(const Row& element);
 	Row ListAround(const Row& element) const;
 	static bool IsMixed(const Row& row);
+	static bool BeginsOpen(const Row& row);
+	bool IsOpen(const Row& row) const;
+	void Unfold(const std::string& path, bool isOpen = true);
 	bool IsChanged(const Row& row) const;
 
 	// Only while something is drawn.
@@ -110,7 +115,7 @@ private:
 	const PropertySource* m_Source = nullptr;
 	Filter m_Filter;
 
-	std::unordered_set<std::string> m_Unfolded;
+	std::unordered_map<std::string, bool> m_Unfolded; // What somebody opened or closed.
 	std::string m_HeldPath; // What is being dragged, and what it was in each of the things before.
 	std::vector<Json> m_Held;
 	std::unordered_map<std::string, std::vector<vec3>> m_Degrees; // The angles shown last: a rotation has many.

@@ -139,6 +139,7 @@ void BrowserPanel::OpenEntry(Workspace& workspace, Entry entry)
 		workspace.Show(file.Kind == "Shader"           ? PanelId::ShaderEditor
 					   : file.Kind == "Animation"      ? PanelId::Timeline
 					   : file.Kind == "AnimationGraph" ? PanelId::AnimationGraph
+					   : file.Kind == "ParticleEffect" ? PanelId::Effects
 													   : PanelId::Details);
 	}
 }

@@ -40,6 +40,7 @@ struct BoxPull
 	vec2 By{0.0f};
 	bool KeepsShape = false;
 	bool IsFromMiddle = false; // Else the other side stays where it is.
+	bool IsWhole = false;      // Its size comes out in whole units.
 };
 struct PulledBox // As it was when that began.
 {

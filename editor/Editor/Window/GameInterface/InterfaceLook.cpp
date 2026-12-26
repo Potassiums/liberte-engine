@@ -100,8 +100,11 @@ void InterfacePanel::DrawThings()
 		outline(number, s_Colors.Accent, number == m_View.Active || m_View.Picked.size() == 1 ? 2 * line : line);
 	if (m_Pulling == Pulling::New)
 	{
-		if (m_NewParent)
-			outline(NumberOf(m_NewParent), s_Colors.AccentHot, line);
+		if (m_NewTarget.Parent)
+			outline(NumberOf(m_NewTarget.Parent), s_Colors.AccentHot, line);
+		if (m_NewTarget.Slot)
+			list->AddLine(ToScreen(m_NewSheet, m_NewTarget.Slot->From), ToScreen(m_NewSheet, m_NewTarget.Slot->To),
+				s_LineColor, Pixels(3));
 		const ImVec2 at = m_Paper.ToScreen(0, 0);
 		const auto onPaper = [&](vec2 point)
 		{
@@ -171,6 +174,9 @@ std::vector<MapBox> InterfacePanel::BoxesOnMap()
 
 bool InterfacePanel::NeedsMap() const
 {
+	// On a small page, as below the viewport, it would lie over a good part of the Screens.
+	if (m_Paper.High.y - m_Paper.Low.y < Pixels(320) || m_Paper.High.x - m_Paper.Low.x < Pixels(560))
+		return false;
 	for (size_t i = 0; i < m_Sheets.size(); i++)
 		if (const ImVec2 low = ToScreen(i, vec2(0)), high = ToScreen(i, m_Sheets[i].Room);
 			low.x < m_Paper.Low.x || low.y < m_Paper.Low.y || high.x > m_Paper.High.x || high.y > m_Paper.High.y)

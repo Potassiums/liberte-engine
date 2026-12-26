@@ -317,15 +317,26 @@ TEST_CASE("A sound in the scene, with its distances and the row to listen to it"
 	CHECK_EQ(stage.Complaints(), "");
 }
 
-TEST_CASE("An effect of particles in the scene, and in Details while it is made")
+TEST_CASE("An effect of particles in the scene, and on the page VFX while it is made")
 {
 	WindowStage stage;
 	stage.MakeProject();
 	FillScene(stage);
+	const auto turnToPage = [&]
+	{
+		stage.Shared().Show(Ui::PanelId::Effects);
+		stage.Rest();
+		stage.MoveTo({600, 300});
+		for (int i = 0; i < 60; i++)
+			stage.Step();
+	};
+	turnToPage();
+	CHECK(Tests::CheckAgainstReference("WindowEffectNone", stage.Picture()) == "");
+
 	const std::string effect =
 		stage.Run("Asset.Create", R"({"Path": "Effects/Campfire.particles"})").Find("Asset")->AsString();
 	stage.Run("Asset.Set", std::format(R"({{"Asset": "{}", "Values": {{"Emitters": []}}}})", effect));
-	for (const char* emitter : {"Fire", "Smoke"})
+	for (const char* emitter : {"Fire", "Smoke", "Sparks"})
 		stage.Run("Particles.AddEmitter", std::format(R"({{"Effect": "{}", "From": "{}"}})", effect, emitter));
 	stage.Run("Entity.Create",
 		std::format(R"({{"Name": "Campfire", "Components": {{"Transform": {{"Position": [-1.4, 0.1, 1.2]}},
@@ -334,15 +345,21 @@ TEST_CASE("An effect of particles in the scene, and in Details while it is made"
 	stage.Rest();
 	stage.Shared().SelectedAssets = {*AssetId::Parse(effect)};
 	stage.Shared().IsAssetInDetails = true;
-	stage.Shared().Show(Ui::PanelId::Details);
-	stage.Rest();
-	stage.Wheel(stage.PlaceOf("##emitter 0 menu"), -4);
-	stage.Click("emitter 0 Start 2");
-	stage.MoveTo({600, 700}); // Else its hint lies over the values.
-	for (int i = 0; i < 60; i++)
-		stage.Step();
-	const Image image = stage.Picture();
-	CHECK(Tests::CheckAgainstReference("WindowEffect", image) == "");
+	turnToPage();
+	stage.Click("emitter 1 Start 2");
+	turnToPage();
+	CHECK(Tests::CheckAgainstReference("WindowEffect", stage.Picture()) == "");
+
+	// With more room, and an emitter that begins later, ends, and has a burst.
+	stage.Run("Asset.Set",
+		std::format(R"({{"Asset": "{}", "Values": {{"Emitters[0].Loops": false, "Emitters[0].Duration": 1.5,
+				"Emitters[1].Loops": false, "Emitters[1].Delay": 0.8, "Emitters[1].IsOn": false,
+				"Emitters[2].Loops": false, "Emitters[2].Delay": 1, "Emitters[2].Bursts": [{{"At": 0.2, "Times": 3}}]}}}})",
+			effect));
+	stage.HalveBelowViewport();
+	stage.Click("emitter 2");
+	turnToPage();
+	CHECK(Tests::CheckAgainstReference("WindowEffectTall", stage.Picture()) == "");
 	CHECK_EQ(stage.Complaints(), "");
 }
 
@@ -487,6 +504,16 @@ struct GameInterface
 	std::string Play, Slots, Menu, List;
 	std::vector<std::string> Buttons;
 };
+
+TEST_CASE("The Interface page of a scene that has no Screen yet")
+{
+	WindowStage stage;
+	stage.MakeProject();
+	FillScene(stage);
+	stage.Shared().Show(Ui::PanelId::GameInterface);
+	CHECK(Tests::CheckAgainstReference("InterfacePageNone", stage.Picture()) == "");
+	CHECK_EQ(stage.Complaints(), "");
+}
 
 TEST_CASE("The Interface page: the Screens of a game with one thing selected")
 {

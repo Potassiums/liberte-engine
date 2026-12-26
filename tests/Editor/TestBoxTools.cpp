@@ -66,6 +66,9 @@ TEST_CASE("A handle moves its sides, and the others stay")
 	now = PulledFrame(box, {.Side = {0, 1}, .By = {0, 40}, .KeepsShape = true}); // From the middle of that side.
 	CHECK_EQ(now.Size, vec2(160, 80));
 	CHECK_EQ(now.Low, vec2(60, 50));
+	now = PulledFrame({{40, 60}, {100, 60}}, {.Side = {-1, -1}, .By = {-7, 0}, .KeepsShape = true, .IsWhole = true});
+	CHECK_EQ(now.Size, vec2(107, 64));
+	CHECK_EQ(now.Low + now.Size, vec2(140, 120)); // The other corner is where it was.
 	now = PulledFrame(box, {.Side = {1, 0}, .By = {10, 0}, .IsFromMiddle = true});
 	CHECK_EQ(now.Low, vec2(90, 50));
 	CHECK_EQ(now.Size, vec2(100, 40));

@@ -42,6 +42,7 @@ enum class WindowPage : uint8_t // What lies below the viewport.
 	Shader,
 	Animation,
 	Interface,
+	Effects,
 	Count
 };
 void Describe(EnumBuilder<WindowPage>& type);
@@ -82,6 +83,12 @@ struct InterfaceSettings
 	bool Side = true;
 };
 void Describe(StructBuilder<InterfaceSettings>& type);
+
+struct EffectSettings
+{
+	bool Side = true; // The values of what is chosen.
+};
+void Describe(StructBuilder<EffectSettings>& type);
 
 struct TimelineSettings
 {
@@ -154,6 +161,7 @@ struct Preferences
 	WindowPage Page = WindowPage::General;
 	CanvasSettings Canvas;
 	InterfaceSettings Interface;
+	EffectSettings Effects;
 	TimelineSettings Timeline;
 	GraphSettings Graph;
 	WindowPlace Window;

@@ -64,6 +64,7 @@ enum class ActionId : uint8_t
 	AnimationGraph,
 	StateMachine,
 	Interface,
+	Effects,
 	Larger,
 	Smaller,
 	PlainSize,

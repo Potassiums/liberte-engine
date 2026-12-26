@@ -125,7 +125,8 @@ std::string DescribeStandard(const Type& type, const void* standard)
 	return text.empty() || value.IsNull() ? "nothing" : text.size() > 60 ? std::string() : text;
 }
 
-// How a value goes over the time: of a colour its band, of numbers their lines.
+} // namespace
+
 void DrawParticleCurve(ImDrawList* list, const Type& type, const void* value, ImVec2 low, ImVec2 high)
 {
 	DrawWell(list, low, high, false);
@@ -188,7 +189,30 @@ void DrawParticleCurve(ImDrawList* list, const Type& type, const void* value, Im
 		}
 }
 
-} // namespace
+// Six numbers have no room beside a name, and neither have the keys of a curve: they are below it.
+bool PropertyRows::BeginsOpen(const Row& row)
+{
+	if (row.Values.empty() || !IsParticleValue(*row.ValueType))
+		return false;
+	const auto is = [&](ParticleValueKind kind)
+	{
+		const Field& field = *std::ranges::find(row.ValueType->Fields, std::string_view("Kind"), &Field::Name);
+		return *static_cast<const ParticleValueKind*>(FieldIn(row.Values.back(), field)) == kind;
+	};
+	return is(ParticleValueKind::Curve) ||
+		   (is(ParticleValueKind::Random) && row.ValueType == &TypeOf<ParticleVector>());
+}
+
+bool PropertyRows::IsOpen(const Row& row) const
+{
+	const auto found = m_Unfolded.find(m_Source->Name + "/" + row.Path);
+	return found == m_Unfolded.end() ? BeginsOpen(row) : found->second;
+}
+
+void PropertyRows::Unfold(const std::string& path, bool isOpen)
+{
+	m_Unfolded[m_Source->Name + "/" + path] = isOpen;
+}
 
 bool PropertyRows::IsMixed(const Row& row)
 {
@@ -350,7 +374,7 @@ void PropertyRows::DrawRow(const Row& row)
 	const bool isList = row.ValueType->Kind == TypeKind::List, isStruct = row.ValueType->Kind == TypeKind::Struct,
 			   folds = isList || isStruct;
 	const std::string foldKey = m_Source->Name + "/" + row.Path;
-	const bool isOpen = folds && (m_Unfolded.contains(foldKey) || (isStruct && !m_Filter.Words.empty()));
+	const bool isOpen = folds && (IsOpen(row) || (isStruct && !m_Filter.Words.empty()));
 
 	// What is far out of sight only takes its room; but not while it is being changed.
 	const bool isSeen = at.y + height >= window->ClipRect.Min.y && at.y <= window->ClipRect.Max.y;
@@ -372,12 +396,7 @@ void PropertyRows::DrawRow(const Row& row)
 					y = at.y + std::floor((height - FieldHeight()) / 2);
 		ImGui::SetCursorScreenPos({left, at.y});
 		if (ImGui::InvisibleButton("name", {std::max(1.0f, split - left), height}) && folds)
-		{
-			if (isOpen)
-				m_Unfolded.erase(foldKey);
-			else
-				m_Unfolded.insert(foldKey);
-		}
+			Unfold(row.Path, !isOpen);
 		NameItem(ImGui::GetItemID(), row.Path.c_str());
 		if (ImGui::IsItemHovered() && ImGui::IsMouseReleased(1))
 			ImGui::OpenPopup("row");
@@ -695,7 +714,7 @@ void PropertyRows::DrawParticleValue(const Row& row, float width)
 						IndexAmong(names, *static_cast<const std::string*>(nameRow.Values.back())) < 0)
 						values.Set(nameRow.Path, names.empty() ? "" : names.front());
 				Later([set = m_Source->Set, values = std::move(values)] { set({.Values = values, .IsDone = true}); });
-				m_Unfolded.insert(m_Source->Name + "/" + row.Path);
+				Unfold(row.Path);
 			}
 			Hint(each.Note);
 		}
@@ -909,10 +928,9 @@ void PropertyRows::DrawListHead(const Row& row, float width)
 				next = WithFreeName(next, all, all.empty() ? called : next.Find("Name")->AsString());
 			all.push_back(std::move(next));
 		});
-	const std::string list = m_Source->Name + "/" + row.Path;
-	m_Unfolded.insert(list);
+	Unfold(row.Path);
 	if (type.Element->Kind == TypeKind::Struct && !isUneven) // What is in it is changed next.
-		m_Unfolded.insert(std::format("{}[{}]", list, count));
+		Unfold(std::format("{}[{}]", row.Path, count));
 }
 
 } // namespace Engine::Editor::Ui

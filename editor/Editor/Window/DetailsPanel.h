@@ -1,7 +1,6 @@
 #pragma once
 // Everything about what is selected: the components of entities, or what can be set of an asset.
 #include "Editor/Window/ComponentSections.h"
-#include "Editor/Window/EffectPanel.h"
 #include "Editor/Window/Panel.h"
 
 namespace Engine::Editor::Ui
@@ -12,14 +11,11 @@ class DetailsPanel final : public Panel
 public:
 	void Update(Workspace& workspace) override;
 	void Draw(Workspace& workspace) override;
-	void DrawPictures(Workspace& workspace, nvrhi::ICommandList* commands)
-	{
-		m_Effect.DrawPictures(workspace, commands);
-	}
 
 private:
 	void DrawEntities(Workspace& workspace);
 	void DrawAsset(Workspace& workspace, const AssetEntry& entry);
+	void DrawEffect(Workspace& workspace, const AssetEntry& entry); // In short: it is made on a page of its own.
 	void DrawFilter(float reservedAtRight);
 	void AcceptScripts(Workspace& workspace, const std::vector<EntityId>& entities);
 
@@ -28,7 +24,6 @@ private:
 	PrefabRow m_Prefab;
 	SoundPlayer m_SoundPlayer;
 	ScriptPanel m_Script;
-	EffectPanel m_Effect;
 	PropertyRows::Filter m_Filter;
 	std::vector<EntityId> m_Selected; // The last time.
 

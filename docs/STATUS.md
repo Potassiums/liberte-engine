@@ -3,7 +3,8 @@
 **Milestones 0, Foundations, 1, Core, 2, Automation, 3, Renderer, 3A, skeletal animation, and 3B, the atmosphere: done on
 Windows.** Linux and macOS are postponed. Of milestone 4, the editor, the interface for plugins is done, and of the window
 viewport, Outliner, Details, Lighting, Content Browser, log, history, playing in it, the Modelling Mode, the Shader Editor, the
-Animation page, the Interface page and the project's settings. Of milestone 4A, 2D, everything is done that needs no brushes.
+Animation page, the Interface page, the VFX page and the project's settings. Of milestone 4A, 2D, everything is done that needs
+no brushes.
 Milestone 5, gameplay, is done: physics, sound, scripts in Lua, prefabs, the interface inside a game, and 5A, particles.
 
 ## What works
@@ -249,11 +250,13 @@ Measured in release: 50,000 entities are saved in 0.3 s and loaded in 0.6 s; one
 - The graphics card moves, sorts and draws them, as sprites or as bodies with materials and shadows. They fade before they go
   into something solid, and bounce off what the camera sees.
 - The same seed gives the same picture, also to whoever looks later.
-- An effect plays in Details while it is made; one that is selected in the scene plays there. Four commands; Lua plays
-  effects and sets their parameters. A value that is taken from a parameter that is not there is refused, and one follows
-  when its parameter gets another name.
+- **The page VFX**, the fifth at the bottom of the window: an effect plays while it is made, with its emitters as cards, a
+  strip of time and the values of what is chosen. Modules and emitters are dragged, copied and pasted, also between effects. One
+  that is selected in the scene plays there.
+- Four commands; Lua plays effects and sets their parameters. A value that is taken from a parameter that is not there is
+  refused, and one follows when its parameter gets another name.
 - 100,000 sprites take 0.2 to 0.3 ms on a GeForce RTX 2080 SUPER, where 2 were the aim; 100,000 cubes with shadows some 3 ms.
-- 35 tests; three reference pictures, two new and one changed, were looked at. **Drawn only on that card, and nobody has made
+- 42 tests; their reference pictures were looked at. **Drawn only on that card, and nobody has made
   an effect with a real mouse yet.**
 
 **Prefabs** (`PREFABS.md` says how they work)
@@ -280,8 +283,10 @@ Measured in release: 50,000 entities are saved in 0.3 s and loaded in 0.6 s; one
   shape of a phone or a wide display. Lines show where things are in line, and each drag is one step of the history.
 - Seven commands do the same for an agent, and one of them says where everything lies on a display of any size.
 - Ten panels with texts cost 0.02 ms on the card and up to 0.05 ms on the processor; 510 of them 0.35 and 0.33 ms.
-- 81 tests without a card, 22 of them with a made-up mouse on the page; 11 draw, and their new reference pictures were looked at
-  before they were accepted. **Nobody has used the page with a real mouse yet**, and no real gamepad was tried.
+- The page was gone through a second time on 25 December: some forty things were put right, among them texts that lay over each
+  other on an empty page, `Ctrl+G` on a Box at the top, which stopped the editor, and tools that a narrow page had no room for.
+- 101 tests without a card, 43 of them about the page with a made-up mouse; 12 draw, and their new reference pictures were looked
+  at before they were accepted. **Nobody has used the page with a real mouse yet**, and no real gamepad was tried.
 
 ## What is missing from milestones 0 to 3B
 
