@@ -1,5 +1,6 @@
 // The Interface page, used with the mouse and the keys.
 #include "Editor/WindowFixture.h"
+#include "Engine/Core/Image.h"
 #include "Engine/Interface/Font.h"
 #include "Engine/Interface/InterfaceComponents.h"
 
@@ -572,4 +573,120 @@ TEST_CASE_FIXTURE(PageFixture, "The menus of the right button")
 	Click("Shown");
 	Rest();
 	CHECK_FALSE(Get<Screen>(Top).IsShown);
+}
+
+TEST_CASE_FIXTURE(PageFixture, "What a click makes is one step")
+{
+	MakeScreen();
+	const size_t steps = Steps();
+	Press(ImGuiKey_R);
+	ClickAt(At(130, 80));
+	Rest();
+	CHECK_EQ(Tree(), "Screen(Panel)");
+	CHECK_EQ(Steps(), steps + 1);
+	Press(ImGuiMod_Ctrl | ImGuiKey_Z);
+	CHECK_EQ(Tree(), "Screen");
+}
+
+TEST_CASE_FIXTURE(PageFixture, "Textures, fonts and prefabs are dropped onto a Screen")
+{
+	const std::filesystem::path project = Folder / "Courtyard";
+	REQUIRE(SavePng(project / "Heart.png", Image(20, 10)).IsOk());
+	REQUIRE(WriteTextFile(project / "Broken.png", "no picture").IsOk());
+	std::filesystem::copy_file(
+		PathFromUtf8(TESTS_FOLDER) / "../engine/Fonts/Inter-SemiBold.ttf", project / "Title.ttf");
+	Run("Asset.Refresh");
+	MakeScreen();
+	const std::string life = Put("Panel", "Life", {20, 30}, {100, 60});
+	// The Content Browser is on another page. Whoever drags something waits on the button of this one.
+	const auto drop = [&](const char* asset, vec2 at)
+	{
+		Shared().Show(Ui::PanelId::Browser);
+		Rest();
+		const ImVec2 from = PlaceOf(std::format("Content Browser/{}", asset));
+		MoveTo(from);
+		Button(true);
+		MoveTo({from.x + 10, from.y + 5});
+		MoveTo(PlaceOf("##shell/Interface###page Interface"));
+		for (int i = 0; i < 40; i++)
+			Step();
+		REQUIRE(Has("Interface/sheet Screen"));
+		MoveTo(At(at.x + 5, at.y));
+		MoveTo(At(at.x, at.y));
+		Step();
+		Button(false);
+		Rest();
+	};
+	Run("Selection.Set", SessionFixture::With(R"({"Entities": [$1]})", {life}));
+	const size_t steps = Steps();
+	drop("Broken", {300, 200}); // Nothing comes of it, and what was selected stays where it is.
+	CHECK_EQ(Tree(), "Screen(Life)");
+	CHECK_EQ(PlaceNow(life), "20 30 100 60");
+	CHECK_EQ(Steps(), steps);
+
+	drop("Heart", {300, 200});
+	CHECK_EQ(Tree(), "Screen(Life Picture)");
+	CHECK_EQ(PlaceNow(Named("Picture")), "290 195 20 10");
+	CHECK_EQ(Steps(), steps + 1);
+
+	const std::string words = Put("Text", "Words", {200, 20}, {100, 40});
+	drop("Title", {210, 24});
+	const AssetEntry* font = Editor->Assets().Find(Get<Label>(words).Font);
+	CHECK_MESSAGE((font && font->Name == "Title"), Tree(), " ", PlaceNow(words));
+
+	Run("Prefab.Create", SessionFixture::With(R"({"Entity": $1, "Path": "Life.prefab"})", {life}));
+	drop("Life", {300, 100});
+	CHECK_EQ(Tree(), "Screen(Life Picture Words Life)");
+	CHECK_EQ(PlaceNow(Named("Life")), "250 70 100 60");
+}
+
+// Somebody else, such as an agent, works in the same scene.
+TEST_CASE_FIXTURE(PageFixture, "What is taken away while it is dragged is let go")
+{
+	MakeScreen();
+	const std::string life = Put("Panel", "Life", {20, 30}, {100, 60});
+	const std::string other = Make(R"({"Kind": "Screen", "Name": "Other", "Size": [480, 270]})");
+	const auto drag = [&](ImVec2 from, const std::string& gone)
+	{
+		MoveTo(from);
+		Button(true);
+		MoveTo({from.x + 20, from.y + 10});
+		MoveTo({from.x + 40, from.y + 20});
+		Run("Entity.Delete", SessionFixture::With(R"({"Entities": [$1]})", {gone}));
+		MoveTo({from.x + 60, from.y + 30});
+		MoveTo({from.x + 80, from.y + 40});
+		Button(false);
+		Rest();
+	};
+	SUBCASE("a Box that is moved")
+	{
+		drag(PlaceOf("Interface/box Life"), life);
+		CHECK_EQ(Tree(), "Screen Other");
+	}
+	SUBCASE("a Box that is pulled larger")
+	{
+		ClickAt(PlaceOf("Interface/box Life"));
+		Rest();
+		drag(PlaceOf("Interface/hold 1 1"), life);
+		CHECK_EQ(Tree(), "Screen Other");
+	}
+	SUBCASE("the Screen before it")
+	{
+		const std::string mark = Put("Panel", "Mark", {20, 30}, {100, 60}, other);
+		drag(PlaceOf("Interface/box Mark"), Top);
+		CHECK_EQ(Tree(), "Other(Mark)");
+	}
+	SUBCASE("the Screen on which something is drawn")
+	{
+		Press(ImGuiKey_R);
+		drag(At(50, 50, "Interface/sheet Other"), other);
+		CHECK_EQ(Tree(), "Screen(Life)");
+	}
+	// The mouse is free again.
+	if (const std::string tree = Tree(); tree.find("Screen") != std::string::npos)
+	{
+		const std::string after = Put("Panel", "After", {200, 100}, {100, 60});
+		DragBy("Interface/box After", 10, 20);
+		CHECK_EQ(PlaceNow(after), "210 120 100 60");
+	}
 }

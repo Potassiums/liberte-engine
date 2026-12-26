@@ -115,6 +115,19 @@ TEST_CASE_FIXTURE(InterfaceFixture, "What is wrong about a new part is said")
 	CHECK_NE(FailureOf("Interface.Create", R"({"Kind": "Slider"})").find("Slider"), std::string::npos);
 }
 
+TEST_CASE_FIXTURE(InterfaceFixture, "The Box of a Screen lies nowhere, and that is said")
+{
+	const std::string screen = Make(R"({"Kind": "Screen"})");
+	const std::string panel = Make(R"({"Kind": "Panel"})");
+	Run("Component.Add", With(R"({"Entities": [$1], "Component": "Box"})", {screen}));
+	const std::string why = "\"Screen\" has a Screen and is as large as the picture: its Box does not count";
+	CHECK_EQ(FailureOf("Interface.Place", With(R"({"Entities": [{"Entity": $1, "Low": [1, 2]}]})", {screen})), why);
+	CHECK_EQ(FailureOf("Interface.Anchor", With(R"({"Entities": [$1], "Anchor": "Top"})", {screen})), why);
+	CHECK_EQ(FailureOf("Interface.Align", With(R"({"Entities": [$2, $1], "To": "Left"})", {screen, panel})), why);
+	CHECK_EQ(FailureOf("Interface.Wrap", With(R"({"Entities": [$1]})", {screen})), why);
+	CHECK_NE(Where(panel), "nowhere"); // What lies on it is where it was.
+}
+
 TEST_CASE_FIXTURE(InterfaceFixture, "Boxes are moved in units of the Screen, whatever they hold on to")
 {
 	const std::string panel = Make(R"({"Kind": "Panel", "Low": [1400, 700], "Size": [500, 360]})");

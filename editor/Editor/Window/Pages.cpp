@@ -13,6 +13,8 @@ namespace Engine::Editor::Ui
 namespace
 {
 
+constexpr float s_TurnSeconds = 0.5f; // Shorter ones are on the way to somewhere else.
+
 struct PageText
 {
 	WindowPage Page;
@@ -188,14 +190,25 @@ void Pages::MakePlaces()
 
 void Pages::DrawButtons(float& left, float top, float height)
 {
+	// Whoever drags something, such as a texture out of the Content Browser, gets to another page by waiting on its
+	// button. Not with a panel: those are not put onto pages.
+	const ImGuiPayload* dragged = ImGui::GetDragDropPayload();
+	const bool canTurn = dragged && !dragged->IsDataType(IMGUI_PAYLOAD_TYPE_WINDOW);
+	std::optional<WindowPage> over;
 	for (const PageText& page : s_Pages)
 	{
 		ImGui::SetCursorScreenPos({left, top + std::floor((height - FieldHeight()) / 2)});
 		if (Button(std::format("{}###page {}", page.Name, page.Name).c_str(), page.Look,
 				{.IsOn = m_Workspace.Settings().Page == page.Page}, page.Note))
 			TurnTo(page.Page);
+		if (canTurn && ImGui::IsMouseHoveringRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax()))
+			over = page.Page;
 		left = ImGui::GetItemRectMax().x + Pixels(4);
 	}
+	m_HeldFor = over && over == m_HeldOver ? m_HeldFor + ImGui::GetIO().DeltaTime : 0;
+	m_HeldOver = over;
+	if (over && m_HeldFor > s_TurnSeconds && over != m_Workspace.Settings().Page)
+		TurnTo(*over);
 }
 
 } // namespace Engine::Editor::Ui

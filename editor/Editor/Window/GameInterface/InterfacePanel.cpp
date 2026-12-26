@@ -188,6 +188,13 @@ void InterfacePanel::Draw(Workspace&)
 {
 	m_IsOld = true;
 	Refresh();
+	if (HasLostHold())
+	{
+		Reset();
+		if (std::exchange(m_Pulling, Pulling::Nothing) == Pulling::New)
+			m_Tool = Tool::Select;
+		EndChange(false);
+	}
 	if (!IsBusy())
 		FollowSelection();
 	if (!CanEdit())
@@ -568,7 +575,7 @@ void InterfacePanel::MakeScreen(vec2 size, bool hasWholeSteps)
 	m_View.WantsPicked = m_Sheets.size() > 1;
 }
 
-void InterfacePanel::Make(
+EntityId InterfacePanel::Make(
 	Tool tool, size_t sheet, EntityId parent, int index, vec2 low, std::optional<vec2> size, AssetId texture)
 {
 	Json arguments = Json::MakeObject(
@@ -576,20 +583,19 @@ void InterfacePanel::Make(
 	if (size)
 		arguments.Set("Size", ToJson(*size));
 	const std::optional<Json> made = Do("Interface.Create", std::move(arguments), true);
-	if (made)
-	{
-		const EntityId id = IdIn(*made);
-		// Where it is to be is known on the canvas, which may show another shape.
-		if (const std::optional<BoxSpot> spot = m_Map->SpotOf(Scene().Find(id)); spot && sheet < m_Sheets.size())
-			Send({{id, {low, spot->Size}}});
-		Choose({id});
-		if (!m_Map->RoomOf(Scene().Find(id)).IsStack) // It holds on to what is near where it is, not where it came.
-			AnchorByPlace(id);
-		if (tool == Tool::Text)
-			EditText(id);
-	}
-	m_Workspace.EndDrag();
 	m_Tool = Tool::Select;
+	if (!made)
+		return {};
+	const EntityId id = IdIn(*made);
+	// Where it is to be is known on the canvas, which may show another shape.
+	if (const std::optional<BoxSpot> spot = m_Map->SpotOf(Scene().Find(id)); spot && sheet < m_Sheets.size())
+		Send({{id, {low, spot->Size}}});
+	Choose({id});
+	if (!m_Map->RoomOf(Scene().Find(id)).IsStack) // It holds on to what is near where it is, not where it came.
+		AnchorByPlace(id);
+	if (tool == Tool::Text)
+		EditText(id);
+	return id;
 }
 
 void InterfacePanel::AnchorByPlace(EntityId id)
@@ -609,14 +615,14 @@ void InterfacePanel::MakeAt(Tool tool, vec2 paper, AssetId texture)
 		return;
 	const vec2 point = OnSheet(*sheet, paper);
 	const Target target = TargetAt(*sheet, point, {});
-	Make(tool, *sheet, target.Parent, target.Slot ? target.Slot->Index : -1, point, {}, texture);
+	const EntityId made = Make(tool, *sheet, target.Parent, target.Slot ? target.Slot->Index : -1, point, {}, texture);
 	// In the middle of the pointer, except for texts: those begin where one clicked.
-	const std::vector<EntityId> made = PickedBoxes();
-	if (made.size() != 1 || target.Slot || tool == Tool::Text)
-		return;
-	const vec2 size = m_Map->SpotOf(Scene().Find(made[0]))->Size;
-	Send({{made[0], {glm::round(point - size / 2.0f), size}}});
-	AnchorByPlace(made[0]);
+	if (made && !target.Slot && tool != Tool::Text)
+	{
+		const vec2 size = m_Map->SpotOf(Scene().Find(made))->Size;
+		Send({{made, {glm::round(point - size / 2.0f), size}}});
+		AnchorByPlace(made);
+	}
 	m_Workspace.EndDrag();
 }
 

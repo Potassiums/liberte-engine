@@ -72,7 +72,7 @@ A new starter: a folder in `editor/Resources/Starters` with a `Scenes/Main.scene
 General (Content Browser, Output Log, History), the Shader Editor, Animation and Interface share one dock below the viewport, so it stays as
 high as the user made it whichever page is shown. The panels of the other pages are left out, and each page comes back with the
 panel in front that was seen last. A panel that the user has put elsewhere belongs to no page and stays. `Show` turns to the
-page of a panel by itself. In a layout from when each page had a dock of its own, `Pages::ShareOneDock` moves them into that of
+page of a panel by itself, and so does whoever waits on a page's button while dragging something. In a layout from when each page had a dock of its own, `Pages::ShareOneDock` moves them into that of
 General; one from before there were pages gets the new panels added.
 
 A new page: a `WindowPage` (`Preferences.h`), a line in `s_Pages`, its panels in `PageOf`, and a place in

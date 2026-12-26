@@ -40,10 +40,11 @@ void InterfacePlay::SetPixels(vec2 pixels)
 
 const InterfaceLayout& InterfacePlay::Layout() const
 {
-	if (m_IsOld)
+	if (m_IsOld || m_Revision != m_World.Revision())
 	{
 		m_Layout = LayOutFor(m_Pixels);
 		m_IsOld = false;
+		m_Revision = m_World.Revision();
 	}
 	return m_Layout;
 }
@@ -82,6 +83,7 @@ bool InterfacePlay::Choose(Entity button)
 {
 	if (button != Entity::None)
 	{
+		m_IsOld = true; // A script may have shown it just now.
 		const BoxPlace* box = Layout().Find(button);
 		if (!box || !CanPress(*box))
 			return false;
@@ -98,6 +100,7 @@ Result<void> InterfacePlay::Click(Entity button)
 		return Error{"there is no such entity any more"};
 	if (!m_World.Has<Button>(button))
 		return Error{name() + " has no Button"};
+	m_IsOld = true; // Something may have been changed since the last step.
 	const BoxPlace* box = Layout().Find(button);
 	if (!box)
 		return Error{name() + " cannot be seen: it has no Box, or its Screen is not shown"};
@@ -205,9 +208,16 @@ bool InterfacePlay::PushKey(const InputEvent& event)
 			LetGo(true);
 		return std::erase(m_Taken, control) > 0;
 	}
+	const int axis = control == InputControl::GamepadLeftX ? 0 : 1;
+	if (isStick)
+		m_Stick[axis] = event.Value;
 	const int menu = MenuNow();
 	if (menu < 0)
+	{
+		if (isStick)
+			m_StickOfGame[axis] = event.Value;
 		return false;
+	}
 
 	const auto go = [&](Way way)
 	{
@@ -218,7 +228,6 @@ bool InterfacePlay::PushKey(const InputEvent& event)
 	};
 	if (isStick)
 	{
-		m_Stick[control == InputControl::GamepadLeftX ? 0 : 1] = event.Value;
 		const vec2 tilt = glm::abs(m_Stick);
 		const bool isGoing = m_Going != Way::None && !IsButton(m_GoingBy);
 		if (std::max(tilt.x, tilt.y) < Upright)
@@ -233,7 +242,13 @@ bool InterfacePlay::PushKey(const InputEvent& event)
 			if (!isGoing || m_Going != way)
 				go(way);
 		}
-		return true;
+		// That it goes back to the middle is told to the game as well. Or whoever walked when the menu was opened would
+		// walk on when it is closed.
+		float& known = m_StickOfGame[axis];
+		if (event.Value * known < 0 || std::abs(event.Value) >= std::abs(known))
+			return true;
+		known = event.Value;
+		return false;
 	}
 	Way way = Way::None;
 	switch (control)

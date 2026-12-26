@@ -209,6 +209,9 @@ Result<Entity> FindBox(const EditContext& edit, EntityId id)
 	const Result<Entity> entity = edit.Find(id);
 	if (entity && !edit.Scene().Has<Box>(*entity))
 		return Error{std::format("\"{}\" has no Box, so it lies nowhere on a screen", edit.Scene().NameOf(*entity))};
+	if (entity && edit.Scene().Has<Screen>(*entity))
+		return Error{std::format("\"{}\" has a Screen and is as large as the picture: its Box does not count",
+			edit.Scene().NameOf(*entity))};
 	return entity;
 }
 

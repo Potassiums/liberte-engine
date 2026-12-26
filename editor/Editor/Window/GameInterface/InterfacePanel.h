@@ -115,7 +115,8 @@ private:
 	void Refresh(); // Where everything lies, if something may have changed.
 	std::optional<Json> Do(const char* command, Json arguments, bool isDrag = false);
 	void MakeScreen(vec2 size, bool hasWholeSteps);
-	void Make(
+	// Null: it could not be made, and that was said. What is done to it until EndDrag is the same step.
+	EntityId Make(
 		Tool tool, size_t sheet, EntityId parent, int index, vec2 low, std::optional<vec2> size, AssetId texture = {});
 	void MakeAt(Tool tool, vec2 paper, AssetId texture = {}); // Of its usual size.
 	void Send(
@@ -172,6 +173,7 @@ private:
 	void PullTurn(vec2 at, bool isOver, bool isTakenBack);
 	void BeginChange();               // Remembers what is picked as it is now.
 	void EndChange(bool isTakenBack); // The drag is over. Taken back, everything is as it was.
+	bool HasLostHold() const;         // Somebody else took away what is dragged, or a Screen.
 	void EndNudge();                  // The arrow keys are let go.
 	void CopyPicked();                // The copies are picked then, and their place is not settled yet.
 	void WrapText(const Start& start, ivec2 side);
@@ -236,11 +238,12 @@ private:
 	Hold m_HotHold, m_Hold;
 	std::vector<Start> m_Changed; // What is moved or pulled, as it was.
 	std::optional<Around> m_AroundBefore;
-	std::optional<vec2> m_By; // How far they have been moved or pulled.
-	EntityId m_Wrapped;       // A text that was only broken into lines for that.
-	BoxSpot m_New;            // What is drawn just now,
-	size_t m_NewSheet = 0;    // where,
-	EntityId m_NewParent;     // and what it goes into.
+	std::vector<PlacedSheet> m_SheetsBefore; // Those that lay there when the drag began.
+	std::optional<vec2> m_By;                // How far they have been moved or pulled.
+	EntityId m_Wrapped;                      // A text that was only broken into lines for that.
+	BoxSpot m_New;                           // What is drawn just now,
+	size_t m_NewSheet = 0;                   // where,
+	EntityId m_NewParent;                    // and what it goes into.
 	bool m_HasPulled = false;
 	bool m_IsCopy = false; // What is moved was made for that.
 	std::optional<Target> m_Target;

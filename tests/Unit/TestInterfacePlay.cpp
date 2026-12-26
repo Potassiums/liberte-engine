@@ -296,6 +296,68 @@ TEST_CASE_FIXTURE(Used, "What a menu keeps for itself, and what not")
 	CHECK_FALSE(Game->Input().Find("Use")->WasReleased);
 }
 
+TEST_CASE_FIXTURE(Used, "A stick that is let go in a menu is let go in the game, and the other way round")
+{
+	const Entity menu = AddScreen("Menu", {.Size = {1000, 500}, .IsShown = false, .IsMenu = true});
+	AddButton("Left", menu, {100, 100});
+	AddButton("Right", menu, {500, 100});
+	Begin();
+	const auto show = [&](bool isShown)
+	{
+		Game->Content().TryGet<Screen>(Playing(menu))->IsShown = isShown;
+		Step();
+	};
+	const auto walk = [&] { return Game->Input().Find("Walk")->Value.x; };
+	Send(InputControl::GamepadLeftY, 0.9f);
+	Step();
+	const float fast = walk();
+	CHECK(fast > 0.5f);
+	show(true);
+	Send(InputControl::GamepadLeftY, 0);
+	Step();
+	CHECK_EQ(walk(), 0.0f); // Or whoever plays would walk on when the menu is closed.
+	Send(InputControl::GamepadLeftY, 0.9f);
+	Step();
+	CHECK_EQ(walk(), 0.0f); // That is the menu's.
+	Send(InputControl::GamepadLeftY, 0);
+
+	Send(InputControl::GamepadLeftX, 1);
+	Step();
+	CHECK_EQ(Chosen(), "Right");
+	show(false);
+	Send(InputControl::GamepadLeftX, 0);
+	Step();
+	show(true);
+	REQUIRE(Game->Interface().Choose(Playing(Scene.ChildrenOf(menu)[0])));
+	Send(InputControl::GamepadLeftY, 0.1f); // It trembles, but it points nowhere.
+	Step();
+	CHECK_EQ(Chosen(), "Left");
+}
+
+TEST_CASE_FIXTURE(Used, "What changes within a step counts at once")
+{
+	const Entity hud = AddScreen("Hud");
+	const Entity buy = AddButton("Buy", hud, {100, 100}), sell = AddButton("Sell", hud, {300, 100});
+	const Entity menu = AddScreen("Menu", {.Size = {1000, 500}, .Layer = 1, .IsShown = false});
+	const Entity on = AddButton("Go on", menu, {500, 100});
+	Begin();
+	InterfacePlay& play = Game->Interface();
+	World& world = Game->Content();
+	CHECK(play.Choose(Playing(buy)));
+	CHECK_FALSE(play.Choose(Playing(on)));
+	world.TryGet<Screen>(Playing(menu))->IsShown = true;
+	CHECK(play.Choose(Playing(on)));
+	world.TryGet<Button>(Playing(sell))->IsEnabled = false;
+	CHECK_EQ(play.Click(Playing(sell)).GetError().Message, "'Sell' is not enabled");
+
+	// What is gone is not looked at any more, whoever asks.
+	world.Remove<Button>(Playing(buy));
+	CHECK_EQ(play.Layout().Find(Playing(buy))->Pressable, nullptr);
+	world.Destroy(Playing(menu));
+	CHECK_EQ(play.Layout().Screens.size(), 1u);
+	CHECK_FALSE(play.Choose(Playing(buy)));
+}
+
 TEST_CASE_FIXTURE(Used, "Buttons fade from one look to another")
 {
 	const Entity hud = AddScreen("Hud");

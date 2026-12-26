@@ -69,6 +69,7 @@ private:
 	vec2 m_Pointer{-1.0f};
 	mutable InterfaceLayout m_Layout;
 	mutable bool m_IsOld = true;
+	mutable uint64_t m_Revision = 0; // Of the world, when it was laid out: the layout points at components.
 
 	Entity m_Chosen = Entity::None;
 	Entity m_Held = Entity::None;
@@ -81,6 +82,7 @@ private:
 	InputControl m_GoingBy = InputControl::Count;
 	double m_GoesAgain = 0; // Seconds until it goes on.
 	vec2 m_Stick{0.0f};
+	vec2 m_StickOfGame{0.0f}; // As the game knows it, which hears of it only while there is no menu.
 	bool m_IsShiftHeld = false;
 	std::unordered_map<Entity, ButtonLook> m_Looks;
 	std::vector<Entity> m_Clicked, m_Clicks;

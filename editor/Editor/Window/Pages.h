@@ -34,6 +34,8 @@ private:
 		m_InFront; // Of each page, when it was left.
 	std::vector<PanelId> m_Returned;
 	bool m_IsDockShared = false;
+	std::optional<WindowPage> m_HeldOver; // Something that is dragged is held over its button,
+	float m_HeldFor = 0;                  // for so many seconds.
 };
 
 } // namespace Engine::Editor::Ui

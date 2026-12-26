@@ -299,6 +299,7 @@ Canvas::Act InterfacePanel::Press(ImVec2 at)
 		m_NewSheet = sheet.value_or(m_Sheets.size());
 		m_NewParent = {};
 		m_New = {paper, vec2(0)};
+		m_SheetsBefore = m_Sheets;
 		if (m_Tool != Tool::Screen)
 		{
 			m_NewParent = io.KeyCtrl ? m_Sheets[*sheet].Id : TargetAt(*sheet, OnSheet(*sheet, paper), {}).Parent;
@@ -426,7 +427,10 @@ void InterfacePanel::PullNew(vec2 at, bool isOver, bool isTakenBack)
 	else if (!isDrawn)
 		MakeAt(tool, ToVec(m_From));
 	else
+	{
 		Make(tool, m_NewSheet, m_NewParent, -1, m_New.Low, m_New.Size);
+		m_Workspace.EndDrag();
+	}
 }
 
 // --- sizes and turns ---
@@ -435,6 +439,7 @@ void InterfacePanel::BeginChange()
 {
 	m_Changed.clear();
 	m_By.reset();
+	m_SheetsBefore = m_Sheets;
 	m_AroundBefore = AroundPicked();
 	for (const Entity entity : PickedEntities())
 		m_Changed.push_back({.Id = Scene().IdOf(entity),
@@ -446,6 +451,20 @@ void InterfacePanel::BeginChange()
 	const std::vector<Entity> moved = PickedEntities();
 	const Entity parent = Scene().ParentOf(moved.back());
 	GatherGuides(m_AroundBefore->Sheet, parent == Entity::None ? EntityId() : Scene().IdOf(parent), moved);
+}
+
+// An agent works in the same scene, and may delete something while the user has hold of it.
+bool InterfacePanel::HasLostHold() const
+{
+	if (m_Pulling == Pulling::Nothing && m_Changed.empty())
+		return false;
+	const auto isGone = [&](const Start& start)
+	{
+		const Entity entity = Scene().Find(start.Id);
+		return entity == Entity::None || !m_Map->Find(entity);
+	};
+	return !CanEdit() || std::ranges::any_of(m_Changed, isGone) ||
+		   !std::ranges::equal(m_Sheets, m_SheetsBefore, {}, &PlacedSheet::Id, &PlacedSheet::Id);
 }
 
 void InterfacePanel::EndChange(bool isTakenBack)
@@ -845,12 +864,13 @@ void InterfacePanel::PasteInto(EntityId parent)
 			ids.push_back(EntityId::Parse(id.AsString()).value_or(EntityId()));
 	}
 	// The same numbers in another Screen or Box are the same place there.
-	if (Do("Entity.Reparent",
-			Json::MakeObject({{"Entities", ToJson(ids)}, {"Parent", parent.ToText()}, {"KeepPlace", false}}), true) &&
-		isBeside && !world.Has<Stack>(into))
+	const bool isThere = Do("Entity.Reparent",
+		Json::MakeObject({{"Entities", ToJson(ids)}, {"Parent", parent.ToText()}, {"KeepPlace", false}}), true)
+							 .has_value();
+	if (const size_t sheet = SheetOf(parent); isThere && isBeside && !world.Has<Stack>(into) && sheet < m_Sheets.size())
 	{
 		std::vector<std::pair<EntityId, BoxSpot>> spots;
-		const float aside = std::max(std::round(m_Sheets[SheetOf(ids[0])].Room.y / 54), 2.0f);
+		const float aside = std::max(std::round(m_Sheets[sheet].Room.y / 54), 2.0f);
 		for (const EntityId id : ids)
 			if (const std::optional<BoxSpot> spot = m_Map->SpotOf(world.Find(id)))
 				spots.push_back({id, {spot->Low + aside, spot->Size}});
