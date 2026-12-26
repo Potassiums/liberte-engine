@@ -448,13 +448,52 @@ std::shared_ptr<const Skeleton> AnimationPlayer::PlaceJoints(
 
 // ---------------------------------------------------------------------------------------------------------------------
 
-// The nearest one above it.
-static Entity AnimatorOf(const World& world, Entity attached)
+// Whether where `entity` is may depend on where `on` is: by what is above it, and by what that is to hang on. It counts
+// too much rather than too little, as attachments whose joint is not there, so that nobody is ever led in a circle.
+static bool MayDependOn(const World& world, Entity entity, Entity on)
 {
-	Entity above = world.ParentOf(attached);
-	while (above != Entity::None && !world.Has<Animator>(above))
-		above = world.ParentOf(above);
-	return above;
+	std::vector<Entity> seen{entity};
+	for (size_t i = 0; i < seen.size(); i++)
+	{
+		if (seen[i] == on)
+			return true;
+		const auto add = [&](Entity next)
+		{
+			if (next != Entity::None && std::ranges::find(seen, next) == seen.end())
+				seen.push_back(next);
+		};
+		const Entity at = seen[i];
+		add(world.ParentOf(at));
+		if (const JointAttachment* attachment = world.TryGet<JointAttachment>(at); attachment && attachment->Target)
+			add(world.Find(attachment->Target));
+	}
+	return false;
+}
+
+Entity AnimationPlayer::AnimatorOf(const World& world, Entity attached)
+{
+	const JointAttachment* attachment = world.TryGet<JointAttachment>(attached);
+	if (!attachment)
+		return Entity::None;
+	if (!attachment->Target)
+	{
+		Entity above = world.ParentOf(attached);
+		while (above != Entity::None && !world.Has<Animator>(above))
+			above = world.ParentOf(above);
+		return above;
+	}
+	const Entity target = world.Find(attachment->Target);
+	const char* problem = target == Entity::None                 ? "which is not there"
+						  : !world.Has<Animator>(target)         ? "which has no Animator"
+						  : MayDependOn(world, target, attached) ? "which itself goes where this one is"
+																 : nullptr;
+	if (!problem)
+		return target;
+	if (!attachment->Joint.empty())
+		SayOnce(std::format("\"{}\" is to hang on a joint of its Target {}, {}", world.NameOf(attached),
+			target == Entity::None ? attachment->Target.ToText() : std::format("\"{}\"", world.NameOf(target)),
+			problem));
+	return Entity::None;
 }
 
 int AnimationPlayer::JointOf(const World& world, Entity attached, const Skeleton& skeleton)
@@ -464,18 +503,20 @@ int AnimationPlayer::JointOf(const World& world, Entity attached, const Skeleton
 		return -1;
 	const int joint = skeleton.Find(attachment->Joint);
 	if (joint < 0)
-		SayOnce(std::format("\"{}\" is to hang on the joint '{}', which the skeleton of the Animator above it has not",
+		SayOnce(std::format("\"{}\" is to hang on the joint '{}', which the skeleton of its Animator has not",
 			world.NameOf(attached), attachment->Joint));
 	return joint;
 }
 
 Entity AnimationPlayer::FindJoint(const World& world, Entity attached, mat4& place)
 {
-	const Entity above = world.Has<JointAttachment>(attached) ? AnimatorOf(world, attached) : Entity::None;
-	if (above == Entity::None)
+	if (!world.Has<JointAttachment>(attached))
 		return Entity::None;
 	DropWhatChanged();
-	const Animator& animator = *world.TryGet<Animator>(above);
+	const Entity animated = AnimatorOf(world, attached);
+	if (animated == Entity::None)
+		return Entity::None;
+	const Animator& animator = *world.TryGet<Animator>(animated);
 	const std::shared_ptr<const Skeleton> skeleton = GetSkeleton(animator.Skeleton);
 	const int joint = skeleton ? JointOf(world, attached, *skeleton) : -1;
 	if (joint < 0)
@@ -484,12 +525,12 @@ Entity AnimationPlayer::FindJoint(const World& world, Entity attached, mat4& pla
 	if (!m_Aims.empty())
 	{
 		// The character itself may hang on a joint of another, which is looked up in the same lists.
-		const mat4 worldFromModel = WorldMatrix(world, above, *this);
+		const mat4 worldFromModel = WorldMatrix(world, animated, *this);
 		FindLayers(animator);
 		FindPose(*skeleton, worldFromModel);
 	}
 	place = PlaceInModel(*skeleton, joint);
-	return above;
+	return animated;
 }
 
 void AnimationPlayer::Advance(World& world, float seconds, uint64_t step)
@@ -513,16 +554,26 @@ void AnimationPlayer::Advance(World& world, float seconds, uint64_t step)
 		const Entity animated = FindJoint(world, entity, place);
 		if (animated == Entity::None)
 			continue;
+		const Entity parent = world.ParentOf(entity);
 		mat4 between(1.0f);
-		for (Entity at = world.ParentOf(entity); at != animated; at = world.ParentOf(at))
+		Entity at = parent;
+		for (; at != animated && at != Entity::None; at = world.ParentOf(at))
 			if (const Transform* transform = world.TryGet<Transform>(at))
 				between = LocalMatrix(*transform) * between;
+		if (at == Entity::None) // It hangs on something that is not above it, so their ways part only in the world.
+		{
+			between = parent == Entity::None ? mat4(1.0f) : WorldMatrix(world, parent, *this);
+			place = WorldMatrix(world, animated, *this) * place;
+		}
 		const Placement local = FromMatrix(glm::inverse(between) * place);
-		const Transform moved{local.Position, local.Rotation, local.Scale};
-		if (Transform* transform = world.TryGet<Transform>(entity))
-			*transform = moved;
-		else
-			world.Add<Transform>(entity, moved);
+		Transform* transform = world.TryGet<Transform>(entity);
+		if (!transform)
+			transform = &world.Add<Transform>(entity);
+		transform->Position = local.Position;
+		if (world.TryGet<JointAttachment>(entity)->SkipRotation)
+			continue;
+		transform->Rotation = local.Rotation;
+		transform->Scale = local.Scale;
 	}
 }
 
@@ -534,6 +585,15 @@ mat4 WorldMatrix(const World& world, Entity entity, AnimationPlayer& player)
 		mat4 place(1.0f);
 		if (const Entity animated = player.FindJoint(world, at, place); animated != Entity::None)
 		{
+			if (world.TryGet<JointAttachment>(at)->SkipRotation)
+			{
+				const Entity parent = world.ParentOf(at);
+				const Transform* transform = world.TryGet<Transform>(at);
+				mat4 own = (parent == Entity::None ? mat4(1.0f) : WorldMatrix(world, parent, player)) *
+						   (transform ? LocalMatrix(*transform) : mat4(1.0f));
+				own[3] = WorldMatrix(world, animated, player) * place[3];
+				return own * matrix;
+			}
 			matrix = place * matrix;
 			at = animated;
 			continue;

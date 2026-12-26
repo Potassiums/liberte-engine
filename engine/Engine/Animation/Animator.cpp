@@ -96,9 +96,13 @@ void Animator::Play(std::string_view name)
 
 void Describe(StructBuilder<JointAttachment>& type)
 {
-	type.Name("JointAttachment")
-		.Note("Keeps the entity where a joint is, of the nearest Animator above it. That sets its Transform");
+	type.Name("JointAttachment").Note("Keeps the entity where a joint of an Animator is. That sets its Transform");
+	type.Field("Target", &JointAttachment::Target,
+		{.Note = "The entity whose Animator has the joint, wherever it is. None: the nearest above it that has one",
+			.Having = "Animator"});
 	type.Field("Joint", &JointAttachment::Joint, {.Note = "Its name in the skeleton"});
+	type.Field("SkipRotation", &JointAttachment::SkipRotation,
+		{.Note = "Only its position is the joint's. Rotation and Scale stay those of its own Transform"});
 }
 
 void AddAnimationComponents(ComponentRegistry& components)

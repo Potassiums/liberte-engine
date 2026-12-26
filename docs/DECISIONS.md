@@ -1039,3 +1039,11 @@ of its own: it says how much is seen from top to bottom, and the screen on which
 the small picture is where one tries that out, for a phone as well, and the lines of all cameras in the scene have that shape,
 also while the picture is switched off. It changes neither the camera nor the game, and is kept with what the user set for
 themself.
+
+**209. What hangs on a joint can name the Animator, and leave out the rotation** (the user, 26 December 2026). `Target` is an entity
+and not a path or a name, so it is still right when something is renamed, and copies and prefabs take it along. Left out it means the
+nearest Animator above, as before, so no scene changes. With `SkipRotation` the scale is not the joint's either: what does not turn
+with a joint would be stretched askew by it. Its rotation stays the one of its Transform below its parent. Rejected: holding it as it
+stands in the world, which would need a rotation of its own beside the Transform. That two lead each other in a circle is looked up
+each time and not refused when it is set, because a change of parents can close a circle too. A field for an entity can say which
+component it needs (`FieldOptions::Having`): Details then offers only those, and the schema that an agent reads says it.

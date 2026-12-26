@@ -21,6 +21,12 @@ function Post:Try()
 	Wait(0.25)
 	That(animator:Progress("Swing") > 0.7 and animator:Progress("Rest") == nil, "Progress")
 	That(math.abs(self.Lamp.WorldPosition.x - self.Entity.WorldPosition.x) > 0.1, "a JointAttachment follows")
+	-- What does not lie below the character says whose joint it is. This one goes along without turning.
+	local still = World.Create("Still", {JointAttachment = {Target = self.Entity, Joint = "Upper", SkipRotation = true}})
+	Wait()
+	local upper = self.Lamp.Parent
+	That((still.WorldPosition - upper.WorldPosition):Length() < 0.1, "JointAttachment.Target")
+	That(still.WorldRotation:ToDegrees():Length() < 0.1 and upper.WorldRotation:ToDegrees():Length() > 1, "SkipRotation")
 	animator:Fire("Stop")
 	WaitUntil(function() return animator:State() == "Rest" end)
 

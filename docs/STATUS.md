@@ -66,7 +66,8 @@ Measured in release: 50,000 entities are saved in 0.3 s and loaded in 0.6 s; one
 **Skeletal animation** (`ANIMATION.md` says how it works, what its limits are and how fast it is)
 - glTF skeletons, skins and clips. A placed character plays at once, throws shadows and is drawn with every kind of material.
 - Motions loop, fade into each other, follow each other, and are blended by a number (walking to running). Clips tell events
-  at their time. Things hang on joints: lamps, cameras, other models.
+  at their time. Things hang on joints: lamps, cameras, other models,
+  also of a character they are not below, and with its rotation or without.
 - Clips are assets. One from a model can be made into a file of its own, whose keys can be read, set and removed, by an agent
   as by the Timeline, which makes the file with the first change. A clip can be locked.
 - The Timeline, the first panel of the page Animation: playing, keys, curves with handles, auto key, moving a joint by its

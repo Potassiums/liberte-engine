@@ -125,6 +125,8 @@ Result<void> CheckType(const Type& type)
 		if ((single.Kind == TypeKind::Asset) == field.AssetKind.empty())
 			return Error{std::format(
 				"{}.{} has to name a kind of asset, and only a field for assets may", type.Name, field.Name)};
+		if (!field.Having.empty() && single.Kind != TypeKind::Entity)
+			return Error{std::format("{}.{} is no entity, so it cannot have a component", type.Name, field.Name)};
 		if (const Result<void> good = CheckConditions(type, field); !good)
 			return good;
 	}

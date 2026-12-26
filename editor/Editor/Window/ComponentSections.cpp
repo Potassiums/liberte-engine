@@ -2,7 +2,7 @@
 
 #include "Editor/Window/CreateMenu.h"
 #include "Editor/Window/Widgets.h"
-#include "Engine/Animation/Animator.h"
+#include "Engine/Animation/AnimationPlayer.h"
 #include "Engine/Audio/AudioComponents.h"
 #include "Engine/Particles/ParticleSource.h"
 #include "Engine/Script/Script.h"
@@ -34,6 +34,37 @@ bool ComponentSections::BeginSection(
 	else
 		m_Folded.insert(name);
 	return isOpen;
+}
+
+// The joints that all of these entities could hang on.
+static TextChoices JointsFor(Session& session, const std::vector<Entity>& entities)
+{
+	const World& world = session.Shown();
+	TextChoices out{.WhyMissing = "The skeleton of its Animator has no joint of this name"};
+	std::vector<AssetId> seen;
+	for (const Entity entity : entities)
+	{
+		const Entity animated = session.Animations().AnimatorOf(world, entity);
+		if (animated == Entity::None)
+			return {.WhyNone = world.TryGet<JointAttachment>(entity)->Target
+								   ? "It cannot hang on its Target. Choose another one that has an Animator"
+								   : "Nothing above it has an Animator. Choose one as its Target"};
+		const AssetId id = world.TryGet<Animator>(animated)->Skeleton;
+		if (std::ranges::find(seen, id) != seen.end())
+			continue;
+		const auto skeleton = id ? session.Assets().Load<Skeleton>(id) : Error{""};
+		if (!skeleton)
+			return {.WhyNone =
+						std::format("The Animator of \"{}\" has no Skeleton that can be read", world.NameOf(animated))};
+		if (seen.empty())
+			for (const SkeletonJoint& joint : (*skeleton)->Joints)
+				out.Names.push_back(joint.Name);
+		else
+			std::erase_if(out.Names, [&](const std::string& name) { return (*skeleton)->Find(name) < 0; });
+		seen.push_back(id);
+	}
+	out.WhyNone = "Their Animators have no joint in common";
+	return out;
 }
 
 size_t ComponentSections::Draw(Workspace& workspace, const std::vector<Entity>& entities, const ComponentType& type,
@@ -80,6 +111,8 @@ size_t ComponentSections::Draw(Workspace& workspace, const std::vector<Entity>& 
 										  : nullptr;
 	if (parameters)
 		source.Without = {"Parameters"};
+	if (type.Name == TypeOf<JointAttachment>().Name)
+		source.Choices["Joint"] = JointsFor(workspace.Edited, entities);
 	const bool isAnyChanged = PropertyRows::CountChanged(source) > 0; // The menu is about all of it.
 	source.Without.insert(source.Without.end(), without.begin(), without.end());
 	size_t listed = isScripts ? m_Scripts.Draw(workspace, entities, source, m_Rows, filter, false)

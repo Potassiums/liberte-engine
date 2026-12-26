@@ -628,11 +628,13 @@ While a game is played:
 
 ### JointAttachment
 
-Keeps the entity where a joint is, of the nearest Animator above it. That sets its Transform.
+Keeps the entity where a joint of an Animator is. That sets its Transform.
 
 | Field | Type | |
 |---|---|---|
+| `Target` | Entity | The entity whose Animator has the joint, wherever it is. None: the nearest above it that has one |
 | `Joint` | string | Its name in the skeleton |
+| `SkipRotation` | boolean | Only its position is the joint's. Rotation and Scale stay those of its own Transform |
 
 ### Label
 

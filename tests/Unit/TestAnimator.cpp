@@ -394,4 +394,139 @@ TEST_CASE_FIXTURE(Stage, "A character that hangs on a joint of another")
 	CHECK_EQ(WorldMatrix(world, hat)[3].y, doctest::Approx(6));
 }
 
+namespace
+{
+
+// A character, moved, turned and made larger, and something that hangs on it without being below it.
+struct Apart : Stage
+{
+	World Yard{Components};
+	Entity Lamp = Yard.Create("Lamp"), Hero = Yard.Create("Hero"); // It comes after what hangs on it.
+
+	Apart()
+	{
+		Yard.Add<Animator>(Hero,
+			{.Skeleton = Character.Skeleton, .Motions = {{"Lift", {{MakeClip("Lift", 1, 2, 2)}}}}, .Playing = "Lift"});
+		Yard.Add<Transform>(Hero, {vec3(10, 0, 0), FromEulerDegrees({0, 0, 90}), vec3(2)});
+		Yard.Add<JointAttachment>(Lamp, {.Joint = "Upper", .Target = Yard.IdOf(Hero)});
+		Yard.Add<MeshRenderer>(Lamp, {AssetId{5}, {}, true});
+	}
+	JointAttachment& Hook() { return *Yard.TryGet<JointAttachment>(Lamp); }
+	// The same however one asks: in a scene, in its picture, and by the Transform that a game leaves.
+	Placement PlaceOf(Entity entity)
+	{
+		const mat4 seen = WorldMatrix(Yard, entity, Player);
+		for (const auto& thing : GatherScene(Yard, Player).Things)
+			if (thing.Source == entity)
+				CHECK_LT(DistanceOf(thing.WorldFromLocal, seen), 1e-4f);
+		Player.Advance(Yard, 0.1f, 1);
+		CHECK_LT(DistanceOf(WorldMatrix(Yard, entity), seen), 1e-4f);
+		return FromMatrix(seen);
+	}
+	static float DistanceOf(const mat4& a, const mat4& b)
+	{
+		float most = 0;
+		for (int i = 0; i < 4; i++)
+			most = std::max(most, glm::distance(a[i], b[i]));
+		return most;
+	}
+};
+
+bool IsNear(vec3 a, vec3 b)
+{
+	return glm::distance(a, b) < 1e-4f;
+}
+bool IsSameTurn(quat a, quat b)
+{
+	return std::abs(glm::dot(a, b)) > 0.99999f;
+}
+
+} // namespace
+
+TEST_CASE_FIXTURE(Apart, "What hangs on a joint of its Target need not be below it")
+{
+	const quat turned = FromEulerDegrees({0, 0, 90});
+	const vec3 joint(10 - 2 * 3, 0, 0); // Three metres up, twice as large and lying down.
+	Placement place = PlaceOf(Lamp);
+	CHECK(IsNear(place.Position, joint));
+	CHECK(IsSameTurn(place.Rotation, turned));
+	CHECK(IsNear(place.Scale, vec3(2)));
+
+	// Below something else that has a place of its own.
+	const Entity room = Yard.Create("Room");
+	Yard.Add<Transform>(room, {vec3(-3, 1, 4), FromEulerDegrees({0, 45, 0}), vec3(0.5f)});
+	Yard.SetParent(Lamp, room);
+	place = PlaceOf(Lamp);
+	CHECK(IsNear(place.Position, joint));
+	CHECK(IsSameTurn(place.Rotation, turned));
+	CHECK(IsNear(place.Scale, vec3(2)));
+
+	// The Target counts, although another Animator is nearer.
+	Yard.Add<Animator>(room, *Yard.TryGet<Animator>(Hero));
+	CHECK(IsNear(PlaceOf(Lamp).Position, joint));
+	Hook().Target = {};
+	CHECK_FALSE(IsNear(PlaceOf(Lamp).Position, joint));
+	CHECK_EQ(Player.AnimatorOf(Yard, Lamp), room);
+}
+
+TEST_CASE_FIXTURE(Apart, "With SkipRotation only the position is the joint's")
+{
+	const quat own = FromEulerDegrees({30, 0, 0});
+	const vec3 joint(4, 0, 0);
+	Yard.Add<Transform>(Lamp, {vec3(7, 7, 7), own, vec3(3)});
+	Hook().SkipRotation = true;
+	Placement place = PlaceOf(Lamp);
+	CHECK(IsNear(place.Position, joint));
+	CHECK(IsSameTurn(place.Rotation, own));
+	CHECK(IsNear(place.Scale, vec3(3)));
+
+	// It turns with what it is below, as everything does, and what is below it goes along.
+	const Entity bulb = Yard.Create("Bulb", Lamp);
+	Yard.Add<Transform>(bulb, {vec3(0, 1, 0), quat(1, 0, 0, 0), vec3(1)});
+	Yard.Add<MeshRenderer>(bulb, {AssetId{5}, {}, true});
+	CHECK(IsNear(PlaceOf(bulb).Position, joint + own * vec3(0, 3, 0)));
+	Yard.SetParent(Lamp, Hero);
+	Hook().Target = {};
+	place = PlaceOf(Lamp);
+	CHECK(IsNear(place.Position, joint));
+	CHECK(IsSameTurn(place.Rotation, FromEulerDegrees({0, 0, 90}) * own));
+	CHECK(IsNear(PlaceOf(bulb).Position, joint + place.Rotation * vec3(0, 6, 0)));
+
+	// Without a Transform it begins with none of its own.
+	Yard.Remove<Transform>(Lamp);
+	CHECK(IsSameTurn(PlaceOf(Lamp).Rotation, FromEulerDegrees({0, 0, 90})));
+}
+
+TEST_CASE_FIXTURE(Apart, "A Target that cannot be hung on is told, and the Transform counts")
+{
+	const vec3 own(1, 2, 3);
+	const auto isAlone = [&](Entity entity, const char* why)
+	{
+		CHECK(IsNear(PlaceOf(entity).Position, own));
+		CHECK_NE(LastWarning().find(why), std::string::npos);
+	};
+	Yard.Add<Transform>(Lamp, {own, quat(1, 0, 0, 0), vec3(1)});
+	Hook().Target = EntityId{77};
+	isAlone(Lamp, "\"Lamp\" is to hang on a joint of its Target 000000000000004d, which is not there");
+	const Entity stone = Yard.Create("Stone");
+	Hook().Target = Yard.IdOf(stone);
+	isAlone(Lamp, "\"Lamp\" is to hang on a joint of its Target \"Stone\", which has no Animator");
+
+	// In a circle: on itself, on what is below it, and two on each other.
+	const char* const circle = "which itself goes where this one is";
+	Yard.Add<Animator>(Lamp, *Yard.TryGet<Animator>(Hero));
+	Hook().Target = Yard.IdOf(Lamp);
+	isAlone(Lamp, circle);
+	Hook().Target = Yard.IdOf(Hero);
+	Yard.TryGet<Transform>(Hero)->Position = own;
+	Yard.Add<JointAttachment>(Hero, {.Joint = "Upper", .Target = Yard.IdOf(Lamp)});
+	isAlone(Lamp, circle);
+	isAlone(Hero, circle);
+	Yard.Remove<JointAttachment>(Hero);
+	CHECK_FALSE(IsNear(PlaceOf(Lamp).Position, own));
+	Yard.TryGet<Transform>(Lamp)->Position = own;
+	Yard.SetParent(Hero, Lamp);
+	isAlone(Lamp, circle);
+}
+
 TEST_SUITE_END();

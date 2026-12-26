@@ -79,6 +79,8 @@ struct FieldOptions
 	// With KeyedBy: they are kept in the order of their keys, which means nothing, and each of them is one value,
 	// whatever it consists of.
 	bool IsSet = false;
+	// Of an entity: the component that it is about. The editor offers only those that have it.
+	std::string_view Having = {};
 };
 // Where an asset of every kind is right.
 inline constexpr std::string_view AnyAssetKind = "Any";
@@ -105,6 +107,7 @@ struct Field
 	bool IsWhole = false;
 	std::string KeyedBy;
 	bool IsSet = false;
+	std::string Having;
 };
 
 struct EnumValue
@@ -257,7 +260,7 @@ private:
 		m_Type.Fields.push_back({std::string(name), &TypeOf<V>(), offset, std::string(options.Note),
 			std::string(options.Unit), options.Min, options.Max, options.IsColor, options.IsRequired,
 			std::string(options.AssetKind), Detail::ReadConditions(options.GoesWith), options.IsWhole,
-			std::string(options.KeyedBy), options.IsSet});
+			std::string(options.KeyedBy), options.IsSet, std::string(options.Having)});
 		return *this;
 	}
 

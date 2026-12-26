@@ -15,7 +15,7 @@ does; the meshes below it follow its joints.
 | `GraphNodes` | `Animation/GraphNodes.h` | The table of the kinds of nodes: what goes into each and what can be set |
 | `Formula` | `Animation/Formula.h` | The conditions of transitions and the Expression node |
 | `GraphPlayer` | `Animation/GraphPlayer.h` | Goes through a graph step by step; what comes of it lies in `Animator::InGraph` (`GraphPlay.h`) |
-| `JointAttachment` | the same | The component that hangs an entity on a joint: a sword in a hand |
+| `JointAttachment` | the same | The component that hangs an entity on a joint: a sword in a hand (see below) |
 | `AnimationPlayer` | `Animation/AnimationPlayer.h` | Moves animators on, and says where joints are |
 | `AimJoint`, `ReachWithLimb` | `Animation/LookAt.h`, `Animation/TwoBoneIK.h` | What Look At and Two Bone IK do to a pose |
 | `Skin.hlsl` | `Render/Shaders` | Moves the vertices on the graphics card (`RENDERER.md`, step 3) |
@@ -36,6 +36,18 @@ does; the meshes below it follow its joints.
 - All of it moves in the steps of the game, so the same game played twice stands the same. How a character stands follows
   from its Animator and the assets alone: the renderer asks a player of its own, also in a scene that is not played.
 - What cannot be read, or fits nothing, leaves the character as it rests. The log says so once.
+
+## What hangs on a joint
+
+A `JointAttachment` keeps its entity where a joint is, in the editor as in a game, where it also sets the Transform.
+
+- `Target` is the entity whose Animator has the joint. It can be anywhere in the scene. Without one it is the nearest above the
+  entity that has an Animator, as for a sword below its character.
+- `Joint` is the name of the joint. Details lists those of the skeleton.
+- With `SkipRotation` only the position is the joint's. Rotation and Scale are those of its own Transform, so it still turns with
+  what it lies below, as anything does. The rings of the viewport turn it and `Entity.Place` does, but neither can move it.
+- A Target that is not there, has no Animator or itself goes where the entity is (they would lead each other in a circle) is told
+  once in the log. Then the Transform counts, as if it hung on nothing.
 
 ## Graphs
 

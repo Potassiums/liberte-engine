@@ -1,7 +1,7 @@
 // The Animation Graph and the State Machine, as somebody uses them with a mouse and a keyboard. Nothing is drawn: that
 // is in tests/Render.
 #include "Editor/WalkingGraph.h"
-#include "Engine/Animation/Animator.h"
+#include "Engine/Animation/AnimationPlayer.h"
 #include "Engine/Animation/GraphNodes.h"
 
 #include <doctest/doctest.h>
@@ -598,6 +598,117 @@ TEST_CASE_FIXTURE(PanelFixture, "The two panels work at every size")
 		Rest();
 	}
 	CHECK(Has("Stand"));
+}
+
+namespace
+{
+
+// Something with a JointAttachment, beside a figure and not below it.
+struct HangingFixture : WindowFixture
+{
+	WalkingGraph Hero;
+	std::string Lamp;
+
+	HangingFixture()
+	{
+		MakeProject();
+		PlaceMannequin(*this, Hero);
+		Lamp = Create("Lamp");
+		Run("Component.Add", With(R"({"Entities": [$1], "Component": "JointAttachment"})", {Lamp}));
+		Run("Selection.Set", With(R"({"Entities": [$1]})", {Lamp}));
+		Rest();
+	}
+	const JointAttachment& Hook() const { return Get<JointAttachment>(Lamp); }
+	// Opens the list of what the row of this field can be, and looks for `words` in it.
+	void OpenList(const std::string& field, std::string_view button, const char* words)
+	{
+		const float y = PlaceOf("Details/" + field).y;
+		for (const Ui::ItemBook::Item& item : Book.Items())
+			if (item.Window == "Details" && item.Label.ends_with(button) && item.Place.Min.y < y &&
+				item.Place.Max.y > y)
+			{
+				ClickAt(item.Place.GetCenter());
+				Rest();
+				Type(words);
+				Rest();
+				return;
+			}
+		FAIL("there is no list in the row of ", field);
+	}
+	void Undo()
+	{
+		Run("Edit.Undo");
+		Rest();
+	}
+};
+
+} // namespace
+
+TEST_CASE_FIXTURE(HangingFixture, "What hangs on a joint gets its Target and the joint from lists")
+{
+	const std::string figure = std::format("Mannequin###{}", Hero.Figure), joint = "RightHand###choice RightHand";
+	OpenList("Joint", "##value", "");
+	CHECK_FALSE(Has(joint)); // It hangs on nobody yet.
+	Press(ImGuiKey_Escape);
+	Rest();
+
+	OpenList("Target", "###entity", "");
+	CHECK(Has(figure));
+	CHECK_FALSE(Has(std::format("Lamp###{}", Lamp))); // It has no Animator.
+	Click(figure);
+	Rest();
+	CHECK_EQ(Hook().Target.ToText(), Hero.Figure);
+	OpenList("Joint", "##value", "right hand");
+	CHECK_FALSE(Has("LeftHand###choice LeftHand"));
+	Click(joint);
+	Rest();
+	CHECK_EQ(Hook().Joint, "RightHand");
+	CHECK_EQ(
+		FromMatrix(WorldMatrix(Editor->Shown(), Editor->Shown().Find(*EntityId::Parse(Lamp)), Editor->Animations()))
+			.Position.y,
+		doctest::Approx(1).epsilon(0.5)); // At the height of a hand.
+	Undo();
+	CHECK_EQ(Hook().Joint, "");
+	Undo();
+	CHECK_FALSE(Hook().Target);
+
+	// Below the figure it needs no Target.
+	Run("Entity.Reparent", With(R"({"Entities": [$1], "Parent": $2})", {Lamp, Hero.Figure}));
+	Rest();
+	OpenList("Joint", "##value", "right hand");
+	CHECK(Has(joint));
+	Press(ImGuiKey_Escape); // The words first, then the list.
+	Press(ImGuiKey_Escape);
+	Rest();
+
+	// Several get the same one.
+	const std::string other = Create("Other", Hero.Figure);
+	Run("Component.Add", With(R"({"Entities": [$1], "Component": "JointAttachment"})", {other}));
+	Run("Selection.Set", With(R"({"Entities": [$1, $2]})", {other, Lamp}));
+	Rest();
+	OpenList("Joint", "##value", "right hand");
+	Click(joint);
+	Rest();
+	CHECK_EQ(Hook().Joint, "RightHand");
+	CHECK_EQ(Get<JointAttachment>(other).Joint, "RightHand");
+}
+
+TEST_CASE_FIXTURE(HangingFixture, "What hangs on a joint by its position only is turned by its rings")
+{
+	Run("Component.Set", With(R"({"Entities": [$1], "Component": "JointAttachment", "Values": {"Target": $2,
+			"Joint": "RightHand", "SkipRotation": true}})",
+							 {Lamp, Hero.Figure}));
+	Run("View.Frame", With(R"({"Entities": [$1]})", {Lamp}));
+	Press(ImGuiKey_E);
+	Rest();
+	const quat before = Get<Transform>(Lamp).Rotation;
+	const size_t steps = Editor->GetHistory().Position();
+	const ImVec2 ring = PlaceOf("Viewport/Rotate Y");
+	Drag(ring, {ring.x + 60, ring.y});
+	Rest();
+	CHECK_LT(std::abs(glm::dot(Get<Transform>(Lamp).Rotation, before)), 0.999f);
+	CHECK_EQ(Editor->GetHistory().Position(), steps + 1);
+	CHECK_EQ(Get<Transform>(Lamp).Position, vec3(0));
 }
 
 TEST_CASE_FIXTURE(PanelFixture, "Details lists the parameters of an Animator's graph, each with its value")

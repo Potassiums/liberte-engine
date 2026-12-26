@@ -578,6 +578,11 @@ void PropertyRows::DrawValue(const Row& row, float width)
 	}
 	case TypeKind::String:
 	{
+		if (const auto choices = m_Source->Choices.find(row.Path); choices != m_Source->Choices.end())
+		{
+			DrawTextChoice(row, choices->second, width);
+			break;
+		}
 		std::string text = *static_cast<const std::string*>(value);
 		const Edit edit = TextField("##value", text, width, isMixed);
 		Put(row, row.Path, text, edit);
@@ -849,9 +854,58 @@ void PropertyRows::DrawRotation(const Row& row, float width)
 	}
 }
 
+void PropertyRows::DrawTextChoice(const Row& row, const TextChoices& choices, float width)
+{
+	const std::string& now = *static_cast<const std::string*>(row.Values.back());
+	const bool isMixed = IsMixed(row);
+	const bool isMissing = !isMixed && !now.empty() && !choices.Names.empty() &&
+						   std::ranges::find(choices.Names, now) == choices.Names.end();
+	const bool isPressed = ListField("##value",
+		isMixed       ? "several"
+		: now.empty() ? "Choose one"
+					  : now,
+		{.Look = isMissing ? Icon::Warning : Icon::None,
+			.IconColor = isMissing ? s_Colors.Bad : 0,
+			.IsFaint = isMixed || now.empty()},
+		width);
+	if (isMissing)
+		Hint(choices.WhyMissing);
+	const float wide = std::max(width, Pixels(240));
+	if (!BeginPicker("texts", isPressed, m_PickerWords, wide))
+		return;
+	ImGui::BeginChild("list", {wide, Pixels(300)});
+	std::vector<const std::string*> found;
+	for (const std::string& name : choices.Names)
+		if (HasWords(name, m_PickerWords))
+			found.push_back(&name);
+	if (found.empty())
+	{
+		ImGui::PushTextWrapPos(wide);
+		ImGui::TextDisabled("%s", choices.Names.empty() ? choices.WhyNone.c_str() : "Nothing is called that");
+		ImGui::PopTextWrapPos();
+	}
+	ImGuiListClipper clipper;
+	clipper.Begin(static_cast<int>(found.size()));
+	while (clipper.Step())
+		for (int i = clipper.DisplayStart; i < clipper.DisplayEnd; i++)
+		{
+			const std::string& name = *found[static_cast<size_t>(i)];
+			if (ChoiceRow(std::format("{}###choice {}", name, name).c_str(), Icon::None, name == now && !isMixed))
+			{
+				Replace(row, name);
+				ImGui::CloseCurrentPopup();
+			}
+		}
+	ImGui::EndChild();
+	EndPopupMenu();
+}
+
 void PropertyRows::DrawEntity(const Row& row, float width)
 {
 	const World& world = m_Workspace->Edited.Shown();
+	const std::string having = row.About ? row.About->Having : "";
+	const ComponentType* const needed = having.empty() ? nullptr : world.Registry().Find(having);
+	const auto isPossible = [&](Entity entity) { return !needed || world.TryGet(entity, *needed); };
 	const EntityId id = *static_cast<const EntityId*>(row.Values.back());
 	const Entity now = world.Find(id);
 	const bool isMixed = IsMixed(row);
@@ -863,7 +917,15 @@ void PropertyRows::DrawEntity(const Row& row, float width)
 	if (ImGui::BeginDragDropTarget())
 	{
 		if (ImGui::AcceptDragDropPayload(s_EntityPayload) && !m_Workspace->Dragged.empty())
-			Replace(row, m_Workspace->Dragged.back().ToText());
+		{
+			const EntityId dragged = m_Workspace->Dragged.back();
+			if (const Entity entity = world.Find(dragged); entity != Entity::None && !isPossible(entity))
+				m_Workspace->Say(
+					std::format("\"{}\" has no {}, which {} needs", world.NameOf(entity), having, row.Name),
+					LogLevel::Warning);
+			else
+				Replace(row, dragged.ToText());
+		}
 		ImGui::EndDragDropTarget();
 	}
 	const float wide = std::max(width, Pixels(240));
@@ -877,7 +939,7 @@ void PropertyRows::DrawEntity(const Row& row, float width)
 	}
 	std::vector<Entity> found;
 	for (const World::OutlineEntry& entry : world.Outline())
-		if (HasWords(world.NameOf(entry.At), m_PickerWords))
+		if (isPossible(entry.At) && HasWords(world.NameOf(entry.At), m_PickerWords))
 			found.push_back(entry.At);
 	ImGuiListClipper clipper;
 	clipper.Begin(static_cast<int>(found.size()));

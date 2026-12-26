@@ -149,12 +149,16 @@ void CharacterPictures::Gather(const Picture& picture)
 		mat4 place(1.0f);
 		if (entity != character)
 		{
-			const int joint = session.Animations().JointOf(*world, entity, *picture.Bones);
+			const JointAttachment* attached = world->TryGet<JointAttachment>(entity);
+			const bool isOnIt = attached && (!attached->Target || world->Find(attached->Target) == character);
+			const int joint = isOnIt ? session.Animations().JointOf(*world, entity, *picture.Bones) : -1;
 			const Transform* transform = world->TryGet<Transform>(entity);
 			const mat4& parent = places.at(world->ParentOf(entity));
-			place = joint >= 0  ? picture.Places[static_cast<size_t>(joint)]
-					: transform ? MultiplyPlaces(parent, LocalMatrix(*transform))
-								: parent;
+			place = transform ? MultiplyPlaces(parent, LocalMatrix(*transform)) : parent;
+			if (joint >= 0 && attached->SkipRotation)
+				place[3] = picture.Places[static_cast<size_t>(joint)][3];
+			else if (joint >= 0)
+				place = picture.Places[static_cast<size_t>(joint)];
 		}
 		places[entity] = place;
 		const MeshRenderer* renderer = world->TryGet<MeshRenderer>(entity);

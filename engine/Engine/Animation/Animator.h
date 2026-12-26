@@ -103,6 +103,8 @@ void Describe(StructBuilder<Animator>& type);
 struct JointAttachment
 {
 	std::string Joint;
+	EntityId Target;           // The entity with the Animator. None: the nearest above it that has one.
+	bool SkipRotation = false; // Only its position is the joint's.
 };
 void Describe(StructBuilder<JointAttachment>& type);
 

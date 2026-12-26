@@ -35,7 +35,9 @@ public:
 	// How long a round of the motion takes at its Speed of 1, as it is blended now. 0: it has no clip that can be read.
 	float SecondsOf(const Animator& animator, const Motion& motion);
 
-	// Which joint the entity with a JointAttachment hangs on. -1: none.
+	// The entity whose Animator an entity with a JointAttachment is to hang on. None: there is none that is possible.
+	Entity AnimatorOf(const World& world, Entity attached);
+	// Which joint of that skeleton the entity with a JointAttachment names. -1: none.
 	int JointOf(const World& world, Entity attached, const Skeleton& skeleton);
 
 	// All animators of a world, and what hangs on their joints.
@@ -117,7 +119,8 @@ private:
 	std::vector<Sum> m_Sums;     // What is mixed for no aim, then for each of them.
 };
 
-// As WorldMatrix, but what hangs on a joint is where the joint is, also in a scene that is not played.
+// As WorldMatrix, but what hangs on a joint is where the joint is, also in a scene that is not played. With
+// SkipRotation that is its position only.
 mat4 WorldMatrix(const World& world, Entity entity, AnimationPlayer& player);
 
 } // namespace Engine

@@ -408,6 +408,18 @@ TEST_CASE_FIXTURE(ViewFixture, "A character is hit where it stands at the moment
 	CHECK_EQ(FailureOf("Entity.Place", With(R"({"Entities": [{"Entity": $1}]})", {sword})),
 		"\"Sword\" hangs on a joint and is where that is, whatever its Transform says. What is below it can be placed");
 
+	// With SkipRotation it can be turned, and nothing moves it away.
+	Run("Component.Set",
+		With(R"({"Entities": [$1], "Component": "JointAttachment", "Values": {"SkipRotation": true}})", {sword}));
+	const vec3 held = InWorld(sword);
+	Run("Entity.Place", With(R"({"Entities": [{"Entity": $1, "Rotation": [0, 90, 0], "Scale": [2, 2, 2]}]})", {sword}));
+	CheckNear(InWorld(sword), held);
+	CHECK_GT(glm::abs(glm::dot(Get<Transform>(sword).Rotation, FromEulerDegrees({0, 90, 0}))), 0.9999f);
+	CHECK_EQ(FailureOf("Entity.Place", With(R"({"Entities": [{"Entity": $1, "Position": [0, 0, 0]}]})", {sword})),
+		"\"Sword\" hangs on a joint and is where that is, whatever its Transform says. With SkipRotation its Rotation "
+		"and "
+		"Scale can be set, but no Position");
+
 	const RenderScene scene = GatherScene(Editor->Scene(), Editor->Animations());
 	const Bounds box = Editor->Shapes().BoundsOf(scene);
 	CHECK_GT(box.Max.y, waving.y);

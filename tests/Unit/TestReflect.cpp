@@ -70,6 +70,14 @@ void Describe(StructBuilder<NoKind>& type)
 {
 	type.Name("NoKind").Field("Picture", &NoKind::Picture);
 }
+struct Borrowed
+{
+	std::string From;
+};
+void Describe(StructBuilder<Borrowed>& type)
+{
+	type.Name("Borrowed").Field("From", &Borrowed::From, {.Having = "Transform"});
+}
 struct Dot
 {
 	float At = 0;
@@ -335,6 +343,8 @@ TEST_CASE("Descriptions that make no sense are refused")
 	CHECK_EQ(CheckType(TypeOf<Twice>()).GetError().Message, "Twice has 'A' twice");
 	CHECK_EQ(CheckType(TypeOf<NoKind>()).GetError().Message,
 		"NoKind.Picture has to name a kind of asset, and only a field for assets may");
+	CHECK_EQ(
+		CheckType(TypeOf<Borrowed>()).GetError().Message, "Borrowed.From is no entity, so it cannot have a component");
 	CHECK_EQ(CheckType(TypeOf<Unnamed>()).GetError().Message,
 		"'' is no name for a type: it takes letters and digits, a letter first");
 	CHECK_EQ(CheckType(TypeOf<NoWayUp>()).GetError().Message,

@@ -7,6 +7,7 @@
 #include "Engine/Reflect/Value.h"
 
 #include <functional>
+#include <map>
 #include <span>
 #include <unordered_map>
 
@@ -35,6 +36,14 @@ struct PrefabFields
 	bool Has(std::string_view path) const; // It, or something around it or in it.
 };
 
+// What a text can be, where it names something that is known.
+struct TextChoices
+{
+	std::vector<std::string> Names;
+	std::string WhyNone;    // Said in place of the list if there are none.
+	std::string WhyMissing; // About a text that is not among them.
+};
+
 struct PropertySource
 {
 	std::string Name; // "Transform": what is unfolded or being dragged in it is kept apart from that of others by this.
@@ -46,7 +55,8 @@ struct PropertySource
 	std::vector<std::string> Without = {}; // Fields that are drawn in another way, by somebody else.
 	bool KeepsNames = false; // They are shown as they are written, because somebody has to write them the same.
 	int Depth = 0;           // How far its rows are moved in.
-	const ParticleEffect* Effect = nullptr; // What it is a part of: values can be taken from its Parameters.
+	const ParticleEffect* Effect = nullptr;          // What it is a part of: values can be taken from its Parameters.
+	std::map<std::string, TextChoices> Choices = {}; // By the paths of the fields that are chosen from a list.
 };
 
 // How a value of a particle module goes over the time: of a colour its band, of numbers their lines.
@@ -86,6 +96,7 @@ private:
 	void DrawValue(const Row& row, float width);
 	void DrawNumbers(const Row& row, float width, int count);
 	void DrawRotation(const Row& row, float width);
+	void DrawTextChoice(const Row& row, const TextChoices& choices, float width);
 	void DrawEntity(const Row& row, float width);
 	void DrawAsset(const Row& row, float width);
 	void DrawListHead(const Row& row, float width);

@@ -549,7 +549,16 @@ void ViewportPanel::PullGizmo(Workspace& workspace)
 			PullSun(workspace, thing, before);
 			continue;
 		}
-		Json place = Json::MakeObject({{"Entity", thing.Id.ToText()}, {"Position", ToJson(thing.Place.Position)}});
+		Json place = Json::MakeObject({{"Entity", thing.Id.ToText()}});
+		// What hangs on a joint by its position only can be turned, but not around anything else.
+		const World& world = workspace.Edited.Scene();
+		const Entity entity = world.Find(thing.Id);
+		mat4 joint;
+		const bool isHeld = tool != GizmoTool::Move &&
+							workspace.Edited.Animations().FindJoint(world, entity, joint) != Entity::None &&
+							world.TryGet<JointAttachment>(entity)->SkipRotation;
+		if (!isHeld)
+			place.Set("Position", ToJson(thing.Place.Position));
 		if (tool == GizmoTool::Rotate)
 			place.Set("Rotation", ToJson(thing.Place.Rotation));
 		if (tool == GizmoTool::Scale)

@@ -316,9 +316,16 @@ Result<Json> Place(EditContext& edit, const PlaceArguments& arguments, Animation
 			return Error{std::format("\"{}\" has no Transform. Component.Add gives it one", world.NameOf(*entity))};
 		mat4 joint;
 		if (animations.FindJoint(world, *entity, joint) != Entity::None)
-			return Error{std::format("\"{}\" hangs on a joint and is where that is, whatever its Transform says. What "
-									 "is below it can be placed",
-				world.NameOf(*entity))};
+		{
+			if (!world.TryGet<JointAttachment>(*entity)->SkipRotation)
+				return Error{std::format("\"{}\" hangs on a joint and is where that is, whatever its Transform says. "
+										 "What is below it can be placed",
+					world.NameOf(*entity))};
+			if (!placement.Position.IsNull())
+				return Error{std::format("\"{}\" hangs on a joint and is where that is, whatever its Transform says. "
+										 "With SkipRotation its Rotation and Scale can be set, but no Position",
+					world.NameOf(*entity))};
+		}
 		if (!wanted.emplace(*entity, &placement).second)
 			return Error{std::format("\"{}\" is named twice", world.NameOf(*entity))};
 	}

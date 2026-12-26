@@ -43,6 +43,7 @@ void GatherScene(const World& world, AnimationPlayer& player, RenderScene& scene
 	std::vector<Above> path(1);
 	const World::Lookup<Transform> transforms(world);
 	const World::Lookup<Animator> animators(world);
+	const World::Lookup<JointAttachment> attachments(world);
 	const World::Lookup<MeshRenderer> renderers(world);
 	const World::Lookup<EditableMesh> editedMeshes(world);
 	const World::Lookup<DirectionalLight> suns(world);
@@ -64,8 +65,12 @@ void GatherScene(const World& world, AnimationPlayer& player, RenderScene& scene
 		here = path[depth];
 		const RenderCharacter* above =
 			here.Character < 0 ? nullptr : &scene.Characters[static_cast<size_t>(here.Character)];
-		const int joint = above ? player.JointOf(world, entity, *above->Joints) : -1;
-		if (joint >= 0)
+		const JointAttachment* attached = attachments.TryGet(entity);
+		const bool isPlain = attached && !attached->Target && !attached->SkipRotation;
+		const int joint = above && isPlain ? player.JointOf(world, entity, *above->Joints) : -1;
+		if (attached && !isPlain) // It can be on one that comes later here.
+			here.Place = WorldMatrix(world, entity, player);
+		else if (joint >= 0)
 			here.Place = MultiplyPlaces(above->WorldFromModel, above->Places[static_cast<size_t>(joint)]);
 		else if (const Transform* transform = transforms.TryGet(entity))
 			here.Place = depth == 0 ? LocalMatrix(*transform) : MultiplyPlaces(here.Place, LocalMatrix(*transform));

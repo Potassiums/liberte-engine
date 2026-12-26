@@ -142,7 +142,8 @@ std::string DescribeMeaning(const Type& type, const Field* field)
 	if (type.Kind == TypeKind::Rotation)
 		add("Three numbers are degrees around X, Y and Z, four a quaternion x, y, z, w");
 	if (type.Kind == TypeKind::Entity)
-		add("The id of an entity");
+		add(field && !field->Having.empty() ? std::format("The id of an entity with the component {}", field->Having)
+											: "The id of an entity");
 	if (type.Kind == TypeKind::Asset && field)
 		add(field->AssetKind == AnyAssetKind ? "The id of an asset"
 											 : std::format("The id of an asset of the kind {}", field->AssetKind));
