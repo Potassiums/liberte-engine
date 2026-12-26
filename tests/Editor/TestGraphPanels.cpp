@@ -355,6 +355,193 @@ TEST_CASE_FIXTURE(PanelFixture, "Parameters are made, renamed and deleted in the
 	CHECK_EQ(Graph().FindParameter("Speed")->Start, 2.5f);
 }
 
+TEST_CASE_FIXTURE(PanelFixture, "A Two Bone IK is given its start bone and a rotation")
+{
+	const size_t before = Steps();
+	MoveTo(OnCanvas(0.45f, 0.6f));
+	Press(ImGuiMod_Shift | ImGuiKey_A);
+	Rest();
+	Type("two bone");
+	Rest();
+	Press(ImGuiKey_Enter);
+	Rest();
+	CHECK_EQ(LastStep(), "Add Two Bone IK");
+	const auto limb = [&] { return *FindKind(Graph(), GraphNodeKind::TwoBoneIK); };
+	const uint32_t id = limb().Id;
+	Click("Two Bone IK.Joint");
+	Rest();
+	Type("left thigh");
+	Rest();
+	Click("joint LeftThigh");
+	Rest();
+	CHECK_EQ(limb().Joint, "LeftThigh");
+	CHECK_EQ(Steps(), before + 2);
+
+	// A rotation is typed in degrees, and they stay as they were typed.
+	const auto isTurned = [](quat turn, vec3 degrees)
+	{ return std::abs(glm::dot(turn, FromEulerDegrees(degrees))) > 0.99999f; };
+	TypeInto("##Two Bone IK.TargetRotation y", "200");
+	CHECK(isTurned(QuatOf(limb(), "TargetRotation"), {0, 200, 0}));
+	TypeInto("##Two Bone IK.TargetRotation x", "10");
+	CHECK(isTurned(QuatOf(limb(), "TargetRotation"), {10, 200, 0}));
+	CHECK_EQ(Steps(), before + 4);
+
+	// It goes into nothing but a Quat, and the parameter that is made for it begins with what was there.
+	Drag(PlaceOf("out Moves"), PlaceOf("in Two Bone IK.TargetRotation"));
+	Rest();
+	CHECK_EQ(Graph().WireInto(id, "TargetRotation"), nullptr);
+	Drag(PlaceOf("in Two Bone IK.TargetRotation"), OnCanvas(0.3f, 0.93f));
+	Rest();
+	CHECK_FALSE(Has("Expression"));
+	Click("New Parameter TargetRotation");
+	Rest();
+	Press(ImGuiKey_Escape); // Its name can be typed at once.
+	Rest();
+	const AnimationGraph graph = Graph();
+	const GraphWire* wire = graph.WireInto(id, "TargetRotation");
+	REQUIRE(wire);
+	const GraphParameter* turn = graph.FindParameter(graph.Find(wire->From)->Parameter);
+	REQUIRE(turn);
+	CHECK(turn->Kind == ParameterKind::Quat);
+	CHECK(isTurned(turn->StartQuat, {10, 200, 0}));
+
+	// Trying it out changes nothing of the project, until one wants to begin there.
+	const size_t made = Steps();
+	const std::string name = turn->Name;
+	TypeInto("##" + name + " z", "30");
+	CHECK_EQ(Steps(), made);
+	Click("parameter " + name, 1);
+	Rest();
+	Click("Make This the Start Value");
+	Rest();
+	CHECK(isTurned(Graph().FindParameter(name)->StartQuat, {10, 200, 30}));
+
+	// Details has it as well, and a character of its own keeps only what is different.
+	const auto kept = [&]
+	{
+		const World& world = Editor->Shown();
+		return world.TryGet<Animator>(world.Find(*EntityId::Parse(Hero.Figure)))->Parameters;
+	};
+	const auto typeInDetails = [&](const char* label, const char* text)
+	{
+		const float y = PlaceOf("Details/" + name).y;
+		std::optional<ImVec2> at;
+		for (const Ui::ItemBook::Item& item : Book.Items())
+			if (item.Window == "Details" && item.Label == label && item.Place.Min.y < y && item.Place.Max.y > y)
+				at = item.Place.GetCenter();
+		REQUIRE(at);
+		ClickAt(*at);
+		Rest();
+		Press(ImGuiMod_Ctrl | ImGuiKey_A);
+		Type(text);
+		Press(ImGuiKey_Enter);
+		Rest();
+	};
+	CHECK(kept().empty());
+	typeInDetails("##z", "0");
+	REQUIRE_EQ(kept().size(), 1);
+	CHECK_LT(std::abs(ToEulerDegrees(kept()[0].AsQuat(), vec3(10, 200, 0)).z), 0.1f);
+	CHECK(isTurned(Graph().FindParameter(name)->StartQuat, {10, 200, 30}));
+	typeInDetails("##z", "30"); // As the graph says: then it is not its own any more.
+	CHECK(kept().empty());
+}
+
+TEST_CASE_FIXTURE(PanelFixture, "A Look At is given its joint, its axes and a target")
+{
+	const size_t before = Steps();
+	MoveTo(OnCanvas(0.45f, 0.75f));
+	Press(ImGuiMod_Shift | ImGuiKey_A);
+	Rest();
+	Type("look");
+	Rest();
+	Press(ImGuiKey_Enter);
+	Rest();
+	CHECK_EQ(LastStep(), "Add Look At");
+	const auto look = [&] { return *FindKind(Graph(), GraphNodeKind::LookAt); };
+	const uint32_t id = look().Id;
+
+	Click("Look At.Joint");
+	Rest();
+	Type("head");
+	Rest();
+	Click("joint Head");
+	Rest();
+	CHECK_EQ(look().Joint, "Head");
+	CHECK_EQ(Steps(), before + 2);
+
+	// Without a wire its three numbers are typed.
+	TypeInto("##Look At.LookAtTarget y", "1.5");
+	CHECK_EQ(Vec3Of(look(), "LookAtTarget"), vec3(0, 1.5f, 0));
+	CHECK_EQ(Steps(), before + 3);
+
+	// A Vec3 goes into nothing but a Vec3. Let go in the open, only what fits is offered.
+	Drag(PlaceOf("out Moves"), PlaceOf("in Look At.LookAtTarget"));
+	Rest();
+	CHECK_EQ(Graph().WireInto(id, "LookAtTarget"), nullptr);
+	Drag(PlaceOf("in Look At.LookAtTarget"), OnCanvas(0.3f, 0.93f));
+	Rest();
+	CHECK(Has("New Parameter LookAtTarget"));
+	CHECK_FALSE(Has("Expression"));
+	Press(ImGuiKey_Escape);
+	Rest();
+	CHECK_EQ(Steps(), before + 3);
+
+	// The parameter that is made for it begins where the numbers were.
+	Drag(PlaceOf("in Look At.LookAtTarget"), OnCanvas(0.3f, 0.93f));
+	Rest();
+	Click("New Parameter LookAtTarget");
+	Rest();
+	Press(ImGuiKey_Escape); // Its name can be typed at once.
+	Rest();
+	const AnimationGraph graph = Graph();
+	const GraphWire* wire = graph.WireInto(id, "LookAtTarget");
+	REQUIRE(wire);
+	const GraphParameter* target = graph.FindParameter(graph.Find(wire->From)->Parameter);
+	REQUIRE(target);
+	CHECK(target->Kind == ParameterKind::Vec3);
+	CHECK_EQ(target->StartVec3, vec3(0, 1.5f, 0));
+
+	// Trying it out changes nothing of the project, until one wants to begin there.
+	const size_t made = Steps();
+	const std::string name = target->Name;
+	TypeInto("##" + name + " x", "3");
+	CHECK_EQ(Steps(), made);
+	Click("parameter " + name, 1);
+	Rest();
+	Click("Make This the Start Value");
+	Rest();
+	CHECK_EQ(Graph().FindParameter(name)->StartVec3, vec3(3, 1.5f, 0));
+
+	// Details has it as well, and a character of its own keeps only what is different.
+	const auto kept = [&]
+	{
+		const World& world = Editor->Shown();
+		return world.TryGet<Animator>(world.Find(*EntityId::Parse(Hero.Figure)))->Parameters;
+	};
+	const auto findIn = [&](std::string_view label) -> const Ui::ItemBook::Item*
+	{
+		const float y = PlaceOf("Details/" + name).y;
+		for (const Ui::ItemBook::Item& item : Book.Items())
+			if (item.Window == "Details" && item.Label == label && item.Place.Min.y < y && item.Place.Max.y > y)
+				return &item;
+		return nullptr;
+	};
+	REQUIRE(findIn("##z"));
+	ClickAt(findIn("##z")->Place.GetCenter());
+	Rest();
+	Press(ImGuiMod_Ctrl | ImGuiKey_A);
+	Type("7");
+	Press(ImGuiKey_Enter);
+	Rest();
+	REQUIRE_EQ(kept().size(), 1);
+	CHECK_EQ(kept()[0].AsVec3(), vec3(3, 1.5f, 7));
+	CHECK_EQ(Graph().FindParameter(name)->StartVec3, vec3(3, 1.5f, 0));
+	REQUIRE(findIn("##reset"));
+	ClickAt(findIn("##reset")->Place.GetCenter());
+	Rest();
+	CHECK(kept().empty());
+}
+
 TEST_CASE("Without a graph one is made, also out of what the character does")
 {
 	PanelFixture page("Animation Graph", false);

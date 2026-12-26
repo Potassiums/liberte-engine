@@ -5,6 +5,7 @@
 #include "Editor/Window/Animation/AnimationPage.h"
 #include "Editor/Window/Pages.h"
 #include "Editor/Window/Panel.h"
+#include "Editor/Window/Settings/ProjectSettingsWindow.h"
 #include "Editor/Window/Start/CardShelf.h"
 #include "Editor/Window/Start/ProjectsMenu.h"
 
@@ -15,6 +16,7 @@ struct ImGuiWindow;
 namespace Engine::Editor::Ui
 {
 
+class DetailsPanel;
 class InterfacePanel;
 class ShaderPanel;
 class ViewportPanel;
@@ -32,7 +34,7 @@ public:
 	void Draw();
 	// What the panels show of the scene, before the interface that has it in it. Not needed without a graphics card.
 	void DrawPictures(nvrhi::ICommandList* commands);
-	// What was pressed goes to the game while that has it.
+	// What was pressed goes to the game while that has it, and to the question which key is meant.
 	void SendToGame(const std::vector<InputEvent>& events, vec2 pixelsPerPoint);
 	// Whether something moves, so that another picture is needed although nothing was pressed.
 	bool IsAwake() const { return m_Workspace.IsAwake; }
@@ -80,16 +82,17 @@ private:
 	void DrawAbout();
 	void DrawQuestions();
 
-	std::vector<std::string> ScenesOfProject() const;
 	std::string NameOfScene() const;
 
 	Workspace m_Workspace;
 	AnimationPage m_Animation{m_Workspace};
 	std::array<std::unique_ptr<Panel>, s_PanelCount> m_Panels;
 	ViewportPanel* m_Viewport = nullptr;
+	DetailsPanel* m_Details = nullptr;
 	ShaderPanel* m_Shaders = nullptr;
 	InterfacePanel* m_Interface = nullptr;
 	Pages m_Pages{m_Workspace};
+	ProjectSettingsWindow m_ProjectSettings;
 
 	bool m_HasEnded = false;
 	bool m_IsLayoutLoaded = false;

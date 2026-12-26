@@ -2,6 +2,7 @@
 #include "Engine/Assets/Mesh.h"
 #include "Engine/Core/File.h"
 #include "Engine/Interface/InterfaceComponents.h"
+#include "Engine/Particles/ParticleSource.h"
 #include "Engine/PluginApi/PluginExport.h"
 #include "Engine/Reflect/Value.h"
 #include "Engine/Render/SpriteComponents.h"
@@ -215,6 +216,9 @@ private:
 		// One that is a text on the screen counts the waves.
 		step.World.Each<Buoy, Label>(
 			[&](Entity, const Buoy&, Label& label) { label.Text = std::format("{:.1f} waves", time / usual); });
+		// One with an effect sprays the more, the faster the water carries it.
+		step.World.Each<Buoy, ParticleSource>([&](Entity, const Buoy&, ParticleSource& spray)
+			{ spray.Set("Speed", std::abs(std::cos(s_Circle * time / usual))); });
 	}
 
 	PluginHost* m_Host = nullptr;

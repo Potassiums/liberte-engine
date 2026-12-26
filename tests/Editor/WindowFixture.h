@@ -14,9 +14,9 @@ namespace Engine::Editor
 
 struct WindowFixture : SessionFixture
 {
-	explicit WindowFixture(
-		bool hasCard = false, ImVec2 size = {1600, 900}, float scale = 1, std::vector<System> systems = {MakeMover()})
-		: SessionFixture(std::move(systems)),
+	explicit WindowFixture(bool hasCard = false, ImVec2 size = {1600, 900}, float scale = 1,
+		std::vector<System> systems = {MakeMover()}, PluginFolders plugins = {})
+		: SessionFixture(std::move(systems), std::move(plugins)),
 		  Size(size),
 		  Scale(scale),
 		  Window(std::make_unique<Ui::Shell>(*Editor)),
@@ -123,6 +123,12 @@ struct WindowFixture : SessionFixture
 		const ImRect above = Item("Viewport/picture").Place;
 		const float bottom = ImGui::FindWindowByName(Ui::PanelName("Content Browser").c_str())->Rect().Max.y;
 		Drag({above.Min.x + 40, above.Max.y + 1}, {above.Min.x + 40, std::floor((above.Min.y + bottom) / 2)});
+		Rest();
+	}
+	void Wheel(ImVec2 at, float by) // Above 0: up.
+	{
+		MoveTo(at);
+		ImGui::GetIO().AddMouseWheelEvent(0, by);
 		Rest();
 	}
 	void Hold(ImGuiKey key, bool isDown)

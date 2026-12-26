@@ -118,7 +118,7 @@ as the font says (`kern`, `GPOS`). Not there: writing from right to left, letter
 call. The pixel shader works out how much of a pixel each of them covers, so edges, round corners, borders, shadows and what a
 Box clips are smooth at every size and angle. Each letter is drawn once on the processor, from its outline and at the very size
 in which it is seen, and kept in a texture for as long as it is used. Colours are mixed as the display has them, after exposure and
-glow, so half of white over black is the grey that drawing programs show (165).
+glow, so half of white over black is the grey that drawing programs show (178).
 
 Tests: `Fonts`, `InterfaceLayout`, `InterfacePlay`, `InterfaceCommands`, `BoxTools`, `InterfacePage` (the page with a mouse and
 keys), and with a graphics card `InterfacePictures` and the page's pictures in `Interface`.

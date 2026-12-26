@@ -137,7 +137,7 @@ void PassTimer::End(nvrhi::ICommandList* commands)
 	commands->endMarker();
 }
 
-bool GrowingBuffer::Write(nvrhi::IDevice* device, nvrhi::ICommandList* commands, const void* data, size_t count)
+bool GrowingBuffer::Reserve(nvrhi::IDevice* device, size_t count)
 {
 	const bool isNew = !m_Buffer || count > m_Capacity;
 	if (isNew)
@@ -147,8 +147,16 @@ bool GrowingBuffer::Write(nvrhi::IDevice* device, nvrhi::ICommandList* commands,
 				.setByteSize(m_Capacity * m_ElementSize)
 				.setStructStride(m_ElementSize)
 				.setDebugName(m_Name)
+				.setCanHaveUAVs(m_IsComputed)
 				.enableAutomaticStateTracking(nvrhi::ResourceStates::ShaderResource));
 	}
+	return isNew;
+}
+
+bool GrowingBuffer::Write(
+	nvrhi::IDevice* device, nvrhi::ICommandList* commands, const void* data, size_t count, size_t more)
+{
+	const bool isNew = Reserve(device, count + more);
 	if (count > 0)
 		commands->writeBuffer(m_Buffer, data, count * m_ElementSize);
 	return isNew;

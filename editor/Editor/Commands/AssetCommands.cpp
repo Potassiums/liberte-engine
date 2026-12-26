@@ -38,7 +38,8 @@ void Describe(StructBuilder<ListArguments>& type)
 	type.Field("Name", &ListArguments::Name, {.Note = "* stands for any text: Crate*"});
 	type.Field("Path", &ListArguments::Path, {.Note = "Of the file, from the project's folder: Models/*"});
 	type.Field("Kind", &ListArguments::Kind,
-		{.Note = "Prefab, Model, Mesh, Material, Shader, Texture, Skeleton, Animation, Sound. Empty: all"});
+		{.Note = "Prefab, Model, Mesh, Material, Shader, Texture, Skeleton, Animation, Sound, ParticleEffect. Empty: "
+				 "all"});
 	type.Field("Most", &ListArguments::Most, {.Note = "At most so many are returned", .Min = 1});
 }
 

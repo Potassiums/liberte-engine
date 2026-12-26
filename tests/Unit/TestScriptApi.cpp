@@ -365,6 +365,10 @@ TEST_CASE("Animators are told what to do")
 	stage.Ask("entity.Animator:Play('Walk') entity.Animator:Set('Speed', 2) entity.Animator:Set('IsArmed', true) "
 			  "entity.Animator:Fire('Jump')");
 	CHECK_CONTAINS(stage.Deny("entity.Animator:Play('Wlak')"), "Did you mean 'Walk'?");
+	stage.Ask("entity.Animator:Set('LookAtTarget', Vec3(1, 2, 3))");
+	CHECK_TRUE("entity.Animator.Parameters[4].Name == 'LookAtTarget' and entity.Animator.Parameters[4].Z == 3");
+	stage.Ask("entity.Animator:Set('FootRotation', Rotation.Degrees(0, 180, 0))");
+	CHECK_TRUE("entity.Animator.Parameters[5].Y == 1 and math.abs(entity.Animator.Parameters[5].W) < 0.001");
 	CHECK_CONTAINS(stage.Deny("entity.Animator:Set('Speed', 'fast')"), "a number, true or false");
 	CHECK_CONTAINS(stage.Deny("entity.Animator:State()"), "no Animation Graph");
 	CHECK_TRUE("entity.Animator:Progress('Run') == nil");

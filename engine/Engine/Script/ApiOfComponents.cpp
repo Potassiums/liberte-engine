@@ -6,6 +6,8 @@
 #include "Engine/Animation/SpriteAnimator.h"
 #include "Engine/Assets/Texture.h"
 #include "Engine/Core/Text.h"
+#include "Engine/Particles/ParticleEffect.h"
+#include "Engine/Particles/ParticleSource.h"
 #include "Engine/Render/SpriteComponents.h"
 #include "Engine/Render/SpriteShape.h"
 #include "Engine/Script/ScriptBind.h"
@@ -48,6 +50,63 @@ std::shared_ptr<const AnimationGraph> GraphOf(ScriptCall& call, const Animator& 
 	if (!graph)
 		FailScript("it has no Animation Graph that can be read");
 	return graph.Take();
+}
+
+// Whether the graph wants three numbers, a rotation or one number can only be said where the graph is known. `given`:
+// Vec3, Quat, or Number for all that is one.
+void CheckKind(ScriptCall& call, const Animator& animator, const std::string& name, ParameterKind given)
+{
+	const auto graph = animator.Graph ? call.Game().Assets().Load<AnimationGraph>(animator.Graph)
+									  : Result<std::shared_ptr<const AnimationGraph>>(nullptr);
+	const GraphParameter* parameter = graph && *graph ? (*graph)->FindParameter(name) : nullptr;
+	if (!parameter)
+		return;
+	const bool isVec3 = parameter->Kind == ParameterKind::Vec3, isQuat = parameter->Kind == ParameterKind::Quat;
+	if (isVec3 && given != ParameterKind::Vec3)
+		FailScript(std::format("{} is a Vec3 in its Animation Graph, as in Vec3(0, 1.6, 2)", parameter->Name));
+	if (isQuat && given != ParameterKind::Quat)
+		FailScript(std::format(
+			"{} is a Quat in its Animation Graph: a Rotation, as in Rotation.Degrees(0, 90, 0)", parameter->Name));
+	if (!isVec3 && !isQuat && given != ParameterKind::Number)
+		FailScript(std::format("{} is no {} in its Animation Graph, but a number or a switch", parameter->Name,
+			given == ParameterKind::Vec3 ? "Vec3" : "Quat"));
+}
+
+template <class T>
+T ReadOfKind(ScriptCall& call, LuaAnything value, const std::string& parameter, std::string_view kind)
+{
+	if (!Detail::LuaType<T>::Is(call.L, value.Index))
+		FailScript(std::format("{} is {}, not {}", parameter, kind, DescribeAt(call.L, value.Index)));
+	return Detail::LuaType<T>::Get(call.L, value.Index, {"value"});
+}
+
+vec4 ReadParticleValue(ScriptCall& call, const ParticleSource& source, const std::string& name, LuaAnything value)
+{
+	const auto effect = source.Effect ? call.Game().Assets().Load<ParticleEffect>(source.Effect)
+									  : Result<std::shared_ptr<const ParticleEffect>>(nullptr);
+	if (!effect || !*effect)
+		FailScript("it has no Effect that can be read");
+	const ParticleParameter* parameter = (*effect)->FindParameter(name);
+	if (!parameter)
+	{
+		std::vector<std::string> known;
+		for (const ParticleParameter& each : (*effect)->Parameters)
+			known.push_back(each.Name);
+		FailScript(std::format("its effect has no parameter \"{}\".{}{}", name, Suggest(name, known),
+			known.empty() ? "" : " There are " + JoinWords(known)));
+	}
+	switch (parameter->Kind)
+	{
+	case ParticleParameterKind::Vector:
+		return vec4(ReadOfKind<vec3>(call, value, parameter->Name, "a Vec3"), 0);
+	case ParticleParameterKind::Color:
+		if (Detail::LuaType<vec3>::Is(call.L, value.Index)) // Color(1, 0, 0), all of it there.
+			return vec4(Detail::LuaType<vec3>::Get(call.L, value.Index, {"value"}), 1);
+		return ReadOfKind<vec4>(call, value, parameter->Name, "a Color");
+	case ParticleParameterKind::Number:
+		break;
+	}
+	return vec4(ReadOfKind<float>(call, value, parameter->Name, "a number"));
 }
 
 // Of the newest stay in a state of this name: how far its heaviest clip has come. One without a clip stays at 0.
@@ -221,16 +280,28 @@ void AddComponentApi(ApiBuilder& api)
 			}
 			self->Play(motion);
 		});
-	api.Function("Set", {"parameter", "value"}, "Sets a parameter of its Animation Graph: a number, or true and false.",
+	api.Function("Set", {"parameter", "value"},
+		"Sets a parameter of its Animation Graph: a number, true and false, a Vec3 such as the WorldPosition of what a "
+		"Look At follows, or for a Quat a Rotation such as the WorldRotation of what a foot stands on.",
 		[](ScriptCall& call, PartOf<Animator> self, const std::string& parameter, LuaAnything value)
 		{
-			if (lua_type(call.L, value.Index) == LUA_TBOOLEAN)
+			const bool isVec3 = Detail::LuaType<vec3>::Is(call.L, value.Index),
+					   isRotation = Detail::LuaType<quat>::Is(call.L, value.Index);
+			CheckKind(call, *self.Is, parameter,
+				isVec3       ? ParameterKind::Vec3
+				: isRotation ? ParameterKind::Quat
+							 : ParameterKind::Number);
+			if (isVec3)
+				self->Set(parameter, Detail::LuaType<vec3>::Get(call.L, value.Index, {"value"}));
+			else if (isRotation)
+				self->Set(parameter, Detail::LuaType<quat>::Get(call.L, value.Index, {"value"}));
+			else if (lua_type(call.L, value.Index) == LUA_TBOOLEAN)
 				self->Set(parameter, lua_toboolean(call.L, value.Index) != 0);
 			else if (Detail::LuaType<float>::Is(call.L, value.Index))
 				self->Set(parameter, static_cast<float>(lua_tonumber(call.L, value.Index)));
 			else
-				FailScript(
-					std::format("value has to be a number, true or false, not {}", DescribeAt(call.L, value.Index)));
+				FailScript(std::format("value has to be a number, true or false, a Vec3 or a Rotation, not {}",
+					DescribeAt(call.L, value.Index)));
 		});
 	api.Function("Fire", {"trigger"}, "Sets off a trigger of its Animation Graph.",
 		[](PartOf<Animator> self, const std::string& trigger) { self->Fire(trigger); });
@@ -270,6 +341,18 @@ void AddComponentApi(ApiBuilder& api)
 	api.Field("HasEnded", "The clip came to its end: one that does not loop and has none to follow.",
 		[](PartOf<SpriteAnimator> self) { return self->HasEnded; });
 	api.Field("Seconds", "How far into the clip it is.", [](PartOf<SpriteAnimator> self) { return self->Seconds; });
+
+	api.Component("ParticleSource");
+	api.Function("Play", {},
+		"From its beginning, also when it is being played already. What is still in the air from "
+		"before is gone. Setting IsPlaying keeps it.",
+		[](PartOf<ParticleSource> self) { self->Play(); });
+	api.Function("Set", {"parameter", "value"},
+		"Sets a parameter of its effect, for this source alone: a number, a Vec3 or a Color.",
+		[](ScriptCall& call, PartOf<ParticleSource> self, const std::string& parameter, LuaAnything value)
+		{ self->Set(parameter, ReadParticleValue(call, *self.Is, parameter, value)); });
+	api.Field("Seconds", "How long it has been playing, by its own time. Below 0: it has not begun.",
+		[](PartOf<ParticleSource> self) { return self->Seconds; });
 
 	api.Component("SoundSource");
 	api.Function("Play", {}, "From its beginning, also when it is being played already.",

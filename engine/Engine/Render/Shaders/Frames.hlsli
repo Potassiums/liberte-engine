@@ -1,6 +1,6 @@
 #pragma once
-// Takes colours out of the frames of textures: for sprites, tiles and the interface. Whoever includes this has
-// g_Textures and g_Samplers already.
+// Colours out of a frame, a part of a picture that knows nothing of what lies beside it: for sprites, tiles, particles and
+// the interface. Whoever includes this has g_Textures and g_Samplers already.
 #include "Common.hlsli"
 
 uint2 Unpack(uint two)

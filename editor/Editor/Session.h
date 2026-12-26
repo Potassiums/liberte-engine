@@ -180,7 +180,7 @@ public:
 	Result<void> MovePointer(vec2 to);
 	Result<void> ClickInGame(EntityId button); // As if somebody had clicked it, wherever it is.
 	// Of the animation graph that a character in the game plays, as its scripts would.
-	Result<void> SetGameParameter(EntityId entity, const std::string& name, float value);
+	Result<void> SetGameParameter(EntityId entity, const std::string& name, const Json& value);
 	void Quit() { m_WantsToQuit = true; }
 
 private:

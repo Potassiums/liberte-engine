@@ -14,9 +14,10 @@ one for each viewport.
 | 3 | Skins | `Skin.hlsl` | Moves the vertices of all characters that the camera or a light sees, once for all later steps. `ANIMATION.md` says where the joints come from |
 | 4 | Shadow maps | `Cascades`, `Depth.hlsl` | Four for the brightest sun that casts shadows, 2048 pixels a side; one for each spot light, six for each point light, 1024 pixels a side |
 | 5 | Depth and normals | `Depth.hlsl` | Everything solid, so that step 7 colours each pixel once |
+| 5a | Particles | `ParticlePainter`, `Particle….hlsl` | Moves them, now that there is a depth to collide with, sorts them, and writes those that are bodies as instances. Their depth is added to step 5, and their shadows make step 4 wait until here (`PARTICLES.md`) |
 | 6 | Ambient occlusion | `Occlusion.hlsl` | GTAO in three planes with six steps, then a blur of 4 x 4 pixels that stops at edges |
 | 7 | Surfaces | `Surface.hlsl`, `Lighting.hlsli` | All light at once. The view is cut into 16 x 9 x 24 cells (`LightGrid`), and a pixel asks only the lamps of its own. Then the haze of an atmosphere before it, which `AtmosphereMaps` has worked out for the camera just before |
-| 8 | Sky, transparent things | `Surface.hlsl`, `AtmosphereSky.hlsl` | Transparent parts from far to near, and among them what is flat: `FlatPainter` sorts sprites, squares of tiles and transparent parts together (`2D.md`) |
+| 8 | Sky, transparent things | `Surface.hlsl`, `AtmosphereSky.hlsl` | Transparent parts from far to near, and among them what is flat: `FlatPainter` sorts sprites, squares of tiles, emitters of particles and transparent parts together (`2D.md`) |
 | 9 | Exposure | `Exposure.hlsl` | Only with `AutoExposure`: counts how many pixels are how bright, and adapts |
 | 10 | Bloom | `Bloom.hlsl` | Smaller and smaller pictures, put together again from the smallest up |
 | 11 | Finish | `Finish.hlsl` | Tone curve, then FXAA, then noise of half a step against banding |
@@ -69,7 +70,7 @@ Global illumination is milestone 9, ray tracing 10 (`DECISIONS.md`, 12).
 - *Looked at*: `tests/References`, compared pixel by pixel. They are from a GeForce RTX 5070. Cards filter textures seen at a
   flat angle differently, so on others pictures with textures may differ in 5 % of their pixels (`Stage::WithTextures`).
 
-Characters, the atmosphere and sprites have their own (`ANIMATION.md`, `ATMOSPHERE.md`, `2D.md`).
+Characters, the atmosphere, sprites and particles have their own (`ANIMATION.md`, `ATMOSPHERE.md`, `2D.md`, `PARTICLES.md`).
 
 `tests/Assets/Showcase` has every feature of a glTF material and light once. `tools/MakeShowcase.py` makes it.
 

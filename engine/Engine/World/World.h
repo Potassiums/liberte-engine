@@ -46,6 +46,8 @@ public:
 	World(const World&) = delete;
 	World& operator=(const World&) = delete;
 	const ComponentRegistry& Registry() const { return m_Registry; }
+	// Another one for each world there ever was in this program, for what is remembered about it elsewhere.
+	uint64_t Number() const { return m_Number; }
 	// Another world with the same entities, ids, components and links. Handles of entities are not the same in it.
 	std::unique_ptr<World> Copy() const;
 	// Everything in here goes, and the entities of the other world come in its place, with their ids and components.
@@ -265,6 +267,7 @@ private:
 	mutable std::vector<OutlineEntry> m_Outline;
 	mutable bool m_IsOutlineOld = true;
 	uint64_t m_Revision = 0;
+	uint64_t m_Number = 0;
 	std::vector<Entity> m_Changed;                       // In the last of the changes that m_Revision counts.
 	std::vector<std::unique_ptr<ComponentPool>> m_Pools; // By ComponentType::Index; empty until the first is added.
 };

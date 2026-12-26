@@ -2,6 +2,8 @@
 
 #include "Editor/Window/ItemBook.h"
 #include "Editor/Window/Widgets.h"
+#include "Engine/Core/Text.h"
+#include "Engine/Particles/ParticleEffect.h"
 #include "Engine/World/Prefab.h"
 
 #include <imgui_internal.h>
@@ -29,10 +31,60 @@ const void* FieldIn(const void* value, const Field& field)
 	return static_cast<const char*>(value) + field.Offset;
 }
 
+bool IsLeftOut(const PropertySource& source, const Field& field)
+{
+	return std::ranges::find(source.Without, field.Name) != source.Without.end();
+}
+
+bool IsParticleValue(const Type& type)
+{
+	return &type == &TypeOf<ParticleNumber>() || &type == &TypeOf<ParticleVector>() ||
+		   &type == &TypeOf<ParticleColor>();
+}
+
+// Where its place is among them, whatever the case. -1: it is none of them.
+int IndexAmong(const std::vector<std::string>& names, std::string_view name)
+{
+	const auto found = std::ranges::find_if(names, [&](const std::string& each) { return IsSameName(each, name); });
+	return found == names.end() ? -1 : static_cast<int>(found - names.begin());
+}
+
+// Whether each element of such a list has to have a name of its own.
+bool NeedsName(const Type& element)
+{
+	const Field* name = element.Kind == TypeKind::Struct && !element.IsRow ? element.FindField("Name") : nullptr;
+	return name && name->IsRequired && name->ValueType->Kind == TypeKind::String;
+}
+
+// What is to join the others, with a name that none of them has: "Layer 2" beside "Layer".
+Json WithFreeName(Json one, const Json::Array& others, std::string wish)
+{
+	const auto isTaken = [&](const std::string& name)
+	{
+		return std::ranges::any_of(
+			others, [&](const Json& other) { return IsSameName(other.Find("Name")->AsString(), name); });
+	};
+	std::string name = wish;
+	// After "Layer 2" comes "Layer 3", and not "Layer 2 2".
+	if (const size_t last = wish.find_last_not_of("0123456789");
+		last != std::string::npos && last > 0 && wish[last] == ' ')
+		wish.resize(last);
+	for (int i = 2; isTaken(name); i++)
+		name = std::format("{} {}", wish, i);
+	one.Set("Name", name);
+	return one;
+}
+
 // What counts in none of them, as they are set, is not offered.
 bool CountsInAny(const Type& type, const Field& field, const std::vector<const void*>& values)
 {
 	return std::ranges::any_of(values, [&](const void* value) { return Counts(type, field, value); });
+}
+
+// Where a value of a particle comes from is chosen in its own row, and not once more below it.
+bool IsInRowOfValue(const Type& type, const Field& field)
+{
+	return IsParticleValue(type) && (field.Name == "Kind" || field.Name == "Parameter");
 }
 
 // A struct is found as well by what is in it.
@@ -73,6 +125,69 @@ std::string DescribeStandard(const Type& type, const void* standard)
 	return text.empty() || value.IsNull() ? "nothing" : text.size() > 60 ? std::string() : text;
 }
 
+// How a value goes over the time: of a colour its band, of numbers their lines.
+void DrawParticleCurve(ImDrawList* list, const Type& type, const void* value, ImVec2 low, ImVec2 high)
+{
+	DrawWell(list, low, high, false);
+	std::vector<std::pair<float, vec4>> keys;
+	int lines = 1;
+	if (&type == &TypeOf<ParticleNumber>())
+		for (const ParticleNumberKey& key : static_cast<const ParticleNumber*>(value)->Keys)
+			keys.emplace_back(std::clamp(key.At, 0.0f, 1.0f), vec4(key.Value));
+	else if (&type == &TypeOf<ParticleVector>())
+	{
+		for (const ParticleVectorKey& key : static_cast<const ParticleVector*>(value)->Keys)
+			keys.emplace_back(std::clamp(key.At, 0.0f, 1.0f), vec4(key.Value, 0));
+		lines = 3;
+	}
+	else
+	{
+		for (const ParticleColorKey& key : static_cast<const ParticleColor*>(value)->Keys)
+			keys.emplace_back(std::clamp(key.At, 0.0f, 1.0f), key.Value);
+		lines = 0;
+	}
+	if (keys.empty())
+		return;
+	const float left = low.x + 1, right = high.x - 1, top = low.y + 1, bottom = high.y - 1;
+	keys.insert(keys.begin(), {0.0f, keys.front().second});
+	keys.emplace_back(1.0f, keys.back().second);
+	const auto across = [&](float at) { return left + (right - left) * at; };
+	if (lines == 0)
+	{
+		const auto shown = [](vec4 color)
+		{
+			// As bright as the screen can, in its own hue: light goes far beyond 1.
+			const float most = std::max({color.x, color.y, color.z, 1.0f});
+			const vec3 seen = glm::pow(vec3(color) / most, vec3(1 / 2.2f));
+			return ImGui::ColorConvertFloat4ToU32({seen.x, seen.y, seen.z, std::clamp(color.w, 0.0f, 1.0f)});
+		};
+		for (size_t i = 0; i + 1 < keys.size(); i++)
+		{
+			const ImU32 from = shown(keys[i].second), to = shown(keys[i + 1].second);
+			list->AddRectFilledMultiColor(
+				{across(keys[i].first), top}, {across(keys[i + 1].first), bottom}, from, to, to, from);
+		}
+		return;
+	}
+	float least = 0, most = 0;
+	for (const auto& [at, what] : keys)
+		for (int i = 0; i < lines; i++)
+		{
+			least = std::min(least, what[i]);
+			most = std::max(most, what[i]);
+		}
+	const float room = std::max(most - least, 1e-6f), edge = Pixels(3);
+	for (int line = 0; line < lines; line++)
+		for (size_t i = 0; i + 1 < keys.size(); i++)
+		{
+			const auto up = [&](const vec4& what)
+			{ return bottom - edge - (bottom - top - 2 * edge) * (what[line] - least) / room; };
+			list->AddLine({across(keys[i].first), up(keys[i].second)},
+				{across(keys[i + 1].first), up(keys[i + 1].second)}, lines == 1 ? s_Colors.Accent : s_Colors.Axis(line),
+				Pixels(1.5f));
+		}
+}
+
 } // namespace
 
 bool PropertyRows::IsMixed(const Row& row)
@@ -100,7 +215,7 @@ size_t PropertyRows::CountChanged(const PropertySource& source)
 	return static_cast<size_t>(std::ranges::count_if(source.What->Fields,
 		[&](const Field& field)
 		{
-			if (field.Name == source.Without || !CountsInAny(*source.What, field, source.Values))
+			if (IsLeftOut(source, field) || !CountsInAny(*source.What, field, source.Values))
 				return false;
 			if (source.Copy)
 				return source.Copy->Has(field.Name);
@@ -202,7 +317,7 @@ size_t PropertyRows::Draw(Workspace& workspace, const PropertySource& source, co
 	size_t listed = 0;
 	for (const Field& field : source.What->Fields)
 	{
-		if (field.Name == source.Without || !CountsInAny(*source.What, field, source.Values) ||
+		if (IsLeftOut(source, field) || !CountsInAny(*source.What, field, source.Values) ||
 			(!isAllFound && !IsFoundBy(field, filter.Words)))
 			continue;
 		Row row{.Path = field.Name,
@@ -315,7 +430,7 @@ void PropertyRows::DrawRow(const Row& row)
 	{
 		for (const Field& field : row.ValueType->Fields)
 		{
-			if (!CountsInAny(*row.ValueType, field, row.Values))
+			if (!CountsInAny(*row.ValueType, field, row.Values) || IsInRowOfValue(*row.ValueType, field))
 				continue;
 			Row inner{.Path = row.Path + "." + field.Name,
 				.Name = WordsOf(field.Name),
@@ -391,9 +506,11 @@ void PropertyRows::DrawRowMenu(const Row& row)
 				whole, [index](Json::Array& all) { std::iter_swap(all.begin() + index, all.begin() + index + 1); });
 		if (MenuItem("Duplicate", Icon::Duplicate))
 			EditList(whole,
-				[index](Json::Array& all)
+				[index, needsName = NeedsName(*row.ValueType)](Json::Array& all)
 				{
 					Json copy = all[static_cast<size_t>(index)];
+					if (needsName)
+						copy = WithFreeName(copy, all, copy.Find("Name")->AsString());
 					all.insert(all.begin() + index + 1, std::move(copy));
 				});
 		if (MenuItem("Take Out", Icon::Trash))
@@ -499,7 +616,16 @@ void PropertyRows::DrawValue(const Row& row, float width)
 		DrawListHead(row, width);
 		break;
 	case TypeKind::Struct:
-		break; // Its fields say it, below.
+		if (IsParticleValue(type))
+			DrawParticleValue(row, width);
+		else if (row.IsElement && NeedsName(type)) // Else one would have to unfold them all to find one.
+		{
+			const auto& name = *static_cast<const std::string*>(FieldIn(value, *type.FindField("Name")));
+			const ImVec2 at = ImGui::GetCursorScreenPos();
+			TextIn(ImGui::GetWindowDrawList(), at, {at.x + width, at.y + FieldHeight()}, isMixed ? "several" : name,
+				s_Colors.Dim);
+		}
+		break; // Of others the fields say it, below.
 	case TypeKind::Shared:
 	{
 		// Too much to show: only how much there is of what.
@@ -515,6 +641,121 @@ void PropertyRows::DrawValue(const Row& row, float width)
 		break;
 	}
 	}
+}
+
+void PropertyRows::DrawParticleValue(const Row& row, float width)
+{
+	const Type& type = *row.ValueType;
+	const auto part = [&](const char* name)
+	{
+		const Field& field = *std::ranges::find(type.Fields, std::string_view(name), &Field::Name);
+		Row out{.Path = row.Path + "." + name, .Name = name, .ValueType = field.ValueType, .About = &field};
+		for (const void* value : row.Values)
+			out.Values.push_back(FieldIn(value, field));
+		return out;
+	};
+	const Row kindRow = part("Kind"), valueRow = part("Value"), keysRow = part("Keys"), nameRow = part("Parameter");
+	const auto kind = *static_cast<const ParticleValueKind*>(kindRow.Values.back());
+	const bool isMixed = IsMixed(kindRow), isVector = &type == &TypeOf<ParticleVector>();
+
+	struct Way
+	{
+		ParticleValueKind Kind;
+		const char* Name;
+		Icon Look;
+		const char* Note;
+	};
+	static constexpr Way ways[] = {{ParticleValueKind::Constant, "Constant", Icon::Minus, "Always the same"},
+		{ParticleValueKind::Random, "Random", Icon::Expand, "Between two, another one for each particle"},
+		{ParticleValueKind::Curve, "Curve", Icon::Curve, "Changes with the time. Its keys are below"},
+		{ParticleValueKind::Parameter, "Parameter", Icon::Key,
+			"One of the effect's Parameters, which each source and scripts can change"}};
+	const Way& way = ways[static_cast<size_t>(kind)];
+	const ImVec2 at = ImGui::GetCursorScreenPos();
+	const float gap = Pixels(4), button = Pixels(26), left = at.x + button + gap, rest = width - button - gap;
+	if (Button("##way", way.Look, {.IsFlat = false, .Width = button, .IconSize = 14},
+			isMixed ? "They are not all of one kind" : std::format("{}: {}", way.Name, way.Note)))
+		ImGui::OpenPopup("ways");
+	if (BeginPopupMenu("ways", {at.x, at.y + FieldHeight() + Pixels(2)}))
+	{
+		for (const Way& each : ways)
+		{
+			if (MenuItem(each.Name, each.Look, nullptr, each.Kind == kind && !isMixed))
+			{
+				Json values = Json::MakeObject({{kindRow.Path, each.Name}});
+				// A curve begins as what it was, and not as nothing.
+				if (each.Kind == ParticleValueKind::Curve && keysRow.ValueType->ListCount(keysRow.Values.back()) == 0)
+				{
+					const Json now = ToJson(*valueRow.ValueType, valueRow.Values.back());
+					values.Set(keysRow.Path, Json::MakeArray({Json::MakeArray({0, now}), Json::MakeArray({1, now})}));
+				}
+				// The one it had before may be gone.
+				if (each.Kind == ParticleValueKind::Parameter && m_Source->Effect)
+					if (const std::vector<std::string> names = m_Source->Effect->ParametersFor(type);
+						IndexAmong(names, *static_cast<const std::string*>(nameRow.Values.back())) < 0)
+						values.Set(nameRow.Path, names.empty() ? "" : names.front());
+				Later([set = m_Source->Set, values = std::move(values)] { set({.Values = values, .IsDone = true}); });
+				m_Unfolded.insert(m_Source->Name + "/" + row.Path);
+			}
+			Hint(each.Note);
+		}
+		EndPopupMenu();
+	}
+	if (isMixed || rest < Pixels(20))
+		return;
+
+	const auto draw = [&](const Row& what, float x, float room)
+	{
+		ImGui::SetCursorScreenPos({x, at.y});
+		ImGui::PushID(what.Name.c_str());
+		DrawValue(what, room);
+		ImGui::PopID();
+	};
+	const float field = std::min(rest, Pixels(WidestField));
+	ImDrawList* list = ImGui::GetWindowDrawList();
+	switch (kind)
+	{
+	case ParticleValueKind::Constant:
+		draw(valueRow, left, isVector ? rest : field);
+		break;
+	case ParticleValueKind::Random:
+		if (isVector) // Six numbers have no room.
+			TextIn(list, {left, at.y}, {left + rest, at.y + FieldHeight()}, "between two, below", s_Colors.Dim);
+		else
+		{
+			const float half = std::floor((field - gap) / 2);
+			draw(valueRow, left, half);
+			draw(part("Most"), left + half + gap, half);
+		}
+		break;
+	case ParticleValueKind::Curve:
+		DrawParticleCurve(list, type, row.Values.back(), {left, at.y}, {left + field, at.y + FieldHeight()});
+		break;
+	case ParticleValueKind::Parameter:
+		if (!m_Source->Effect)
+		{
+			draw(nameRow, left, field);
+			break;
+		}
+		ImGui::SetCursorScreenPos({left, at.y});
+		DrawParameterChoice(nameRow, m_Source->Effect->ParametersFor(type), rest);
+		break;
+	}
+}
+
+// Any other name would be refused.
+void PropertyRows::DrawParameterChoice(const Row& name, const std::vector<std::string>& choices, float width)
+{
+	if (choices.empty())
+	{
+		const ImVec2 at = ImGui::GetCursorScreenPos();
+		TextIn(ImGui::GetWindowDrawList(), at, {at.x + width, at.y + FieldHeight()}, "add one to Parameters, below",
+			s_Colors.Dim);
+		return;
+	}
+	int index = IndexAmong(choices, *static_cast<const std::string*>(name.Values.back()));
+	if (ChoiceField("##parameter", index, choices, std::min(width, Pixels(WidestField)), IsMixed(name)))
+		Replace(name, choices[static_cast<size_t>(index)]);
 }
 
 void PropertyRows::DrawNumbers(const Row& row, float width, int count)
@@ -657,13 +898,21 @@ void PropertyRows::DrawListHead(const Row& row, float width)
 		return;
 	// Like the last one, because most lists hold much the same.
 	const AnyValue fresh(*type.Element);
+	std::string called = row.Name; // The first of the Layers is "Layer".
+	if (called.ends_with('s'))
+		called.pop_back();
 	EditList(row,
-		[first = ToJson(*type.Element, fresh.Data())](Json::Array& all)
+		[first = ToJson(*type.Element, fresh.Data()), called, needsName = NeedsName(*type.Element)](Json::Array& all)
 		{
 			Json next = all.empty() ? first : all.back();
+			if (needsName)
+				next = WithFreeName(next, all, all.empty() ? called : next.Find("Name")->AsString());
 			all.push_back(std::move(next));
 		});
-	m_Unfolded.insert(m_Source->Name + "/" + row.Path);
+	const std::string list = m_Source->Name + "/" + row.Path;
+	m_Unfolded.insert(list);
+	if (type.Element->Kind == TypeKind::Struct && !isUneven) // What is in it is changed next.
+		m_Unfolded.insert(std::format("{}[{}]", list, count));
 }
 
 } // namespace Engine::Editor::Ui

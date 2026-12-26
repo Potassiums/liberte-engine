@@ -496,7 +496,10 @@ bool GraphDesk::Connect(
 	if (!Graph.Connect({from, input.Node, goal.Name}))
 	{
 		TakeBack();
-		m_Workspace.Say(goal.Sort == GraphSort::Pose ? "A pose has to go in there" : "A number has to go in there",
+		m_Workspace.Say(goal.Sort == GraphSort::Pose   ? "A pose has to go in there"
+						: goal.Sort == GraphSort::Vec3 ? "A Vec3 has to go in there"
+						: goal.Sort == GraphSort::Quat ? "A Quat has to go in there"
+													   : "A number has to go in there",
 			LogLevel::Warning);
 		return false;
 	}
@@ -581,7 +584,10 @@ void GraphDesk::Play()
 			player.Advance(m_Own, seconds, ++m_Step);
 		m_IsStale = false;
 	}
-	player.PlaceJoints(m_InGame ? *m_InGame : m_Own, m_Places);
+	const World& world = m_Workspace.Edited.Shown();
+	const Entity stands = world.Find(m_Characters.Object()); // Where in the world, for those that look at something.
+	const mat4 place = stands == Entity::None ? mat4(1.0f) : WorldMatrix(world, stands, player);
+	player.PlaceJoints(m_InGame ? *m_InGame : m_Own, m_Places, place);
 	if (m_IsRunning || m_InGame)
 		m_Workspace.StayAwake();
 }
@@ -614,6 +620,48 @@ float GraphDesk::ValueOf(const GraphParameter& parameter) const
 		std::ranges::find_if(all, [&](const AnimatorParameter& each) { return IsSameName(each.Name, parameter.Name); });
 	const float value = set == all.end() ? parameter.Start : set->Value;
 	return parameter.HasLimits() ? std::clamp(value, parameter.Min, parameter.Max) : value;
+}
+
+vec3 GraphDesk::Vec3Of(const GraphParameter& parameter) const
+{
+	for (const AnimatorParameter& each : m_InGame ? m_InGame->Parameters : m_Own.Parameters)
+		if (IsSameName(each.Name, parameter.Name))
+			return each.AsVec3();
+	return parameter.StartVec3;
+}
+
+void GraphDesk::SetVec3(const GraphParameter& parameter, vec3 value)
+{
+	m_Workspace.StayAwake();
+	if (m_InGame)
+	{
+		m_Workspace.Run("Play.SetParameter", Json::MakeObject({{"Entity", m_Characters.Object().ToText()},
+												 {"Name", parameter.Name}, {"Value", ToJson(value)}}));
+		return;
+	}
+	m_Own.Set(parameter.Name, value);
+	m_IsStale = true;
+}
+
+quat GraphDesk::QuatOf(const GraphParameter& parameter) const
+{
+	for (const AnimatorParameter& each : m_InGame ? m_InGame->Parameters : m_Own.Parameters)
+		if (IsSameName(each.Name, parameter.Name))
+			return each.AsQuat();
+	return parameter.StartQuat;
+}
+
+void GraphDesk::SetQuat(const GraphParameter& parameter, quat value)
+{
+	m_Workspace.StayAwake();
+	if (m_InGame)
+	{
+		m_Workspace.Run("Play.SetParameter", Json::MakeObject({{"Entity", m_Characters.Object().ToText()},
+												 {"Name", parameter.Name}, {"Value", ToJson(value)}}));
+		return;
+	}
+	m_Own.Set(parameter.Name, value);
+	m_IsStale = true;
 }
 
 bool GraphDesk::WasFired(const std::string& trigger) const

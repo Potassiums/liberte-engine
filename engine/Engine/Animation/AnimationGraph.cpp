@@ -5,6 +5,7 @@
 #include "Engine/Animation/GraphNodes.h"
 #include "Engine/Assets/ContentFile.h"
 #include "Engine/Core/Text.h"
+#include "Engine/Reflect/Value.h"
 
 #include <algorithm>
 #include <cassert>
@@ -29,6 +30,8 @@ void Describe(EnumBuilder<GraphNodeKind>& type)
 		.Value("OneShot", K::OneShot)
 		.Value("Sequence", K::Sequence)
 		.Value("Speed", K::Speed)
+		.Value("LookAt", K::LookAt)
+		.Value("TwoBoneIK", K::TwoBoneIK)
 		.Value("Parameter", K::Parameter)
 		.Value("Expression", K::Expression);
 }
@@ -51,6 +54,9 @@ void Describe(StructBuilder<GraphNode>& type)
 				 "Blend1D uses the first number only"});
 	type.Field("Parameter", &GraphNode::Parameter, {.Note = "Of Parameter: the name of the one it gives"});
 	type.Field("Code", &GraphNode::Code, {.Note = "Of Expression: its formula"});
+	type.Field("Joint", &GraphNode::Joint,
+		{.Note = "The name of a joint, as in the skeleton. Of LookAt: the one it turns. Of TwoBoneIK: the one that the "
+				 "limb begins with, such as a thigh or an upper arm"});
 	type.Field("First", &GraphNode::First, {.Note = "Of StateMachine: the state it begins with"});
 	type.Field("EntryPosition", &GraphNode::EntryPosition,
 		{.Note = "Of StateMachine: where the box lies from which the arrow leads to the first state"});
@@ -128,7 +134,9 @@ void Describe(EnumBuilder<ParameterKind>& type)
 	type.Name("ParameterKind")
 		.Value("Number", ParameterKind::Number)
 		.Value("Switch", ParameterKind::Switch, "On or off")
-		.Value("Trigger", ParameterKind::Trigger, "On for one step of the game, then off again by itself");
+		.Value("Trigger", ParameterKind::Trigger, "On for one step of the game, then off again by itself")
+		.Value("Vec3", ParameterKind::Vec3, "Three numbers, as a place in the world for a LookAt")
+		.Value("Quat", ParameterKind::Quat, "How something is turned, as a foot in the world for a TwoBoneIK");
 }
 
 void Describe(StructBuilder<GraphParameter>& type)
@@ -142,6 +150,9 @@ void Describe(StructBuilder<GraphParameter>& type)
 	type.Field("Min", &GraphParameter::Min, {.Note = "Of a number. The same as Max: it has no limits"});
 	type.Field("Max", &GraphParameter::Max);
 	type.Field("Unit", &GraphParameter::Unit, {.Note = "Is shown behind the number"});
+	type.Field("StartVec3", &GraphParameter::StartVec3,
+		{.Note = "Of a Vec3: what it is as long as nobody sets it, in place of Start", .GoesWith = "Kind: Vec3"});
+	type.Field("StartQuat", &GraphParameter::StartQuat, {.Note = "The same of a Quat", .GoesWith = "Kind: Quat"});
 }
 
 void Describe(StructBuilder<AnimationGraph>& type)
@@ -170,6 +181,10 @@ GraphNode MakeGraphNode(GraphNodeKind kind, vec2 position)
 			node.Values.Set(socket.Name, false);
 		else if (socket.Sort == GraphSort::Number)
 			node.Values.Set(socket.Name, socket.Standard);
+		else if (socket.Sort == GraphSort::Vec3)
+			node.Values.Set(socket.Name, ToJson(vec3(0)));
+		else if (socket.Sort == GraphSort::Quat)
+			node.Values.Set(socket.Name, ToJson(quat(1, 0, 0, 0)));
 	for (const GraphChoice& choice : info.Choices)
 		node.Values.Set(choice.Name, choice.Names.front());
 	if (info.HasCount)
@@ -336,10 +351,19 @@ Result<void> CheckEnds(const AnimationGraph& graph, const GraphWire& wire)
 	if (!wanted)
 		return Error{std::format("{}, has no input '{}' for a wire.{} It has {}", target, wire.Input,
 			Suggest(wire.Input, known), JoinWords(known))};
-	const bool givesPose = InfoOf(from->Kind).Family != GraphFamily::Value, wantsPose = *wanted == GraphSort::Pose;
-	if (givesPose != wantsPose)
-		return Error{std::format("{} of {} takes {}, and out of {} comes {}", wire.Input, target,
-			wantsPose ? "a pose" : "a number", source, givesPose ? "a pose" : "a number")};
+	const auto called = [](GraphSort sort)
+	{
+		return sort == GraphSort::Pose   ? "a pose"
+			   : sort == GraphSort::Vec3 ? "a Vec3"
+			   : sort == GraphSort::Quat ? "a Quat"
+										 : "a number";
+	};
+	const GraphSort gives = *SortOf(graph, *from);
+	// What a parameter that is gone was is not known any more. ProblemsOf tells that one.
+	const bool isLost = from->Kind == GraphNodeKind::Parameter && !graph.FindParameter(from->Parameter);
+	if (!Fits(gives, *wanted) && !(isLost && *wanted != GraphSort::Pose))
+		return Error{std::format(
+			"{} of {} takes {}, and out of {} comes {}", wire.Input, target, called(*wanted), source, called(gives))};
 	return {};
 }
 
@@ -491,6 +515,11 @@ Result<void> CheckParameters(const AnimationGraph& graph)
 			return about("Start, Min and Max have to be numbers");
 		if (each.Min > each.Max)
 			return about(std::format("Min, {}, is above Max, {}", each.Min, each.Max));
+		if (each.Kind == ParameterKind::Vec3 && each.Start != 0)
+			return about("Start is one number, and it is a Vec3: that begins with StartVec3, as in [0, 1.6, 2]");
+		if (each.Kind == ParameterKind::Quat && each.Start != 0)
+			return about("Start is one number, and it is a Quat: that begins with StartQuat, three numbers for the "
+						 "degrees around X, Y and Z, as in [0, 90, 0], or four for x, y, z and w");
 		if (each.Kind != ParameterKind::Number && each.Start != 0 && each.Start != 1)
 			return about("Start has to be 0 or 1: it is on or off");
 	}
@@ -516,6 +545,8 @@ Result<void> CheckNode(const AnimationGraph& graph, const GraphNode& node)
 		return Error{std::format("a {} takes no Parameter: that is a node of its own, with a wire from it", name)};
 	if (!node.Code.empty() && node.Kind != GraphNodeKind::Expression)
 		return Error{std::format("a {} takes no Code: that belongs to an Expression", name)};
+	if (!node.Joint.empty() && !info.HasJoint())
+		return Error{std::format("a {} takes no Joint: that belongs to a LookAt or a TwoBoneIK", name)};
 	if (!node.Points.empty() && !info.HasPoints)
 		return Error{std::format("a {} takes no Points", name)};
 	if (info.HasPoints && (node.Points.empty() || node.Points.size() > AnimationGraph::s_MostPoints))
@@ -641,7 +672,10 @@ std::vector<FormulaName> FormulaNamesOf(const AnimationGraph& graph, bool isCond
 {
 	std::vector<FormulaName> names;
 	for (const GraphParameter& each : graph.Parameters)
-		names.push_back({each.Name, each.Kind == ParameterKind::Number ? FormulaSort::Number : FormulaSort::Switch});
+		names.push_back({each.Name, each.Kind == ParameterKind::Number ? FormulaSort::Number
+									: each.Kind == ParameterKind::Vec3 ? FormulaSort::Vec3
+									: each.Kind == ParameterKind::Quat ? FormulaSort::Quat
+																	   : FormulaSort::Switch});
 	if (isCondition)
 		names.push_back({"time", FormulaSort::Number});
 	return names;
@@ -674,6 +708,13 @@ std::vector<GraphProblem> ProblemsOf(const AnimationGraph& graph)
 		if (node.Kind == GraphNodeKind::Expression)
 			if (const Result<Formula> formula = Formula::Read(node.Code, names); !formula)
 				say(formula.GetError().Message);
+		if (InfoOf(node.Kind).HasJoint() && node.Joint.empty())
+			say(node.Kind == GraphNodeKind::LookAt ? "it has no joint yet, so nothing is turned"
+												   : "it has no start bone yet, so nothing is moved");
+		else if (node.Kind == GraphNodeKind::LookAt &&
+				 std::abs(glm::dot(AxisNamed(ChosenOf(node, 0)), AxisNamed(ChosenOf(node, 1)))) > 0.5f)
+			say("its AimAxis and its UpAxis lie along the same line, so nothing says how the joint turns around it: "
+				"choose another UpAxis");
 		if (node.Kind == GraphNodeKind::StateMachine &&
 			std::ranges::find(graph.States, node.Id, &GraphState::Machine) == graph.States.end())
 			say("it has no states yet");

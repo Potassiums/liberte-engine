@@ -11,6 +11,7 @@
 #include "Editor/Commands/FileCommands.h"
 #include "Editor/Commands/InterfaceCommands.h"
 #include "Editor/Commands/MeshCommands.h"
+#include "Editor/Commands/ParticleCommands.h"
 #include "Editor/Commands/PhysicsCommands.h"
 #include "Editor/Commands/PlayCommands.h"
 #include "Editor/Commands/PluginCommands.h"
@@ -71,6 +72,7 @@ Session::Session(ComponentRegistry& components, std::vector<System> systems, Plu
 	AddPlayCommands(m_Commands, *this);
 	AddScriptCommands(m_Commands, *this);
 	AddSoundCommands(m_Commands, *this);
+	AddParticleCommands(m_Commands);
 	AddRenderCommands(m_Commands, *this);
 	AddPluginCommands(m_Commands, *this);
 	AddEditorCommands(m_Commands, *this);
@@ -779,6 +781,7 @@ void Session::GatherShown(RenderScene& scene)
 		return;
 	std::erase_if(scene.Things, [&](const RenderThing& thing) { return IsHidden(thing.Source); });
 	std::erase_if(scene.Flats, [&](const RenderFlat& flat) { return IsHidden(flat.Source); });
+	std::erase_if(scene.Particles, [&](const RenderParticles& source) { return IsHidden(source.Source); });
 	std::erase_if(scene.Lights, [&](const RenderLight& light) { return IsHidden(light.Source); });
 }
 
@@ -905,7 +908,7 @@ InterfaceLayout Session::InterfaceFor(vec2 pixels)
 	return m_Game ? m_Game->Interface().LayOutFor(pixels) : LayOut(*m_World, m_Assets.Kept<TextBook>(), pixels);
 }
 
-Result<void> Session::SetGameParameter(EntityId id, const std::string& name, float value)
+Result<void> Session::SetGameParameter(EntityId id, const std::string& name, const Json& value)
 {
 	if (const Result<void> good = CheckPlaying(); !good)
 		return good;
@@ -918,7 +921,8 @@ Result<void> Session::SetGameParameter(EntityId id, const std::string& name, flo
 	const Result<std::shared_ptr<const AnimationGraph>> graph = m_Assets.Load<AnimationGraph>(animator->Graph);
 	if (!graph)
 		return graph.GetError();
-	if (!(*graph)->FindParameter(name))
+	const GraphParameter* asked = (*graph)->FindParameter(name);
+	if (!asked)
 	{
 		std::vector<std::string> known;
 		for (const GraphParameter& parameter : (*graph)->Parameters)
@@ -926,7 +930,29 @@ Result<void> Session::SetGameParameter(EntityId id, const std::string& name, flo
 		return Error{std::format("its graph has no parameter '{}'.{}{}", name, Suggest(name, known),
 			known.empty() ? "" : " It has " + JoinWords(known))};
 	}
-	animator->Set(name, value);
+	if (asked->Kind == ParameterKind::Vec3)
+	{
+		const Result<vec3> three = FromJson<vec3>(value, "Value");
+		if (!three)
+			return Error{std::format("{} is a Vec3: Value has to be three numbers, as in [0, 1.6, 2], not {}",
+				asked->Name, value.DescribeValue())};
+		animator->Set(name, *three);
+		return {};
+	}
+	if (asked->Kind == ParameterKind::Quat)
+	{
+		const Result<quat> turn = FromJson<quat>(value, "Value");
+		if (!turn)
+			return Error{
+				std::format("{} is a Quat: Value has to be three numbers, the degrees around X, Y and Z, as in "
+							"[0, 90, 0], or four, x, y, z and w, not {}",
+					asked->Name, value.DescribeValue())};
+		animator->Set(name, *turn);
+		return {};
+	}
+	if (!value.IsBool() && !value.IsNumber())
+		return Error{std::format("Value has to be a number, true or false, not {}", value.DescribeValue())};
+	animator->Set(name, value.IsBool() ? float(value.AsBool()) : static_cast<float>(value.AsReal()));
 	return {};
 }
 

@@ -85,11 +85,12 @@ std::string MakeScriptStart(std::string_view name)
 			word += word.empty() && c >= 'a' && c <= 'z' ? static_cast<char>(c - 'a' + 'A') : c;
 	if (word.empty())
 		word = "Thing";
-	return std::format(R"(local {0} = {{}}
+	// The first line tells text editors with the Lua language server what self is (.lua-api/engine.lua).
+	return std::format(R"(---@class {0}: Script
+local {0} = {{}}
 
 -- What can be set for each entity in Details.
 {0}.Values = {{
-	{{"Speed", 90, Unit = "degrees/s", Note = "How fast it turns"}},
 }}
 
 -- Once, when the game begins or the entity is made.
@@ -98,8 +99,6 @@ end
 
 -- In every step of the game. seconds: how long the step is.
 function {0}:Update(seconds)
-	local transform = self.Entity.Transform
-	transform.Rotation = Rotation.Around(Vec3(0, 1, 0), self.Speed * seconds) * transform.Rotation
 end
 
 return {0}

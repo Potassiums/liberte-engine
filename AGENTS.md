@@ -30,6 +30,7 @@ To use the editor yourself: `editor --mcp` (`README.md`). For a quick look, pipe
   the renderer with its `Shaders`: read `docs/RENDERER.md`; sprites and tile maps: read `docs/2D.md`), `Engine/Modelling` (meshes
   and lines that are made in the editor: read `docs/MODELLING.md`),
   `Engine/Physics` (what is solid, what moves and what holds together: read `docs/PHYSICS.md`; Jolt is used nowhere else),
+  `Engine/Particles` (effects that the graphics card moves: read `docs/PARTICLES.md`),
   `Engine/Audio` (sounds, where they are, and what comes out: read `docs/AUDIO.md`; miniaudio is used nowhere else),
   `Engine/Interface` (what a player sees on the screen, fonts and text: read `docs/INTERFACE.md`),
   `Engine/Script` (what scripts in Lua do in a game: read `docs/LUA.md`; Lua and sol2 are used nowhere else),
@@ -63,10 +64,12 @@ To use the editor yourself: `editor --mcp` (`README.md`). For a quick look, pipe
 - **Something scripts can call**: one `api.Function` in an `ApiOf….cpp` of `Engine/Script`, a use of it in
   `tests/Projects/Features`, whose test names what is missing, and the new `LUA_API.md` from `tests/Output`. A component needs
   nothing to be reached by scripts, but that project has each of them too.
-- **A project setting**: a field of `ProjectSettings` (`Engine/Game/Project.h`). `Project.Set` and its schema follow.
+- **A project setting**: a field of `ProjectSettings` (`Engine/Game/Project.h`). `Project.Set` and its schema follow; the row in the
+  window does not (`docs/WINDOW.md`).
 - **Something in the editor's window** (an action, a panel, a page): `docs/WINDOW.md`. **A tool of the Modelling Mode**:
   `docs/MODELLING.md`. **A node of the Shader Editor**: `docs/SHADERS.md`. **One of an Animation Graph**: `docs/ANIMATION.md`.
   **A tool of the Interface page**: a `Tool` and what it makes in `Interface.Create` (`docs/INTERFACE.md`).
+  **A module of a particle emitter**: `docs/PARTICLES.md`.
 - **Something that happens in a game**: a `System` in `MakeEngineSystems`. It gets the length of the step and never asks the clock.
 - **Something plugins can use**: a header in the list of `cmake/PluginApi.cmake`, or a function of an interface in
   `Engine/PluginApi` or `Editor/PluginApi`, and a use of it in `tests/Plugins/Example`. Raise the numbers in `PluginStamp.h`

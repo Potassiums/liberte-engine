@@ -8,6 +8,7 @@
 #include "Engine/Script/ScriptForm.h"
 
 #include <imgui_internal.h>
+#include <imgui_stdlib.h>
 
 #include <algorithm>
 #include <charconv>
@@ -391,11 +392,35 @@ void ScriptRows::DrawAdding(Workspace& workspace, const std::vector<Entity>& ent
 	const float wide = Pixels(270);
 	if (BeginPicker("add script", isPressed, m_Words, wide))
 	{
+		if (ImGui::IsWindowAppearing())
+			m_IsNaming = false;
 		ImGui::BeginChild("scripts", {wide, Pixels(280)});
-		// What is searched for and not there can be made, and is called that.
-		std::string name = m_Words.empty() ? "New Script" : m_Words;
-		if (ChoiceRow(std::format("New: {}.lua###new script", name).c_str(), Icon::CreateNew, false,
-				"Makes a file in the folder Scripts"))
+		// What is searched for and not there can be made, and is called that. Else it is asked for its name first,
+		// because that is written into it.
+		std::string name = m_Words;
+		bool isDecided = false;
+		if (m_IsNaming)
+		{
+			if (std::exchange(m_IsNamingNew, false))
+				ImGui::SetKeyboardFocusHere();
+			ImGui::SetNextItemWidth(wide);
+			isDecided = ImGui::InputTextWithHint("##script name", "Its name", &m_NewName,
+							ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll) &&
+						m_NewName.find_first_not_of(' ') != std::string::npos;
+			NameItem(ImGui::GetItemID(), "script name");
+			name = m_NewName;
+			if (ImGui::IsItemDeactivated() && ImGui::IsKeyPressed(ImGuiKey_Escape, false))
+				m_IsNaming = false;
+		}
+		else if (ChoiceRow(m_Words.empty() ? "New Script...###new script"
+										   : std::format("New: {}.lua###new script", name).c_str(),
+					 Icon::CreateNew, false, "Makes a file in the folder Scripts"))
+		{
+			isDecided = !m_Words.empty();
+			m_IsNaming = m_IsNamingNew = !isDecided;
+			m_NewName = "New Script";
+		}
+		if (isDecided)
 		{
 			ImGui::CloseCurrentPopup();
 			rows.Later(

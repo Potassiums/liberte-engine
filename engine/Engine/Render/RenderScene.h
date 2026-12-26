@@ -3,6 +3,7 @@
 // be looked at without a graphics card.
 #include "Engine/Animation/AnimationPlayer.h"
 #include "Engine/Math/Bounds.h"
+#include "Engine/Particles/ParticleSource.h"
 #include "Engine/Render/Components.h"
 #include "Engine/Render/SpriteComponents.h"
 #include "Engine/Sky/Atmosphere.h"
@@ -37,6 +38,19 @@ struct RenderFlat // One of the two.
 	uint32_t Order = 0;
 };
 
+struct RenderParticles
+{
+	Entity Source = Entity::None;
+	EntityId Id;        // The renderer keeps the particles from picture to picture by it,
+	uint64_t World = 0; // and by the number of the world.
+	mat4 WorldFromLocal{1.0f};
+	const ParticleSource* Component = nullptr; // In the world, as above.
+	uint64_t Seed = 0;
+	uint32_t Order = 0;
+	std::optional<double> Shown; // Seconds after its beginning, whatever the component says: to look at it while no
+								 // game is played.
+};
+
 struct RenderCharacter
 {
 	mat4 WorldFromModel{1.0f};
@@ -68,7 +82,8 @@ struct RenderLight
 struct RenderScene
 {
 	std::vector<RenderThing> Things;
-	std::vector<RenderFlat> Flats; // In their order in the outliner, as the things.
+	std::vector<RenderFlat> Flats;          // In their order in the outliner, as the things.
+	std::vector<RenderParticles> Particles; // The same.
 	std::vector<RenderCharacter> Characters;
 	std::vector<RenderLight> Lights;
 	Sky Background;

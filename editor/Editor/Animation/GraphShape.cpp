@@ -9,12 +9,14 @@
 namespace Engine::Editor
 {
 
+static constexpr float s_LineHeight = 26;
+
 float GraphShape::YOfInput(size_t index) const
 {
 	for (const GraphRow& row : Rows)
 		if (row.Is == GraphRow::What::Input && row.Index == index)
-			return row.Y + row.Height / 2;
-	return s_GraphTitleHeight / 2; // It is folded away.
+			return row.Y + std::min(row.Height, s_LineHeight) / 2; // Where its name is.
+	return s_GraphTitleHeight / 2;                                 // It is folded away.
 }
 
 GraphShape ShapeOf(const AnimationGraph& graph, const GraphNode& node)
@@ -35,6 +37,8 @@ GraphShape ShapeOf(const AnimationGraph& graph, const GraphNode& node)
 		add(Clip, 28);
 		add(Time, 20);
 	}
+	if (info.HasJoint())
+		add(Joint, 28);
 	if (node.Kind == GraphNodeKind::Blend1D)
 		add(Track, 46);
 	if (node.Kind == GraphNodeKind::Blend2D)
@@ -53,7 +57,12 @@ GraphShape ShapeOf(const AnimationGraph& graph, const GraphNode& node)
 	for (size_t i = 0; i < inputs.size(); i++)
 	{
 		const bool hasWire = graph.WireInto(node.Id, inputs[i].Name) != nullptr;
-		add(Input, i < numbered || inputs[i].Sort != GraphSort::Pose ? 26.0f : 23.0f, i, hasWire);
+		const bool isTall = IsThreeNumbers(inputs[i].Sort) && !hasWire; // Its three numbers lie below its name.
+		add(Input,
+			isTall                                              ? 2 * s_LineHeight - 2
+			: i < numbered || inputs[i].Sort != GraphSort::Pose ? s_LineHeight
+																: 23.0f,
+			i, hasWire);
 		if (i + 1 == numbered && numbered < AnimationGraph::s_MostPoints)
 			add(More, 24);
 	}

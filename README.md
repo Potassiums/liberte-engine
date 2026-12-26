@@ -9,7 +9,7 @@ It is at its beginning: [docs/STATUS.md](docs/STATUS.md) says what works.
 You need git, [CMake](https://cmake.org) 3.28 or newer and a C++20 compiler. The first configure downloads the libraries
 (about 40 MB) into `.deps/`; after that no network is needed.
 
-**Windows 11**: Visual Studio 2022 or newer with "Desktop development with C++".
+**Windows 10/11**: Tested with MSVC 14.51 and VS2026, choosing "Desktop development with C++" when using a Visual Studio Installer works.
 
 ```
 cmake --preset windows
@@ -98,6 +98,7 @@ answered. `Editor.Quit` ends it.
 - [docs/LUA.md](docs/LUA.md): how scripts say what happens in a game, and [docs/LUA_API.md](docs/LUA_API.md): what they can call
 - [docs/PREFABS.md](docs/PREFABS.md): things that are built once and placed many times
 - [docs/PHYSICS.md](docs/PHYSICS.md): what is solid, what falls and what holds together
+- [docs/PARTICLES.md](docs/PARTICLES.md): fire, smoke and sparks
 - [docs/AUDIO.md](docs/AUDIO.md): sounds and music
 - [docs/2D.md](docs/2D.md): flat games
 - [docs/INTERFACE.md](docs/INTERFACE.md): menus, health bars and texts in a game

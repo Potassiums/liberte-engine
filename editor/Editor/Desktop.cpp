@@ -82,7 +82,9 @@ Result<std::filesystem::path> FindTextEditor(TextEditor which, const std::string
 		break;
 	}
 	if (found.empty())
-		return Error{std::format("{} was not found on this computer. Edit > Script Editor chooses another one", name),
+		return Error{
+			std::format(
+				"{} was not found on this computer. Edit > Project Settings > Script Editor chooses another one", name),
 			which == TextEditor::Other ? program : std::string()};
 	return found;
 }

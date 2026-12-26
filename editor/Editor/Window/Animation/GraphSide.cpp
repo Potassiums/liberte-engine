@@ -1,6 +1,7 @@
 // What can be set of the node that is chosen, below the character: the same as in the node itself, and in words.
 #include "Editor/Window/Animation/GraphPanel.h"
 #include "Editor/Window/ItemBook.h"
+#include "Engine/Animation/TwoBoneIK.h"
 
 #include <imgui_internal.h>
 
@@ -10,6 +11,19 @@
 
 namespace Engine::Editor::Ui
 {
+
+std::string GraphPanel::LimbOf(const GraphNode& node) const
+{
+	const Skeleton* bones = m_Characters.Bones().get();
+	const int start = node.Kind == GraphNodeKind::TwoBoneIK && bones ? bones->Find(node.Joint) : -1;
+	if (start < 0)
+		return {};
+	const std::optional<std::array<int, 3>> limb = LimbFrom(*bones, start);
+	if (!limb)
+		return "It has no two joints below it, one after the other, so nothing is moved";
+	const auto nameOf = [&](size_t part) { return bones->Joints[static_cast<size_t>((*limb)[part])].Name; };
+	return std::format("It bends at {}, and {} is its end", nameOf(1), nameOf(2));
+}
 
 void GraphPanel::DrawDetails(float width)
 {
@@ -36,16 +50,17 @@ void GraphPanel::DrawDetails(float width)
 		DrawWords(Sentence(*problem), s_Colors.Warning, width);
 
 	const std::string name = "side";
-	const auto next = [&]
+	const auto next = [&](float lines)
 	{
 		const ImVec2 at = ImGui::GetCursorScreenPos();
-		ImGui::Dummy({width, Pixels(27)});
-		ImGui::SetCursorScreenPos({at.x, at.y + Pixels(27)});
-		return RowPlace{at.x, width, at.y, Pixels(27), at.y};
+		const float height = lines * Pixels(27);
+		ImGui::Dummy({width, height});
+		ImGui::SetCursorScreenPos({at.x, at.y + height});
+		return RowPlace{at.x, width, at.y, height, at.y};
 	};
-	const auto draw = [&](int id, const auto& fill)
+	const auto draw = [&](int id, const auto& fill, float lines = 1)
 	{
-		const RowPlace place = next();
+		const RowPlace place = next(lines);
 		const ImVec2 after = ImGui::GetCursorScreenPos();
 		ImGui::PushID(id);
 		fill(place);
@@ -58,6 +73,10 @@ void GraphPanel::DrawDetails(float width)
 		if (const auto clip = m_Desk.ClipOf(node->Clip))
 			DrawWords(std::format("It is {:.2f} seconds long", clip->Seconds), s_Colors.Dim, width);
 	}
+	if (info.HasJoint())
+		draw(8, [&](const RowPlace& place) { DrawJointField(*node, name, place); });
+	if (const std::string limb = LimbOf(*node); !limb.empty())
+		DrawWords(limb, s_Colors.Dim, width);
 	if (node->Kind == GraphNodeKind::Parameter)
 		draw(2, [&](const RowPlace& place) { DrawParameter(*node, name + ".Now", place); });
 	if (node->Kind == GraphNodeKind::Expression)
@@ -75,7 +94,9 @@ void GraphPanel::DrawDetails(float width)
 	const size_t numbered = CountPoses(*node);
 	for (size_t i = numbered; i < inputs.size(); i++)
 		if (inputs[i].Sort != GraphSort::Pose)
-			draw(20 + static_cast<int>(i), [&](const RowPlace& place) { DrawInput(*node, inputs, i, name, place); });
+			draw(
+				20 + static_cast<int>(i), [&](const RowPlace& place) { DrawInput(*node, inputs, i, name, place); },
+				IsThreeNumbers(inputs[i].Sort) && !Into(*node, inputs[i].Name) ? 2.0f : 1.0f);
 	for (size_t i = 0; i < numbered; i++)
 		draw(50 + static_cast<int>(i),
 			[&](RowPlace place)

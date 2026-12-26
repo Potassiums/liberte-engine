@@ -21,6 +21,8 @@ public:
 	// How it is to be drawn; the panel sets it after Prepare.
 	RenderView View;
 	std::optional<vec2> Interface; // For a picture of this size that of the game lies over it, as large as it is now.
+	// Sources that are shown so many seconds after their beginning, and not as they stand still while a scene is made.
+	std::vector<std::pair<Entity, double>> Particles;
 
 	// Nothing, if nobody asked for it since the last time. `preview`: what a tool shows in it, null for none.
 	void Draw(Session& session, nvrhi::ICommandList* commands, const ToolPreview* preview);

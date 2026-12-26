@@ -143,6 +143,109 @@ TEST_CASE("Wires fit what they lead to, and never close a circle")
 	CHECK(Has(MistakeOf(graph), "two wires go into 1 of node"));
 }
 
+TEST_CASE("A Quat goes where one belongs, and nowhere else")
+{
+	Tests::GraphMaker make;
+	AnimationGraph& graph = make.Graph;
+	make.Quat("FootRotation", FromEulerDegrees({0, 90, 0}));
+	make.Vec3("Step");
+	const uint32_t reach = make.Add(GraphNodeKind::TwoBoneIK), turn = make.Reads("FootRotation"),
+				   step = make.Reads("Step");
+	const auto mistake = [&](uint32_t from, const char* input)
+	{
+		const Result<void> good = graph.Connect({from, reach, input});
+		return good ? std::string() : good.GetError().Message;
+	};
+	CHECK(Has(mistake(turn, "TargetPosition"), "takes a Vec3"));
+	CHECK(Has(mistake(turn, "RotationWeight"), "comes a Quat"));
+	CHECK(Has(mistake(step, "TargetRotation"), "takes a Quat"));
+	CHECK_EQ(mistake(turn, "TargetRotation"), "");
+	CHECK_EQ(mistake(step, "PoleTarget"), "");
+	CHECK_EQ(MistakeOf(graph), "");
+	const AnimationGraph whole = graph;
+	graph.Parameters.clear();
+	CHECK_EQ(MistakeOf(graph), "");
+	graph = whole;
+
+	const Result<AnimationGraph> read = FromJson<AnimationGraph>(ToJson(graph), "graph");
+	REQUIRE_MESSAGE(read.IsOk(), read.GetError().Describe());
+	CHECK(*read == graph);
+
+	graph.Parameters[0].Start = 1;
+	CHECK(Has(MistakeOf(graph), "begins with StartQuat"));
+	graph = whole;
+	graph.Find(reach)->Values.Set("TargetRotation", Json::MakeArray({0, 90, 0})); // Degrees are as good.
+	CHECK_EQ(MistakeOf(graph), "");
+	CHECK_GT(glm::dot(QuatOf(*graph.Find(reach), "TargetRotation"), FromEulerDegrees({0, 90, 0})), 0.99999f);
+	graph.Find(reach)->Values.Set("TargetRotation", Json::MakeArray({0, 90}));
+	CHECK(Has(MistakeOf(graph), "the degrees around X, Y and Z"));
+	graph = whole;
+
+	make.Wire(reach, 1, "Pose");
+	make.Wire(make.Add(GraphNodeKind::StateMachine), reach, "Pose");
+	CHECK(Has(ProblemOf(graph, reach), "no start bone yet"));
+	graph.Find(reach)->Joint = "Thigh";
+	CHECK_EQ(ProblemOf(graph, reach), "");
+	const uint32_t sum = make.Add(GraphNodeKind::Expression, {}, "footrotation * 2");
+	make.Wire(sum, reach, "PositionWeight");
+	CHECK(Has(ProblemOf(graph, sum), "'FootRotation' is a Quat"));
+}
+
+TEST_CASE("A Vec3 goes where one belongs, and nowhere else")
+{
+	Tests::GraphMaker make;
+	AnimationGraph& graph = make.Graph;
+	make.Vec3("LookAtTarget", {0, 1.6f, 2});
+	make.Number("Speed");
+	const uint32_t look = make.Add(GraphNodeKind::LookAt), target = make.Reads("LookAtTarget"),
+				   speed = make.Reads("Speed");
+	const auto mistake = [&](uint32_t from, const char* input)
+	{
+		const Result<void> good = graph.Connect({from, look, input});
+		return good ? std::string() : good.GetError().Message;
+	};
+	CHECK(Has(mistake(target, "Weight"), "takes a number"));
+	CHECK(Has(mistake(target, "Pose"), "comes a Vec3"));
+	CHECK(Has(mistake(speed, "LookAtTarget"), "takes a Vec3"));
+	CHECK_EQ(mistake(target, "LookAtTarget"), "");
+	CHECK_EQ(mistake(speed, "Weight"), "");
+	CHECK_EQ(MistakeOf(graph), "");
+
+	// The parameter can be deleted while something reads it, as any other.
+	const AnimationGraph whole = graph;
+	graph.Parameters.erase(graph.Parameters.begin());
+	CHECK_EQ(MistakeOf(graph), "");
+	graph = whole;
+
+	const Result<AnimationGraph> read = FromJson<AnimationGraph>(ToJson(graph), "graph");
+	REQUIRE_MESSAGE(read.IsOk(), read.GetError().Describe());
+	CHECK(*read == graph);
+
+	graph.Parameters[0].Start = 1;
+	CHECK(Has(MistakeOf(graph), "begins with StartVec3"));
+	graph = whole;
+	graph.Find(look)->Values.Set("LookAtTarget", 3);
+	CHECK(Has(MistakeOf(graph), "has to be three numbers"));
+	graph = whole;
+	graph.Find(target)->Joint = "Head";
+	CHECK(Has(MistakeOf(graph), "takes no Joint"));
+	graph = whole;
+
+	make.Wire(look, 1, "Pose");
+	make.Wire(make.Add(GraphNodeKind::StateMachine), look, "Pose");
+	CHECK(Has(ProblemOf(graph, look), "no joint yet"));
+	graph.Find(look)->Joint = "Head";
+	CHECK_EQ(ProblemOf(graph, look), "");
+	graph.Find(look)->Values.Set("UpAxis", "-Z");
+	CHECK(Has(ProblemOf(graph, look), "along the same line"));
+
+	const uint32_t sum = make.Add(GraphNodeKind::Expression, {}, "lookattarget * 2");
+	make.Wire(sum, look, "Weight");
+	CHECK(Has(ProblemOf(graph, sum), "'LookAtTarget' is a Vec3"));
+	graph.Find(sum)->Code = "Speed * 2"; // Those that come after it are still found.
+	CHECK_EQ(ProblemOf(graph, sum), "");
+}
+
 TEST_CASE("What makes no sense is told")
 {
 	Tests::GraphMaker make;

@@ -70,12 +70,12 @@ bool GraphPanel::FitsPut(GraphNodeKind kind) const
 		return false;
 	if (!m_PutFor)
 		return true;
-	const bool isPose = SortOfEnd(m_PutFor) == GraphSort::Pose;
+	const GraphSort sort = SortOfEnd(m_PutFor);
 	const GraphNode node = MakeGraphNode(kind);
 	if (!m_PutFor.IsOutput)
-		return (InfoOf(kind).Family == GraphFamily::Value) != isPose;
-	return std::ranges::any_of(InputsOf(node),
-		[&](const GraphSocket& input) { return input.HasPin && (input.Sort == GraphSort::Pose) == isPose; });
+		return Fits(*SortOf(m_Desk.Graph, node), sort);
+	return std::ranges::any_of(
+		InputsOf(node), [&](const GraphSocket& input) { return input.HasPin && Fits(sort, input.Sort); });
 }
 
 void GraphPanel::AddNode(GraphNode node, const std::string& label)
@@ -125,9 +125,15 @@ void GraphPanel::AddNewParameter()
 	const GraphSocket& input = drawn->Inputs[*m_PutFor.Socket];
 	GraphParameter made{.Name = m_Desk.Graph.FreeParameterName(input.Name),
 		.Kind = input.Sort == GraphSort::Number        ? ParameterKind::Number
+				: input.Sort == GraphSort::Vec3        ? ParameterKind::Vec3
+				: input.Sort == GraphSort::Quat        ? ParameterKind::Quat
 				: node->Kind == GraphNodeKind::OneShot ? ParameterKind::Trigger
 													   : ParameterKind::Switch};
-	if (made.Kind != ParameterKind::Trigger)
+	if (made.Kind == ParameterKind::Vec3)
+		made.StartVec3 = Vec3Of(*node, input.Name);
+	else if (made.Kind == ParameterKind::Quat)
+		made.StartQuat = QuatOf(*node, input.Name);
+	else if (made.Kind != ParameterKind::Trigger)
 		made.Start = NumberOf(*node, input.Name);
 	if (InfoOf(node->Kind).HasPoints && !node->Points.empty()) // As far as its poses lie.
 	{
@@ -164,8 +170,8 @@ void GraphPanel::Open(Menu menu, ImVec2 at)
 
 void GraphPanel::DrawPopups()
 {
-	constexpr std::array ids = {
-		"", "add to graph", "graph node", "rename graph node", "graph choices", "clip of node", "clip to add"};
+	constexpr std::array ids = {"", "add to graph", "graph node", "rename graph node", "graph choices", "joint of node",
+		"clip of node", "clip to add"};
 	if (const Menu menu = std::exchange(m_ToOpen, Menu::None); menu != Menu::None && m_Desk.HasGraph())
 	{
 		if (menu == Menu::Node || menu == Menu::Rename)
@@ -193,6 +199,16 @@ void GraphPanel::DrawPopups()
 	draw(Menu::Node, [&] { DrawNodeMenu(); });
 	draw(Menu::Rename, [&] { DrawRenameField(); });
 	draw(Menu::Choices, [&] { DrawChoices(); });
+	draw(Menu::Joints,
+		[&]
+		{
+			GraphNode& node = *m_Desk.Graph.Find(m_MenuNode);
+			const std::optional<std::string> joint = DrawJointChoices(m_Characters, node.Joint, m_Words);
+			if (!joint)
+				return;
+			node.Joint = *joint;
+			m_Desk.Commit(std::format("Change {}: Joint", NameOf(node)));
+		});
 	draw(Menu::Clips,
 		[&]
 		{
@@ -210,8 +226,10 @@ void GraphPanel::DrawPopups()
 void GraphPanel::DrawParameterChoices(bool hasNew)
 {
 	const std::vector<GraphParameter> all = m_Desk.Graph.Parameters; // Adding one of them may change the list.
+	const auto fits = [&](const GraphParameter& parameter)
+	{ return !m_PutFor || m_PutFor.IsOutput || Fits(SortOf(parameter.Kind), SortOfEnd(m_PutFor)); };
 	for (const GraphParameter& parameter : all)
-		if (MenuItem((parameter.Name + "###use " + parameter.Name).c_str(), IconOf(parameter.Kind)))
+		if (fits(parameter) && MenuItem((parameter.Name + "###use " + parameter.Name).c_str(), IconOf(parameter.Kind)))
 			AddParameterNode(parameter.Name);
 	if (!hasNew)
 		return;
@@ -228,6 +246,8 @@ void GraphPanel::DrawParameterChoices(bool hasNew)
 	add("New Number", "Number", ParameterKind::Number);
 	add("New Switch", "Switch", ParameterKind::Switch);
 	add("New Trigger", "Trigger", ParameterKind::Trigger);
+	add("New Vec3", "Vec3", ParameterKind::Vec3);
+	add("New Quat", "Quat", ParameterKind::Quat);
 }
 
 void GraphPanel::DrawAddMenu()
@@ -274,8 +294,10 @@ void GraphPanel::DrawAddMenu()
 		if (MenuItem(std::format("New Parameter {}###new parameter", name).c_str(), Icon::Plus))
 			AddNewParameter();
 		Hint("It begins with the value that is there now");
-		kind(GraphNodeKind::Expression, false);
-		if (!m_Desk.Graph.Parameters.empty())
+		if (FitsPut(GraphNodeKind::Expression))
+			kind(GraphNodeKind::Expression, false);
+		if (std::ranges::any_of(m_Desk.Graph.Parameters,
+				[&](const GraphParameter& parameter) { return Fits(SortOf(parameter.Kind), sort); }))
 		{
 			MenuHeading("Parameters");
 			DrawParameterChoices(false);
@@ -340,7 +362,7 @@ void GraphPanel::DrawFoundNodes(bool hasParameters, bool hasClips)
 	}
 	if (hasParameters)
 		for (const GraphParameter& parameter : std::vector(m_Desk.Graph.Parameters))
-			if (HasWords(parameter.Name, m_Words))
+			if (HasWords(parameter.Name, m_Words) && (!m_PutFor || Fits(SortOf(parameter.Kind), SortOfEnd(m_PutFor))))
 				entry(parameter.Name + "###use " + parameter.Name, IconOf(parameter.Kind), "A parameter",
 					[&] { AddParameterNode(parameter.Name); });
 	size_t count = 0;

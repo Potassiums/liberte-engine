@@ -268,6 +268,28 @@ TEST_CASE("What the selected camera sees, in the corner of the viewport")
 	CHECK_EQ(stage.Complaints(), "");
 }
 
+TEST_CASE("The settings of the project: what the keys, the mouse and a gamepad mean")
+{
+	WindowStage stage;
+	stage.MakeProject();
+	stage.Run("Project.Set", R"({"Values": {"Input.Actions": [
+		{"Name": "Move", "Kind": "Vector", "Bindings": [{"Control": "W", "Part": "Y"},
+			{"Control": "A", "Scale": -1}, {"Control": "S", "Part": "Y", "Scale": -1}, {"Control": "D"},
+			{"Control": "GamepadLeftX"}, {"Control": "GamepadLeftY", "Part": "Y"}]},
+		{"Name": "Look", "Kind": "Vector", "Bindings": [{"Control": "MouseX", "Scale": 0.1},
+			{"Control": "MouseY", "Part": "Y", "Scale": 0.1}]},
+		{"Name": "Jump", "Bindings": [{"Control": "Space"}, {"Control": "GamepadSouth"}]},
+		{"Name": "Wave"}]}})");
+	stage.Shared().Actions.Run(Ui::ActionId::ProjectSettings);
+	stage.Rest();
+	stage.Click("Project Settings/Input##page");
+	stage.Rest();
+	stage.Click("Project Settings/##action 0");
+	const Image image = stage.Picture();
+	CHECK(Tests::CheckAgainstReference("ProjectSettings", image) == "");
+	CHECK_EQ(stage.Complaints(), "");
+}
+
 TEST_CASE("A sound in the scene, with its distances and the row to listen to it")
 {
 	WindowStage stage;
@@ -292,6 +314,35 @@ TEST_CASE("A sound in the scene, with its distances and the row to listen to it"
 	stage.Run("Selection.Set", R"({"Entities": [")" + source + "\"]}");
 	const Image image = stage.Picture();
 	CHECK(Tests::CheckAgainstReference("WindowSound", image) == "");
+	CHECK_EQ(stage.Complaints(), "");
+}
+
+TEST_CASE("An effect of particles in the scene, and in Details while it is made")
+{
+	WindowStage stage;
+	stage.MakeProject();
+	FillScene(stage);
+	const std::string effect =
+		stage.Run("Asset.Create", R"({"Path": "Effects/Campfire.particles"})").Find("Asset")->AsString();
+	stage.Run("Asset.Set", std::format(R"({{"Asset": "{}", "Values": {{"Emitters": []}}}})", effect));
+	for (const char* emitter : {"Fire", "Smoke"})
+		stage.Run("Particles.AddEmitter", std::format(R"({{"Effect": "{}", "From": "{}"}})", effect, emitter));
+	stage.Run("Entity.Create",
+		std::format(R"({{"Name": "Campfire", "Components": {{"Transform": {{"Position": [-1.4, 0.1, 1.2]}},
+				"ParticleSource": {{"Effect": "{}", "Seed": 1}}}}}})",
+			effect));
+	stage.Rest();
+	stage.Shared().SelectedAssets = {*AssetId::Parse(effect)};
+	stage.Shared().IsAssetInDetails = true;
+	stage.Shared().Show(Ui::PanelId::Details);
+	stage.Rest();
+	stage.Wheel(stage.PlaceOf("##emitter 0 menu"), -4);
+	stage.Click("emitter 0 Start 2");
+	stage.MoveTo({600, 700}); // Else its hint lies over the values.
+	for (int i = 0; i < 60; i++)
+		stage.Step();
+	const Image image = stage.Picture();
+	CHECK(Tests::CheckAgainstReference("WindowEffect", image) == "");
 	CHECK_EQ(stage.Complaints(), "");
 }
 
@@ -627,6 +678,62 @@ TEST_CASE("The Animation Graph and the State Machine, while the character goes f
 	stage.Rest();
 	stage.Click("node Blend 1D");
 	picture("AnimationGraphBlend");
+	CHECK_EQ(stage.Complaints(), "");
+}
+
+TEST_CASE("A Look At turns the head of the character towards a parameter")
+{
+	WindowStage stage({1600, 1200});
+	stage.MakeProject();
+	stage.HalveBelowViewport();
+	const WalkingGraph hero = PlaceWalkingFigure(stage);
+	const auto add = [&](const char* rest)
+	{ stage.Run("AnimationGraph.Add", stage.With("{\"Graph\": $1, " + std::string(rest) + "}", {hero.Graph})); };
+	add(R"("Parameters": [{"Name": "LookAtTarget", "Kind": "Vec3", "StartVec3": [-4, 3, 1]}],
+		"Nodes": [{"Id": 60, "Kind": "LookAt", "Joint": "Head"}, {"Id": 61, "Kind": "LookAt", "Joint": "Neck",
+			"Values": {"Weight": 0.4}}, {"Id": 62, "Kind": "Parameter", "Parameter": "LookAtTarget"}],
+		"Wires": [[13, 61, "Pose"], [61, 60, "Pose"], [62, 61, "LookAtTarget"], [62, 60, "LookAtTarget"], [60, 1, "Pose"]])");
+	stage.Run("AnimationGraph.Arrange", stage.With(R"({"Graph": $1})", {hero.Graph}));
+	stage.Click("Animation");
+	stage.Rest();
+	stage.ClickTab("Animation Graph");
+	stage.Rest();
+	stage.Click("node Look At");
+	stage.Rest();
+	stage.Shared().LastRemark = {};
+	stage.MoveTo(stage.PlaceOf("character picture"));
+	CHECK(Tests::CheckAgainstReference("AnimationGraphLookAt", stage.Picture()) == "");
+	CHECK_EQ(stage.Complaints(), "");
+}
+
+TEST_CASE("A Two Bone IK puts a foot on a step and a hand on a railing")
+{
+	WindowStage stage({1600, 1200});
+	stage.MakeProject();
+	stage.HalveBelowViewport();
+	const WalkingGraph hero = PlaceWalkingFigure(stage);
+	const auto add = [&](const char* rest)
+	{ stage.Run("AnimationGraph.Add", stage.With("{\"Graph\": $1, " + std::string(rest) + "}", {hero.Graph})); };
+	// The figure looks to +Z, and its left is +X.
+	add(R"("Parameters": [{"Name": "Step", "Kind": "Vec3", "StartVec3": [0.14, 0.5, 0.42]},
+			{"Name": "Slope", "Kind": "Quat", "StartQuat": [-25, 0, 0]}],
+		"Nodes": [{"Id": 60, "Kind": "TwoBoneIK", "Label": "Foot", "Joint": "LeftThigh",
+				"Values": {"PoleTarget": [0.3, 1, 3]}},
+			{"Id": 61, "Kind": "TwoBoneIK", "Label": "Hand", "Joint": "RightUpperArm", "Values":
+				{"TargetPosition": [-0.55, 1.05, 0.3], "PoleTarget": [-1.5, 0.5, -2], "RotationWeight": 0}},
+			{"Id": 62, "Kind": "Parameter", "Parameter": "Step"}, {"Id": 63, "Kind": "Parameter", "Parameter": "Slope"}],
+		"Wires": [[13, 61, "Pose"], [61, 60, "Pose"], [62, 60, "TargetPosition"], [63, 60, "TargetRotation"],
+			[60, 1, "Pose"]])");
+	stage.Run("AnimationGraph.Arrange", stage.With(R"({"Graph": $1})", {hero.Graph}));
+	stage.Click("Animation");
+	stage.Rest();
+	stage.ClickTab("Animation Graph");
+	stage.Rest();
+	stage.Click("node Foot");
+	stage.Rest();
+	stage.Shared().LastRemark = {};
+	stage.MoveTo(stage.PlaceOf("character picture"));
+	CHECK(Tests::CheckAgainstReference("AnimationGraphTwoBoneIK", stage.Picture()) == "");
 	CHECK_EQ(stage.Complaints(), "");
 }
 

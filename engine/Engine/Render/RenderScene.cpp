@@ -28,6 +28,7 @@ void GatherScene(const World& world, AnimationPlayer& player, RenderScene& scene
 {
 	scene.Things.clear();
 	scene.Flats.clear();
+	scene.Particles.clear();
 	scene.Characters.clear();
 	scene.Lights.clear();
 	scene.Background = {};
@@ -49,6 +50,7 @@ void GatherScene(const World& world, AnimationPlayer& player, RenderScene& scene
 	const World::Lookup<SpotLight> spots(world);
 	const World::Lookup<TileMap> maps(world);
 	const World::Lookup<SpriteRenderer> sprites(world);
+	const World::Lookup<ParticleSource> particles(world);
 	const World::Lookup<Sky> skies(world);
 	const World::Lookup<Atmosphere> atmospheres(world);
 	const World::Lookup<PostEffects> allEffects(world);
@@ -70,7 +72,7 @@ void GatherScene(const World& world, AnimationPlayer& player, RenderScene& scene
 		if (const Animator* animator = animators.TryGet(entity))
 		{
 			RenderCharacter character{.WorldFromModel = here.Place};
-			character.Joints = player.PlaceJoints(*animator, character.Places);
+			character.Joints = player.PlaceJoints(*animator, character.Places, here.Place);
 			here.Character = character.Joints ? static_cast<int>(scene.Characters.size()) : -1;
 			if (character.Joints)
 				scene.Characters.push_back(std::move(character));
@@ -127,6 +129,14 @@ void GatherScene(const World& world, AnimationPlayer& player, RenderScene& scene
 			scene.Flats.push_back({.Source = entity, .WorldFromLocal = here.Place, .Map = map, .Order = order++});
 		if (const auto* sprite = sprites.TryGet(entity))
 			scene.Flats.push_back({.Source = entity, .WorldFromLocal = here.Place, .Sprite = sprite, .Order = order++});
+		if (const auto* source = particles.TryGet(entity); source && source->Effect)
+			scene.Particles.push_back({.Source = entity,
+				.Id = world.IdOf(entity),
+				.World = world.Number(),
+				.WorldFromLocal = here.Place,
+				.Component = source,
+				.Seed = source->Seed != 0 ? static_cast<uint64_t>(source->Seed) : world.IdOf(entity).Value,
+				.Order = order++});
 		if (const auto* sky = skies.TryGet(entity); sky && !hasSky)
 		{
 			scene.Background = *sky;

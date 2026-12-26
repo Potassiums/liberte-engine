@@ -46,6 +46,7 @@ private:
 	RenderOverlay OverlayOf(Workspace& workspace);
 	void FindMarkers(Workspace& workspace);
 	bool IsCovered(const Marker& marker) const; // By a button.
+	void PlaySelectedParticles(Workspace& workspace);
 	void DrawMarkers(ImDrawList* list) const;
 
 	// What the mouse does.
@@ -80,7 +81,9 @@ private:
 	ImVec2 SizeOfTools() const;
 
 	ViewportPicture m_Picture, m_CameraPicture;
-	double m_Clock = 0; // Of shaders, as long as nothing is played.
+	double m_Clock = 0;           // Of shaders, as long as nothing is played.
+	std::vector<Entity> m_Played; // The selected ones that are sources of particles,
+	double m_PlayedFor = 0;       // and for how long.
 	NavigationGizmo m_Navigation;
 	ViewPicture m_Seen; // The eye it is drawn from now, and its size.
 	ImVec2 m_Low, m_High;

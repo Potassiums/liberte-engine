@@ -339,5 +339,8 @@
 	x(AlignMiddleY, "m 3 12 l 21 12 s r 6 5 4.5 14 f r 13.5 8 4.5 8 f") \
 	x(AlignBottom, "m 3 20 l 21 20 s r 6 4 4.5 13 f r 13.5 9 4.5 8 f") \
 	x(SpreadX, "m 3.5 4 l 3.5 20 s m 20.5 4 l 20.5 20 s r 9 7 6 10 f") \
-	x(SpreadY, "m 4 3.5 l 20 3.5 s m 4 20.5 l 20 20.5 s r 7 9 10 6 f")
+	x(SpreadY, "m 4 3.5 l 20 3.5 s m 4 20.5 l 20 20.5 s r 7 9 10 6 f") \
+	x(Limb, \
+		"w 2 m 9 4.6 l 15.4 11.4 l 8.4 18.8 l 13.6 20.4 s a 9 4.6 2.3 0 360 f a 15.4 11.4 2.3 0 360 f a 8.4 18.8 2.3 " \
+		"0 360 f")
 // clang-format on

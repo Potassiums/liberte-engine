@@ -45,6 +45,14 @@ private:
 		explicit operator bool() const { return Index >= 0; }
 		bool operator==(const Entry&) const = default;
 	};
+	struct Unmade // A file that is made only once it has its name, because what is in it follows from that.
+	{
+		std::string Kind;
+		std::string Folder; // From the project's folder.
+		std::string Name;   // That is suggested, or was typed.
+		std::string Ending;
+	};
+	static constexpr const char* s_UnmadeKey = "unmade";
 	enum class Order : uint8_t
 	{
 		Name,
@@ -71,6 +79,7 @@ private:
 	const std::string& KeyOf(Entry entry) const;
 	const std::string& NameOfEntry(Entry entry) const;
 	const std::string& PathOf(Entry entry) const;
+	int IndexOfUnmade() const;       // In what is shown. -1: there is none.
 	void List(Workspace& workspace); // What is shown of it.
 	void Go(int folder, bool isRemembered = true);
 	void GoBack(std::vector<std::string>& from, std::vector<std::string>& to);
@@ -105,6 +114,8 @@ private:
 	void ReadDeedKeys(Workspace& workspace);
 	void PutInto(Workspace& workspace, const std::vector<std::string>& keys, const std::string& folder, bool isMoved);
 	void MakeAsset(Workspace& workspace, const AssetImporter& importer);
+	void NameUnmade(Workspace& workspace, Unmade file); // Shows it where it will be, with a field for its name.
+	void MakeUnmade(Workspace& workspace, bool isEntered);
 	void Import(Workspace& workspace, const std::vector<std::filesystem::path>& files);
 	void BeginNaming(const std::string& key, bool isInTree = false);
 	void DrawNameField(Workspace& workspace, ImVec2 at, float width);
@@ -141,7 +152,8 @@ private:
 	std::vector<std::string> m_Cut; // Keys; or those that were copied.
 	bool m_IsCut = false;
 	std::string m_NamedKey, m_NewName;
-	bool m_IsNamingNew = false, m_IsNamedInTree = false;
+	bool m_IsNamingNew = false, m_IsNamedInTree = false, m_IsNameDrawn = false;
+	std::optional<Unmade> m_Unmade; // While its name is typed.
 	bool m_IsTreeInUse = false;
 	std::vector<std::string> m_MenuKeys;
 	bool m_WantsMenu = false, m_WantsEmptyMenu = false, m_IsMenuOfTree = false;

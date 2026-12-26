@@ -13,7 +13,12 @@ enum class GraphSort : uint8_t // What runs along a wire.
 	Pose,
 	Number,
 	Switch, // Fits a number as well, as 0 or 1. The other way round everything above 0.5 is on.
+	Vec3,   // These two fit nothing else.
+	Quat,
 };
+bool Fits(GraphSort gives, GraphSort takes); // A wire can lead from the one to the other.
+GraphSort SortOf(ParameterKind kind);
+bool IsThreeNumbers(GraphSort sort); // Is shown as three: a Vec3, and a Quat as degrees around X, Y and Z.
 
 enum class GraphFamily : uint8_t
 {
@@ -55,10 +60,13 @@ struct GraphNodeInfo
 	float Width = 190; // Points.
 	std::vector<GraphSocket> Inputs;
 	std::vector<GraphChoice> Choices;
+	const char* JointTitle = ""; // Of GraphNode::Joint. Empty: it has none.
+	const char* JointNote = "";
 	bool HasPoints = false; // Its poses are numbered, and each has a place.
 	bool HasCount = false;  // Its poses are numbered, and Count says how many there are.
 	bool Gives = true;      // Something comes out of it.
 
+	bool HasJoint() const { return *JointTitle != 0; }
 	std::optional<size_t> FindInput(std::string_view name) const;
 };
 const GraphNodeInfo& InfoOf(GraphNodeKind kind);
@@ -71,8 +79,11 @@ size_t CountPoses(const GraphNode& node); // The numbered ones.
 // Of what comes out. None: nothing does.
 std::optional<GraphSort> SortOf(const AnimationGraph& graph, const GraphNode& node);
 float NumberOf(const GraphNode& node, std::string_view input);
+vec3 Vec3Of(const GraphNode& node, std::string_view input);
+quat QuatOf(const GraphNode& node, std::string_view input);
 const std::string& ChosenOf(const GraphNode& node, size_t choice); // One of GraphChoice::Names.
 bool Chose(const GraphNode& node, std::string_view name);          // Whether that is one of what is chosen.
+vec3 AxisNamed(std::string_view name);                             // "+X", "-Z": what a LookAt can choose.
 // Checks one of GraphNode::Values.
 Result<void> CheckGraphValue(const GraphNode& node, const std::string& name, const Json& value);
 

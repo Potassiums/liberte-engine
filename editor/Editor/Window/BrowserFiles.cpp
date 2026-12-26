@@ -60,6 +60,14 @@ std::string Joined(const std::string& folder, const std::string& name)
 	return folder.empty() ? name : folder + "/" + name;
 }
 
+bool IsFileName(Workspace& workspace, const std::string& name)
+{
+	if (name.find_first_of("/\\:*?\"<>|") == std::string::npos)
+		return true;
+	workspace.Say("A name cannot have any of these in it: / \\ : * ? \" < > |", LogLevel::Warning);
+	return false;
+}
+
 } // namespace
 
 // --- selecting and opening ---
@@ -272,14 +280,48 @@ void BrowserPanel::ReadDeedKeys(Workspace& workspace)
 
 void BrowserPanel::MakeAsset(Workspace& workspace, const AssetImporter& importer)
 {
-	const std::string path = FreePath(workspace.Edited, m_Folders[static_cast<size_t>(m_Here)].Path,
-		std::format("New {}{}", WordsOf(importer.Kind), importer.Extensions.front()));
+	const std::string folder = m_Folders[static_cast<size_t>(m_Here)].Path, ending = importer.Extensions.front(),
+					  path =
+						  FreePath(workspace.Edited, folder, std::format("New {}{}", WordsOf(importer.Kind), ending));
+	if (importer.StartContent)
+	{
+		NameUnmade(workspace, {importer.Kind, folder, PathToUtf8(PathFromUtf8(path).stem()), ending});
+		return;
+	}
 	const std::optional<Json> made = workspace.Run("Asset.Create", Json::MakeObject({{"Path", path}}));
 	if (!made)
 		return;
 	Gather(workspace);
 	SelectKeys(workspace, {made->Find("Asset")->AsString()});
 	BeginNaming(made->Find("Asset")->AsString());
+}
+
+void BrowserPanel::NameUnmade(Workspace& workspace, Unmade file)
+{
+	m_Unmade = std::move(file);
+	Gather(workspace);
+	ShowEntry(s_UnmadeKey); // No filter may hide it.
+	BeginNaming(s_UnmadeKey);
+}
+
+void BrowserPanel::MakeUnmade(Workspace& workspace, bool isEntered)
+{
+	Unmade file = *std::exchange(m_Unmade, {});
+	file.Name = m_NewName;
+	m_NamedKey.clear();
+	m_Later.push_back(
+		[this, &workspace, file = std::move(file), isEntered]
+		{
+			const std::string path = Joined(file.Folder, file.Name + file.Ending);
+			const bool isName = IsFileName(workspace, file.Name);
+			const std::optional<Json> made =
+				isName ? workspace.Run("Asset.Create", Json::MakeObject({{"Path", path}})) : std::nullopt;
+			Gather(workspace);
+			if (made)
+				SelectKeys(workspace, {made->Find("Asset")->AsString()});
+			else if (isEntered) // Why not has been said. Who clicked elsewhere wants to be there.
+				NameUnmade(workspace, file);
+		});
 }
 
 void BrowserPanel::Import(Workspace& workspace, const std::vector<std::filesystem::path>& files)
@@ -336,22 +378,32 @@ void BrowserPanel::DrawNameField(Workspace& workspace, ImVec2 at, float width)
 {
 	ImGui::SetCursorScreenPos(at);
 	ImGui::SetNextItemWidth(std::max(Pixels(40), width));
+	m_IsNameDrawn = true;
 	if (std::exchange(m_IsNamingNew, false))
 		ImGui::SetKeyboardFocusHere();
 	const bool isEntered = ImGui::InputText(
 		"##new name", &m_NewName, ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll);
 	if (!isEntered && !ImGui::IsItemDeactivated())
 		return;
+	if (m_Unmade && m_NamedKey == s_UnmadeKey)
+	{
+		if (!ImGui::IsKeyPressed(ImGuiKey_Escape) && m_NewName.find_first_not_of(' ') != std::string::npos)
+		{
+			MakeUnmade(workspace, isEntered);
+			return;
+		}
+		m_Unmade.reset(); // It was not wanted.
+		m_NamedKey.clear();
+		m_Later.push_back([this, &workspace] { Gather(workspace); });
+		return;
+	}
 	const Entry entry = FindEntry(m_NamedKey);
 	const std::string key = std::exchange(m_NamedKey, {});
 	if (!entry || ImGui::IsKeyPressed(ImGuiKey_Escape) || m_NewName.empty() || m_NewName == NameOfEntry(entry))
 		return;
 	const std::string path = PathOf(entry), ending = entry.IsFolder ? "" : PathToUtf8(PathFromUtf8(path).extension());
-	if (m_NewName.find_first_of("/\\:*?\"<>|") != std::string::npos)
-	{
-		workspace.Say("A name cannot have any of these in it: / \\ : * ? \" < > |", LogLevel::Warning);
+	if (!IsFileName(workspace, m_NewName))
 		return;
-	}
 	m_Later.push_back(
 		[this, &workspace, path, key, isHere = key == m_HereKey, to = Joined(FolderOf(path), m_NewName + ending)]
 		{

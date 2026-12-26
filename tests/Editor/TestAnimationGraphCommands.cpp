@@ -65,6 +65,11 @@ TEST_CASE_FIXTURE(GraphFixture, "A character is made by commands and plays its g
 	CHECK(Has(Problems(), "1: nothing goes into the Output yet"));
 	MakeWalking();
 	CHECK_EQ(Problems(), "");
+	Do("AnimationGraph.Add", R"("Parameters": [{"Name": "Target", "Kind": "Vec3", "StartVec3": [0, 1.5, 2]}],
+		"Nodes": [{"Id": 60, "Kind": "LookAt", "Joint": "Upper", "Values": {"Weight": 0.8}},
+			{"Id": 61, "Kind": "Parameter", "Parameter": "Target"}],
+		"Wires": [[10, 60, "Pose"], [61, 60, "LookAtTarget"], [60, 1, "Pose"]])");
+	CHECK_EQ(Problems(), "");
 	const std::string figure = Run("Model.Place", With(R"({"Model": $1})", {Model})).Find("Entity")->AsString();
 	Run("Component.Set",
 		With(R"({"Entities": [$1], "Component": "Animator", "Values": {"Graph": $2}})", {figure, Asset}));
@@ -94,6 +99,59 @@ TEST_CASE_FIXTURE(GraphFixture, "A character is made by commands and plays its g
 	CHECK_FALSE(read().Find("Parameters")->Find("Wave")->AsBool());
 	CHECK(Has(FailureOf("Play.SetParameter", set(R"("Name": "Sped", "Value": 2)")), "Did you mean 'Speed'?"));
 	CHECK(Has(FailureOf("Play.SetParameter", set(R"("Name": "Speed", "Value": "fast")")), "has to be a number"));
+
+	// A place to look at.
+	CHECK(Has(FailureOf("Play.SetParameter", set(R"("Name": "Target", "Value": 2)")), "is a Vec3"));
+	CHECK(Has(FailureOf("Play.SetParameter", set(R"("Name": "Speed", "Value": [1, 2, 3])")), "has to be a number"));
+	CHECK_EQ(WriteJson(*read().Find("Parameters")->Find("Target"), JsonStyle::Compact), "[0,1.5,2]");
+	Run("Play.SetParameter", set(R"("Name": "Target", "Value": [4, 5, 6])"));
+	Run("Play.Step");
+	const Json looks = read();
+	CHECK_EQ(WriteJson(*looks.Find("Parameters")->Find("Target"), JsonStyle::Compact), "[4,5,6]");
+	REQUIRE_EQ(looks.Find("LooksAt")->AsArray().size(), 1);
+	CHECK_EQ(WriteJson(*looks.Find("LooksAt")->AsArray()[0].Find("Target"), JsonStyle::Compact), "[4,5,6]");
+	CHECK_EQ(looks.Find("LooksAt")->AsArray()[0].Find("Strength")->AsReal(), doctest::Approx(0.8));
+
+	// The same from a script, which is told when it is the wrong kind.
+	const auto line = [&](const char* code)
+	{ return WriteJson(Json::MakeObject({{"Entity", figure}, {"Text", code}}), JsonStyle::Compact); };
+	Run("Script.Run", line("entity.Animator:Set('Target', Vec3(7, 8, 9))"));
+	CHECK_EQ(WriteJson(*read().Find("Parameters")->Find("Target"), JsonStyle::Compact), "[7,8,9]");
+	CHECK(Has(FailureOf("Script.Run", line("entity.Animator:Set('Target', 3)")), "Target is a Vec3"));
+	CHECK(Has(FailureOf("Script.Run", line("entity.Animator:Set('Speed', Vec3(1, 2, 3))")), "Speed is no Vec3"));
+
+	// A limb that reaches there, and a rotation for its end. The two joints of this character are too few for one.
+	Run("Play.Stop");
+	Do("AnimationGraph.Add", R"("Parameters": [{"Name": "Slope", "Kind": "Quat", "StartQuat": [0, 90, 0]}],
+		"Nodes": [{"Id": 62, "Kind": "TwoBoneIK", "Joint": "Lower", "Values": {"PositionWeight": 0.25}},
+			{"Id": 63, "Kind": "Parameter", "Parameter": "Slope"}],
+		"Wires": [[60, 62, "Pose"], [61, 62, "TargetPosition"], [63, 62, "TargetRotation"], [62, 1, "Pose"]])");
+	Run("Play.Start", R"({"Paused": true})");
+	Run("Play.Step");
+	const auto isTurn = [](const Json& written, vec3 degrees)
+	{
+		const Result<quat> turn = FromJson<quat>(written, "turn");
+		return turn && std::abs(glm::dot(*turn, FromEulerDegrees(degrees))) > 0.99999f;
+	};
+	CHECK(isTurn(*read().Find("Parameters")->Find("Slope"), {0, 90, 0}));
+	CHECK(Has(FailureOf("Play.SetParameter", set(R"("Name": "Slope", "Value": 2)")), "is a Quat"));
+	Run("Play.SetParameter", set(R"("Name": "Slope", "Value": [0, 0, 30])"));
+	Run("Script.Run", line("entity.Animator:Set('Target', Vec3(7, 8, 9))"));
+	Run("Play.Step");
+	const Json reaches = *read().Find("Reaches");
+	REQUIRE_EQ(reaches.AsArray().size(), 1);
+	CHECK(isTurn(*reaches.AsArray()[0].Find("TargetRotation"), {0, 0, 30}));
+	CHECK_EQ(WriteJson(*reaches.AsArray()[0].Find("TargetPosition"), JsonStyle::Compact), "[7,8,9]");
+	CHECK_EQ(reaches.AsArray()[0].Find("PositionWeight")->AsReal(), 0.25);
+	CHECK_EQ(reaches.AsArray()[0].Find("RotationWeight")->AsReal(), 1);
+	CHECK_EQ(read().Find("LooksAt")->AsArray().size(), 1);
+	Run("Script.Run", line("entity.Animator:Set('Slope', Rotation.Degrees(45, 0, 0))"));
+	CHECK(isTurn(*read().Find("Parameters")->Find("Slope"), {45, 0, 0}));
+	CHECK(Has(FailureOf("Script.Run", line("entity.Animator:Set('Slope', Vec3(1, 2, 3))")), "Slope is a Quat"));
+	CHECK(Has(
+		FailureOf("Script.Run", line("entity.Animator:Set('Target', Rotation.Degrees(1, 2, 3))")), "Target is a Vec3"));
+	CHECK(Has(
+		FailureOf("Script.Run", line("entity.Animator:Set('Speed', Rotation.Degrees(1, 2, 3))")), "Speed is no Quat"));
 
 	// What the game set is gone with it.
 	CHECK(Has(FailureOf("AnimationGraph.Set", With(R"({"Graph": $1, "Parts": []})", {Asset})), "Play.Stop"));

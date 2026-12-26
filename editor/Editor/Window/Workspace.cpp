@@ -111,6 +111,24 @@ Workspace::NewPlace Workspace::PlaceOfNew(const Transform& inWorld) const
 	return {world.IdOf(tops[0]), local};
 }
 
+std::vector<std::string> ScenesOf(const Session& session)
+{
+	std::vector<std::string> scenes;
+	const std::filesystem::path& folder = session.ProjectFolder();
+	std::error_code code;
+	std::filesystem::recursive_directory_iterator at(
+		folder, std::filesystem::directory_options::skip_permission_denied, code);
+	for (const std::filesystem::recursive_directory_iterator end; !code && at != end; at.increment(code))
+	{
+		if (PathToUtf8(at->path().filename()).starts_with('.') && at->is_directory(code))
+			at.disable_recursion_pending();
+		else if (at->path().extension() == ".scene")
+			scenes.push_back(PathToUtf8(at->path().lexically_relative(folder)));
+	}
+	std::ranges::sort(scenes);
+	return scenes;
+}
+
 std::string FreePath(const Session& session, const std::string& folder, const std::string& name)
 {
 	const std::filesystem::path file = PathFromUtf8(name);
@@ -167,6 +185,7 @@ constexpr AssetLook s_AssetLooks[] = {
 	{"Animation", Icon::Animation, IM_COL32(201, 138, 75, 255)},
 	{"AnimationGraph", Icon::States, IM_COL32(196, 118, 150, 255)},
 	{"Sound", Icon::Sound, IM_COL32(201, 176, 85, 255)},
+	{"ParticleEffect", Icon::Effect, IM_COL32(206, 112, 76, 255)},
 	{"Script", Icon::Script, IM_COL32(147, 174, 88, 255)},
 	{"Scene", Icon::World, IM_COL32(140, 121, 206, 255)},
 	{"Prefab", Icon::Prefab, IM_COL32(186, 122, 198, 255)},
@@ -221,6 +240,7 @@ constexpr Telling s_Tellings[] = {
 	{"Label", Icon::Letters, "Text"},
 	{"Stack", Icon::Column, "Stack"},
 	{"Picture", Icon::Picture, "Picture"},
+	{"ParticleSource", Icon::Effect, "Particles"},
 	{"SoundSource", Icon::Sound, "Sound"},
 	{"SoundListener", Icon::Sound, "Listener"},
 	{"Splines", Icon::DrawSpline, "Spline"},

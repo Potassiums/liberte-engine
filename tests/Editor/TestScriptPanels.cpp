@@ -177,6 +177,106 @@ TEST_CASE_FIXTURE(ScriptWindow, "A new script is made where it is needed")
 	CHECK(Has("Details/script Sway"));
 }
 
+TEST_CASE_FIXTURE(ScriptWindow, "A new script asks for its name in Details if nothing was typed")
+{
+	const std::string tree = PutThing("Tree", "Scripts/Walker.lua");
+	Run("Selection.Set", With(R"({"Entities": [$1]})", {tree}));
+	Rest();
+	Click("Details/Add Script");
+	Rest();
+	Click("new script");
+	Rest();
+	CHECK_EQ(Of(tree).size(), 1);
+	CHECK_FALSE(std::filesystem::exists(Folder / "Courtyard/Scripts/New Script.lua"));
+	Type("Lean Over"); // In place of what is suggested.
+	Press(ImGuiKey_Enter);
+	Rest();
+	REQUIRE_EQ(Of(tree).size(), 2);
+	CHECK_EQ(Editor->Assets().Find(Of(tree)[1].Script)->Path, "Scripts/Lean Over.lua");
+	CHECK(ReadTextFile(Folder / "Courtyard/Scripts/Lean Over.lua")
+			->starts_with("---@class LeanOver: Script\nlocal LeanOver = {}\n"));
+}
+
+TEST_CASE_FIXTURE(ScriptWindow, "A new script in the Content Browser is made once it has its name")
+{
+	const auto count = [&]
+	{
+		size_t files = 0;
+		for (const auto& entry : std::filesystem::directory_iterator(Folder / "Courtyard/Scripts"))
+			files += entry.path().extension() == ".lua";
+		return files;
+	};
+	const auto begin = [&]
+	{
+		const ImRect jumper = Item("Content Browser/Jumper").Place;
+		ClickAt({jumper.Min.x + 20, jumper.Max.y + 20}, 1); // Below the files.
+		Rest();
+		Click("New");
+		Rest();
+		Click("Script");
+		Rest();
+		CHECK(Has("Content Browser/New Script")); // Its place is shown already.
+	};
+	DoubleClick("Content Browser/Scripts");
+	Rest();
+	REQUIRE(Has("Content Browser/Walker"));
+
+	begin();
+	CHECK_EQ(count(), 2);
+	Editor->Assets().Refresh(); // Whatever else happens to the files meanwhile.
+	Rest();
+	Type("Slow Door");
+	Rest();
+	CHECK_EQ(count(), 2);
+	Press(ImGuiKey_Enter);
+	Rest();
+	CHECK_EQ(count(), 3);
+	CHECK(ReadTextFile(Folder / "Courtyard/Scripts/Slow Door.lua")
+			->starts_with("---@class SlowDoor: Script\nlocal SlowDoor = {}\n"));
+	REQUIRE_EQ(Shared().SelectedAssets.size(), 1);
+	CHECK_EQ(Shared().SelectedAssets[0], ScriptId("Slow Door"));
+
+	// Escape: it was not wanted.
+	begin();
+	Type("Never");
+	Press(ImGuiKey_Escape);
+	Rest();
+	CHECK_EQ(count(), 3);
+	CHECK_FALSE(Has("Content Browser/New Script"));
+
+	// What cannot be its name is said, and it is asked for again.
+	begin();
+	Type("Walker");
+	Press(ImGuiKey_Enter);
+	Rest();
+	CHECK_EQ(count(), 3);
+	CHECK(Has("Content Browser/Walker"));
+	Type("What?");
+	Press(ImGuiKey_Enter);
+	Rest();
+	CHECK_EQ(count(), 3);
+	CHECK(Shared().LastRemark.Text.find("A name cannot have") != std::string::npos);
+	Type("Third");
+	Press(ImGuiKey_Enter);
+	Rest();
+	CHECK_EQ(count(), 4);
+	CHECK(ScriptId("Third"));
+
+	// A click elsewhere takes what is there, also one that leads to another folder.
+	begin();
+	Type("Beside");
+	Click("Content Browser/Walker");
+	Rest();
+	CHECK(ScriptId("Beside"));
+	begin();
+	Type("Left");
+	Click("Content Browser/Courtyard");
+	Rest();
+	CHECK(ScriptId("Left"));
+	CHECK_EQ(count(), 6);
+	CHECK_FALSE(Has("Content Browser/New Script"));
+}
+
 TEST_CASE_FIXTURE(ScriptWindow, "Scripts open in the user's text editor, with hints for it")
 {
 	const std::string tree = PutThing("Tree", "Scripts/Walker.lua");
@@ -317,13 +417,22 @@ TEST_CASE_FIXTURE(ScriptWindow, "The user chooses the program that scripts are o
 
 	Click("Edit");
 	Rest();
-	Click("Script Editor");
+	CHECK_FALSE(Has("Script Editor")); // It is in the window with the other settings.
+	Click("Project Settings");
+	Rest();
+	Click("Project Settings/Script Editor##page");
+	Rest();
+	Run("Play.Start"); // It has nothing to do with the game.
+	Rest();
+	Click("Project Settings/script editor");
 	Rest();
 	Click("Another Program...");
 	Rest();
 	CHECK(settings.ScriptEditor == TextEditor::Other);
 	CHECK_EQ(settings.ScriptProgram, "C:/Programs/Zed.exe");
+	CHECK(Item("Project Settings/script editor").Label.starts_with("Zed"));
 	CHECK(Has("Details/Open in Zed"));
+	CHECK_FALSE(Editor->IsProjectModified());
 	CHECK_EQ(Opened.size(), 2); // Choosing it there opens nothing.
 }
 
@@ -335,6 +444,9 @@ TEST_CASE_FIXTURE(ScriptWindow, "A mistake leads to its line, from Details and f
 	Run("Selection.Set", With(R"({"Entities": [$1]})", {tree}));
 	Rest();
 	CHECK_FALSE(Has("Details/##script stopped"));
+	ClickTab("Output Log");
+	Rest();
+	Click("Output Log/##clear log"); // All tests write into the same one.
 	Run("Play.Start", R"({"Paused": true})");
 	Run("Play.Step");
 	Rest();
@@ -410,7 +522,7 @@ TEST_CASE("A chosen program that is not there is named")
 	const Result<std::filesystem::path> missing = FindTextEditor(TextEditor::Other, program);
 	REQUIRE_FALSE(missing.IsOk());
 	CHECK(missing.GetError().Describe().find("Mine.exe") != std::string::npos);
-	CHECK(missing.GetError().Describe().find("Edit > Script Editor") != std::string::npos);
+	CHECK(missing.GetError().Describe().find("Edit > Project Settings > Script Editor") != std::string::npos);
 	CHECK_FALSE(FindTextEditor(TextEditor::Other, "").IsOk());
 	REQUIRE(WriteTextFile(folder / "Mine.exe", ""));
 	CHECK(FindTextEditor(TextEditor::Other, program).IsOk());

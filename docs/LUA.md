@@ -155,10 +155,12 @@ a seed of its own each time, which the log names; `Play.Start` has 1 unless told
 
 ## In the editor
 
-- **Create › Script** in the Content Browser makes a file with a short beginning. A script is dropped onto a thing or
+- **New › Script** in the Content Browser asks for a name, and only then makes the file, with a short beginning in which its
+  table has that name; Escape makes none. The first line, `---@class Door: Script`, tells text editors what `self` is. A file
+  that is renamed later keeps its text. A script is dropped onto a thing or
   onto Details, or found there by its name with **Add**. In Details its values are rows like any others.
-- A double click opens it in the program that was chosen under **Edit › Script Editor** or with **Open With** in Details: Visual
-  Studio Code, Visual Studio, Rider or any other. Without a choice it is the one that this computer has for `.lua`, else one for
+- A double click opens it in the program that was chosen under **Edit › Project Settings › Script Editor** or with **Open With** in
+  Details: Visual Studio Code, Visual Studio, Rider or any other. Without a choice it is the one that this computer has for `.lua`, else one for
   code or for texts. The choice belongs to the user, not to the project (`ScriptEditor` in `Preferences`). The first time,
   `.lua-api/engine.lua` and `.luarc.json` are written into the project: with the Lua extension of Visual Studio Code, or any
   other editor with the Lua language server, names are completed and explained. They can be left out of version control.

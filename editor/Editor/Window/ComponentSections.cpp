@@ -2,7 +2,9 @@
 
 #include "Editor/Window/CreateMenu.h"
 #include "Editor/Window/Widgets.h"
+#include "Engine/Animation/Animator.h"
 #include "Engine/Audio/AudioComponents.h"
+#include "Engine/Particles/ParticleSource.h"
 #include "Engine/Script/Script.h"
 
 #include <algorithm>
@@ -70,17 +72,21 @@ size_t ComponentSections::Draw(Workspace& workspace, const std::vector<Entity>& 
 			workspace.EndDrag();
 	};
 	const bool isFiltered = !filter.Words.empty() || filter.HasOnlyChanged;
-	const bool isScripts = type.Name == TypeOf<Scripts>().Name, isAnimator = type.Name == TypeOf<Animator>().Name;
-	if (isAnimator)
-		source.Without = "Parameters";
+	const bool isScripts = type.Name == TypeOf<Scripts>().Name;
+	ParameterRows* const parameters = type.Name == TypeOf<Animator>().Name ? &m_OfGraph
+									  : type.Name == TypeOf<ParticleSource>().Name
+										  ? static_cast<ParameterRows*>(&m_OfEffect)
+										  : nullptr;
+	if (parameters)
+		source.Without = {"Parameters"};
 	size_t listed = isScripts ? m_Scripts.Draw(workspace, entities, source, m_Rows, filter, false)
 							  : m_Rows.Draw(workspace, source, filter, false);
-	if (isAnimator)
-		listed += m_Parameters.Draw(workspace, entities, source, m_Rows, filter, false);
+	if (parameters)
+		listed += parameters->Draw(workspace, ids, source, m_Rows, filter, false);
 	if (isFiltered && listed == 0)
 		return 0;
 	const size_t changed =
-		PropertyRows::CountChanged(source) + (isAnimator ? m_Parameters.CountChanged(workspace, entities, source) : 0);
+		PropertyRows::CountChanged(source) + (parameters ? parameters->CountChanged(workspace, source) : 0);
 	ImGui::PushID(type.Name.c_str());
 	const ImVec2 at = ImGui::GetCursorScreenPos();
 	const float right = at.x + ImGui::GetContentRegionAvail().x;
@@ -115,8 +121,8 @@ size_t ComponentSections::Draw(Workspace& workspace, const std::vector<Entity>& 
 	else if (isOpen)
 	{
 		m_Rows.Draw(workspace, source, filter);
-		if (isAnimator)
-			m_Parameters.Draw(workspace, entities, source, m_Rows, filter);
+		if (parameters)
+			parameters->Draw(workspace, ids, source, m_Rows, filter);
 	}
 	return std::max<size_t>(listed, 1);
 }

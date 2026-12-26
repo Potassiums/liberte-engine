@@ -222,6 +222,11 @@ void DetailsPanel::DrawAsset(Workspace& workspace, const AssetEntry& entry)
 		m_Script.Draw(workspace, entry, m_Sections.Rows());
 		return;
 	}
+	if (entry.Kind == ParticleEffect::s_AssetKind && entry.Problem.empty())
+	{
+		m_Effect.Draw(workspace, entry, m_Sections.Rows());
+		return;
+	}
 	if (entry.Kind == Prefab::s_AssetKind)
 	{
 		DrawPrefab(workspace, entry, m_Sections.Rows());

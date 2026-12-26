@@ -7,6 +7,7 @@
 #include "Engine/Audio/AudioComponents.h"
 #include "Engine/Math/Color.h"
 #include "Engine/Modelling/ModellingComponents.h"
+#include "Engine/Particles/ParticleProgram.h"
 #include "Engine/World/Transform.h"
 
 #include <algorithm>
@@ -52,6 +53,40 @@ const RenderScene& ViewportPanel::SceneNow(Workspace& workspace)
 	if (std::exchange(m_IsSceneOld, false))
 		workspace.Edited.GatherShown(m_Scene);
 	return m_Scene;
+}
+
+// An effect is made while it is seen to work, and nobody wants to play the whole game for that. It begins when it is
+// selected, and again when it is over.
+void ViewportPanel::PlaySelectedParticles(Workspace& workspace)
+{
+	Session& session = workspace.Edited;
+	const World& world = session.Shown();
+	std::vector<Entity> played;
+	if (workspace.IsEditing())
+		for (const EntityId id : workspace.Selected())
+			if (const Entity entity = world.Find(id); world.Has<ParticleSource>(entity))
+				played.push_back(entity);
+	if (played != m_Played)
+		m_PlayedFor = 0;
+	m_Played = std::move(played);
+	m_Picture.Particles.clear();
+	for (const Entity entity : m_Played)
+	{
+		const ParticleSource& source = *world.TryGet<ParticleSource>(entity);
+		const auto effect = source.Effect ? session.Assets().Load<ParticleEffect>(source.Effect) : Error{};
+		if (!effect)
+			continue;
+		const ParticleSpan span = SpanOf(**effect, source.Parameters);
+		constexpr double Rest = 0.5; // Seconds until it begins again.
+		const double all = span.Emission + span.Life + Rest,
+					 at = static_cast<double>(source.Start) + m_PlayedFor * static_cast<double>(source.Speed);
+		m_Picture.Particles.emplace_back(entity, std::isfinite(all) ? std::fmod(at, all) : at);
+	}
+	m_CameraPicture.Particles = m_Picture.Particles;
+	if (m_Played.empty())
+		return;
+	m_PlayedFor += static_cast<double>(ImGui::GetIO().DeltaTime);
+	workspace.StayAwake();
 }
 
 RenderCamera ViewportPanel::EyeOf(Workspace& workspace)
@@ -160,10 +195,11 @@ void ViewportPanel::FindMarkers(Workspace& workspace)
 		const SpotLight* spot = world.TryGet<SpotLight>(entity);
 		const bool isLamp = sun || point || spot, isCamera = world.Has<Camera>(entity);
 		const bool isSound = world.Has<SoundSource>(entity) || world.Has<SoundListener>(entity);
+		const bool isEffect = world.Has<ParticleSource>(entity);
 		// Also what is nothing but a place: there is no other way to see it.
-		const bool isPlace = !isLamp && !isCamera && !isSound && world.ComponentsOf(entity).size() == 1 &&
+		const bool isPlace = !isLamp && !isCamera && !isSound && !isEffect && world.ComponentsOf(entity).size() == 1 &&
 							 world.ChildrenOf(entity).empty();
-		if ((!isLamp && !isCamera && !isSound && !isPlace) || session.IsHidden(entity))
+		if ((!isLamp && !isCamera && !isSound && !isEffect && !isPlace) || session.IsHidden(entity))
 			continue;
 		const std::optional<vec2> at = m_Seen.PointOf(vec3(WorldMatrix(world, entity, session.Animations())[3]));
 		if (!at || at->x < -Pixels(MarkerSize) || at->y < -Pixels(MarkerSize) ||
@@ -667,6 +703,7 @@ void ViewportPanel::Draw(Workspace& workspace)
 			m_Clock += static_cast<double>(ImGui::GetIO().DeltaTime);
 			workspace.StayAwake();
 		}
+		PlaySelectedParticles(workspace);
 		m_Picture.View = {.Eye = m_Seen.Eye,
 			.Seconds = workspace.IsPlaying() ? ImGui::GetIO().DeltaTime : std::numeric_limits<float>::infinity(),
 			.Clock = workspace.IsPlaying() ? workspace.Edited.Game()->Seconds() : m_Clock,

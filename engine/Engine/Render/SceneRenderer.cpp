@@ -8,6 +8,7 @@
 #include "Engine/Render/InterfacePainter.h"
 #include "Engine/Render/LightGrid.h"
 #include "Engine/Render/NodePictures.h"
+#include "Engine/Render/ParticlePainter.h"
 #include "Engine/Render/RenderAssets.h"
 #include "Engine/Render/SkyMaps.h"
 #include "Engine/Sky/Daylight.h"
@@ -204,6 +205,8 @@ struct DrawItem // A part of a mesh somewhere in the scene.
 	uint8_t Outline = 0; // As in Shaders::Instance.
 	uint64_t Order = 0;  // The same for all that can be drawn at once.
 	Bounds Box;
+	uint32_t Particles = 0;  // It is drawn for so many. Their numbers are in the list of drawn instances already,
+	uint32_t FirstDrawn = 0; // from here on.
 };
 
 struct Skin // A mesh that follows the joints of a character.
@@ -230,6 +233,7 @@ enum class DrawPass : uint8_t
 	TransparentBack, // The far sides of two-sided things, before their near ones.
 	Transparent,
 	Flat,
+	Particles,
 	Background,
 	Atmosphere,
 	Mask,
@@ -277,6 +281,7 @@ nvrhi::GraphicsPipelineDesc DescribePipeline(const PipelineKey& key)
 		raster.setCullMode(nvrhi::RasterCullMode::Back);
 		break;
 	case DrawPass::Flat: // Is seen from both sides.
+	case DrawPass::Particles:
 		raster.setCullMode(nvrhi::RasterCullMode::None);
 		break;
 	case DrawPass::Background:
@@ -294,12 +299,20 @@ nvrhi::GraphicsPipelineDesc DescribePipeline(const PipelineKey& key)
 			.setBlendOp(nvrhi::BlendOp::Max);
 		break;
 	}
-	if (key.Pass == DrawPass::Transparent || key.Pass == DrawPass::TransparentBack || key.Pass == DrawPass::Flat)
+	if (key.Pass == DrawPass::Transparent || key.Pass == DrawPass::TransparentBack || key.Pass == DrawPass::Flat ||
+		key.Pass == DrawPass::Particles)
 		desc.renderState.blendState.targets[0]
 			.enableBlend()
 			.setDestBlend(nvrhi::BlendFactor::InvSrcAlpha)
 			.setDestBlendAlpha(nvrhi::BlendFactor::InvSrcAlpha);
 	return desc;
+}
+
+uint64_t OrderOf(const DrawItem& item)
+{
+	return uint64_t(item.Mode) << 62 | uint64_t(item.IsTwoSided) << 61 | uint64_t(item.IsMirrored) << 60 |
+		   uint64_t(item.Shader ? item.Shader->Number & 0xfff : 0) << 48 | uint64_t(item.Mesh->Number) << 16 |
+		   (item.Part & 0xffff);
 }
 
 mat4 ToTexture(const mat4& clipFromWorld) // Texture coordinates go from 0 to 1, downwards.
@@ -338,6 +351,7 @@ struct SceneRenderer::Parts
 	AtmosphereMaps Air;
 	DaylightMaker Day;
 	FlatPainter Flats;
+	ParticlePainter Particles;
 	NodePictures Nodes;
 	InterfacePainter Interface;
 
@@ -354,7 +368,7 @@ struct SceneRenderer::Parts
 
 	nvrhi::SamplerHandle Smooth, Compare;
 	nvrhi::BufferHandle Frame;
-	GrowingBuffer Instances{"Instances", sizeof(Shaders::Instance)};
+	GrowingBuffer Instances{"Instances", sizeof(Shaders::Instance), true};
 	GrowingBuffer Drawn{"DrawnInstances", sizeof(uint32_t)};
 	GrowingBuffer Joints{"Joints", sizeof(Shaders::JointMatrix)};
 	nvrhi::BufferHandle MovedPositions, MovedAttributes; // The vertices of all skins that are seen.
@@ -372,12 +386,13 @@ struct SceneRenderer::Parts
 
 	Parts(nvrhi::IDevice* device, AssetDatabase& assets)
 		: Device(device),
-		  Assets(device, assets)
+		  Assets(device, assets),
+		  Particles(assets)
 	{
 	}
 
 	Result<void> Create();
-	void BeginAssets(nvrhi::ICommandList* commands);
+	bool BeginAssets(nvrhi::ICommandList* commands); // Whether any have changed.
 	void MakeShadowMaps(
 		nvrhi::TextureHandle& texture, std::vector<nvrhi::FramebufferHandle>& targets, uint32_t size, uint32_t slices);
 	nvrhi::BindingSetDesc SceneResources(bool isShadow) const;
@@ -385,7 +400,8 @@ struct SceneRenderer::Parts
 		const PipelineKey& key, nvrhi::IFramebuffer* target, const GraphOnCard* shader = nullptr);
 	void UseGraph(nvrhi::GraphicsPipelineDesc& desc, DrawPass pass, const GraphOnCard& shader) const;
 	// Fills Items, Places and Skins.
-	void Gather(const RenderScene& scene, const RenderOverlay& overlay, const RenderCamera& eye, float aspect);
+	void Gather(const RenderScene& scene, const RenderOverlay& overlay, const RenderCamera& eye, float aspect,
+		bool haveChanged);
 	// Which joints of the skeleton those of the mesh are; -1: it has none of that name.
 	const std::vector<int>& JointsOf(const MeshOnCard& mesh, const std::shared_ptr<const Skeleton>& skeleton);
 	void MoveSeenSkins(nvrhi::ICommandList* commands);
@@ -445,6 +461,7 @@ Result<void> SceneRenderer::Parts::Create()
 			 Sky.Create(Device),
 			 Air.Create(Device),
 			 Flats.Create(Device),
+			 Particles.Create(Device),
 			 Nodes.Create(Device),
 			 Interface.Create(Device),
 			 MoveSkins.Create(Device, {"SkinMain", s_SkinSkinMain}),
@@ -600,6 +617,11 @@ nvrhi::IGraphicsPipeline* SceneRenderer::Parts::Pipeline(
 		desc.addBindingLayout(SceneLayout).addBindingLayout(Assets.TextureLayout()).addBindingLayout(LightingLayout);
 		desc.addBindingLayout(Flats.Layout());
 		break;
+	case DrawPass::Particles:
+		desc.setVertexShader(Particles.VertexShader()).setPixelShader(Particles.PixelShader());
+		desc.addBindingLayout(SceneLayout).addBindingLayout(Assets.TextureLayout()).addBindingLayout(LightingLayout);
+		desc.addBindingLayout(Particles.Layout());
+		break;
 	case DrawPass::FlatMask:
 		desc.setVertexShader(Flats.VertexShader()).setPixelShader(Flats.MaskShader());
 		desc.addBindingLayout(SceneLayout).addBindingLayout(Assets.TextureLayout()).addBindingLayout(MaskLayout);
@@ -623,7 +645,7 @@ nvrhi::IGraphicsPipeline* SceneRenderer::Parts::Pipeline(
 }
 
 void SceneRenderer::Parts::Gather(
-	const RenderScene& scene, const RenderOverlay& overlay, const RenderCamera& eye, float aspect)
+	const RenderScene& scene, const RenderOverlay& overlay, const RenderCamera& eye, float aspect, bool haveChanged)
 {
 	std::unordered_map<Entity, uint8_t> outlined;
 	for (const Entity entity : overlay.Outlined)
@@ -674,9 +696,7 @@ void SceneRenderer::Parts::Gather(
 			item.Rank = thing.Order;
 			item.Outline = outline == outlined.end() ? uint8_t(0) : outline->second;
 			item.CastsShadows = thing.Renderer->CastsShadows && material.Mode != MaterialMode::Transparent;
-			item.Order = uint64_t(item.Mode) << 62 | uint64_t(item.IsTwoSided) << 61 | uint64_t(item.IsMirrored) << 60 |
-						 uint64_t(item.Shader ? item.Shader->Number & 0xfff : 0) << 48 | uint64_t(mesh.Number) << 16 |
-						 (part & 0xffff);
+			item.Order = OrderOf(item);
 			item.Skin = isSkin ? static_cast<int>(Skins.size()) - 1 : -1;
 			item.Box = isSkin ? moved : Transformed(mesh.Parts[part].Box, world);
 			Order.push_back({item.Order, item.Instance});
@@ -684,6 +704,24 @@ void SceneRenderer::Parts::Gather(
 			Places.push_back({rows[0], rows[1], rows[2], material.Index, item.Outline,
 				item.Shader ? item.Shader->FirstValue : 0, 0});
 		}
+	}
+	Particles.Gather(scene, Assets, eye, aspect, haveChanged);
+	for (const ParticlePainter::Body& body : Particles.Bodies())
+	{
+		DrawItem item;
+		item.Mesh = body.Mesh;
+		item.Part = body.Part;
+		item.Shader = body.Material.Shader;
+		item.Mode = body.Material.Mode;
+		item.IsTwoSided = body.Material.IsTwoSided;
+		item.Rank = body.Order;
+		item.CastsShadows = body.CastsShadows;
+		item.Order = OrderOf(item);
+		item.Box = body.Box;
+		item.Particles = body.Count;
+		item.FirstDrawn = body.First;
+		Order.push_back({item.Order, static_cast<uint32_t>(Unsorted.size())});
+		Unsorted.push_back(item);
 	}
 	std::ranges::sort(Order); // Not the items themselves, which are large.
 	for (const auto& [_, index] : Order)
@@ -810,15 +848,16 @@ void SceneRenderer::LeaveRemarksToOthers()
 	m_Parts->Assets.IsQuiet = true;
 }
 
-void SceneRenderer::Parts::BeginAssets(nvrhi::ICommandList* commands)
+bool SceneRenderer::Parts::BeginAssets(nvrhi::ICommandList* commands)
 {
 	if (!Assets.Begin(commands))
-		return;
+		return false;
 	const std::vector<uint32_t> dropped = Assets.Shaders().TakeDropped();
 	std::erase_if(Pipelines,
 		[&](const auto& pipeline) { return std::ranges::find(dropped, pipeline.first.Shader) != dropped.end(); });
 	SkinSets.clear();
 	Bindings.clear();
+	return true;
 }
 
 void SceneRenderer::DrawNodes(nvrhi::ICommandList* commands, nvrhi::IFramebuffer* target,
@@ -866,8 +905,8 @@ void SceneRenderer::Render(nvrhi::ICommandList* commands, nvrhi::IFramebuffer* t
 
 	// --- what there is ---
 
-	parts.BeginAssets(commands);
-	parts.Gather(scene, view.Overlay, eye, aspect);
+	const bool haveChanged = parts.BeginAssets(commands);
+	parts.Gather(scene, view.Overlay, eye, aspect, haveChanged);
 	const std::vector<DrawItem>& items = parts.Items;
 	const Daylight* day = scene.Air ? &parts.Day.Of(*scene.Air) : nullptr;
 	const SkyPicture sky = day                  ? SkyPicture{}
@@ -895,9 +934,10 @@ void SceneRenderer::Render(nvrhi::ICommandList* commands, nvrhi::IFramebuffer* t
 	const vec3 forward = eye.Rotation * vec3(0, 0, -1);
 	float farthest = lens.Near + 1;
 	for (const DrawItem& item : items)
-		farthest = std::max(farthest,
-			glm::dot(item.Box.Center() - eye.Position, forward) + glm::dot(item.Box.HalfSize(), glm::abs(forward)));
-	farthest = std::max(farthest, parts.Flats.Farthest());
+		if (item.Particles == 0)
+			farthest = std::max(farthest,
+				glm::dot(item.Box.Center() - eye.Position, forward) + glm::dot(item.Box.HalfSize(), glm::abs(forward)));
+	farthest = std::max({farthest, parts.Flats.Farthest(), parts.Particles.Farthest()});
 	const mat4 viewFromWorld = ViewMatrix(eye), clipFromView = ProjectionMatrix(lens, aspect, farthest * 1.001f);
 	const mat4 clipFromWorld = clipFromView * viewFromWorld;
 	const Frustum seen = FrustumOf(clipFromWorld);
@@ -992,6 +1032,9 @@ void SceneRenderer::Render(nvrhi::ICommandList* commands, nvrhi::IFramebuffer* t
 
 	std::vector<uint32_t>& drawn = parts.DrawnPlaces;
 	drawn.clear();
+	// Those of all bodies that are particles, once for all that draw them. The card fills in where they are.
+	for (uint32_t i = 0; i < parts.Particles.BodyCount(); i++)
+		drawn.push_back(static_cast<uint32_t>(parts.Places.size()) + i);
 	const auto collect = [&](std::span<const DrawItem* const> among, const Frustum& frustum)
 	{
 		std::vector<Batch> batches;
@@ -1002,10 +1045,15 @@ void SceneRenderer::Render(nvrhi::ICommandList* commands, nvrhi::IFramebuffer* t
 				continue;
 			if (item.Skin >= 0)
 				parts.Skins[static_cast<size_t>(item.Skin)].IsSeen = true;
+			if (item.Particles > 0)
+			{
+				batches.push_back({&item, item.FirstDrawn, item.Particles});
+				continue;
+			}
 			// The order alone has no room for every number.
 			const DrawItem* last = batches.empty() ? nullptr : batches.back().Item;
 			if (!last || last->Order != item.Order || last->Shader != item.Shader || last->Part != item.Part ||
-				item.Skin >= 0)
+				item.Skin >= 0 || last->Particles > 0)
 				batches.push_back({&item, static_cast<uint32_t>(drawn.size()), 0});
 			batches.back().Count++;
 			drawn.push_back(item.Instance);
@@ -1052,19 +1100,35 @@ void SceneRenderer::Render(nvrhi::ICommandList* commands, nvrhi::IFramebuffer* t
 			outlinedItems.push_back(&item);
 	const std::vector<Batch> outlined = collect(outlinedItems, seen);
 	// In the order of the outliner until something says otherwise: that is how they were gathered.
-	std::vector<Batch> transparent;
-	std::vector<FlatPainter::Other> others;
+	struct SeeThrough
+	{
+		Batch Things;
+		const ParticlePainter::Flat* Particles = nullptr; // Or these.
+		FlatPainter::Other Place;
+	};
+	std::vector<SeeThrough> transparent;
 	for (const DrawItem& item : parts.Unsorted)
 		if (item.Mode == MaterialMode::Transparent && seen.Touches(item.Box))
 		{
 			if (item.Skin >= 0)
 				parts.Skins[static_cast<size_t>(item.Skin)].IsSeen = true;
-			transparent.push_back({&item, static_cast<uint32_t>(drawn.size()), 1});
-			others.push_back({item.Box.Center(), item.Rank});
-			drawn.push_back(item.Instance);
+			const Batch batch = item.Particles > 0 ? Batch{&item, item.FirstDrawn, item.Particles}
+												   : Batch{&item, static_cast<uint32_t>(drawn.size()), 1};
+			transparent.push_back({batch, nullptr, {item.Box.Center(), item.Rank}});
+			if (item.Particles == 0)
+				drawn.push_back(item.Instance);
 		}
-	parts.Flats.Arrange(eye, others);
 	m_Statistics.Parts = static_cast<uint32_t>(transparent.size());
+	for (const ParticlePainter::Flat& flat : parts.Particles.Flats())
+		transparent.push_back({{}, &flat, {flat.Center, flat.Order, flat.Layer}});
+	if (parts.Particles.Emitters() > 0)
+		std::ranges::stable_sort(transparent, {}, [](const SeeThrough& one) { return one.Place.Order; });
+	std::vector<FlatPainter::Other> others;
+	for (const SeeThrough& one : transparent)
+		others.push_back(one.Place);
+	parts.Flats.Arrange(eye, others);
+	m_Statistics.Particles = parts.Particles.Particles();
+	m_Statistics.ParticleEmitters = parts.Particles.Emitters();
 	for (const Batch& batch : solid)
 		m_Statistics.Parts += batch.Count;
 	m_Statistics.Sprites = parts.Flats.Sprites();
@@ -1116,7 +1180,7 @@ void SceneRenderer::Render(nvrhi::ICommandList* commands, nvrhi::IFramebuffer* t
 	std::vector<uint32_t> clusterLights = grid.Lamps;
 	for (uint32_t& lamp : clusterLights)
 		lamp += frame.SunCount;
-	parts.Instances.Write(device, commands, parts.Places.data(), parts.Places.size());
+	parts.Instances.Write(device, commands, parts.Places.data(), parts.Places.size(), parts.Particles.BodyCount());
 	parts.Drawn.Write(device, commands, drawn.data(), drawn.size());
 	parts.Lights.Write(device, commands, lights.data(), lights.size());
 	parts.Clusters.Write(device, commands, grid.Cells.data(), grid.Cells.size());
@@ -1147,6 +1211,8 @@ void SceneRenderer::Render(nvrhi::ICommandList* commands, nvrhi::IFramebuffer* t
 		for (const Batch& batch : batches)
 		{
 			const DrawItem& item = *batch.Item;
+			if (item.Particles > 0 && parts.Particles.Emitters() == 0) // There was no memory for them.
+				continue;
 			const bool isShaded =
 				pass == DrawPass::Surface || pass == DrawPass::Transparent || pass == DrawPass::TransparentBack;
 			// Of a depth nodes only say something where it has holes.
@@ -1207,6 +1273,24 @@ void SceneRenderer::Render(nvrhi::ICommandList* commands, nvrhi::IFramebuffer* t
 		m_Statistics.DrawCalls++;
 		m_Statistics.Triangles += uint64_t(run.Count) * 2;
 	};
+	const auto drawParticles = [&](const ParticlePainter::Flat& flat)
+	{
+		if (parts.Particles.Emitters() == 0) // There was no memory for them.
+			return;
+		nvrhi::GraphicsState state;
+		state.setPipeline(parts.Pipeline({DrawPass::Particles}, buffers.SurfaceTarget));
+		state.setFramebuffer(buffers.SurfaceTarget);
+		state.addBindingSet(sceneSet).addBindingSet(parts.Assets.Textures()).addBindingSet(lightingSet);
+		state.addBindingSet(parts.Particles.Resources(parts.Assets, buffers.Distances));
+		state.viewport.addViewportAndScissorRect(buffers.SurfaceTarget->getFramebufferInfo().getViewport());
+		commands->setGraphicsState(state);
+		commands->draw(nvrhi::DrawArguments()
+				.setVertexCount(6)
+				.setInstanceCount(flat.Count)
+				.setStartVertexLocation(flat.Emitter * 6));
+		m_Statistics.DrawCalls++;
+		m_Statistics.Triangles += uint64_t(flat.Count) * 2;
+	};
 	const auto lampMaps = static_cast<uint32_t>(maps.size() - s_CascadeCount);
 	if (lampMaps > parts.LampTargets.size())
 		parts.MakeShadowMaps(parts.LampShadows, parts.LampTargets, s_LampShadowSize,
@@ -1221,6 +1305,30 @@ void SceneRenderer::Render(nvrhi::ICommandList* commands, nvrhi::IFramebuffer* t
 		const Shaders::ShadowPush push{maps[map].ClipFromWorld, eye.Position, frame.Clock};
 		draw(isSun ? DrawPass::SunShadow : DrawPass::LampShadow, into, shadowBatches[map], &push);
 	};
+	// Before the shadows, because particles bounce off what is seen here, and some of them throw shadows.
+	std::vector<Batch> solidThings, solidParticles;
+	for (const Batch& batch : solid)
+		(batch.Item->Particles > 0 ? solidParticles : solidThings).push_back(batch);
+	buffers.Timer.Begin(commands, "Prepass");
+	commands->clearDepthStencilTexture(buffers.Depth, nvrhi::AllSubresources, true, 0, false, 0);
+	commands->clearTextureFloat(buffers.Normals, nvrhi::AllSubresources, nvrhi::Color(0));
+	draw(DrawPass::Prepass, buffers.PrepassTarget, solidThings);
+	buffers.Timer.End(commands);
+	if (parts.Particles.Emitters() > 0)
+	{
+		buffers.Timer.Begin(commands, "Particles");
+		parts.Particles.Simulate(commands, parts.Frame, buffers.Depth, buffers.Normals);
+		parts.Particles.Sort(commands, parts.Frame);
+		parts.Particles.PlaceBodies(commands, parts.Instances.Get(), static_cast<uint32_t>(parts.Places.size()));
+		buffers.Timer.End(commands);
+	}
+	if (!solidParticles.empty())
+	{
+		buffers.Timer.Begin(commands, "PrepassParticles");
+		draw(DrawPass::Prepass, buffers.PrepassTarget, solidParticles);
+		buffers.Timer.End(commands);
+	}
+
 	buffers.Timer.Begin(commands, "SunShadows");
 	for (size_t map = 0; map < s_CascadeCount && shadowedSun >= 0 && isPicture; map++)
 		drawShadows(map);
@@ -1230,21 +1338,12 @@ void SceneRenderer::Render(nvrhi::ICommandList* commands, nvrhi::IFramebuffer* t
 		drawShadows(map);
 	buffers.Timer.End(commands);
 
-	// --- depth, normals and occlusion ---
-
-	buffers.Timer.Begin(commands, "Prepass");
-	commands->clearDepthStencilTexture(buffers.Depth, nvrhi::AllSubresources, true, 0, false, 0);
-	commands->clearTextureFloat(buffers.Normals, nvrhi::AllSubresources, nvrhi::Color(0));
-	draw(DrawPass::Prepass, buffers.PrepassTarget, solid);
-	buffers.Timer.End(commands);
+	// --- occlusion ---
 
 	const uint32_t groupsX = GroupsOf8(size.x), groupsY = GroupsOf8(size.y);
-	if (hasOcclusion)
+	const auto constants = BindingSetItem::ConstantBuffer(0, parts.Frame);
+	const auto makeDistances = [&]
 	{
-		buffers.Timer.Begin(commands, "Occlusion");
-		const auto constants = BindingSetItem::ConstantBuffer(0, parts.Frame);
-		const auto pushed = BindingSetItem::PushConstants(1, sizeof(Shaders::OcclusionPush));
-		Shaders::OcclusionPush push{effects.OcclusionRadius, 0, 0, 0};
 		parts.MakeDistances.Run(commands,
 			buffers.MakeDistances.Get(
 				parts.MakeDistances, nvrhi::BindingSetDesc()
@@ -1252,6 +1351,13 @@ void SceneRenderer::Render(nvrhi::ICommandList* commands, nvrhi::IFramebuffer* t
 										 .addItem(BindingSetItem::Texture_SRV(0, buffers.Depth))
 										 .addItem(Mip(BindingSetItem::Texture_UAV(0, buffers.Distances), 0))),
 			groupsX, groupsY);
+	};
+	if (hasOcclusion)
+	{
+		buffers.Timer.Begin(commands, "Occlusion");
+		makeDistances();
+		const auto pushed = BindingSetItem::PushConstants(1, sizeof(Shaders::OcclusionPush));
+		Shaders::OcclusionPush push{effects.OcclusionRadius, 0, 0, 0};
 		for (uint32_t mip = 1; mip < s_OcclusionMips; mip++)
 		{
 			push.Mip = mip;
@@ -1283,6 +1389,8 @@ void SceneRenderer::Render(nvrhi::ICommandList* commands, nvrhi::IFramebuffer* t
 			groupsX, groupsY);
 		buffers.Timer.End(commands);
 	}
+	else if (parts.Particles.IsSoft())
+		makeDistances();
 
 	// --- light ---
 
@@ -1364,7 +1472,13 @@ void SceneRenderer::Render(nvrhi::ICommandList* commands, nvrhi::IFramebuffer* t
 				drawFlat(DrawPass::Flat, buffers.SurfaceTarget, run);
 				continue;
 			}
-			const Batch& batch = transparent[static_cast<size_t>(run.Other)];
+			const SeeThrough& one = transparent[static_cast<size_t>(run.Other)];
+			if (one.Particles)
+			{
+				drawParticles(*one.Particles);
+				continue;
+			}
+			const Batch& batch = one.Things;
 			if (batch.Item->IsTwoSided)
 				draw(DrawPass::TransparentBack, buffers.SurfaceTarget, {&batch, 1});
 			draw(DrawPass::Transparent, buffers.SurfaceTarget, {&batch, 1});

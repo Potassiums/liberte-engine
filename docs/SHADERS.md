@@ -105,7 +105,8 @@ the page in `Interface`.
 
 - The Output has what the engine's materials have: no coat, no light through skin or leaves, no sheen, no moving of vertices.
 - Depth, shadows and outlines run through the nodes only for materials that are cut out.
-- Colours painted on a mesh count only through the Vertex Colour node, which **Use Nodes** does not add.
+- Colours painted on a mesh, and those of particles that are meshes, count only through the Vertex Colour node, which **Use
+  Nodes** does not add.
 - No groups of nodes, no frames or notes, no pictures of nodes on the real surface: they are drawn on a flat square, a metre
   wide.
 - Sprites and tile maps have no materials, so no shaders either.

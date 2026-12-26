@@ -11,6 +11,11 @@
 #include <unordered_map>
 #include <unordered_set>
 
+namespace Engine
+{
+struct ParticleEffect;
+}
+
 namespace Engine::Editor::Ui
 {
 
@@ -38,10 +43,11 @@ struct PropertySource
 	std::vector<const void*> Values; // One for each of the things, the main one's last. Good while they are drawn.
 	const void* Standard = nullptr;
 	std::function<void(const PropertyChange& change)> Set;
-	const PrefabFields* Copy = nullptr; // Then Standard is what the prefab has.
-	std::string Without = {};           // A field that is drawn in another way, by somebody else.
+	const PrefabFields* Copy = nullptr;    // Then Standard is what the prefab has.
+	std::vector<std::string> Without = {}; // Fields that are drawn in another way, by somebody else.
 	bool KeepsNames = false; // They are shown as they are written, because somebody has to write them the same.
 	int Depth = 0;           // How far its rows are moved in.
+	const ParticleEffect* Effect = nullptr; // What it is a part of: values can be taken from its Parameters.
 };
 
 class PropertyRows
@@ -82,6 +88,9 @@ private:
 	void DrawAsset(const Row& row, float width);
 	void DrawListHead(const Row& row, float width);
 	void DrawRowMenu(const Row& row);
+	// Of a ParticleNumber, ParticleVector or ParticleColor: how it comes about, and what it is as far as there is room.
+	void DrawParticleValue(const Row& row, float width);
+	void DrawParameterChoice(const Row& name, const std::vector<std::string>& choices, float width);
 
 	void Hold(const Row& row);
 	void Put(const Row& row, const std::string& path, Json value, const Edit& edit);

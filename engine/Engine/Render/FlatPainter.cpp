@@ -209,7 +209,8 @@ void FlatPainter::Arrange(const RenderCamera& eye, std::span<const Other> others
 	for (size_t rank = 0; rank < count; rank++)
 	{
 		const int which = others.empty() ? static_cast<int>(rank) : m_Ranked[rank];
-		const Place place = which < 0 ? Place{others[static_cast<size_t>(-1 - which)].Center} : m_Places[size_t(which)];
+		const Other* const other = which < 0 ? &others[static_cast<size_t>(-1 - which)] : nullptr;
+		const Place place = other ? Place{other->Center, other->Layer} : m_Places[size_t(which)];
 		m_Keys[rank] = KeyOf({.Layer = place.Layer,
 			.Depth = glm::dot(place.At - eye.Position, axis),
 			.Height = glm::dot(place.At - eye.Position, up),

@@ -21,10 +21,12 @@ All of it is in `editor/Editor/Window`, namespace `Engine::Editor::Ui`.
 | `PropertyRows` | A row for each field of any described type. Details, Lighting and materials are made of them |
 | `PrefabParts` | The row in Details that says what something is a copy of, the list of what is different about it, and the menu Prefab (`PREFABS.md`) |
 | `ScriptRows` | The scripts of an entity in Details, with the values each wants to be given (`LUA.md`) |
-| `AnimatorRows` | What an Animator in Details tells its graph: a row for each parameter of that (`ANIMATION.md`) |
+| `ParameterRows` | What an entity in Details tells the asset it plays: a row for each parameter of an Animator's graph (`ANIMATION.md`) or of a ParticleSource's effect (`PARTICLES.md`) |
+| `EffectPanel`, `EffectPictures` | An effect made of particles in Details: how it plays, its emitters and their modules (`PARTICLES.md`) |
 | `ScriptEditorMenu` | The menu in which the user chooses the program that scripts are opened in |
 | `CodeView` | A script's text to read, with coloured words and the places of mistakes, where a material shows its values |
 | `SettingRows` | The same look for values that belong to no component: the settings of a tool |
+| `Settings/` | Project Settings, a window over the panels (menu Edit): the game's name, start scene and steps, `InputPage`, `LayersPage`, audio, plugins, and the user's script editor. `ListRow` is a line of such a list |
 | `BrowserPanel`, `LogPanels` | Content Browser; Output Log and History |
 | `Pages` | The buttons at the left end of the status bar: what lies below the viewport |
 | `Canvas`, `NodeCanvas` | Paper on which things lie: moving and zooming it, picking, dragging, copying, keys. The second one has nodes with sockets and wires. `CanvasLook` draws paper, wires and minimap |
@@ -99,6 +101,13 @@ not sRGB ones: see-through greys look as they were meant only if they are mixed 
 On a canvas that is zoomed, `Zoomed` makes all of that larger while it lives, so the same widgets are used there. What opens
 above it, like menus and hints, is `Unzoomed`.
 
+## Binding a control by pressing it
+
+`Shell::SendToGame` hands what was pressed to the page Input as well as to the game. While the question "Press a Key or a Button" is
+open, the first event that is meant is bound: not the mouse moving, not a stick that is nearly at rest, and not Esc, which
+closes it. Those can be chosen from the list. The question is a popup, and while one is open no key runs an action of the editor. It
+keeps the window awake, because nothing says when a gamepad is touched.
+
 ## How to add
 
 - **An action**: an `ActionId`, an entry in `Shell::AddActions` and a line in a menu. `Can` says when it is possible.
@@ -108,6 +117,7 @@ above it, like menus and hints, is `Unzoomed`.
 - **Something else on paper**: a panel that is a `Canvas`. What is there and where, what a drag of it does (`MoveBy`) and what
   is drawn below it (`DrawGround`) are its own; zooming, picking, copying and keys are the canvas'. What only it can do with the mouse,
   like pulling at a corner, begins as `Act::Own` and goes on in `Pull`. `InterfaceCanvas.cpp` is the pattern.
+- **A project setting**: a row of its page in `ProjectSettingsWindow`. The page Audio has its rows by itself, from the description.
 - **A component**: nothing. Its section in Details follows from its description. `ComponentSections` has what a few of them get
   besides.
 - **A tool that makes shapes**: `MODELLING.md`.
@@ -119,7 +129,7 @@ above it, like menus and hints, is `Unzoomed`.
 - `WindowFixture` is the whole interface with a mouse and a keyboard that a test moves: `Click("Outliner/Crate")`,
   `Press(ImGuiMod_Ctrl | ImGuiKey_S)`. It needs neither a window nor a card, and has a clipboard of its own, for the other
   one belongs to whoever works on the computer. `UnitTests`, suites `Window`, `ModellingMode`, `ShaderEditor`, `Timeline`,
-  `GraphPanels`, `StatesPanel`, `ScriptPanels`, `PrefabWindow` and `InterfacePage`.
+  `GraphPanels`, `StatesPanel`, `ScriptPanels`, `ProjectSettings`, `PrefabWindow` and `InterfacePage`.
 - `RenderTests`, suite `Interface`, draws it into a texture and compares; suite `EditorWindow` makes the real window, which is
   never shown, and starts the whole program with `--hidden`.
 - The start: `UnitTests`, suite `Start`, for the splash screen and for the menu with a made-up mouse; `RenderTests`, suite

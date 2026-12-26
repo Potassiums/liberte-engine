@@ -52,6 +52,10 @@ void ViewportPicture::Draw(Session& session, nvrhi::ICommandList* commands, cons
 	SceneRenderer* renderer = *session.Renderer();
 	const auto began = std::chrono::steady_clock::now();
 	session.GatherShown(m_Scene);
+	for (const auto& [entity, seconds] : Particles)
+		for (RenderParticles& source : m_Scene.Particles)
+			if (source.Source == entity)
+				source.Shown = seconds;
 	if (preview)
 	{
 		if (const Entity hidden = session.Shown().Find(preview->Hidden); hidden != Entity::None)

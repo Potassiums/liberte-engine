@@ -81,6 +81,8 @@ const Creation s_Creations[] = {
 		[] { return Json::MakeObject({{"SoundSource", MusicOf({})}}); }},
 	{"Listener", Icon::Sound, "Sounds", "The game is heard from here, and not from its camera", "audio ears", 1.6f,
 		true, [] { return Only("SoundListener"); }},
+	{"Particles", Icon::Effect, "Other", "Fire, smoke, sparks: plays an effect made of particles",
+		"effect emitter vfx fire smoke sparks", 0.5f, true, [] { return Only("ParticleSource"); }},
 	{"Screen", Icon::Screen, "Interface", "A menu, or what is seen while one plays: everything else lies on one",
 		"canvas hud ui menu", 0, false, nullptr},
 	{"Panel", Icon::Panel, "Interface", "An area with round corners on the screen", "ui box window", 0, false, nullptr},
@@ -335,7 +337,8 @@ bool CanPlaceAsset(const Workspace& workspace, AssetId asset)
 	const AssetEntry* entry = workspace.Edited.Assets().Find(asset);
 	if (!entry || !workspace.IsEditing())
 		return false;
-	for (const std::string_view kind : {"Prefab", "Model", "Mesh", "Texture", "Material", "Sound", "Script"})
+	for (const std::string_view kind :
+		{"Prefab", "Model", "Mesh", "Texture", "Material", "Sound", "Script", "ParticleEffect"})
 		if (entry->Kind == kind)
 			return true;
 	return false;
@@ -418,6 +421,10 @@ void PlaceAsset(Workspace& workspace, AssetId asset, const ScenePlace& place, En
 				{{"SoundSource", isMusic ? MusicOf(asset) : Json::MakeObject({{"Sound", asset.ToText()}})}}),
 			isMusic ? std::nullopt : std::optional(Transform{.Position = place.Position}));
 	}
+	else if (entry.Kind == "ParticleEffect")
+		MakeEntity(workspace, entry.Name,
+			Json::MakeObject({{"ParticleSource", Json::MakeObject({{"Effect", asset.ToText()}})}}),
+			Transform{.Position = place.Position});
 	else if (entry.Kind == "Script")
 	{
 		if (thing == Entity::None)

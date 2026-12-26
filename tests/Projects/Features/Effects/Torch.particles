@@ -1,0 +1,301 @@
+{
+	"format": 1,
+	"kind": "ParticleEffect",
+	"version": 1,
+	"particleeffect": {
+		"Emitters": [
+			{
+				"Name": "Fire",
+				"IsOn": true,
+				"MovesAlong": false,
+				"Delay": 0,
+				"Duration": 1,
+				"Loops": true,
+				"Rate": {
+					"Kind": "Parameter",
+					"Value": 0,
+					"Most": 0,
+					"Keys": [],
+					"Parameter": "Rate"
+				},
+				"RatePerMetre": 0,
+				"Bursts": [],
+				"MostParticles": 0,
+				"Start": [
+					{
+						"Kind": "Life",
+						"IsOn": true,
+						"Values": {
+							"Seconds": {
+								"Kind": "Random",
+								"Value": 0.6,
+								"Most": 1.1
+							}
+						}
+					},
+					{
+						"Kind": "Shape",
+						"IsOn": true,
+						"Values": {
+							"Shape": "Cylinder",
+							"Radius": 0.28,
+							"Height": 0
+						}
+					},
+					{
+						"Kind": "Velocity",
+						"IsOn": true,
+						"Values": {
+							"Velocity": {
+								"Kind": "Random",
+								"Value": [-0.15, 0.9, -0.15],
+								"Most": [0.15, 1.9, 0.15]
+							}
+						}
+					},
+					{
+						"Kind": "Size",
+						"IsOn": true,
+						"Values": {
+							"Size": {
+								"Kind": "Random",
+								"Value": 0.4,
+								"Most": 0.7
+							}
+						}
+					},
+					{
+						"Kind": "Turn",
+						"IsOn": true,
+						"Values": {}
+					},
+					{
+						"Kind": "Color",
+						"IsOn": true,
+						"Values": {
+							"Color": {
+								"Kind": "Parameter",
+								"Parameter": "Tint"
+							}
+						}
+					}
+				],
+				"Update": [
+					{
+						"Kind": "Force",
+						"IsOn": true,
+						"Values": {
+							"Acceleration": {
+								"Value": [0, 1.2, 0]
+							}
+						}
+					},
+					{
+						"Kind": "Noise",
+						"IsOn": true,
+						"Values": {
+							"Strength": {
+								"Value": 1.2
+							},
+							"Swirls": 0.7,
+							"Speed": 0.5
+						}
+					},
+					{
+						"Kind": "Size",
+						"IsOn": true,
+						"Values": {
+							"Size": {
+								"Kind": "Curve",
+								"Keys": [
+									[0, 0.6],
+									[0.25, 1],
+									[1, 0.25]
+								]
+							}
+						}
+					},
+					{
+						"Kind": "Color",
+						"IsOn": true,
+						"Values": {
+							"Color": {
+								"Kind": "Curve",
+								"Keys": [
+									[0, [3, 1.1, 0.25, 0]],
+									[0.12, [3, 1.1, 0.25, 0.3]],
+									[0.55, [1.8, 0.35, 0.04, 0.2]],
+									[1, [0.5, 0.04, 0, 0]]
+								]
+							}
+						}
+					},
+					{
+						"Kind": "Force",
+						"IsOn": true,
+						"Values": {
+							"Acceleration": {
+								"Kind": "Parameter",
+								"Parameter": "Wind"
+							}
+						}
+					}
+				],
+				"Look": {
+					"Kind": "Sprite",
+					"Texture": null,
+					"Blend": "Added",
+					"IsLit": false,
+					"Facing": "Camera",
+					"Proportions": [1, 1],
+					"Stretch": 0,
+					"SoftDistance": 0.2,
+					"IsSorted": true,
+					"BlendsFrames": false,
+					"Mesh": null,
+					"Material": null,
+					"CastsShadows": true,
+					"LooksAhead": false
+				}
+			},
+			{
+				"Name": "Sparks",
+				"IsOn": true,
+				"MovesAlong": false,
+				"Delay": 0,
+				"Duration": 1,
+				"Loops": true,
+				"Rate": {
+					"Kind": "Constant",
+					"Value": 60,
+					"Most": 0,
+					"Keys": [],
+					"Parameter": ""
+				},
+				"RatePerMetre": 0,
+				"Bursts": [],
+				"MostParticles": 0,
+				"Start": [
+					{
+						"Kind": "Life",
+						"IsOn": true,
+						"Values": {
+							"Seconds": {
+								"Kind": "Random",
+								"Value": 0.5,
+								"Most": 1.4
+							}
+						}
+					},
+					{
+						"Kind": "Cone",
+						"IsOn": true,
+						"Values": {
+							"Speed": {
+								"Kind": "Random",
+								"Value": 2,
+								"Most": 6
+							},
+							"Angle": 55
+						}
+					},
+					{
+						"Kind": "Size",
+						"IsOn": true,
+						"Values": {
+							"Size": {
+								"Kind": "Random",
+								"Value": 0.02,
+								"Most": 0.04
+							}
+						}
+					},
+					{
+						"Kind": "Color",
+						"IsOn": true,
+						"Values": {
+							"Color": {
+								"Value": [12, 5, 1.2, 1]
+							}
+						}
+					}
+				],
+				"Update": [
+					{
+						"Kind": "Force",
+						"IsOn": true,
+						"Values": {}
+					},
+					{
+						"Kind": "Drag",
+						"IsOn": true,
+						"Values": {
+							"Drag": {
+								"Value": 0.4
+							}
+						}
+					},
+					{
+						"Kind": "Color",
+						"IsOn": true,
+						"Values": {
+							"Color": {
+								"Kind": "Curve",
+								"Keys": [
+									[0.4],
+									[1, [0.5, 0.1, 0.02, 0]]
+								]
+							}
+						}
+					},
+					{
+						"Kind": "Collide",
+						"IsOn": true,
+						"Values": {}
+					}
+				],
+				"Look": {
+					"Kind": "Sprite",
+					"Texture": null,
+					"Blend": "Added",
+					"IsLit": false,
+					"Facing": "Velocity",
+					"Proportions": [1, 1],
+					"Stretch": 0.03,
+					"SoftDistance": 0,
+					"IsSorted": true,
+					"BlendsFrames": false,
+					"Mesh": null,
+					"Material": null,
+					"CastsShadows": true,
+					"LooksAhead": false
+				}
+			}
+		],
+		"Parameters": [
+			{
+				"Name": "Rate",
+				"Kind": "Number",
+				"Number": 60,
+				"Vector": [0, 0, 0],
+				"Color": [1, 1, 1, 1]
+			},
+			{
+				"Name": "Tint",
+				"Kind": "Color",
+				"Number": 0,
+				"Vector": [0, 0, 0],
+				"Color": [1, 1, 1, 1]
+			},
+			{
+				"Name": "Wind",
+				"Kind": "Vector",
+				"Number": 0,
+				"Vector": [0, 0, 0],
+				"Color": [1, 1, 1, 1]
+			}
+		],
+		"ShownAt": 1.5,
+		"Reach": 0
+	}
+}

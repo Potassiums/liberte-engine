@@ -99,8 +99,7 @@ void GraphPanel::PutBetween(uint32_t id, const Wire& wire)
 
 bool GraphPanel::CanJoin(const NodeEnd& output, const NodeEnd& input) const
 {
-	return (SortOfEnd(output) == GraphSort::Pose) == (SortOfEnd(input) == GraphSort::Pose) &&
-		   !m_Desk.Graph.Leads(input.Node, output.Node);
+	return Fits(SortOfEnd(output), SortOfEnd(input)) && !m_Desk.Graph.Leads(input.Node, output.Node);
 }
 
 std::optional<size_t> GraphPanel::FitOf(const GraphNode& node, GraphSort sort) const
@@ -108,8 +107,8 @@ std::optional<size_t> GraphPanel::FitOf(const GraphNode& node, GraphSort sort) c
 	const std::vector<GraphSocket> inputs = InputsOf(node);
 	for (const bool isPicky : {true, false})
 		for (size_t i = 0; i < inputs.size(); i++)
-			if (inputs[i].HasPin && (inputs[i].Sort == GraphSort::Pose) == (sort == GraphSort::Pose) &&
-				(!isPicky || inputs[i].Sort == sort) && !m_Desk.Graph.WireInto(node.Id, inputs[i].Name))
+			if (inputs[i].HasPin && Fits(sort, inputs[i].Sort) && (!isPicky || inputs[i].Sort == sort) &&
+				!m_Desk.Graph.WireInto(node.Id, inputs[i].Name))
 				return i;
 	return {};
 }
@@ -120,8 +119,7 @@ std::optional<size_t> GraphPanel::FindFit(uint32_t id, const NodeEnd& loose) con
 	const Drawn& drawn = *FindDrawn(id);
 	const GraphSort sort = SortOfEnd(loose);
 	if (!loose.IsOutput)
-		return drawn.Gives && (drawn.Gives == GraphSort::Pose) == (sort == GraphSort::Pose) ? std::optional<size_t>(0)
-																							: std::nullopt;
+		return drawn.Gives && Fits(*drawn.Gives, sort) ? std::optional<size_t>(0) : std::nullopt;
 	if (const std::optional<size_t> free = FitOf(node, sort))
 		return free;
 	const GraphNodeInfo& info = InfoOf(node.Kind); // One pose more.
@@ -248,10 +246,10 @@ void GraphPanel::FindLanding(AssetId clip, const std::string& parameter)
 	GraphNode made = MakeGraphNode(clip ? GraphNodeKind::Clip : GraphNodeKind::Parameter);
 	made.Clip = clip;
 	made.Parameter = parameter;
-	const bool isPose = static_cast<bool>(clip);
+	const GraphSort sort = *SortOf(m_Desk.Graph, made);
 	m_PutFor = {};
 	m_PutAt = ToVec(m_Paper.ToPaper(mouse)) - vec2(50, s_TitleHeight / 2);
-	if (over.Socket && !over.IsOutput && (SortOfEnd(over) == GraphSort::Pose) == isPose)
+	if (over.Socket && !over.IsOutput && Fits(sort, SortOfEnd(over)))
 	{
 		const ImVec2 at = m_Paper.ToPaper(PlaceOf(over));
 		m_PutFor = to.On = over;
@@ -328,7 +326,11 @@ void GraphPanel::DrawSocketHint(const NodeEnd& end) const
 	ImGui::TextUnformatted(name.c_str());
 	ImGui::SameLine(0, Pixels(8));
 	ImGui::PushStyleColor(ImGuiCol_Text, ColorOf(sort));
-	ImGui::TextUnformatted(sort == GraphSort::Pose ? "Pose" : sort == GraphSort::Number ? "Number" : "On or off");
+	ImGui::TextUnformatted(sort == GraphSort::Pose     ? "Pose"
+						   : sort == GraphSort::Number ? "Number"
+						   : sort == GraphSort::Vec3   ? "Vec3"
+						   : sort == GraphSort::Quat   ? "Quat"
+													   : "On or off");
 	ImGui::PopStyleColor();
 	if (*note)
 		ImGui::TextDisabled("%s", note);

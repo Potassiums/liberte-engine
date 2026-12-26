@@ -10,6 +10,7 @@
 #include "Engine/Core/File.h"
 #include "Engine/Core/Log.h"
 #include "Engine/Interface/Font.h"
+#include "Engine/Particles/ParticleEffect.h"
 #include "Engine/Script/Script.h"
 #include "Engine/ShaderGraph/ShaderGraph.h"
 #include "Engine/World/Prefab.h"
@@ -58,6 +59,7 @@ AssetDatabase::AssetDatabase()
 	AddImporter(MakeFontImporter());
 	AddImporter(MakeScriptImporter());
 	AddImporter(MakePrefabImporter());
+	AddImporter(MakeParticleEffectImporter());
 	ListBuiltIn();
 }
 

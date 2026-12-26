@@ -809,60 +809,117 @@ list of scripts for its own, and a script added to the prefab would never reach 
 place, or as one value when they are not of the same length: nobody can say which of five points is the new one. A key that is
 there twice, or an order that is another one, also makes the whole list one value.
 
+**159. What a Look At aims at is a place in the world, and it turns the pose that comes into it.** A game knows where things
+are in the world, so a script hands over a `WorldPosition` and nothing has to be converted, also while the character walks
+or rides on something. The turned pose is then mixed like any other, so that a state with a Look At fades in without a
+jump. Rejected: turning the joint once at the end with all weights added up, which is wrong as soon as two states look at
+different places; and a target seen from the character, which every script would have to work out. Characters without the
+node are mixed as before, at the same cost.
+
+**160. An emitter is a list of modules that one shader reads, not a shader of its own.** Niagara compiles one for each emitter,
+which allows modules of the user's own and is faster for each particle. It also needs a compiler wherever effects are made, and
+a wait after each change. Here an effect changes while a value is dragged, exported games need no more shaders, and 100,000
+particles stay far below the 2 ms that were allowed (12). Modules of the user's own can still come later, as nodes.
+
+**161. The game has a clock and no particles.** What the card moves cannot decide anything in a game without being read back,
+which would be late and would differ from card to card. So a game is the same with and without a picture, a test without a card
+can play it, and nothing is moved that nobody sees. The price: no script can ask where a particle is.
+
+**162. Everything about a particle follows from its number, the seed and the time**, in steps of 1/60 s. That is how the same seed
+gives the same picture, whatever the pace of the pictures, and how a screenshot, a preview and a viewport that is opened later
+show the same fire. Rejected: a random state that goes on from picture to picture, and steps as long as a picture took. What
+depends on where the camera or the source was cannot be made up later, and `PARTICLES.md` names it.
+
+**163. The processor knows which slots are alive, so there are no draws whose number the card decides.** Particles lie in a ring by
+their number, and the oldest one that can live follows from the longest life. Some slots in the ring are dead already and are
+drawn as nothing. That costs little and saves counting, compacting and reading back.
+
+**164. An effect is made in Details, not on a page of its own.** It is a list of modules with values, which is what Details is for,
+and not a net of nodes. The scene stays in sight beside it, where the same effect plays. A page would have shown the same rows
+with more room around them.
+
+**165. A Two Bone IK is told its first joint only.** The user's list names a start bone and no others. The other two follow from the
+skeleton: the limb goes on with the joint that has the longest chain below it, at the same length with the farther one. Taking the first
+joint below would find twist joints. The node's side says what was found, and a joint with no two below it is told in the log.
+
+**166. The target, its rotation and the pole of a Two Bone IK are in the world**, as the target of a Look At is: a script hands over what
+it has, the `WorldPosition` and `WorldRotation` of something. Rejected: places in the model, which every script would have to work out.
+
+**167. The weights of a Two Bone IK say how far its end goes, not how much each joint turns.** At half the Position Weight the foot is
+halfway to the target, on a straight line. Mixing the turns of the joints would take it round a curve. The bones never change their
+length: a target that is too far away stretches the limb out towards it.
+
+**168. A rotation in a graph is called Quat, and is shown as degrees.** The user calls it that, and it stands beside Vec3. Nobody types x, y,
+z and w, so the editor shows three angles, and the commands take either. Scripts give it a `Rotation`, the type that they have already.
+
+**169. The project's settings have a window over the panels, not a panel.** The user chose one window for all of them. They are opened now and
+then, and a panel would take room from the scene all the time. What is changed there is a step of the history like any other, and is
+written with Ctrl+S or by the window's own button.
+
+**170. A key that is pressed for a Vector points where it most likely belongs**: W, A, S, D, the arrows and the gamepad's cross where they
+lie, others up, left, down and right in turn. Four presses make a walk. The row says which way it is, and changes it.
+
+**171. An action or a layer with another name takes along what the project says about it, but not scripts and scenes.** Layers that
+ignore it are changed with it. Scripts have the name as a text that may be put together, and scenes that are closed would be changed
+unseen. The window says so for layers.
+
+**172. The script editor is chosen in Project Settings, and stays the user's own.** The user wants all settings in one place. It is still
+kept in `Editor.json` and not with the project, because others who work on it have other programs. The page says so.
+
 ## The interface inside a game
 
-**160. What is seen on the screen is made of ordinary entities**: a `Screen`, `Box`es below it, and on them a `Picture`, a `Label`,
+**173. What is seen on the screen is made of ordinary entities**: a `Screen`, `Box`es below it, and on them a `Picture`, a `Label`,
 a `Button` or a `Stack`. So undo, prefabs, scripts, commands, the Details and plugins work on an interface without knowing of it,
 a health bar is one more thing in the scene that can be placed twenty times, and nothing has to be connected to anything. Rejected:
 a file format of its own with an editor of its own, as others have it: then each of those would be written a second time.
 
-**161. A box says what it holds on to, not where it is.** Its `Anchor` is one of sixteen places at or along the box around it, and
+**174. A box says what it holds on to, not where it is.** Its `Anchor` is one of sixteen places at or along the box around it, and
 from there its position is counted. So it is right on every screen without a rule for each. Others have two points from 0 to 1 for
 that, which can say more than anybody needs and which nobody reads without a picture. The sixteen are the ones that those programs
 offer as buttons.
 
-**162. A `Screen` is as large as its author says, and always fits as a whole.** All sizes in it are in its own units; on a wider
+**175. A `Screen` is as large as its author says, and always fits as a whole.** All sizes in it are in its own units; on a wider
 or higher screen there is more room at the sides, and never less. Text is laid out in those units too, so a line breaks at the
 same word on every screen. Rejected: a slider between "by width" and "by height", which is set once by trial and never understood.
 
-**163. One function says where everything lies** (`LayOut`), and what draws, what is asked where the mouse is, the editor's
+**176. One function says where everything lies** (`LayOut`), and what draws, what is asked where the mouse is, the editor's
 paper and the commands all use it. It keeps nothing, so none of them can be out of step with the scene.
 
-**164. Text is drawn as exactly as the screen can show it.** Each letter is worked out from its outline at the very size in which it
+**177. Text is drawn as exactly as the screen can show it.** Each letter is worked out from its outline at the very size in which it
 is seen, and kept for as long as it is used. Rejected: one picture with the distance to the outline for all sizes, which is less
 work and rounds off corners; small text is what an interface consists of. The reader for TrueType files is our own: the one that
 lies ready (`stb_truetype`) says of itself that a damaged file can crash it, and a font is something people download. Outlines in the
 PostScript form (most `.otf`) are refused with a sentence that says what to do.
 
-**165. The colours of an interface are mixed as the screen has them, after everything else.** So half of white over black is the
+**178. The colours of an interface are mixed as the screen has them, after everything else.** So half of white over black is the
 grey that drawing programs show, and neither exposure nor glow changes a menu. It is not smoothed again either: its edges are
 soft by themselves.
 
-**166. Who clicks a button does not shoot.** What the mouse does on a button, or on a box that says so (`BlocksPointer`), does not
+**179. Who clicks a button does not shoot.** What the mouse does on a button, or on a box that says so (`BlocksPointer`), does not
 reach the game's actions. That is decided when it happens, with the picture the player saw, and told to scripts in the next step.
 A `Screen` that `IsMenu` keeps the mouse and the keys that choose for itself while it is shown. All other keys go through, or
 nobody could close it with Esc.
 
-**167. There is one chosen button, whoever chose it.** The mouse chooses by being over it, the arrows, the D-pad and the stick by
+**180. There is one chosen button, whoever chose it.** The mouse chooses by being over it, the arrows, the D-pad and the stick by
 going to the next one in that direction, which is found by where the buttons lie. Nobody has to join them by hand, and a game
 that was made with a mouse can be played with a gamepad.
 
-**168. The editor's paper shows what the engine draws**, not something like it, and what is done on it are the same commands that
+**181. The editor's paper shows what the engine draws**, not something like it, and what is done on it are the same commands that
 agents have. The Interface page takes from Figma what everybody's hands know (frames on endless paper, tools on letters, handles,
 lines where things are in line, `Shift` and `Alt` while dragging) and nothing of its files or code.
 
-**169. The Interface is a page of its own** beside General, the Shader Editor and Animation, not a mode of the viewport. What is
+**182. The Interface is a page of its own** beside General, the Shader Editor and Animation, not a mode of the viewport. What is
 seen on the screen has no place in the world, so a viewport that shows both shows each of them badly. All Screens of a scene lie
 side by side on one paper, because a menu is judged beside what it covers. Behind them is what the game's camera sees: whether a text
 can be read depends on that. The viewport itself shows the interface only while a game is played.
 
-**170. Where a Screen lies on the paper is not stored.** They stand in the order of the Outliner, a row at a time. To lay them out
+**183. Where a Screen lies on the paper is not stored.** They stand in the order of the Outliner, a row at a time. To lay them out
 by hand would need a place that means nothing in the game, in every scene file.
 
-**171. What is drawn belongs to what it is drawn on, and holds on to the edges it is near.** Both can be seen at once and changed
+**184. What is drawn belongs to what it is drawn on, and holds on to the edges it is near.** Both can be seen at once and changed
 with one more click. Whoever draws a health bar at the lower left has one that stays there on every display, without having heard of
 anchors. A change of the anchor leaves a thing where it is, since that is mostly what is meant; `Shift` puts it there.
 
-**172. What covers the whole Screen does not catch what is dropped or drawn**, unless one has gone into it: a dark veil behind a menu
+**185. What covers the whole Screen does not catch what is dropped or drawn**, unless one has gone into it: a dark veil behind a menu
 would otherwise swallow all that is moved over it. In a row or a column things only change their places while they are dragged,
 and what comes from outside goes between two of them near their edges and into one in its middle.

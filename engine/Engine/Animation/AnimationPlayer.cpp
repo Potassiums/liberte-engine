@@ -1,5 +1,6 @@
 #include "Engine/Animation/AnimationPlayer.h"
 
+#include "Engine/Animation/GraphNodes.h"
 #include "Engine/Animation/MotionEvents.h"
 #include "Engine/Core/Log.h"
 #include "Engine/World/Transform.h"
@@ -197,11 +198,64 @@ void AnimationPlayer::AdvanceGraph(Animator& animator, float seconds, uint64_t s
 		for (const GraphProblem& problem : ProblemsOf(*program->Source))
 			SayOnce(std::format("In the animation graph '{}', {}: {}", name, problem.Id, problem.Message));
 		for (const AnimatorParameter& each : animator.Parameters)
-			if (!program->Source->FindParameter(each.Name))
+			if (const GraphParameter* parameter = program->Source->FindParameter(each.Name); !parameter)
 				SayOnce(std::format("An Animator sets '{}', but its animation graph '{}' has no parameter of that name",
 					each.Name, name));
+			else if (parameter->Kind == ParameterKind::Quat && std::abs(glm::length(each.AsVec4()) - 1) > 0.01f)
+				SayOnce(
+					std::format("An Animator sets '{}' to {}, {}, {}, {}, which is no rotation: a Quat is x, y, z and "
+								"w of the length 1, as in 0, 0.7071, 0, 0.7071 for 90 degrees to the left",
+						each.Name, each.Value, each.Y, each.Z, each.W));
 	}
 	m_GraphPlayer.Advance(*program, animator, seconds, step, findClip);
+}
+
+void AnimationPlayer::FindAims(const Animator& animator, const GraphPlay& play)
+{
+	const std::shared_ptr<const Skeleton> skeleton = GetSkeleton(animator.Skeleton);
+	const std::shared_ptr<const GraphProgram> program = GetGraph(animator.Graph);
+	for (const GraphAimPlay& each : play.Aims)
+	{
+		// One that was still fading out may be gone from the graph by now.
+		const auto node = program ? std::ranges::find(program->Source->Nodes, each.Node, &GraphNode::Id)
+								  : std::vector<GraphNode>::const_iterator();
+		const bool isThere = program && node != program->Source->Nodes.end();
+		m_Aims.push_back(
+			{HowOf(each,
+				 isThere ? &program->Nodes[static_cast<size_t>(node - program->Source->Nodes.begin())] : nullptr,
+				 skeleton.get()),
+				&each.Into});
+	}
+}
+
+// Without its node, its joint or a skeleton it is one that does nothing.
+std::variant<JointAim, LimbReach> AnimationPlayer::HowOf(
+	const GraphAimPlay& aim, const GraphProgram::Node* node, const Skeleton* skeleton)
+{
+	if (!node || !skeleton || node->Joint.empty())
+		return JointAim();
+	const int joint = skeleton->Find(node->Joint);
+	const bool isLimb = node->Kind == GraphNodeKind::TwoBoneIK;
+	if (joint < 0)
+		SayOnce(std::format("A {} of an animation graph is to turn the joint '{}', which the skeleton it is played on "
+							"has not",
+			InfoOf(node->Kind).Title, node->Joint));
+	if (!isLimb)
+		return JointAim{
+			.Joint = joint, .Axis = node->Axis, .Up = node->Up, .Target = aim.Target, .Strength = aim.Strength};
+	LimbReach reach{.Target = aim.Target,
+		.Turn = aim.Turn,
+		.Pole = aim.Pole,
+		.PositionWeight = aim.Strength,
+		.RotationWeight = aim.TurnStrength};
+	if (const std::optional<std::array<int, 3>> limb = joint < 0 ? std::nullopt : LimbFrom(*skeleton, joint))
+		reach.Joints = *limb;
+	else if (joint >= 0)
+		SayOnce(
+			std::format("A {} of an animation graph is to begin at the joint '{}', which has no two joints below it, "
+						"one after the other: it takes the first of three, such as a thigh with its calf and foot",
+				InfoOf(node->Kind).Title, node->Joint));
+	return reach;
 }
 
 void AnimationPlayer::FindLayersOfGraph(const Animator& animator)
@@ -218,8 +272,10 @@ void AnimationPlayer::FindLayersOfGraph(const Animator& animator)
 	for (const GraphClipPlay& each : play->Clips)
 	{
 		const BoundClip* clip = each.Clip ? &GetClip(each.Clip, animator.Skeleton) : nullptr;
-		m_Layers.push_back({clip && clip->Clip ? clip : nullptr, each.Seconds, each.Weight});
+		m_Layers.push_back({clip && clip->Clip ? clip : nullptr, each.Seconds, each.Weight, each.Aim});
 	}
+	if (!play->Aims.empty())
+		FindAims(animator, *play);
 	if (m_Layers.empty())
 		m_Layers.push_back({nullptr, 0, 1});
 }
@@ -227,6 +283,7 @@ void AnimationPlayer::FindLayersOfGraph(const Animator& animator)
 void AnimationPlayer::FindLayers(const Animator& animator)
 {
 	m_Layers.clear();
+	m_Aims.clear();
 	if (animator.Graph)
 		return FindLayersOfGraph(animator);
 	const auto add = [&](const MotionTrack& track, float weight)
@@ -257,24 +314,103 @@ void AnimationPlayer::FindLayers(const Animator& animator)
 	}
 }
 
-Placement AnimationPlayer::PlaceOfJoint(const SkeletonJoint& joint, size_t number) const
+namespace
 {
-	const auto sample = [&](const Layer& layer)
-	{ return layer.Clip ? Sample(*layer.Clip->Clip, joint, layer.Clip->Tracks[number], layer.Seconds) : joint.Rest; };
-	if (m_Layers.size() == 1)
-		return sample(m_Layers[0]);
-	Placement sum{vec3(0), quat(0, 0, 0, 0), vec3(0)};
-	for (const Layer& layer : m_Layers)
-	{
-		const Placement place = sample(layer);
-		sum.Position += place.Position * layer.Weight;
-		sum.Scale += place.Scale * layer.Weight;
-		// A rotation and its negative are the same: the one is taken that is nearer to the others.
-		const bool isNear = glm::dot(sum.Rotation, place.Rotation) >= 0;
-		sum.Rotation += place.Rotation * (isNear ? layer.Weight : -layer.Weight);
-	}
+
+constexpr Placement s_Nothing{vec3(0), quat(0, 0, 0, 0), vec3(0)};
+
+void AddTo(Placement& sum, const Placement& place, float weight)
+{
+	sum.Position += place.Position * weight;
+	sum.Scale += place.Scale * weight;
+	// A rotation and its negative are the same: the one is taken that is nearer to the others.
+	const bool isNear = glm::dot(sum.Rotation, place.Rotation) >= 0;
+	sum.Rotation += place.Rotation * (isNear ? weight : -weight);
+}
+
+void Settle(Placement& sum, const SkeletonJoint& joint)
+{
 	const float length = glm::length(sum.Rotation);
 	sum.Rotation = length > 1e-4f ? sum.Rotation / length : joint.Rest.Rotation;
+}
+
+} // namespace
+
+void AnimationPlayer::FindPose(const Skeleton& skeleton, const mat4& worldFromModel)
+{
+	const size_t count = skeleton.Joints.size();
+	m_Sums.resize(std::max(m_Sums.size(), m_Aims.size() + 1)); // Those that are not needed keep their memory.
+	for (size_t i = 0; i <= m_Aims.size(); i++)
+	{
+		m_Sums[i].Pose.assign(count, s_Nothing);
+		m_Sums[i].Weight = 0;
+	}
+	for (const Layer& layer : m_Layers)
+	{
+		Sum& sum = m_Sums[static_cast<size_t>(layer.Aim + 1)];
+		sum.Weight += layer.Weight;
+		for (size_t i = 0; i < count; i++)
+			AddTo(sum.Pose[i], SampleOf(layer, skeleton.Joints[i], i), layer.Weight);
+	}
+	const mat4 modelFromWorld = glm::inverse(worldFromModel);
+	const vec3 upwards = mat3(modelFromWorld) * vec3(0, 1, 0);
+	const quat turnedBack = glm::inverse(FromMatrix(worldFromModel).Rotation);
+	const auto toModel = [&](vec3 place) { return vec3(modelFromWorld * vec4(place, 1)); };
+	for (size_t number = m_Aims.size() + 1; number-- > 0;) // What goes into one comes after it in the list.
+	{
+		Sum& sum = m_Sums[number];
+		for (size_t i = 0; i < count; i++)
+			if (sum.Weight > 0)
+			{
+				sum.Pose[i].Position /= sum.Weight;
+				sum.Pose[i].Scale /= sum.Weight;
+				Settle(sum.Pose[i], skeleton.Joints[i]);
+			}
+			else
+				sum.Pose[i] = skeleton.Joints[i].Rest;
+		if (number == 0)
+			break;
+		const Aim& aim = m_Aims[number - 1];
+		if (const JointAim* look = std::get_if<JointAim>(&aim.How))
+		{
+			JointAim how = *look;
+			how.Target = toModel(how.Target);
+			how.Upwards = glm::length(upwards) > 0 ? glm::normalize(upwards) : vec3(0, 1, 0);
+			AimJoint(skeleton, sum.Pose, how);
+		}
+		else
+		{
+			LimbReach how = std::get<LimbReach>(aim.How);
+			how.Target = toModel(how.Target);
+			how.Pole = toModel(how.Pole);
+			how.Turn = turnedBack * how.Turn;
+			ReachWithLimb(skeleton, sum.Pose, how);
+		}
+		for (const GraphShare& each : *aim.Into)
+		{
+			Sum& into = m_Sums[static_cast<size_t>(each.Aim + 1)];
+			into.Weight += each.Weight;
+			for (size_t i = 0; i < count; i++)
+				AddTo(into.Pose[i], sum.Pose[i], each.Weight);
+		}
+	}
+}
+
+Placement AnimationPlayer::SampleOf(const Layer& layer, const SkeletonJoint& joint, size_t number) const
+{
+	return layer.Clip ? Sample(*layer.Clip->Clip, joint, layer.Clip->Tracks[number], layer.Seconds) : joint.Rest;
+}
+
+Placement AnimationPlayer::PlaceOfJoint(const SkeletonJoint& joint, size_t number) const
+{
+	if (!m_Aims.empty())
+		return m_Sums[0].Pose[number];
+	if (m_Layers.size() == 1)
+		return SampleOf(m_Layers[0], joint, number);
+	Placement sum = s_Nothing;
+	for (const Layer& layer : m_Layers)
+		AddTo(sum, SampleOf(layer, joint, number), layer.Weight);
+	Settle(sum, joint);
 	return sum;
 }
 
@@ -290,7 +426,8 @@ mat4 AnimationPlayer::PlaceInModel(const Skeleton& skeleton, int joint) const
 	return place;
 }
 
-std::shared_ptr<const Skeleton> AnimationPlayer::PlaceJoints(const Animator& animator, std::vector<mat4>& places)
+std::shared_ptr<const Skeleton> AnimationPlayer::PlaceJoints(
+	const Animator& animator, std::vector<mat4>& places, const mat4& worldFromModel)
 {
 	DropWhatChanged();
 	const std::shared_ptr<const Skeleton> skeleton = GetSkeleton(animator.Skeleton);
@@ -298,6 +435,8 @@ std::shared_ptr<const Skeleton> AnimationPlayer::PlaceJoints(const Animator& ani
 	if (!skeleton)
 		return nullptr;
 	FindLayers(animator);
+	if (!m_Aims.empty())
+		FindPose(*skeleton, worldFromModel);
 	for (size_t i = 0; i < places.size(); i++)
 	{
 		const SkeletonJoint& joint = skeleton->Joints[i];
@@ -342,6 +481,13 @@ Entity AnimationPlayer::FindJoint(const World& world, Entity attached, mat4& pla
 	if (joint < 0)
 		return Entity::None;
 	FindLayers(animator);
+	if (!m_Aims.empty())
+	{
+		// The character itself may hang on a joint of another, which is looked up in the same lists.
+		const mat4 worldFromModel = WorldMatrix(world, above, *this);
+		FindLayers(animator);
+		FindPose(*skeleton, worldFromModel);
+	}
 	place = PlaceInModel(*skeleton, joint);
 	return above;
 }

@@ -1,5 +1,6 @@
 #include "Editor/Window/Animation/ParameterBox.h"
 
+#include "Editor/Window/Animation/AnimationWidgets.h"
 #include "Editor/Window/Animation/GraphLook.h"
 #include "Editor/Window/ItemBook.h"
 #include "Engine/Core/Text.h"
@@ -31,12 +32,16 @@ std::optional<std::string> AcceptParameter()
 
 ImU32 ColorOf(ParameterKind kind)
 {
-	return ColorOf(kind == ParameterKind::Number ? GraphSort::Number : GraphSort::Switch);
+	return ColorOf(SortOf(kind));
 }
 
 Icon IconOf(ParameterKind kind)
 {
-	return kind == ParameterKind::Number ? Icon::Ruler : kind == ParameterKind::Switch ? Icon::Check : Icon::Target;
+	return kind == ParameterKind::Number   ? Icon::Ruler
+		   : kind == ParameterKind::Switch ? Icon::Check
+		   : kind == ParameterKind::Vec3   ? Icon::Axes
+		   : kind == ParameterKind::Quat   ? Icon::Rotate
+										   : Icon::Target;
 }
 
 void DrawValueNow(GraphDesk& desk, const GraphParameter& parameter, const std::string& id, float width)
@@ -56,6 +61,20 @@ void DrawValueNow(GraphDesk& desk, const GraphParameter& parameter, const std::s
 			look.Step = 0.01;
 		if (NumberField(("##" + id).c_str(), value, look, width))
 			desk.SetValue(parameter, float(value));
+		return;
+	}
+	if (parameter.Kind == ParameterKind::Vec3)
+	{
+		vec3 value = desk.Vec3Of(parameter);
+		if (Vec3Field(id, value, width))
+			desk.SetVec3(parameter, value);
+		return;
+	}
+	if (parameter.Kind == ParameterKind::Quat)
+	{
+		quat value = desk.QuatOf(parameter);
+		if (QuatField(id, value, width))
+			desk.SetQuat(parameter, value);
 		return;
 	}
 	if (parameter.Kind == ParameterKind::Switch)
@@ -82,8 +101,11 @@ void ParameterBox::Rename(const std::string& parameter)
 
 float ParameterBox::Height(float most, bool isOpen) const
 {
-	const float head = Pixels(s_HeadHeight), count = float(std::max<size_t>(m_Desk.Graph.Parameters.size(), 1));
-	return isOpen ? std::min(head + count * Pixels(s_RowHeight) + Pixels(5), std::max(head, most)) : head;
+	const float head = Pixels(s_HeadHeight), row = Pixels(s_RowHeight);
+	float rows = m_Desk.Graph.Parameters.empty() ? row : 0;
+	for (const GraphParameter& parameter : m_Desk.Graph.Parameters)
+		rows += IsThreeNumbers(SortOf(parameter.Kind)) ? 2 * row : row;
+	return isOpen ? std::min(head + rows + Pixels(5), std::max(head, most)) : head;
 }
 
 void ParameterBox::Draw(ImVec2 at, float width, float most, bool& isOpen)
@@ -155,20 +177,25 @@ void ParameterBox::DrawNewMenu(ImVec2 at, bool& isOpen)
 	add("Number", ParameterKind::Number, "How fast it walks, how far it is turned");
 	add("Switch", ParameterKind::Switch, "On or off: aiming, crouching");
 	add("Trigger", ParameterKind::Trigger, "On for one moment: a jump, a shot");
+	add("Vec3", ParameterKind::Vec3, "Three numbers: a place in the world that a Look At points a joint at");
+	add("Quat", ParameterKind::Quat, "A rotation: how a Two Bone IK turns a foot or a hand in the world");
 	EndPopupMenu();
 }
 
 void ParameterBox::DrawRow(const GraphParameter& parameter, float width)
 {
-	const float row = Pixels(s_RowHeight), control = std::min(Pixels(96), std::floor(width * 0.44f));
+	const bool isThree = IsThreeNumbers(SortOf(parameter.Kind)); // They need the line below the name.
+	const float row = Pixels(s_RowHeight), height = isThree ? 2 * row : row,
+				control = isThree ? width - Pixels(31) : std::min(Pixels(96), std::floor(width * 0.44f));
 	const ImVec2 at = ImGui::GetCursorScreenPos();
-	const float left = at.x + width - control - Pixels(7), y = at.y + std::floor((row - FieldHeight()) / 2);
+	const float left = at.x + width - control - Pixels(7),
+				y = at.y + (height - row) + std::floor((row - FieldHeight()) / 2);
 	ImGui::PushID(parameter.Name.c_str());
 	ImGui::GetWindowDrawList()->AddCircleFilled(
 		{at.x + Pixels(14), at.y + row / 2}, Pixels(3.5f), ColorOf(parameter.Kind));
-	DrawName(parameter, at, left - at.x);
+	DrawName(parameter, at, isThree ? width : left - at.x);
 	const bool wantsMenu = ImGui::IsMouseClicked(ImGuiMouseButton_Right) && ImGui::IsWindowHovered() &&
-						   ImGui::IsMouseHoveringRect(at, {at.x + width, at.y + row});
+						   ImGui::IsMouseHoveringRect(at, {at.x + width, at.y + height});
 	ImGui::SetCursorScreenPos({left, y});
 	DrawValueNow(m_Desk, parameter, parameter.Name, control);
 	if (wantsMenu)
@@ -186,7 +213,7 @@ void ParameterBox::DrawRow(const GraphParameter& parameter, float width)
 		EndPopupMenu();
 	}
 	ImGui::PopID();
-	ImGui::SetCursorScreenPos({at.x, at.y + row});
+	ImGui::SetCursorScreenPos({at.x, at.y + height});
 }
 
 void ParameterBox::DrawName(const GraphParameter& parameter, ImVec2 at, float width)
@@ -226,6 +253,8 @@ void ParameterBox::DrawName(const GraphParameter& parameter, ImVec2 at, float wi
 		Hint(std::format("{}\n{}\nDrag it onto {}. Right-click: more", parameter.Name,
 			parameter.Kind == ParameterKind::Number   ? "A number"
 			: parameter.Kind == ParameterKind::Switch ? "On or off"
+			: parameter.Kind == ParameterKind::Vec3   ? "Three numbers, as a place in the world"
+			: parameter.Kind == ParameterKind::Quat   ? "A rotation, in degrees around X, Y and Z"
 													  : "On for one moment",
 			m_DropNote));
 	TextIn(ImGui::GetWindowDrawList(), {at.x + Pixels(24), at.y}, {at.x + width - Pixels(6), at.y + row},
@@ -238,7 +267,27 @@ void ParameterBox::DrawMenu(const GraphParameter& parameter)
 	const bool canEdit = m_Workspace.IsEditing();
 	if (MenuItem("Rename", Icon::Rename, nullptr, false, canEdit))
 		Rename(parameter.Name);
-	if (parameter.Kind != ParameterKind::Trigger)
+	if (parameter.Kind == ParameterKind::Vec3)
+	{
+		const vec3 three = m_Desk.Vec3Of(parameter);
+		const bool isOther = three != parameter.StartVec3;
+		if (MenuItem("Make This the Start Value", Icon::ToStart, nullptr, false, canEdit && isOther))
+			m_Desk.SetParameter(
+				parameter.Name, Json::MakeObject({{"StartVec3", ToJson(three)}}), "Start value of " + parameter.Name);
+		if (MenuItem("Back to the Start Value", Icon::Reset, nullptr, false, isOther))
+			m_Desk.SetVec3(parameter, parameter.StartVec3);
+	}
+	else if (parameter.Kind == ParameterKind::Quat)
+	{
+		const quat turn = m_Desk.QuatOf(parameter);
+		const bool isOther = turn != parameter.StartQuat;
+		if (MenuItem("Make This the Start Value", Icon::ToStart, nullptr, false, canEdit && isOther))
+			m_Desk.SetParameter(
+				parameter.Name, Json::MakeObject({{"StartQuat", ToJson(turn)}}), "Start value of " + parameter.Name);
+		if (MenuItem("Back to the Start Value", Icon::Reset, nullptr, false, isOther))
+			m_Desk.SetQuat(parameter, parameter.StartQuat);
+	}
+	else if (parameter.Kind != ParameterKind::Trigger)
 	{
 		if (MenuItem("Make This the Start Value", Icon::ToStart, nullptr, false, canEdit && now != parameter.Start))
 			m_Desk.SetParameter(parameter.Name, Json::MakeObject({{"Start", now}}), "Start value of " + parameter.Name);
