@@ -1,5 +1,6 @@
-// How things look, at the side of the Interface page, and the tools that float over its paper.
+// How things look, in the Details, and the tools that float over the paper of the Interface page.
 #include "Editor/InterfacePageFixture.h"
+#include "Editor/Window/GameInterface/InterfaceDetails.h"
 
 #include <doctest/doctest.h>
 
@@ -19,15 +20,15 @@ struct LookFixture : PageFixture
 		Run("Selection.Set", SessionFixture::With(R"({"Entities": [$1]})", {id}));
 		Rest();
 	}
-	void ScrollTo(std::string_view item) // The side is longer than the page is high.
+	void ScrollTo(std::string_view item) // There is more than the panel is high.
 	{
-		const ImRect paper = Item("Interface/canvas").Place;
-		const ImVec2 side(paper.Max.x + 100, paper.Max.y - 20);
+		const ImRect above = Item("Details/##search properties").Place;
+		const ImVec2 rows(above.Min.x, above.Max.y + 120);
 		if (!IsWhole(item))
-			Wheel(side, 100);
-		for (int i = 0; i < 40 && !IsWhole(item); i++)
-			Wheel(side, -1);
-		REQUIRE_MESSAGE(IsWhole(item), "There is no ", std::string(item), " but ", Book.ListOf("Interface"));
+			Wheel(rows, 100);
+		for (int i = 0; i < 60 && !IsWhole(item); i++)
+			Wheel(rows, -1);
+		REQUIRE_MESSAGE(IsWhole(item), "There is no ", std::string(item), " but ", Book.ListOf("Details"));
 	}
 	bool IsWhole(std::string_view item) // And not cut off at the edge.
 	{
@@ -60,21 +61,63 @@ TEST_CASE_FIXTURE(LookFixture, "The fill is changed by its number, taken away an
 	const std::string life = Put("Panel", "Life", {20, 30}, {100, 60});
 	Pick(life);
 	const size_t steps = Steps();
-	Write("Interface/##fill hex", "#FF8000");
+	Write("Details/##fill hex", "#FF8000");
 	CHECK(Near(Get<Picture>(life).Color, vec4(1, 0.2159f, 0, 0.92f))); // As much of it is seen as before.
 	CHECK_EQ(Steps(), steps + 1);
-	Write("Interface/##fill hex", "no colour");
+	Write("Details/##fill hex", "no colour");
 	CHECK_NE(Shared().LastRemark.Text.find("no colour"), std::string::npos);
 	CHECK_EQ(Steps(), steps + 1);
-	Write("Interface/##fill opacity", "50");
+	Write("Details/##fill opacity", "50");
 	CHECK(Near(Get<Picture>(life).Color, vec4(1, 0.2159f, 0, 0.5f)));
 
-	ClickIn("Interface/##remove fill");
+	ClickIn("Details/##remove fill");
 	CHECK_FALSE(Get<Picture>(life).IsFilled);
-	CHECK_FALSE(Has("Interface/##fill hex"));
-	ClickIn("Interface/##add fill");
+	CHECK_FALSE(Has("Details/##fill hex"));
+	ClickIn("Details/##add fill");
 	CHECK(Get<Picture>(life).IsFilled);
 	CHECK(Near(Get<Picture>(life).Color, vec4(1, 0.2159f, 0, 0.5f)));
+}
+
+TEST_CASE_FIXTURE(LookFixture, "The colours to choose from stay open until somebody clicks beside them")
+{
+	const std::string life = Put("Panel", "Life", {20, 30}, {100, 60});
+	ClickAt(PlaceOf("Interface/box Life")); // The keys go back to the page when a number is finished.
+	Rest();
+	ClickIn("Details/##fill");
+	const float before = Get<Picture>(life).Color.r;
+	for (int i = 0; i < 2; i++)
+	{
+		REQUIRE(Has("##r"));
+		Drag(PlaceOf("##r"), {PlaceOf("##r").x + 20, PlaceOf("##r").y});
+		Rest();
+	}
+	CHECK(Get<Picture>(life).Color.r > before);
+	REQUIRE(Has("##r"));
+	Press(ImGuiKey_Escape);
+	Rest();
+	CHECK_FALSE(Has("##r"));
+	Press(ImGuiKey_DownArrow); // The keys are the page's again.
+	Rest();
+	CHECK_EQ(PlaceNow(life), "20 31 100 60");
+}
+
+TEST_CASE_FIXTURE(LookFixture, "From one number one goes on to the next with a click")
+{
+	const std::string life = Put("Panel", "Life", {20, 30}, {100, 60});
+	ClickAt(PlaceOf("Interface/box Life"));
+	Rest();
+	DoubleClick("Details/##x");
+	Press(ImGuiMod_Ctrl | ImGuiKey_A);
+	Type("40");
+	DoubleClick("Details/##width"); // Without Enter.
+	Press(ImGuiMod_Ctrl | ImGuiKey_A);
+	Type("120");
+	Press(ImGuiKey_Enter);
+	Rest();
+	CHECK_EQ(PlaceNow(life), "40 30 120 60");
+	Press(ImGuiKey_DownArrow);
+	Rest();
+	CHECK_EQ(PlaceNow(life), "40 31 120 60");
 }
 
 TEST_CASE_FIXTURE(LookFixture, "What has nothing to see gets a fill, a stroke or an effect of its own")
@@ -82,14 +125,14 @@ TEST_CASE_FIXTURE(LookFixture, "What has nothing to see gets a fill, a stroke or
 	const std::string box = Put("Box", "Frame", {20, 30}, {100, 60});
 	Pick(box);
 	const std::string before = Text();
-	ClickIn("Interface/##add stroke");
+	ClickIn("Details/##add stroke");
 	REQUIRE(Editor->Scene().Has<Picture>(Editor->Scene().Find(*EntityId::Parse(box))));
 	CHECK_FALSE(Get<Picture>(box).IsFilled);
 	CHECK(Get<Picture>(box).Border > 0);
 	Press(ImGuiMod_Ctrl | ImGuiKey_Z);
 	Rest();
 	CHECK_EQ(Text(), before);
-	ClickIn("Interface/##add fill");
+	ClickIn("Details/##add fill");
 	CHECK(Get<Picture>(box).IsFilled);
 	CHECK_EQ(Get<Picture>(box).Border, 0);
 }
@@ -98,17 +141,17 @@ TEST_CASE_FIXTURE(LookFixture, "The stroke has a colour, a width and a side")
 {
 	const std::string life = Put("Panel", "Life", {20, 30}, {100, 60});
 	Pick(life);
-	ClickIn("Interface/##add stroke");
-	Write("Interface/##stroke width", "4");
-	Write("Interface/##stroke hex", "000000");
-	ClickIn("Interface/##stroke place");
+	ClickIn("Details/##add stroke");
+	Write("Details/##stroke width", "4");
+	Write("Details/##stroke hex", "000000");
+	ClickIn("Details/##stroke place");
 	Click("Outside");
 	Rest();
 	const Picture picture = Get<Picture>(life);
 	CHECK_EQ(picture.Border, 4);
 	CHECK_EQ(picture.BorderColor, vec4(0, 0, 0, 1));
 	CHECK_EQ(picture.BorderPlace, PictureBorder::Outside);
-	ClickIn("Interface/##remove stroke");
+	ClickIn("Details/##remove stroke");
 	CHECK_EQ(Get<Picture>(life).Border, 0);
 	CHECK(Get<Picture>(life).IsFilled);
 }
@@ -119,7 +162,7 @@ TEST_CASE_FIXTURE(LookFixture, "Shadows and a glow come out of a menu")
 	Pick(life);
 	const auto add = [&](const char* name)
 	{
-		ClickIn("Interface/##add effect");
+		ClickIn("Details/##add effect");
 		Click(name);
 		Rest();
 	};
@@ -128,24 +171,24 @@ TEST_CASE_FIXTURE(LookFixture, "Shadows and a glow come out of a menu")
 	CHECK(Get<Picture>(life).Shadow > 0);
 	CHECK(Get<Picture>(life).ShadowOffset.y > 0);
 	CHECK_EQ(Steps(), steps + 1);
-	Write("Interface/##shadow x", "7");
-	Write("Interface/##shadow blur", "9");
-	Write("Interface/##shadow spread", "-2");
+	Write("Details/##shadow x", "7");
+	Write("Details/##shadow blur", "9");
+	Write("Details/##shadow spread", "-2");
 	CHECK_EQ(Get<Picture>(life).ShadowOffset.x, 7);
 	CHECK_EQ(Get<Picture>(life).Shadow, 9);
 	CHECK_EQ(Get<Picture>(life).ShadowSpread, -2);
 	add("Inner Shadow");
-	Write("Interface/##inner shadow y", "3");
-	Write("Interface/##inner blur", "5");
+	Write("Details/##inner shadow y", "3");
+	Write("Details/##inner blur", "5");
 	CHECK_EQ(Get<Picture>(life).InnerShadowOffset.y, 3);
 	CHECK_EQ(Get<Picture>(life).InnerShadow, 5);
 	CHECK_EQ(Get<Picture>(life).Shadow, 9);
 	add("Glow"); // There is one of the two around it.
 	CHECK_EQ(Get<Picture>(life).ShadowOffset, vec2(0));
-	ClickIn("Interface/##remove shadow");
+	ClickIn("Details/##remove shadow");
 	CHECK_EQ(Get<Picture>(life).Shadow, 0);
 	CHECK_EQ(Get<Picture>(life).InnerShadow, 5);
-	ClickIn("Interface/##remove inner shadow");
+	ClickIn("Details/##remove inner shadow");
 	CHECK_EQ(Get<Picture>(life).InnerShadow, 0);
 	CHECK(Get<Picture>(life).IsFilled);
 }
@@ -155,18 +198,18 @@ TEST_CASE_FIXTURE(LookFixture, "Of a text it is the letters that are coloured, a
 	Put("Text", "Words", {20, 30}, {200, 40});
 	const std::string words = Named("Words");
 	Pick(words);
-	Write("Interface/##fill hex", "ff0000");
+	Write("Details/##fill hex", "ff0000");
 	CHECK_EQ(Get<Label>(words).Color, vec4(1, 0, 0, 1));
-	ClickIn("Interface/##add stroke");
+	ClickIn("Details/##add stroke");
 	CHECK(Get<Label>(words).Outline > 0);
-	ClickIn("Interface/##add effect");
+	ClickIn("Details/##add effect");
 	CHECK_NE(Get<Label>(words).ShadowOffset, vec2(0));
-	Write("Interface/##text size", "40");
-	Write("Interface/##line height", "150");
+	Write("Details/##text size", "40");
+	Write("Details/##line height", "150");
 	CHECK_EQ(Get<Label>(words).Size, 40);
 	CHECK_EQ(Get<Label>(words).LineHeight, 1.5f);
 	CHECK_FALSE(Editor->Scene().Has<Picture>(Editor->Scene().Find(*EntityId::Parse(words))));
-	ClickIn("Interface/##add fill");
+	ClickIn("Details/##add fill");
 	CHECK(Get<Picture>(words).IsFilled);
 	CHECK_EQ(Get<Label>(words).Color, vec4(1, 0, 0, 1));
 }
@@ -175,13 +218,12 @@ TEST_CASE_FIXTURE(LookFixture, "Esc brings all of the looks back")
 {
 	const std::string life = Put("Panel", "Life", {20, 30}, {100, 60});
 	Pick(life);
-	ClickIn("Interface/##add effect");
+	ClickIn("Details/##add effect");
 	Click("Drop Shadow");
 	Rest();
 	const std::string before = Text();
 	const size_t steps = Steps();
-	for (const char* field :
-		{"Interface/##radius", "Interface/##opacity", "Interface/##shadow blur", "Interface/##turn"})
+	for (const char* field : {"Details/##radius", "Details/##opacity", "Details/##shadow blur", "Details/##turn"})
 	{
 		CAPTURE(field);
 		ScrollTo(field);
@@ -207,11 +249,11 @@ TEST_CASE_FIXTURE(LookFixture, "The numbers of several that differ are given to 
 		SessionFixture::With(R"({"Entities": [$1], "Component": "Picture", "Values": {"Radius": 3}})", {b}));
 	Run("Selection.Set", SessionFixture::With(R"({"Entities": [$1, $2, $3]})", {a, b, frame}));
 	Rest();
-	Write("Interface/##radius", "9");
+	Write("Details/##radius", "9");
 	CHECK_EQ(Get<Picture>(a).Radius, 9);
 	CHECK_EQ(Get<Picture>(b).Radius, 9);
 	CHECK_FALSE(Editor->Scene().Has<Picture>(Editor->Scene().Find(*EntityId::Parse(frame))));
-	ClickIn("Interface/##add stroke"); // That one as well.
+	ClickIn("Details/##add stroke"); // That one as well.
 	CHECK(Get<Picture>(frame).Border > 0);
 	CHECK_EQ(Get<Picture>(a).Border, Get<Picture>(frame).Border);
 }
@@ -221,18 +263,138 @@ TEST_CASE_FIXTURE(LookFixture, "A panel becomes a row, and what is in it can be 
 	const std::string panel = Put("Panel", "Life", {20, 30}, {300, 100});
 	Put("Panel", "A", {100, 20}, {40, 40}, panel);
 	Pick(panel);
-	ClickIn("Interface/##add layout");
+	ClickIn("Details/##add layout");
 	REQUIRE(Editor->Scene().Has<Stack>(Editor->Scene().Find(*EntityId::Parse(panel))));
-	ClickIn("Interface/##direction");
+	ClickIn("Details/##direction");
 	Click("Row");
 	Rest();
-	Write("Interface/##gap", "12");
-	Write("Interface/##padding x", "6");
+	Write("Details/##gap", "12");
+	Write("Details/##padding x", "6");
 	CHECK_EQ(Get<Stack>(panel).Direction, StackDirection::Row);
 	CHECK_EQ(Get<Stack>(panel).Gap, 12);
 	CHECK_EQ(Get<Stack>(panel).Padding.x, 6);
-	ClickIn("Interface/##remove layout");
+	ClickIn("Details/##remove layout");
 	CHECK_FALSE(Editor->Scene().Has<Stack>(Editor->Scene().Find(*EntityId::Parse(panel))));
+}
+
+TEST_CASE_FIXTURE(LookFixture, "Below the design are only those values that it has not, and a search finds all of them")
+{
+	const std::string life = Put("Button", "Start", {20, 30}, {100, 60});
+	Pick(life);
+	CHECK(Has("Details/##turn"));
+	for (const char* name : {"Details/Grow", "Details/Pivot", "Details/PressedScale"})
+		ScrollTo(name);
+	for (const char* name : {"Details/Anchor", "Details/Position", "Details/Opacity", "Details/Radius"})
+	{
+		CAPTURE(name);
+		CHECK_FALSE(Has(name));
+	}
+	Click("Details/##search properties");
+	Type("position");
+	Rest();
+	CHECK(Has("Details/Position"));
+	CHECK_FALSE(Has("Details/##turn")); // Of the design.
+	Press(ImGuiMod_Ctrl | ImGuiKey_A);
+	Press(ImGuiKey_Delete);
+	Rest();
+	CHECK(Has("Details/##turn"));
+	Click("Details/##changed only");
+	Rest();
+	CHECK(Has("Details/Size"));
+	CHECK_FALSE(Has("Details/##turn"));
+	CHECK_FALSE(Has("Details/Grow"));
+}
+
+TEST_CASE_FIXTURE(LookFixture, "What the design has only for something else is listed below it")
+{
+	Put("Text", "Words", {20, 30}, {200, 40});
+	const std::string words = Named("Words");
+	Run("Component.Add",
+		SessionFixture::With(
+			R"({"Entities": [$1, $2], "Component": "Picture", "Fields": {"Border": 3}})", {words, Top}));
+	Pick(words); // Its stroke is that of its letters, so the line around its background is not in the design.
+	ScrollTo("Details/##add stroke");
+	ScrollTo("Details/Border");
+	CHECK_FALSE(Has("Details/Radius"));
+	Pick(Top);
+	ScrollTo("Details/##canvas x");
+	ScrollTo("Details/Radius");
+	CHECK_FALSE(Has("Details/IsMenu"));
+}
+
+TEST_CASE_FIXTURE(LookFixture, "Every field that the design is said to have is one of its component")
+{
+	size_t components = 0;
+	for (const ComponentType* type : Editor->Scene().Registry().All())
+	{
+		const std::span<const std::string_view> fields = Ui::InterfaceDetails::FieldsOf(type->Name);
+		components += !fields.empty();
+		for (const std::string_view field : fields)
+			CHECK_MESSAGE(type->Description.FindField(field), type->Name, " has no ", std::string(field));
+	}
+	CHECK_EQ(components, 6);
+}
+
+TEST_CASE_FIXTURE(LookFixture, "The design is there without the page as well, but not for what lies in the world")
+{
+	const std::string life = Put("Panel", "Life", {20, 30}, {100, 60});
+	Shared().Show(Ui::PanelId::Browser);
+	Rest();
+	Pick(life);
+	Write("Details/##x", "48");
+	CHECK_EQ(PlaceNow(life), "48 30 100 60");
+	CHECK(Has("Details/##turn"));
+	CHECK_FALSE(Has("Interface/canvas")); // It does not come to the front for that.
+	const std::string lamp =
+		Run("Entity.Create", R"({"Name": "Lamp", "Components": {"PointLight": {}}})").Find("Entity")->AsString();
+	Pick(lamp);
+	CHECK_FALSE(Has("Details/##turn"));
+	Run("Selection.Set", SessionFixture::With(R"({"Entities": [$1, $2]})", {life, lamp}));
+	Rest();
+	CHECK_FALSE(Has("Details/##turn"));
+}
+
+TEST_CASE_FIXTURE(LookFixture, "Words, how many are in a line, and the layer are written there too")
+{
+	Put("Text", "Words", {20, 30}, {200, 40});
+	const std::string words = Named("Words"), row = Put("Row", "Slots", {20, 100}, {300, 60});
+	Pick(words);
+	Write("Details/##text", "Game over");
+	CHECK_EQ(Get<Label>(words).Text, "Game over");
+	ClickIn("Details/##even digits");
+	CHECK(Get<Label>(words).HasEvenDigits);
+	Pick(row);
+	Write("Details/##per line", "4");
+	CHECK_EQ(Get<Stack>(row).PerLine, 4);
+	Pick(Top);
+	Write("Details/##layer", "2");
+	CHECK_EQ(Get<Canvas>(Top).Layer, 2);
+}
+
+TEST_CASE_FIXTURE(LookFixture, "What stands in a row holds on to nothing, so there are no anchors for it")
+{
+	Put("Row", "Slots", {20, 100}, {300, 60});
+	const std::string row = Named("Slots"), slot = Put("Panel", "Slot", {0, 0}, {40, 40}, row);
+	Pick(row);
+	CHECK(Has("Details/BottomRight"));
+	Pick(slot);
+	CHECK_FALSE(Has("Details/BottomRight"));
+	CHECK_FALSE(Item("Details/##x").IsEnabled);
+	CHECK(Item("Details/##width").IsEnabled);
+}
+
+TEST_CASE_FIXTURE(LookFixture, "Each press of the anchors and of what puts things in line is a step of its own")
+{
+	const std::string life = Put("Panel", "Life", {20, 30}, {100, 60});
+	Pick(life);
+	const size_t steps = Steps();
+	ClickIn("Details/##align Left");
+	ClickIn("Details/##align Top");
+	Click("Details/BottomRight");
+	Click("Details/Middle");
+	Rest();
+	CHECK_EQ(Steps(), steps + 4);
+	CHECK_EQ(PlaceNow(life), "0 0 100 60");
 }
 
 // --- the bar ---
@@ -264,7 +426,7 @@ TEST_CASE_FIXTURE(LookFixture, "Tools that are alike share a button, which shows
 TEST_CASE_FIXTURE(LookFixture, "The bar lies in the lower middle of the paper, and framing keeps clear of it")
 {
 	const ImRect paper = Item("Interface/canvas").Place, select = Item("Interface/##tool Select").Place,
-				 last = Item("Interface/##numbers").Place;
+				 last = Item("Interface/##outline").Place;
 	CHECK((select.Min.x + last.Max.x) / 2 == doctest::Approx((paper.Min.x + paper.Max.x) / 2).epsilon(0.02));
 	CHECK(select.Max.y < paper.Max.y);
 	CHECK(select.Min.y > paper.Max.y - 80);
@@ -275,18 +437,13 @@ TEST_CASE_FIXTURE(LookFixture, "The bar lies in the lower middle of the paper, a
 	CHECK(PlaceOf("Interface/sheet Canvas").y > paper.Min.y);
 }
 
-TEST_CASE_FIXTURE(LookFixture, "The switches in the bar take the list and the side away")
+TEST_CASE_FIXTURE(LookFixture, "A switch in the bar takes the list away, and the paper gets its room")
 {
 	const float wide = Item("Interface/canvas").Place.GetWidth();
 	Click("Interface/##outline");
 	Rest();
-	const float wider = Item("Interface/canvas").Place.GetWidth();
-	CHECK(wider > wide + 100);
-	Click("Interface/##numbers");
-	Rest();
-	CHECK(Item("Interface/canvas").Place.GetWidth() > wider + 100);
+	CHECK(Item("Interface/canvas").Place.GetWidth() > wide + 100);
 	Click("Interface/##outline");
-	Click("Interface/##numbers");
 	Rest();
 	CHECK_EQ(Item("Interface/canvas").Place.GetWidth(), wide);
 }

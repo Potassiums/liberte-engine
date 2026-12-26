@@ -119,7 +119,7 @@ Shell::Shell(Session& session)
 	put(PanelId::Viewport, std::move(viewport));
 	put(PanelId::Modelling, std::make_unique<ModellingPanel>());
 	put(PanelId::Outliner, std::make_unique<OutlinerPanel>());
-	put(PanelId::Details, std::make_unique<DetailsPanel>());
+	put(PanelId::Details, std::make_unique<DetailsPanel>(m_Workspace));
 	put(PanelId::Lighting, std::make_unique<LightingPanel>());
 	put(PanelId::Browser, std::make_unique<BrowserPanel>());
 	put(PanelId::Log, std::make_unique<LogPanel>());

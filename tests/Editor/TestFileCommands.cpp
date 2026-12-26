@@ -142,6 +142,11 @@ TEST_CASE("What a user has set is kept, and one setting that is wrong takes no o
 	read = LoadPreferences(file);
 	CHECK(read.FlightSpeed == Preferences().FlightSpeed);
 	CHECK(read.TileSize == 120);
+	// Nor those that belong together with it: this one is from an older editor.
+	REQUIRE(WriteTextFile(file, R"({"Interface": {"Side": false, "Outline": false, "Snap": false}})").IsOk());
+	read = LoadPreferences(file);
+	CHECK_FALSE(read.Interface.Outline);
+	CHECK_FALSE(read.Interface.Snap);
 	REQUIRE(WriteTextFile(file, "{ half a file").IsOk());
 	CHECK(ToJson(LoadPreferences(file)) == ToJson(Preferences()));
 	CHECK(ToJson(LoadPreferences(folder / "None.json")) == ToJson(Preferences()));

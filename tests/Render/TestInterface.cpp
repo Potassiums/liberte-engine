@@ -534,6 +534,47 @@ TEST_CASE("The Interface page: the Canvases of a game with one thing selected")
 	CHECK_EQ(stage.Complaints(), "");
 }
 
+TEST_CASE("What the Details show of a button, a text, a Canvas and a folder")
+{
+	WindowStage stage;
+	stage.MakeProject();
+	FillScene(stage);
+	GameInterface made(stage);
+	const std::string text =
+		made.Make(R"({"Kind": "Text", "Name": "Title", "Parent": "$", "Low": [500, 60], "Text": "Paused"})", made.Menu);
+	stage.Run("Component.Set", R"({"Entities": [")" + made.Buttons[0] + R"("], "Component": "Picture",
+		"Values": {"Border": 2, "BorderColor": [1, 1, 1, 0.5], "Shadow": 12, "ShadowOffset": [0, 6]}})");
+	const std::string folder =
+		stage.Run("Interface.Wrap", R"({"Entities": [")" + made.Menu + R"("], "Kind": "Folder", "Name": "Menus"})")
+			.Find("Entity")
+			->AsString();
+	stage.Shared().Show(Ui::PanelId::GameInterface);
+	stage.Rest();
+	const auto place = [] { return ImGui::FindWindowByName(Ui::PanelName("Details").c_str())->Rect(); };
+	stage.Drag({place().GetCenter().x, place().Min.y - 1}, {place().GetCenter().x, 230}); // Higher.
+	stage.Rest();
+	const ImRect panel = place();
+	const uint32_t width = uint32_t(panel.GetWidth()), height = uint32_t(panel.GetHeight());
+	const std::pair<std::string, float> shown[] = {{made.Buttons[0], 0.0f}, {made.Buttons[0], -8.0f},
+		{made.Buttons[0], -100.0f}, {text, 0.0f}, {made.Menu, 0.0f}, {folder, 0.0f}}; // And how far down.
+	Image sheet(width * uint32_t(std::size(shown)), height);
+	for (uint32_t i = 0; i < std::size(shown); i++)
+	{
+		stage.Run("Selection.Set", R"({"Entities": [")" + shown[i].first + "\"]}");
+		stage.Rest();
+		stage.Wheel(panel.GetCenter(), 100);
+		stage.Wheel(panel.GetCenter(), shown[i].second);
+		stage.MoveTo({400, 300});
+		stage.Rest();
+		const Image image = stage.Picture();
+		for (uint32_t y = 0; y < height; y++)
+			std::copy_n(
+				image.At(uint32_t(panel.Min.x), uint32_t(panel.Min.y) + y), size_t(width) * 4, sheet.At(i * width, y));
+	}
+	CHECK(Tests::CheckAgainstReference("InterfaceDetails", sheet) == "");
+	CHECK_EQ(stage.Complaints(), "");
+}
+
 TEST_CASE("The Interface page in the middle of a drag, with the lines at which it stops")
 {
 	WindowStage stage;

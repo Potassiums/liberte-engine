@@ -18,6 +18,9 @@ bool IsHiddenForWork(const World& world, const std::unordered_set<EntityId>& hid
 void ShowForWork(InterfaceLayout& layout, const World& world, const std::unordered_set<EntityId>& hidden,
 	std::span<const Entity> selected);
 
+// The one of its own, or the one that is written on it, as on a button. Null: there is none.
+EntityId LabelOf(const World& world, Entity box);
+
 // The Boxes at a point, from the outermost to the one on top. One in which there is nothing to see counts unless it
 // reaches over the whole Canvas, where it would be in the way of everything.
 std::vector<Entity> BoxesAt(const InterfaceMap::Sheet& sheet, vec2 point);

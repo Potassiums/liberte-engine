@@ -81,7 +81,6 @@ struct InterfaceSettings
 	PaperGround Ground = PaperGround::Game;
 	bool Snap = true;
 	bool Outline = true;
-	bool Side = true;
 };
 void Describe(StructBuilder<InterfaceSettings>& type);
 

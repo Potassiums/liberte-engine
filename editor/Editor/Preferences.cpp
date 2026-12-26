@@ -84,8 +84,6 @@ void Describe(StructBuilder<InterfaceSettings>& type)
 	type.Field("Ground", &InterfaceSettings::Ground, {.Note = "What is seen behind an interface while it is made"});
 	type.Field("Snap", &InterfaceSettings::Snap, {.Note = "What is moved stops where it is in line with something"});
 	type.Field("Outline", &InterfaceSettings::Outline, {.Note = "Everything on the screen as a tree, at the left"});
-	type.Field(
-		"Side", &InterfaceSettings::Side, {.Note = "The numbers and the looks of what is selected, at the right"});
 }
 
 void Describe(StructBuilder<EffectSettings>& type)
@@ -217,11 +215,21 @@ Preferences LoadPreferences(const std::filesystem::path& path)
 		return preferences;
 	// One by one, so that a single one that is wrong, or from a newer editor, does not take the others with it.
 	const Type& type = TypeOf<Preferences>();
-	for (const Json::Member& member : json->AsObject())
-		if (const Result<void> good =
-				SetFields(type, &preferences, Json::MakeObject({{member.Name, member.Value}}), "Preferences");
+	const auto set = [&](const std::string& name, const Json& value)
+	{
+		if (const Result<void> good = SetFields(type, &preferences, Json::MakeObject({{name, value}}), "Preferences");
 			!good)
 			Log::Warning("Editor", "One of your settings was left out: {}", good.GetError().Describe());
+	};
+	for (const Json::Member& member : json->AsObject())
+	{
+		const Field* field = type.FindField(member.Name);
+		if (!field || field->ValueType->Kind != TypeKind::Struct || !member.Value.IsObject())
+			set(member.Name, member.Value);
+		else // Those that belong together, such as all of one page.
+			for (const Json::Member& part : member.Value.AsObject())
+				set(member.Name + "." + part.Name, part.Value);
+	}
 	return preferences;
 }
 

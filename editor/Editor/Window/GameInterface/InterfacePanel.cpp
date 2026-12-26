@@ -15,8 +15,8 @@ namespace Engine::Editor::Ui
 namespace
 {
 
-constexpr float s_OutlineWidth = 204, s_SideWidth = 248;
-constexpr float s_LeastPaper = 300; // So wide the paper stays, or what is beside it goes.
+constexpr float s_OutlineWidth = 204;
+constexpr float s_LeastPaper = 300; // So wide the paper stays, or the list beside it goes.
 
 struct SizeChoice
 {
@@ -196,13 +196,9 @@ void InterfacePanel::Draw(Workspace&)
 		m_Tool = Tool::Select;
 		m_Written = {};
 	}
-	const InterfaceSettings& settings = m_Workspace.Settings().Interface;
 	const ImVec2 at = ImGui::GetCursorScreenPos(), room = ImGui::GetContentRegionAvail();
-	m_HasRoomForSide = room.x > Pixels(s_SideWidth + s_LeastPaper);
-	const bool hasSide = settings.Side && m_HasRoomForSide && !m_Sheets.empty();
-	const float side = hasSide ? Pixels(s_SideWidth) : 0;
-	m_HasRoomForOutline = room.x - side > Pixels(s_OutlineWidth + s_LeastPaper);
-	m_HasOutline = settings.Outline && m_HasRoomForOutline && !m_Parts->Tops().empty();
+	m_HasRoomForOutline = room.x > Pixels(s_OutlineWidth + s_LeastPaper);
+	m_HasOutline = m_Workspace.Settings().Interface.Outline && m_HasRoomForOutline && !m_Parts->Tops().empty();
 	const float outline = m_HasOutline ? Pixels(s_OutlineWidth) : 0;
 	if (room.y > Pixels(20) && room.x > Pixels(40))
 	{
@@ -226,12 +222,7 @@ void InterfacePanel::Draw(Workspace&)
 		if (!IsBusy())
 			FollowSelection();
 		ImGui::SetCursorScreenPos({at.x + outline, at.y});
-		DrawPaper({room.x - outline - side, room.y});
-		if (hasSide && !m_Sheets.empty())
-		{
-			ImGui::SetCursorScreenPos({at.x + room.x - side, at.y});
-			DrawSide({side, room.y});
-		}
+		DrawPaper({room.x - outline, room.y});
 		ImGui::PopStyleVar();
 	}
 	if (m_Workspace.WantsToRename && !m_HasOutline)
@@ -424,7 +415,7 @@ void InterfacePanel::DrawBoxesMenu()
 	const std::vector<EntityId> ids = PickedBoxes();
 	const Entity entity = Scene().Find(ids.back());
 	const bool canEdit = CanEdit(), isOne = ids.size() == 1;
-	const EntityId label = isOne ? LabelOf(entity) : EntityId();
+	const EntityId label = isOne ? LabelOf(Scene(), entity) : EntityId();
 	if (label && MenuItem("Edit Text", Icon::Letters, "Double-click", false, canEdit))
 		EditText(label);
 	if (MenuItem("Rename", Icon::Rename, "F2", false, canEdit))
@@ -576,18 +567,6 @@ void InterfacePanel::Wrap(const char* kind)
 		Do("Interface.Wrap", Json::MakeObject({{"Entities", ToJson(PickedBoxes())}, {"Kind", kind}}));
 	if (made)
 		Choose({IdIn(*made)});
-}
-
-EntityId InterfacePanel::LabelOf(Entity entity) const
-{
-	const World& world = Scene();
-	if (world.Has<Label>(entity))
-		return world.IdOf(entity);
-	for (const Entity child : world.ChildrenOf(entity))
-		if (world.Has<Label>(child))
-			return world.Has<Engine::Button>(entity) || world.ChildrenOf(entity).size() == 1 ? world.IdOf(child)
-																							 : EntityId();
-	return {};
 }
 
 void InterfacePanel::EditText(EntityId label)

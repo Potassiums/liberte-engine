@@ -365,7 +365,7 @@ Canvas::Act InterfacePanel::Press(ImVec2 at)
 				OpenRename();
 			return Act::None;
 		}
-		if (const EntityId label = LabelOf(hot); label && CanEdit())
+		if (const EntityId label = LabelOf(Scene(), hot); label && CanEdit())
 		{
 			EditText(label);
 			return Act::None;
@@ -840,7 +840,7 @@ void InterfacePanel::AcceptDrop()
 	{
 		const std::vector<Entity> boxes =
 			sheet ? BoxesAt(m_Map->Sheets()[*sheet], OnSheet(*sheet, paper)) : std::vector<Entity>();
-		return boxes.empty() ? EntityId() : LabelOf(boxes.back());
+		return boxes.empty() ? EntityId() : LabelOf(Scene(), boxes.back());
 	};
 	const bool isFont = entry && entry->Kind == Font::s_AssetKind;
 	const char* note = !isKnown                 ? "Only textures, fonts and prefabs with a Box can be put here"
@@ -1156,7 +1156,7 @@ void InterfacePanel::PickChild()
 	const Entity active = EntityOf(m_View.Active);
 	if (active == Entity::None)
 		return;
-	if (const EntityId label = LabelOf(active); label == IdOf(m_View.Active) && CanEdit())
+	if (const EntityId label = LabelOf(Scene(), active); label == IdOf(m_View.Active) && CanEdit())
 		return EditText(label);
 	for (const Entity child : Scene().ChildrenOf(active))
 		if (m_Map->Find(child) || m_Parts->IsFolder(child) || Scene().Has<Engine::Canvas>(child))

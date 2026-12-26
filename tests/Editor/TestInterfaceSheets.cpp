@@ -311,13 +311,29 @@ TEST_CASE_FIXTURE(SheetFixture, "The colours of a folder")
 	const std::string folder = Make(R"({"Kind": "Folder", "Name": "Menus"})");
 	Pick({folder});
 	const vec3 before = Get<CanvasFolder>(folder).Color;
-	Click("Interface/##colour Green");
+	Click("Details/##colour Green");
 	Rest();
 	const vec3 now = Get<CanvasFolder>(folder).Color;
 	CHECK_NE(now, before);
 	CHECK(now.g > now.r);
 	Press(ImGuiMod_Ctrl | ImGuiKey_Z);
 	CHECK_EQ(Get<CanvasFolder>(folder).Color, before);
+}
+
+TEST_CASE_FIXTURE(SheetFixture, "A folder is taken apart from the Details, and what was in it is selected")
+{
+	const std::string other = Make(R"({"Kind": "Canvas", "Name": "Other", "Size": [480, 270]})");
+	const std::string folder = Make(R"({"Kind": "Folder", "Name": "Menus"})");
+	Run("Entity.Reparent", SessionFixture::With(R"({"Entities": [$1, $2], "Parent": $3})", {Top, other, folder}));
+	Pick({folder});
+	const ImVec2 at = PlaceOf("Interface/sheet Other");
+	const size_t steps = Steps();
+	Click("Details/Take Apart");
+	Rest();
+	CHECK_EQ(Tree(), "Canvas Other");
+	CHECK_EQ(Selected(), "Canvas Other");
+	CHECK_EQ(Steps(), steps + 1);
+	CHECK_EQ(PlaceOf("Interface/sheet Other").x, at.x);
 }
 
 TEST_CASE_FIXTURE(SheetFixture, "The numbers of a Canvas: where it lies and how large it is")
@@ -331,14 +347,14 @@ TEST_CASE_FIXTURE(SheetFixture, "The numbers of a Canvas: where it lies and how 
 		Press(ImGuiKey_Enter);
 		Rest();
 	};
-	write("Interface/##canvas x", "64");
-	write("Interface/##canvas height", "300");
+	write("Details/##canvas x", "64");
+	write("Details/##canvas height", "300");
 	CHECK_EQ(CornerOf(Top), vec2(64, 0));
 	CHECK_EQ(Get<Canvas>(Top).Size, vec2(480, 300));
 
 	const std::string before = Text();
 	const size_t steps = Steps();
-	PressAndMove(PlaceOf("Interface/##canvas width"), {40, 0});
+	PressAndMove(PlaceOf("Details/##canvas width"), {40, 0});
 	CHECK_NE(Text(), before);
 	Press(ImGuiKey_Escape);
 	Button(false);

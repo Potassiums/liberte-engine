@@ -1,16 +1,15 @@
 #pragma once
 // The Interface page: every Canvas of the scene on one large paper, as the game shows them, to be drawn, moved, sized
 // and held to their edges with the mouse. docs/INTERFACE.md tells how it is used. At its left is an outliner of its own
-// with everything that is seen on the screen, at its right are the numbers and the looks of what is selected, and the
-// tools float over the paper. What is selected here is what is selected everywhere, and the Details have all values.
+// with everything that is seen on the screen, and the tools float over the paper. What is selected here is what is
+// selected everywhere, and the numbers and the looks of it are in the Details: InterfaceDetails draws them there.
 //
 // Its parts are in files of their own: InterfacePanel.cpp has how it is laid out, the menus and what is done;
 // InterfaceCanvas.cpp what the mouse takes hold of; InterfaceSheets.cpp the Canvases themselves and their folders;
-// InterfaceLook.cpp what lies over the picture; InterfaceBar.cpp the tools; InterfaceSide.cpp and InterfaceStyle.cpp
-// the side. How the Canvases are drawn is the business of InterfacePictures.
+// InterfaceLook.cpp what lies over the picture; InterfaceBar.cpp the tools. How the Canvases are drawn is the business
+// of InterfacePictures.
 #include "Editor/GameInterface/BoxTools.h"
 #include "Editor/GameInterface/CanvasPaper.h"
-#include "Editor/Window/AssetField.h"
 #include "Editor/Window/Canvas.h"
 #include "Editor/Window/GameInterface/InterfacePictures.h"
 #include "Editor/Window/OutlinerPanel.h"
@@ -32,6 +31,7 @@ public:
 	void Update(Workspace& workspace) override { m_Outline.Update(workspace); }
 	void Draw(Workspace& workspace) override;
 	void DrawPictures(nvrhi::ICommandList* commands) { m_Pictures.Draw(m_Workspace.Edited, commands); }
+	static void TakeApart(Workspace& workspace, EntityId folder); // What was in it stays, and is selected.
 
 private:
 	enum class Tool : uint8_t
@@ -152,7 +152,6 @@ private:
 	void Order(int by, bool isAll = false, bool isHeld = false);       // Before or behind its neighbours.
 	void StepInStack(vec2 way);                                        // With the arrow keys.
 	void Wrap(const char* kind);
-	EntityId LabelOf(Entity box) const; // Its own, or the one that is written on it. Null: there is none.
 	void EditText(EntityId label);
 	void AnchorByPlace(EntityId box); // To what is near.
 	void DuplicateAside();
@@ -258,7 +257,6 @@ private:
 	void MakeCanvas(vec2 size, bool hasWholeSteps, std::optional<vec2> low = {}); // Else where there is room.
 	void MakeFolder();                  // Around what is picked, or an empty one.
 	void MoveToFolder(EntityId folder); // Null: out of the one it is in.
-	void TakeApart();                   // The folder that is in use.
 	void DrawSheetMenu();
 	void DrawFolderMenu();
 	void DrawFolderChoices();
@@ -289,69 +287,6 @@ private:
 	void DrawShapeMenu();
 	void DrawZoomMenu();
 	void DrawViewMenu();
-
-	// --- InterfaceSide.cpp ---
-	struct Rows; // Fields below each other.
-	void DrawSide(ImVec2 size);
-	void DrawBoxSide(float width);
-	void DrawSheetSide(float width);
-	void DrawFolderSide(float width);
-	void DrawKeysSide(float width);
-	void DrawAlign(Rows& rows);
-	void DrawPlace(Rows& rows, bool isSize);
-	void DrawPosition(Rows& rows);
-	void DrawLayout(Rows& rows);
-	void DrawAnchors(Rows& rows);
-	// One number of several things. `set` gives all of them that.
-	void NumberOfPicked(std::span<const EntityId> ids, const char* id, float width, NumberLook look,
-		std::string_view hint, const std::function<double(EntityId)>& valueOf, const std::function<void(float)>& set);
-	struct FieldText
-	{
-		const char* Id;
-		const char* Component;
-		const char* Field; // Its path.
-		const char* Hint;
-	};
-	template <class T, class Member> // `member`: what the number is in a T. It is shown so many `times` as large.
-	void NumberOf(std::span<const EntityId> ids, float width, const FieldText& text, Member member, NumberLook look,
-		double times = 1);
-	template <class T, class Value>
-	void ChoiceOf(std::span<const EntityId> ids, float width, const FieldText& text, Value T::* member,
-		std::span<const std::string> names);
-	template <class T>
-	void CheckOf(Rows& rows, std::span<const EntityId> ids, const FieldText& text, bool T::* member, const char* words);
-	// What changes in between with all of their looks, so that Esc brings everything back.
-	void HoldLooks(const Edit& edit, const std::function<void()>& change);
-	void HoldSheets(const Edit& edit, const std::function<void()>& change);
-	void Set(std::span<const EntityId> ids, const char* component, const char* field, Json value);
-	void Set(std::span<const EntityId> ids, const char* component, Json values);
-
-	// --- InterfaceStyle.cpp ---
-	struct Paint // A colour of what is picked, wherever it is kept.
-	{
-		const char* Name; // Of its fields.
-		const char* Component;
-		const char* Field;
-		std::vector<EntityId> Ids;
-		std::function<vec4(EntityId)> Of;
-	};
-	template <class T>
-	Paint PaintOf(
-		const char* name, const char* component, const char* field, vec4 T::* member, std::vector<EntityId> ids) const;
-	void DrawStack(Rows& rows);
-	void DrawAppearance(Rows& rows);
-	void DrawFill(Rows& rows);
-	void DrawStroke(Rows& rows);
-	void DrawEffects(Rows& rows);
-	void DrawEffectsMenu();
-	void DrawLetters(Rows& rows);
-	void DrawPaint(Rows& rows, const Paint& paint); // Its swatch, its number and how much of it is seen.
-	void DrawPictureFill(Rows& rows, std::span<const EntityId> ids);
-	void GivePictures(Json fields);            // To those that have none.
-	bool AreTexts() const;                     // All that is picked. Then their colours are those of their letters.
-	std::vector<EntityId> PickedTexts() const; // With the words on what is picked.
-	std::vector<EntityId> PickedPictures(const std::function<bool(const Picture&)>& isMeant = {}) const;
-	float Units(float size) const; // On the Canvas that is in use, of so many on one of the usual size.
 
 	CanvasView m_View;
 	InterfacePictures m_Pictures;
@@ -399,15 +334,8 @@ private:
 	std::vector<BoxGuide> m_Lines; // At which it stopped.
 	size_t m_LinesOn = 0;          // Which sheet, or s_OnPaper.
 
-	struct Looks // Of one that is picked, before a number or a colour was pulled.
-	{
-		EntityId Id;
-		std::array<std::optional<ComponentData>, 4> Components; // Those that the side changes.
-	};
-	std::vector<Looks> m_LooksBefore;
-	bool m_HasRoomForSide = true, m_HasRoomForOutline = true;
+	bool m_HasRoomForOutline = true;
 	bool m_HasOutline = true; // It is shown.
-	AssetField m_TextureField, m_FontField;
 
 	Menu m_ToOpen = Menu::None;
 	ImVec2 m_MenuAt{};

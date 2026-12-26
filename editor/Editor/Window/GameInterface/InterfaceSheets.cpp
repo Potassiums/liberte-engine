@@ -311,7 +311,10 @@ void InterfacePanel::PutCanvasesBack()
 		const Entity entity = Scene().Find(id); // Copies are gone by then.
 		const Engine::Canvas* now = entity == Entity::None ? nullptr : Scene().TryGet<Engine::Canvas>(entity);
 		if (now && ToJson(*now) != ToJson(before))
-			Set({&id, 1}, "Canvas", ToJson(before));
+			Do("Component.Set",
+				Json::MakeObject({{"Entities", Json::MakeArray({id.ToText()})}, {"Component", "Canvas"},
+					{"Values", ToJson(before)}}),
+				true);
 	}
 }
 
@@ -475,33 +478,35 @@ void InterfacePanel::MoveToFolder(EntityId folder)
 	m_Workspace.EndDrag();
 }
 
-void InterfacePanel::TakeApart()
+void InterfacePanel::TakeApart(Workspace& workspace, EntityId id)
 {
-	const World& world = Scene();
-	const Entity folder = EntityOf(m_View.Active);
-	if (folder == Entity::None || !m_Parts->IsFolder(folder))
+	const World& world = workspace.Edited.Shown();
+	const Entity folder = world.Find(id);
+	if (folder == Entity::None)
 		return;
-	const EntityId id = world.IdOf(folder);
 	const Entity parent = world.ParentOf(folder);
 	std::vector<EntityId> inside;
 	for (const Entity child : world.ChildrenOf(folder))
 		inside.push_back(world.IdOf(child));
-	std::vector<PlacedSheet> sheets;
-	for (const size_t i : SheetsIn(id))
-		sheets.push_back(m_Sheets[i]);
-	if (!sheets.empty())
-		SendSheets(sheets, false);
+	Json places = Json::MakeArray(); // Without its folder one that nobody placed would go elsewhere.
+	for (const CanvasSpot& spot : SpotsOnPaper(world))
+		if (world.IsInside(spot.Top, folder) && world.Has<Engine::Canvas>(spot.Top))
+			places.Append(Json::MakeObject(
+				{{"Entity", world.IdOf(spot.Top).ToText()}, {"Low", ToJson(glm::round(spot.Corner))}}));
+	const auto run = [&](const char* command, const Json& arguments)
+	{ return workspace.Run(command, arguments, {.MergeKey = workspace.DragKey()}).has_value(); };
+	if (!places.AsArray().empty())
+		run("Interface.Place", Json::MakeObject({{"Entities", std::move(places)}}));
 	const bool isDone =
-		inside.empty() || Do("Entity.Reparent",
-							  Json::MakeObject({{"Entities", ToJson(inside)},
-								  {"Parent", ToJson(parent == Entity::None ? EntityId() : world.IdOf(parent))},
-								  {"Index", static_cast<int64_t>(world.IndexOf(folder))}}),
-							  true);
+		inside.empty() ||
+		run("Entity.Reparent", Json::MakeObject({{"Entities", ToJson(inside)},
+								   {"Parent", ToJson(parent == Entity::None ? EntityId() : world.IdOf(parent))},
+								   {"Index", static_cast<int64_t>(world.IndexOf(folder))}}));
 	if (isDone)
-		Do("Entity.Delete", Json::MakeObject({{"Entities", Json::MakeArray({id.ToText()})}}), true);
-	m_Workspace.EndDrag();
+		run("Entity.Delete", Json::MakeObject({{"Entities", Json::MakeArray({id.ToText()})}}));
+	workspace.EndDrag();
 	if (isDone)
-		Choose(std::move(inside));
+		workspace.Select(std::move(inside));
 }
 
 // --- the menus ---
@@ -581,7 +586,12 @@ void InterfacePanel::DrawFolderMenu()
 	if (MenuItem("Duplicate", Icon::Duplicate, "Ctrl+D", false, canEdit))
 		Duplicate();
 	if (MenuItem("Take Apart", Icon::Arrange, nullptr, false, canEdit))
-		TakeApart();
+	{
+		TakeApart(m_Workspace, IdOf(m_View.Active));
+		m_IsOld = true;
+		Refresh();
+		FollowSelection();
+	}
 	Hint("The folder goes, and its Canvases stay");
 	if (MenuItem("Delete With All in It", Icon::Trash, "Del", false, canEdit))
 		Remove(false);

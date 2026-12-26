@@ -1,5 +1,6 @@
-// How what is selected on the Interface page looks: its row or column, its fill, its stroke, its effects and its text.
-// The values are those of its Picture, its Label and its Stack, and the Details have the same ones.
+// How what is selected in an interface looks: its row or column, its fill, its stroke, its effects and its text. The
+// values are those of its Picture, its Label and its Stack.
+#include "Editor/GameInterface/BoxTools.h"
 #include "Editor/Window/GameInterface/InterfaceRows.h"
 
 #include <imgui_internal.h>
@@ -39,23 +40,23 @@ std::optional<vec3> ReadHex(std::string_view text)
 
 } // namespace
 
-bool InterfacePanel::AreTexts() const
+bool InterfaceDetails::AreTexts() const
 {
-	return std::ranges::all_of(PickedEntities(), [&](Entity entity) { return Scene().Has<Label>(entity); });
+	return std::ranges::all_of(m_Ids, [&](EntityId id) { return Scene().Has<Label>(Scene().Find(id)); });
 }
 
-std::vector<EntityId> InterfacePanel::PickedTexts() const
+std::vector<EntityId> InterfaceDetails::Texts() const
 {
 	std::vector<EntityId> ids;
-	for (const Entity entity : PickedEntities())
-		if (const EntityId id = LabelOf(entity); id && std::ranges::find(ids, id) == ids.end())
+	for (const EntityId box : m_Ids)
+		if (const EntityId id = LabelOf(Scene(), Scene().Find(box)); id && std::ranges::find(ids, id) == ids.end())
 			ids.push_back(id);
 	return ids;
 }
 
-std::vector<EntityId> InterfacePanel::PickedPictures(const std::function<bool(const Picture&)>& isMeant) const
+std::vector<EntityId> InterfaceDetails::Pictures(const std::function<bool(const Picture&)>& isMeant) const
 {
-	std::vector<EntityId> ids = PickedBoxes();
+	std::vector<EntityId> ids = m_Ids;
 	std::erase_if(ids,
 		[&](EntityId id)
 		{
@@ -65,24 +66,24 @@ std::vector<EntityId> InterfacePanel::PickedPictures(const std::function<bool(co
 	return ids;
 }
 
-float InterfacePanel::Units(float size) const
+float InterfaceDetails::Units(float size) const
 {
-	const size_t sheet = SheetOf(IdOf(m_View.Active));
-	const float high = sheet < m_Sheets.size() ? m_Sheets[sheet].Room.y : Engine::Canvas::UsualSize.y;
-	return std::max(std::round(size * high / Engine::Canvas::UsualSize.y), 1.0f);
+	const Entity top = m_Map->RoomOf(Scene().Find(m_Ids.back())).Top;
+	const Engine::Canvas* canvas = top == Entity::None ? nullptr : Scene().TryGet<Engine::Canvas>(top);
+	const vec2 usual = Engine::Canvas::UsualSize;
+	return std::max(std::round(size * (canvas ? canvas->Size : usual).y / usual.y), 1.0f);
 }
 
-void InterfacePanel::GivePictures(Json fields)
+void InterfaceDetails::GivePictures(Json fields)
 {
-	std::vector<EntityId> ids = PickedBoxes();
+	std::vector<EntityId> ids = m_Ids;
 	std::erase_if(ids, [&](EntityId id) { return Scene().Has<Picture>(Scene().Find(id)); });
 	if (!ids.empty())
 		Do("Component.Add",
-			Json::MakeObject({{"Entities", ToJson(ids)}, {"Component", "Picture"}, {"Fields", std::move(fields)}}),
-			true);
+			Json::MakeObject({{"Entities", ToJson(ids)}, {"Component", "Picture"}, {"Fields", std::move(fields)}}));
 }
 
-void InterfacePanel::DrawPaint(Rows& rows, const Paint& paint)
+void InterfaceDetails::DrawPaint(Rows& rows, const Paint& paint)
 {
 	const vec4 now = paint.Of(paint.Ids.back());
 	const auto isOther = [&](const auto& differs)
@@ -93,7 +94,7 @@ void InterfacePanel::DrawPaint(Rows& rows, const Paint& paint)
 	ImGui::SetCursorScreenPos({rows.Left, rows.Y});
 	vec4 color = now;
 	const Edit picked = ColorField(std::format("##{}", paint.Name).c_str(), color, true, swatch, false);
-	HoldLooks(picked, [&] { Set(paint.Ids, paint.Component, paint.Field, ToJson(color)); });
+	Hold(picked, [&] { Set(paint.Ids, paint.Component, paint.Field, ToJson(color)); });
 	Hint("Click to choose a colour");
 
 	ImGui::SetCursorScreenPos({rows.Left + swatch + gap, rows.Y});
@@ -103,7 +104,7 @@ void InterfacePanel::DrawPaint(Rows& rows, const Paint& paint)
 	if (typed.IsDone)
 	{
 		if (const std::optional<vec3> read = ReadHex(hex))
-			HoldLooks(typed,
+			Hold(typed,
 				[&]
 				{
 					for (const EntityId id : paint.Ids) // How much of it is seen stays.
@@ -117,7 +118,7 @@ void InterfacePanel::DrawPaint(Rows& rows, const Paint& paint)
 
 	ImGui::SetCursorScreenPos({rows.Left + rows.Width - share, rows.Y});
 	const std::string field = std::format("{}.a", paint.Field);
-	NumberOfPicked(
+	NumberOfAll(
 		paint.Ids, std::format("##{} opacity", paint.Name).c_str(), share,
 		{.Low = 0, .High = 100, .Step = 1, .Unit = "%", .IsWhole = true}, "How much of the colour is seen",
 		[&](EntityId id) { return double(paint.Of(id).a) * 100; },
@@ -126,7 +127,7 @@ void InterfacePanel::DrawPaint(Rows& rows, const Paint& paint)
 }
 
 template <class T>
-InterfacePanel::Paint InterfacePanel::PaintOf(
+InterfaceDetails::Paint InterfaceDetails::PaintOf(
 	const char* name, const char* component, const char* field, vec4 T::* member, std::vector<EntityId> ids) const
 {
 	return {name, component, field, std::move(ids),
@@ -135,9 +136,9 @@ InterfacePanel::Paint InterfacePanel::PaintOf(
 
 // --- rows and columns ---
 
-void InterfacePanel::DrawStack(Rows& rows)
+void InterfaceDetails::DrawStack(Rows& rows)
 {
-	std::vector<EntityId> ids = PickedBoxes(), others;
+	std::vector<EntityId> ids = m_Ids, others;
 	const auto hasOne = [&](EntityId id) { return Scene().Has<Stack>(Scene().Find(id)); };
 	for (const EntityId id : ids)
 		if (!hasOne(id))
@@ -148,19 +149,18 @@ void InterfacePanel::DrawStack(Rows& rows)
 		if (AreTexts()) // Nothing lies in them.
 			return;
 		if (rows.Heading("Auto Layout", "##add layout", Icon::Plus, "Puts what lies in it into a row or a column"))
-			HoldLooks(s_Click,
+			Hold(s_Click,
 				[&]
 				{
 					Do("Component.Add",
 						Json::MakeObject({{"Entities", ToJson(others)}, {"Component", "Stack"},
-							{"Fields", Json::MakeObject({{"Gap", Units(10)}, {"Padding", ToJson(vec2(Units(10)))}})}}),
-						true);
+							{"Fields", Json::MakeObject({{"Gap", Units(10)}, {"Padding", ToJson(vec2(Units(10)))}})}}));
 				});
 		return;
 	}
 	if (rows.Heading("Auto Layout", "##remove layout", Icon::Minus, "What lies in it can be put anywhere again"))
-		return HoldLooks(s_Click, [&]
-			{ Do("Component.Remove", Json::MakeObject({{"Entities", ToJson(ids)}, {"Component", "Stack"}}), true); });
+		return Hold(s_Click,
+			[&] { Do("Component.Remove", Json::MakeObject({{"Entities", ToJson(ids)}, {"Component", "Stack"}})); });
 	static const std::string directions[] = {"Row", "Column"},
 							 aligns[] = {"At the start", "In the middle", "At the end", "Stretched"},
 							 spreads[] = {"From the start", "In the middle", "To the end", "Apart"};
@@ -183,17 +183,22 @@ void InterfacePanel::DrawStack(Rows& rows)
 		{"##along", "Stack", "Spread", "Where they lie along the direction if there is room left over"}, &Stack::Spread,
 		spreads);
 	rows.Next();
+	NumberOf<Stack>(ids, rows.Cell(0, 2),
+		{"##per line", "Stack", "PerLine", "After so many the next line begins, as in an inventory. 0: all are in one"},
+		[](const Stack& stack) { return stack.PerLine; },
+		{.Low = 0, .High = 1000, .Step = 0.2, .IsWhole = true, .Letter = "Per line"});
+	rows.Next();
 }
 
 // --- looks ---
 
-void InterfacePanel::DrawAppearance(Rows& rows)
+void InterfaceDetails::DrawAppearance(Rows& rows)
 {
-	const std::vector<EntityId> ids = PickedBoxes(), pictures = PickedPictures();
+	const std::vector<EntityId> ids = m_Ids, pictures = Pictures();
 	rows.Heading("Appearance");
-	NumberOf<Engine::Box>(
+	NumberOf<Box>(
 		ids, rows.Cell(0, 2), {"##opacity", "Box", "Opacity", "How much of it is seen, with everything in it"},
-		[](const Engine::Box& box) { return box.Opacity; },
+		[](const Box& box) { return box.Opacity; },
 		{.Low = 0, .High = 100, .Step = 1, .Unit = "%", .IsWhole = true, .Letter = "Opacity"}, 100);
 	if (!pictures.empty())
 		NumberOf<Picture>(pictures, rows.Cell(1, 2), {"##radius", "Picture", "Radius", "How round its corners are"},
@@ -202,34 +207,34 @@ void InterfacePanel::DrawAppearance(Rows& rows)
 	rows.Next();
 }
 
-void InterfacePanel::DrawFill(Rows& rows)
+void InterfaceDetails::DrawFill(Rows& rows)
 {
 	const bool areTexts = AreTexts();
 	if (areTexts)
 	{
 		rows.Heading("Fill");
-		DrawPaint(rows, PaintOf<Label>("fill", "Label", "Color", &Label::Color, PickedTexts()));
+		DrawPaint(rows, PaintOf<Label>("fill", "Label", "Color", &Label::Color, Texts()));
 	}
-	const std::vector<EntityId> filled = PickedPictures([](const Picture& picture) { return picture.IsFilled; });
+	const std::vector<EntityId> filled = Pictures([](const Picture& picture) { return picture.IsFilled; });
 	const char* name = areTexts ? "Background" : "Fill";
 	if (filled.empty())
 	{
 		if (rows.Heading(name, "##add fill", Icon::Plus, "Gives it a colour or a picture"))
-			HoldLooks(s_Click,
+			Hold(s_Click,
 				[&]
 				{
-					const std::vector<EntityId> pictures = PickedPictures();
+					const std::vector<EntityId> pictures = Pictures();
 					Set(pictures, "Picture", "IsFilled", true);
 					GivePictures(Json::MakeObject({{"Color", ToJson(vec4(FromSrgb(vec3(0.85f)), 1))}}));
 				});
 		return;
 	}
 	if (rows.Heading(name, "##remove fill", Icon::Minus, "Its middle is seen through. The colour is kept"))
-		return HoldLooks(s_Click, [&] { Set(filled, "Picture", "IsFilled", false); });
+		return Hold(s_Click, [&] { Set(filled, "Picture", "IsFilled", false); });
 	DrawPictureFill(rows, filled);
 }
 
-void InterfacePanel::DrawPictureFill(Rows& rows, std::span<const EntityId> ids)
+void InterfaceDetails::DrawPictureFill(Rows& rows, std::span<const EntityId> ids)
 {
 	static const std::string gradients[] = {"Solid", "Gradient, down", "Gradient, right", "Gradient, outward"},
 							 fills[] = {"Stretched", "Sliced", "Tiled"};
@@ -247,7 +252,7 @@ void InterfacePanel::DrawPictureFill(Rows& rows, std::span<const EntityId> ids)
 	const bool isMixed = std::ranges::any_of(ids, [&](EntityId id) { return pictureOf(id).Texture != texture; });
 	ImGui::PushID("texture");
 	if (m_TextureField.Draw(m_Workspace, texture, "Texture", cell, {.IsMixed = isMixed, .None = "No texture"}))
-		HoldLooks(s_Click, [&] { Set(ids, "Picture", "Texture", ToJson(texture)); });
+		Hold(s_Click, [&] { Set(ids, "Picture", "Texture", ToJson(texture)); });
 	ImGui::PopID();
 	rows.Next();
 	if (!pictureOf(ids.back()).Texture)
@@ -258,20 +263,20 @@ void InterfacePanel::DrawPictureFill(Rows& rows, std::span<const EntityId> ids)
 	rows.Next();
 }
 
-void InterfacePanel::DrawStroke(Rows& rows)
+void InterfaceDetails::DrawStroke(Rows& rows)
 {
 	if (AreTexts())
 	{
-		std::vector<EntityId> all = PickedTexts(), ids = all;
+		std::vector<EntityId> all = Texts(), ids = all;
 		std::erase_if(ids, [&](EntityId id) { return Scene().TryGet<Label>(Scene().Find(id))->Outline <= 0; });
 		if (ids.empty())
 		{
 			if (rows.Heading("Stroke", "##add stroke", Icon::Plus, "A line around the letters"))
-				HoldLooks(s_Click, [&] { Set(all, "Label", "Outline", Units(3)); });
+				Hold(s_Click, [&] { Set(all, "Label", "Outline", Units(3)); });
 			return;
 		}
 		if (rows.Heading("Stroke", "##remove stroke", Icon::Minus, "No line around the letters"))
-			return HoldLooks(s_Click, [&] { Set(ids, "Label", "Outline", 0); });
+			return Hold(s_Click, [&] { Set(ids, "Label", "Outline", 0); });
 		DrawPaint(rows, PaintOf<Label>("stroke", "Label", "OutlineColor", &Label::OutlineColor, ids));
 		NumberOf<Label>(ids, rows.Cell(0, 2), {"##stroke width", "Label", "Outline", "How wide the line is"},
 			[](const Label& label) { return label.Outline; },
@@ -280,20 +285,20 @@ void InterfacePanel::DrawStroke(Rows& rows)
 		return;
 	}
 	static const std::string places[] = {"Inside", "Centre", "Outside"};
-	const std::vector<EntityId> ids = PickedPictures([](const Picture& picture) { return picture.Border > 0; });
+	const std::vector<EntityId> ids = Pictures([](const Picture& picture) { return picture.Border > 0; });
 	if (ids.empty())
 	{
 		if (rows.Heading("Stroke", "##add stroke", Icon::Plus, "A line along its edge"))
-			HoldLooks(s_Click,
+			Hold(s_Click,
 				[&]
 				{
-					Set(PickedPictures(), "Picture", "Border", Units(3));
+					Set(Pictures(), "Picture", "Border", Units(3));
 					GivePictures(Json::MakeObject({{"IsFilled", false}, {"Border", Units(3)}}));
 				});
 		return;
 	}
 	if (rows.Heading("Stroke", "##remove stroke", Icon::Minus, "No line along its edge"))
-		return HoldLooks(s_Click, [&] { Set(ids, "Picture", "Border", 0); });
+		return Hold(s_Click, [&] { Set(ids, "Picture", "Border", 0); });
 	DrawPaint(rows, PaintOf<Picture>("stroke", "Picture", "BorderColor", &Picture::BorderColor, ids));
 	NumberOf<Picture>(ids, rows.Cell(0, 2), {"##stroke width", "Picture", "Border", "How wide the line is"},
 		[](const Picture& picture) { return picture.Border; },
@@ -306,7 +311,7 @@ void InterfacePanel::DrawStroke(Rows& rows)
 
 // --- effects ---
 
-void InterfacePanel::DrawEffects(Rows& rows)
+void InterfaceDetails::DrawEffects(Rows& rows)
 {
 	const auto axes = [&]<class T>(std::span<const EntityId> ids, const char* component, const char* field,
 						  const char* name, vec2 T::* member)
@@ -322,21 +327,21 @@ void InterfacePanel::DrawEffects(Rows& rows)
 	};
 	if (AreTexts())
 	{
-		std::vector<EntityId> all = PickedTexts(), ids = all;
+		std::vector<EntityId> all = Texts(), ids = all;
 		std::erase_if(
 			ids, [&](EntityId id) { return Scene().TryGet<Label>(Scene().Find(id))->ShadowOffset == vec2(0); });
 		if (rows.Heading("Effects", ids.empty() ? "##add effect" : nullptr, Icon::Plus, "A shadow behind the letters"))
-			HoldLooks(s_Click, [&] { Set(all, "Label", "ShadowOffset", ToJson(vec2(Units(3)))); });
+			Hold(s_Click, [&] { Set(all, "Label", "ShadowOffset", ToJson(vec2(Units(3)))); });
 		if (ids.empty())
 			return;
 		if (rows.Name("Drop Shadow", "##remove shadow", "Take the shadow away"))
-			return HoldLooks(s_Click, [&] { Set(ids, "Label", "ShadowOffset", ToJson(vec2(0))); });
+			return Hold(s_Click, [&] { Set(ids, "Label", "ShadowOffset", ToJson(vec2(0))); });
 		DrawPaint(rows, PaintOf<Label>("shadow", "Label", "ShadowColor", &Label::ShadowColor, ids));
 		axes(ids, "Label", "ShadowOffset", "shadow", &Label::ShadowOffset);
 		return;
 	}
-	const std::vector<EntityId> outer = PickedPictures([](const Picture& picture) { return picture.Shadow > 0; }),
-								inner = PickedPictures([](const Picture& picture) { return picture.InnerShadow > 0; });
+	const std::vector<EntityId> outer = Pictures([](const Picture& picture) { return picture.Shadow > 0; }),
+								inner = Pictures([](const Picture& picture) { return picture.InnerShadow > 0; });
 	const bool wantsMenu = rows.Heading("Effects", "##add effect", Icon::Plus, "Shadows and a glow");
 	const ImVec2 below(ImGui::GetItemRectMin().x - Pixels(150), ImGui::GetItemRectMax().y + Pixels(2));
 	if (wantsMenu)
@@ -352,7 +357,7 @@ void InterfacePanel::DrawEffects(Rows& rows)
 		const bool isGlow = std::ranges::all_of(
 			outer, [&](EntityId id) { return Scene().TryGet<Picture>(Scene().Find(id))->ShadowOffset == vec2(0); });
 		if (rows.Name(isGlow ? "Glow" : "Drop Shadow", "##remove shadow", "Take it away"))
-			return HoldLooks(s_Click, [&] { Set(outer, "Picture", "Shadow", 0); });
+			return Hold(s_Click, [&] { Set(outer, "Picture", "Shadow", 0); });
 		DrawPaint(rows, PaintOf<Picture>("shadow", "Picture", "ShadowColor", &Picture::ShadowColor, outer));
 		axes(outer, "Picture", "ShadowOffset", "shadow", &Picture::ShadowOffset);
 		NumberOf<Picture>(
@@ -366,7 +371,7 @@ void InterfacePanel::DrawEffects(Rows& rows)
 	if (inner.empty())
 		return;
 	if (rows.Name("Inner Shadow", "##remove inner shadow", "Take it away"))
-		return HoldLooks(s_Click, [&] { Set(inner, "Picture", "InnerShadow", 0); });
+		return Hold(s_Click, [&] { Set(inner, "Picture", "InnerShadow", 0); });
 	DrawPaint(rows, PaintOf<Picture>("inner shadow", "Picture", "InnerShadowColor", &Picture::InnerShadowColor, inner));
 	axes(inner, "Picture", "InnerShadowOffset", "inner shadow", &Picture::InnerShadowOffset);
 	NumberOf<Picture>(
@@ -375,17 +380,17 @@ void InterfacePanel::DrawEffects(Rows& rows)
 	rows.Next();
 }
 
-void InterfacePanel::DrawEffectsMenu()
+void InterfaceDetails::DrawEffectsMenu()
 {
 	const auto item = [&](const char* name, Icon icon, const char* note, Json values)
 	{
 		if (MenuItem(name, icon))
-			HoldLooks(s_Click,
+			Hold(s_Click,
 				[&]
 				{
 					Json fields = values;
 					fields.Set("IsFilled", false);
-					Set(PickedPictures(), "Picture", std::move(values));
+					Set(Pictures(), "Picture", std::move(values));
 					GivePictures(std::move(fields));
 				});
 		Hint(note);
@@ -403,21 +408,27 @@ void InterfacePanel::DrawEffectsMenu()
 
 // --- text ---
 
-void InterfacePanel::DrawLetters(Rows& rows)
+void InterfaceDetails::DrawLetters(Rows& rows)
 {
-	const std::vector<EntityId> ids = PickedTexts();
+	const std::vector<EntityId> ids = Texts();
 	if (ids.empty())
 		return;
 	static const std::string aligns[] = {"Left", "Middle", "Right"}, places[] = {"Top", "Middle", "Bottom"};
 	const World& world = Scene();
 	const auto labelOf = [&](EntityId id) -> const Label& { return *world.TryGet<Label>(world.Find(id)); };
 	rows.Heading("Text");
-	const float cell = rows.Cell(0, 1);
+	float cell = rows.Cell(0, 1);
+	std::string words = labelOf(ids.back()).Text;
+	const bool areOthers = std::ranges::any_of(ids, [&](EntityId id) { return labelOf(id).Text != words; });
+	Hold(TextField("##text", words, cell, areOthers), [&] { Set(ids, "Label", "Text", words); });
+	Hint("What is written there. A double click on it does the same on the Interface page");
+	rows.Next();
+	cell = rows.Cell(0, 1);
 	AssetId font = labelOf(ids.back()).Font;
 	const bool isMixed = std::ranges::any_of(ids, [&](EntityId id) { return labelOf(id).Font != font; });
 	ImGui::PushID("font");
 	if (m_FontField.Draw(m_Workspace, font, "Font", cell, {.IsMixed = isMixed, .None = "Inter"}))
-		HoldLooks(s_Click, [&] { Set(ids, "Label", "Font", ToJson(font)); });
+		Hold(s_Click, [&] { Set(ids, "Label", "Font", ToJson(font)); });
 	ImGui::PopID();
 	rows.Next();
 	NumberOf<Label>(ids, rows.Cell(0, 2), {"##text size", "Label", "Size", "How large the letters are"},
@@ -439,6 +450,9 @@ void InterfacePanel::DrawLetters(Rows& rows)
 	rows.Next();
 	CheckOf<Label>(rows, ids, {"##wraps", "Label", "Wraps", "A line that is longer than its box goes on in the next"},
 		&Label::Wraps, "Break long lines");
+	CheckOf<Label>(rows, ids,
+		{"##even digits", "Label", "HasEvenDigits", "For a number that changes, so that nothing jumps"},
+		&Label::HasEvenDigits, "All digits as wide");
 	if (AreTexts())
 		return;
 	// The words of a button have their colour here. All else about them is there when they are selected themselves.

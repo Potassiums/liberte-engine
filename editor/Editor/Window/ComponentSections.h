@@ -14,9 +14,11 @@ class ComponentSections
 public:
 	// One of a type that all of these entities have; the main one is the last. Returns how many of its fields are
 	// listed; with a filter that leaves none there is no heading either.
-	// `part`: if it is one entity in a copy of a prefab.
+	// `part`: if it is one entity in a copy of a prefab. `without`: fields that somebody else draws in another way; if
+	// that leaves none there is no heading either.
 	size_t Draw(Workspace& workspace, const std::vector<Entity>& entities, const ComponentType& type,
-		const PropertyRows::Filter& filter, const std::string& heading = {}, const PrefabPart* part = nullptr);
+		const PropertyRows::Filter& filter, const std::string& heading = {}, const PrefabPart* part = nullptr,
+		std::span<const std::string_view> without = {});
 	// One that only its original in the prefab has.
 	void DrawRemoved(Workspace& workspace, const PrefabPart& part, const std::string& component);
 	// What could not be understood of an entity.

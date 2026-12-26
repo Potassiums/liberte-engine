@@ -867,19 +867,22 @@ bool BeginPicker(const char* id, bool isPressed, std::string& words, float width
 	return true;
 }
 
-void DragNamesWidth(float& share)
+void DragNamesWidth(float& share, float top)
 {
 	ImGuiWindow* window = ImGui::GetCurrentWindow();
 	const ImRect& room = window->InnerRect;
 	const float x = std::floor(room.Min.x + room.GetWidth() * share);
 	const ImVec2 most = window->DC.CursorMaxPos; // It is no content, else the rows could be scrolled out of sight.
-	ImGui::SetCursorScreenPos({x - Pixels(4), room.Min.y});
-	ImGui::InvisibleButton("names and values", {Pixels(6), std::max(1.0f, room.GetHeight())});
+	top = std::max(top, room.Min.y);
+	if (top >= room.Max.y)
+		return;
+	ImGui::SetCursorScreenPos({x - Pixels(4), top});
+	ImGui::InvisibleButton("names and values", {Pixels(6), std::max(1.0f, room.Max.y - top)});
 	window->DC.CursorMaxPos = most;
 	if (!ImGui::IsItemHovered() && !ImGui::IsItemActive())
 		return;
 	ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeEW);
-	window->DrawList->AddRectFilled({x - 1, room.Min.y}, {x, room.Max.y}, s_Colors.Accent);
+	window->DrawList->AddRectFilled({x - 1, top}, {x, room.Max.y}, s_Colors.Accent);
 	if (ImGui::IsItemActive())
 		share = std::clamp((ImGui::GetIO().MousePos.x - room.Min.x) / room.GetWidth(), 0.15f, 0.8f);
 }

@@ -17,6 +17,7 @@ namespace Engine::Editor::Ui
 
 void DetailsPanel::Update(Workspace& workspace)
 {
+	m_Interface.Update();
 	// Selected by whatever way: in the viewport, by going back a step or from outside.
 	std::vector<EntityId> selected = workspace.Selected();
 	if (selected == m_Selected)
@@ -33,6 +34,15 @@ void DetailsPanel::Draw(Workspace& workspace)
 								  : nullptr;
 	if (asset)
 		DrawAsset(workspace, *asset);
+	else if (workspace.Selected().empty() && workspace.InUse != PanelId::Viewport && IsSeen(PanelId::GameInterface) &&
+			 workspace.Edited.Shown().HasAny<Engine::Canvas>())
+	{
+		const float edge = Pixels(10);
+		ImGui::SetCursorPos({edge, ImGui::GetCursorPosY() + Pixels(6)});
+		ImGui::BeginGroup();
+		InterfaceDetails::DrawKeys(ImGui::GetContentRegionAvail().x - edge);
+		ImGui::EndGroup();
+	}
 	else if (workspace.Selected().empty())
 		EmptyNote(Icon::Details, "Nothing is selected", "Click something in the viewport or the Outliner");
 	else
@@ -111,15 +121,38 @@ void DetailsPanel::DrawEntities(Workspace& workspace)
 	ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0, 0));
 	ImGui::BeginChild("rows", {0, 0}, 0, ImGuiWindowFlags_NoNavInputs);
 	ImGui::BeginDisabled(!isEditing);
+	const bool isDesigned =
+		m_Filter.Words.empty() && !m_Filter.HasOnlyChanged && m_Interface.Knows(selected); // Else all of it is listed.
+	if (isDesigned)
+		m_Interface.Draw(ImGui::GetContentRegionAvail().x);
+	// A folder that was just taken apart is gone.
+	if (std::ranges::all_of(entities, [&](Entity entity) { return world.IsAlive(entity); }))
+		DrawComponents(workspace, entities, part, isDesigned);
+	ImGui::EndDisabled();
+	ImGui::EndChild();
+	ImGui::PopStyleVar();
+	AcceptScripts(workspace, selected);
+}
+
+// `isDesigned`: only what the design above has not.
+void DetailsPanel::DrawComponents(
+	Workspace& workspace, const std::vector<Entity>& entities, const PrefabPart* part, bool isDesigned)
+{
+	const World& world = workspace.Edited.Shown();
+	const Entity main = entities.back();
+	const bool isOne = entities.size() == 1;
+	const float top = ImGui::GetCursorScreenPos().y;
 	size_t shown = 0, others = 0;
 	const auto draw = [&](const ComponentType& type)
 	{
+		const std::span<const std::string_view> without =
+			isDesigned ? m_Interface.Drawn(type.Name) : std::span<const std::string_view>();
 		const size_t having = static_cast<size_t>(
 			std::ranges::count_if(entities, [&](Entity entity) { return world.TryGet(entity, type) != nullptr; }));
 		if (having == entities.size())
-			shown += m_Sections.Draw(workspace, entities, type, m_Filter, {}, part);
+			shown += m_Sections.Draw(workspace, entities, type, m_Filter, {}, part, without);
 		else
-			others += having > 0;
+			others += having > 0 && without.empty();
 	};
 	// Where it is always comes first.
 	const ComponentType* place = world.Registry().Find("Transform");
@@ -134,7 +167,6 @@ void DetailsPanel::DrawEntities(Workspace& workspace)
 	if (part && m_Filter.Words.empty())
 		for (const std::string& component : part->Own.Removed)
 			m_Sections.DrawRemoved(workspace, *part, component);
-	ImGui::EndDisabled();
 	const bool isFiltered = !m_Filter.Words.empty() || m_Filter.HasOnlyChanged;
 	if (others > 0 && !isFiltered)
 	{
@@ -143,7 +175,7 @@ void DetailsPanel::DrawEntities(Workspace& workspace)
 			"%s", std::format("{} {} not all of them have", others, others == 1 ? "component that" : "components that")
 					  .c_str());
 	}
-	if (shown == 0 && (!isOne || world.KeptOf(main).empty()))
+	if (shown == 0 && !isDesigned && (!isOne || world.KeptOf(main).empty()))
 	{
 		if (isFiltered)
 			EmptyNote(Icon::Search, m_Filter.Words.empty() ? "Nothing was changed" : "No property is called that");
@@ -151,11 +183,8 @@ void DetailsPanel::DrawEntities(Workspace& workspace)
 			EmptyNote(Icon::Details, "It has no components yet", "\"Add\" gives it some");
 	}
 	ImGui::Dummy({1, Pixels(12)});
-	if (shown)
-		DragNamesWidth(workspace.Settings().NamesWidth);
-	ImGui::EndChild();
-	ImGui::PopStyleVar();
-	AcceptScripts(workspace, selected);
+	if (shown) // Last, because it leaves the cursor elsewhere.
+		DragNamesWidth(workspace.Settings().NamesWidth, top);
 }
 
 // Anywhere in the panel. A field that takes a script itself is smaller, and goes before.

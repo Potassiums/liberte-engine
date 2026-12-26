@@ -1,6 +1,6 @@
 #pragma once
-// What the side of the Interface page is written with. Only its own files include this.
-#include "Editor/Window/GameInterface/InterfacePanel.h"
+// What the design in the Details is written with. Only its own files include this.
+#include "Editor/Window/GameInterface/InterfaceDetails.h"
 
 #include "Editor/Window/ItemBook.h"
 #include "Engine/Math/Color.h"
@@ -11,7 +11,7 @@
 namespace Engine::Editor::Ui
 {
 
-struct InterfacePanel::Rows // Fields below each other.
+struct InterfaceDetails::Rows // Fields below each other.
 {
 	static constexpr float s_Gap = 6, s_Row = 29; // Points.
 
@@ -85,18 +85,22 @@ struct InterfacePanel::Rows // Fields below each other.
 
 // A field for a number that is a member of a component, for all that are given.
 template <class T, class Member>
-void InterfacePanel::NumberOf(
+void InterfaceDetails::NumberOf(
 	std::span<const EntityId> ids, float width, const FieldText& text, Member member, NumberLook look, double times)
 {
 	const World& world = Scene();
 	const auto valueOf = [&](EntityId id) { return double(member(*world.TryGet<T>(world.Find(id)))) * times; };
-	NumberOfPicked(ids, text.Id, width, look, text.Hint, valueOf,
-		[&](float value) { Set(ids, text.Component, text.Field, value / float(times)); });
+	NumberOfAll(ids, text.Id, width, look, text.Hint, valueOf,
+		[&](float value)
+		{
+			Set(ids, text.Component, text.Field,
+				look.IsWhole && times == 1 ? Json(static_cast<int64_t>(value)) : Json(value / float(times)));
+		});
 }
 
 // A field to choose one of the values of an enum in, of which `names` has one for each.
 template <class T, class Value>
-void InterfacePanel::ChoiceOf(std::span<const EntityId> ids, float width, const FieldText& text, Value T::* member,
+void InterfaceDetails::ChoiceOf(std::span<const EntityId> ids, float width, const FieldText& text, Value T::* member,
 	std::span<const std::string> names)
 {
 	const World& world = Scene();
@@ -105,13 +109,13 @@ void InterfacePanel::ChoiceOf(std::span<const EntityId> ids, float width, const 
 	const bool isMixed = std::ranges::any_of(ids, [&](EntityId id) { return valueOf(id) != now; });
 	int index = int(now);
 	if (ChoiceField(text.Id, index, names, width, isMixed))
-		HoldLooks({.IsChanged = true, .IsDone = true},
+		Hold({.IsChanged = true, .IsDone = true},
 			[&] { Set(ids, text.Component, text.Field, ToJson(static_cast<Value>(index))); });
 	Hint(text.Hint);
 }
 
 template <class T>
-void InterfacePanel::CheckOf(
+void InterfaceDetails::CheckOf(
 	Rows& rows, std::span<const EntityId> ids, const FieldText& text, bool T::* member, const char* words)
 {
 	const World& world = Scene();
@@ -119,7 +123,7 @@ void InterfacePanel::CheckOf(
 	bool isOn = valueOf(ids.back());
 	const bool isMixed = std::ranges::any_of(ids, [&](EntityId id) { return valueOf(id) != isOn; });
 	if (rows.Check(text.Id, isOn, isMixed, words, text.Hint))
-		HoldLooks({.IsChanged = true, .IsDone = true}, [&] { Set(ids, text.Component, text.Field, isOn); });
+		Hold({.IsChanged = true, .IsDone = true}, [&] { Set(ids, text.Component, text.Field, isOn); });
 }
 
 } // namespace Engine::Editor::Ui

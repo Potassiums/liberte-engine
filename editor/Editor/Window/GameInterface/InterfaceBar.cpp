@@ -17,6 +17,7 @@ namespace
 
 // Points. The bar: a button is as high as it is wide, and beside some there is a small one that opens what is like it.
 constexpr float s_Button = 32, s_More = 16, s_Around = 5, s_Split = 13, s_Switch = 28, s_Edge = 10;
+constexpr float s_Switches = 3; // So many there are.
 
 struct ShapeChoice
 {
@@ -84,7 +85,8 @@ std::span<const InterfacePanel::ToolSet> InterfacePanel::ToolSets()
 InterfacePanel::BarParts InterfacePanel::PartsOfBar() const
 {
 	const float room = m_Paper.High.x - m_Paper.Low.x - 2 * Pixels(s_Edge);
-	BarParts parts{.Tools = 2 * Pixels(s_Around), .Switches = 4 * Pixels(s_Switch) + Pixels(s_Split) + Pixels(4)};
+	BarParts parts{
+		.Tools = 2 * Pixels(s_Around), .Switches = s_Switches * Pixels(s_Switch) + Pixels(s_Split) + Pixels(4)};
 	for (const ToolSet& set : ToolSets())
 		parts.Tools += Pixels(s_Button) + (set.Count > 1 || set.Tools[0] == Tool::Canvas ? Pixels(s_More) : 0);
 	if (parts.Tools + parts.Switches > room) // Those are in the menu View as well.
@@ -188,7 +190,7 @@ void InterfacePanel::DrawSwitches(float x, float y)
 	const float side = Pixels(s_Button), each = Pixels(s_Switch);
 	list->AddRectFilled({x, y + Pixels(4)}, {x + 1, y + side - Pixels(4)}, s_Colors.Edge);
 	x += Pixels(s_Split) - Pixels(5);
-	list->AddRectFilled({x, y}, {x + 4 * each + Pixels(4), y + side}, s_Colors.Well, Pixels(7));
+	list->AddRectFilled({x, y}, {x + s_Switches * each + Pixels(4), y + side}, s_Colors.Well, Pixels(7));
 	x += Pixels(2);
 	InterfaceSettings& settings = m_Workspace.Settings().Interface;
 	const auto turn = [&](const char* id, Icon icon, bool isOn, std::string_view hint, bool isPossible = true)
@@ -211,11 +213,6 @@ void InterfacePanel::DrawSwitches(float x, float y)
 			std::format("Everything on the screen as a list, at the left{}", m_HasRoomForOutline ? "" : narrow),
 			m_HasRoomForOutline))
 		settings.Outline = !settings.Outline;
-	if (turn("##numbers", Icon::Drawer, settings.Side,
-			std::format(
-				"The numbers and the looks of what is selected, at the right{}", m_HasRoomForSide ? "" : narrow),
-			m_HasRoomForSide))
-		settings.Side = !settings.Side;
 }
 
 void InterfacePanel::DrawBarMenus()
@@ -374,7 +371,6 @@ void InterfacePanel::DrawViewMenu()
 	};
 	turn("Snap to Others", Icon::Magnet, settings.Interface.Snap);
 	turn("Outliner", Icon::Outliner, settings.Interface.Outline, m_HasRoomForOutline);
-	turn("Numbers and Looks", Icon::Drawer, settings.Interface.Side, m_HasRoomForSide);
 	turn("Grid", Icon::Grid, settings.Canvas.Grid); // These two are the same on all such pages.
 	turn("Minimap", Icon::Map, settings.Canvas.Minimap);
 }

@@ -376,7 +376,7 @@ TEST_CASE_FIXTURE(PageFixture, "A Box that lies at the top, as in a prefab, is w
 	Rest();
 	Press(ImGuiKey_F);
 	PlainSize(); // Around the middle, which is now that of the Bar.
-	CHECK(Has("Interface/##width"));
+	CHECK(Has("Details/##width"));
 
 	const std::string said = Shared().LastRemark.Text;
 	Run("Selection.Set", SessionFixture::With(R"({"Entities": [$1]})", {bar}));
@@ -406,7 +406,7 @@ TEST_CASE_FIXTURE(PageFixture, "With Esc a number is what it was, and the rest o
 	Rest();
 	const std::string before = Text();
 	const size_t steps = Steps();
-	const ImVec2 at = PlaceOf("Interface/##width");
+	const ImVec2 at = PlaceOf("Details/##width");
 	MoveTo(at);
 	Button(true);
 	MoveTo({at.x - 10, at.y});
@@ -420,11 +420,11 @@ TEST_CASE_FIXTURE(PageFixture, "With Esc a number is what it was, and the rest o
 	CHECK_EQ(Text(), before);
 	CHECK_EQ(Steps(), steps);
 
-	// The key belongs to the canvas again, and not to the next number.
+	// The key belongs to the page again, and not to the next number.
 	Put("Panel", "Next", {20, 100}, {200, 40});
 	Run("Selection.Set", SessionFixture::With(R"({"Entities": [$1]})", {words}));
 	Rest();
-	Drag(PlaceOf("Interface/##x"), {PlaceOf("Interface/##x").x + 10, PlaceOf("Interface/##x").y});
+	Drag(PlaceOf("Details/##x"), {PlaceOf("Details/##x").x + 10, PlaceOf("Details/##x").y});
 	Press(ImGuiKey_Tab);
 	Rest();
 	CHECK_EQ(Selected(), "Next");
@@ -621,7 +621,7 @@ TEST_CASE_FIXTURE(PageFixture, "On a narrow page nothing is out of reach")
 	}
 	Click("Interface/page view");
 	Rest();
-	for (const char* name : {"Screen Shape", "The Game", "Snap to Others", "Numbers and Looks"})
+	for (const char* name : {"Screen Shape", "The Game", "Snap to Others", "Outliner"})
 	{
 		CAPTURE(name);
 		CHECK(Has(name));
@@ -763,27 +763,27 @@ TEST_CASE_FIXTURE(PageFixture, "A double click on a text or a button edits its w
 	CHECK_EQ(Steps(), steps + 1);
 }
 
-TEST_CASE_FIXTURE(PageFixture, "The numbers at the side, the anchors and what puts things in line")
+TEST_CASE_FIXTURE(PageFixture, "The numbers in the Details, the anchors and what puts things in line")
 {
 	MakeCanvas();
 	const std::string panel = Put("Panel", "Life", {20, 30}, {100, 60});
 	ClickAt(PlaceOf("Interface/box Life"));
-	DoubleClick("Interface/##x");
+	DoubleClick("Details/##x");
 	Press(ImGuiMod_Ctrl | ImGuiKey_A);
 	Type("48");
 	Press(ImGuiKey_Enter);
 	Rest();
 	CHECK_EQ(PlaceNow(panel), "48 30 100 60");
 
-	Click("Interface/BottomRight");
+	Click("Details/BottomRight");
 	CHECK_EQ(Get<Box>(panel).Anchor, BoxAnchor::BottomRight);
 	CHECK_EQ(PlaceNow(panel), "48 30 100 60"); // It stays where it is,
-	With(ImGuiMod_Shift, [&] { Click("Interface/BottomRight"); });
+	With(ImGuiMod_Shift, [&] { Click("Details/BottomRight"); });
 	CHECK_EQ(PlaceNow(panel), "380 210 100 60"); // or goes there.
 
-	Click("Interface/##align Left");
+	Click("Details/##align Left");
 	CHECK_EQ(PlaceNow(panel), "0 210 100 60");
-	Click("Interface/##align MiddleX");
+	Click("Details/##align MiddleX");
 	CHECK_EQ(PlaceNow(panel), "190 210 100 60");
 }
 
@@ -801,7 +801,7 @@ TEST_CASE_FIXTURE(PageFixture, "On a screen of another shape one sees what the a
 	CHECK_EQ(PlaceOf("Interface/box Life").x, At(420, 40).x);
 	DragBy("Interface/box Life", -20, 30);
 	CHECK_EQ(PlaceNow(panel), "350 40 100 60");
-	Click("Interface/BottomRight");
+	Click("Details/BottomRight");
 	Rest();
 	CHECK_EQ(PlaceNow(panel), "350 40 100 60");
 }

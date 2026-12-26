@@ -1,6 +1,7 @@
 #pragma once
 // Everything about what is selected: the components of entities, or what can be set of an asset.
 #include "Editor/Window/ComponentSections.h"
+#include "Editor/Window/GameInterface/InterfaceDetails.h"
 #include "Editor/Window/Panel.h"
 
 namespace Engine::Editor::Ui
@@ -9,17 +10,25 @@ namespace Engine::Editor::Ui
 class DetailsPanel final : public Panel
 {
 public:
+	explicit DetailsPanel(Workspace& workspace)
+		: m_Interface(workspace)
+	{
+	}
+
 	void Update(Workspace& workspace) override;
 	void Draw(Workspace& workspace) override;
 
 private:
 	void DrawEntities(Workspace& workspace);
+	void DrawComponents(
+		Workspace& workspace, const std::vector<Entity>& entities, const PrefabPart* part, bool isDesigned);
 	void DrawAsset(Workspace& workspace, const AssetEntry& entry);
 	void DrawEffect(Workspace& workspace, const AssetEntry& entry); // In short: it is made on a page of its own.
 	void DrawFilter(float reservedAtRight);
 	void AcceptScripts(Workspace& workspace, const std::vector<EntityId>& entities);
 
 	ComponentSections m_Sections;
+	InterfaceDetails m_Interface; // Of what is seen on the screen of a game.
 	ComponentMenu m_Adding;
 	PrefabRow m_Prefab;
 	SoundPlayer m_SoundPlayer;

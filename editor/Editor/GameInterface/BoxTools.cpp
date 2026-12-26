@@ -52,6 +52,17 @@ void ShowForWork(InterfaceLayout& layout, const World& world, const std::unorder
 	}
 }
 
+EntityId LabelOf(const World& world, Entity box)
+{
+	if (world.Has<Label>(box))
+		return world.IdOf(box);
+	const std::vector<Entity>& children = world.ChildrenOf(box);
+	for (const Entity child : children)
+		if (world.Has<Label>(child))
+			return world.Has<Button>(box) || children.size() == 1 ? world.IdOf(child) : EntityId();
+	return {};
+}
+
 std::vector<Entity> BoxesAt(const InterfaceMap::Sheet& sheet, vec2 point)
 {
 	const std::vector<BoxPlace>& boxes = sheet.Layout.Boxes;

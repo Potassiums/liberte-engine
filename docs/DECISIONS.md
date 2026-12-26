@@ -954,9 +954,14 @@ the screen are worked on at different times. What a search or an agent selects i
 Outliner says at its end how many Canvases there are, so nobody looks for them in vain.
 
 **193. Fill, stroke and effects are the fields of `Picture` and `Label`, not lists of their own.** Figma has lists of fills and effects; a
-game draws hundreds of Boxes in one call, and each kind once is enough for nearly all of them. The side adds and removes them as if
+game draws hundreds of Boxes in one call, and each kind once is enough for nearly all of them. The Details add and remove them as if
 they were things, because that is how one thinks of them, and makes the `Picture` that they need.
 
 **194. The bar of tools floats over the paper instead of being a header.** It is near the hand, leaves the width to the paper, and takes
 its form from FigCraft, which the user showed as an example. That program was studied by running it without a window and by its
 pictures; none of its code is in here.
+
+**195. The design of what lies on the screen is in Details, and the page has no side of its own** (the user, 25 December 2026). Both
+showed the same values in two ways, next to each other. The one that is made for designing took the place of the rows, the paper got
+the room, and only what the design does not have is still listed below it. Searching shows all values as rows, because then somebody
+knows a name, perhaps from a script. When a number is finished the keys go back to the page, as if the fields were still on it.

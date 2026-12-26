@@ -37,7 +37,8 @@ bool ComponentSections::BeginSection(
 }
 
 size_t ComponentSections::Draw(Workspace& workspace, const std::vector<Entity>& entities, const ComponentType& type,
-	const PropertyRows::Filter& filter, const std::string& heading, const PrefabPart* part)
+	const PropertyRows::Filter& filter, const std::string& heading, const PrefabPart* part,
+	std::span<const std::string_view> without)
 {
 	const World& world = workspace.Edited.Shown();
 	const AnyValue standard(type.Description);
@@ -79,11 +80,13 @@ size_t ComponentSections::Draw(Workspace& workspace, const std::vector<Entity>& 
 										  : nullptr;
 	if (parameters)
 		source.Without = {"Parameters"};
+	const bool isAnyChanged = PropertyRows::CountChanged(source) > 0; // The menu is about all of it.
+	source.Without.insert(source.Without.end(), without.begin(), without.end());
 	size_t listed = isScripts ? m_Scripts.Draw(workspace, entities, source, m_Rows, filter, false)
 							  : m_Rows.Draw(workspace, source, filter, false);
 	if (parameters)
 		listed += parameters->Draw(workspace, ids, source, m_Rows, filter, false);
-	if (isFiltered && listed == 0)
+	if ((isFiltered || !without.empty()) && listed == 0)
 		return 0;
 	const size_t changed =
 		PropertyRows::CountChanged(source) + (parameters ? parameters->CountChanged(workspace, source) : 0);
@@ -106,7 +109,7 @@ size_t ComponentSections::Draw(Workspace& workspace, const std::vector<Entity>& 
 			"Copy, paste, remove") ||
 		wantsMenu)
 		ImGui::OpenPopup("component");
-	DrawMenu(workspace, ids, type, source, changed > 0, isNew);
+	DrawMenu(workspace, ids, type, source, isAnyChanged || changed > 0, isNew);
 	ImGui::SetCursorScreenPos(below);
 	ImGui::PopID();
 	if (isOpen && !isFiltered && type.Name == TypeOf<SoundSource>().Name)

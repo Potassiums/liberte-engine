@@ -37,9 +37,9 @@ what its camera sees behind them. Drag with the right button to move the paper, 
 - **At the left** is an outliner of its own, for Canvases, folders and what lies on them. The Outliner of the world leaves those
   out, and has a line at its end that leads here.
 - **In the lower middle** is the bar with the tools. Tools that are alike share a button: the arrow beside it has the others, and it
-  shows the one that was used last. Behind them are four switches: the magnet, the game behind the Canvases, the list at the left, the
-  numbers at the right. On a narrow page some of this is behind three dots.
-- **At the right** is what is selected: where it is, how large, what it holds on to and how it looks.
+  shows the one that was used last. Behind them are three switches: the magnet, the game behind the Canvases, the list at the left. On
+  a narrow page some of this is behind three dots.
+- **In Details**, at the right of the window, is what is selected: where it is, how large, what it holds on to and how it looks.
 - **At the upper right** are the shape in which the Canvases are shown, how large they are seen, and what else the view has.
 
 | | |
@@ -65,12 +65,18 @@ what its camera sees behind them. Drag with the right button to move the paper, 
 | `Esc` | Takes back what is being dragged, puts the tool away, selects nothing: one after the other |
 | From the Content Browser | A texture becomes a Picture, a font goes to the text it is dropped on, a prefab with a Box becomes a copy, and one that is a Canvas stands beside the others. Wait on the button "Interface" at the bottom while dragging, and this page comes to the front |
 
-**The side.** X, Y, W and H have the colours that they have everywhere in the page. *Anchor Point* is what it holds on to: a click on
-one of the sixteen changes that and leaves it where it is, `Shift` puts it there. *Auto Layout* makes a row or a column of it.
+**Details.** X, Y, W and H have the colours that they have everywhere in the page. *Anchor Point* is what it holds on to: a click on
+one of the sixteen changes that and leaves it where it is, `Shift` puts it there. What stands in a row
+or a column holds on to nothing, and does not have that part. *Auto Layout* makes a row or a column of it.
 *Fill*, *Stroke* and *Effects* are added with a plus and taken away with a minus; what one of them needs, such as a `Picture`, comes
 with it. Of a text they colour the letters, and *Background* is the area behind them. A colour can be chosen, typed as six digits,
 and made to be seen through. What is typed or pulled goes to all that is selected. `Esc` brings back a number that is being
-pulled, with all that followed from it.
+pulled, with all that followed from it. After that the keys belong to the page again, so that the arrow keys move what is selected.
+
+Below that are the values that the design has no place for, such as the `Pivot` of a Box and the colours of a Button, under the names
+of their components. The search and the filter "Only what was changed" list all values by their names instead, those of the design
+too, with the arrow that takes back a change. X and Y are counted from the upper left corner of what something lies in; the
+`Position` that the search finds is counted from its Anchor Point.
 
 **Screen Shape** at the upper right shows the Canvases in other shapes: what a phone or a wide display would make of them. One can go
 on working in that view.
@@ -133,7 +139,8 @@ as the font says (`kern`, `GPOS`). Not there: writing from right to left, letter
 | `InterfaceMap` | `Editor/GameInterface` | All Canvases of a scene as the editor sees them, and back: which values put a Box somewhere |
 | `CanvasPaper` | the same | Which entities belong to an interface, and where its Canvases lie on the paper |
 | `BoxTools` | the same | What a click takes, what a handle does, lines, places in a row. No window |
-| `InterfacePanel` | `Editor/Window/GameInterface` | The page, in a file each: `…Canvas` the mouse and the keys, `…Sheets` whole Canvases and folders, `…Look` what is drawn, `…Bar` the tools, `…Side` numbers and anchors, `…Style` fill, stroke, effects and text |
+| `InterfacePanel` | `Editor/Window/GameInterface` | The page, in a file each: `…Canvas` the mouse and the keys, `…Sheets` whole Canvases and folders, `…Look` what is drawn, `…Bar` the tools |
+| `InterfaceDetails` | the same | What Details shows of it: numbers and anchors, and in `InterfaceStyle.cpp` fill, stroke, effects and text |
 | `OutlinerPanel` | `Editor/Window` | Both outliners: that of the world and that of the page |
 | `InterfacePictures` | the same | The picture of all Canvases on the paper |
 
@@ -143,8 +150,9 @@ Box clips are smooth at every size and angle. Each letter is drawn once on the p
 in which it is seen, and kept in a texture for as long as it is used. Colours are mixed as the display has them, after exposure and
 glow, so half of white over black is the grey that drawing programs show (178).
 
-**A section of the side** is a method in `InterfaceStyle.cpp` that draws with `Rows` and says with `NumberOf`, `ChoiceOf` or
-`DrawPaint` which field of which component it means. Several that are selected, `Esc` and the history come with those.
+**A section of the design in Details** is a method in `InterfaceStyle.cpp` that draws with `Rows` and says with `NumberOf`,
+`ChoiceOf` or `DrawPaint` which field of which component it means. Several that are selected, `Esc` and the history come with those.
+A field that is in the design is also named in `InterfaceDetails::FieldsOf`; any other gets a row below it by itself.
 
 Tests: `Fonts`, `InterfaceLayout`, `InterfacePlay`, `InterfaceCommands`, `CanvasPaper`, `BoxTools`, `InterfacePage`, `InterfaceSheets`
 and `InterfaceLooks` (the page with a mouse and keys), and with a graphics card `InterfacePictures` and the page's pictures in `Interface`.
