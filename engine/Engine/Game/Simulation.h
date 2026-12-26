@@ -7,6 +7,7 @@
 #include "Engine/Assets/AssetDatabase.h"
 #include "Engine/Audio/AudioWorld.h"
 #include "Engine/Game/Project.h"
+#include "Engine/Interface/InterfacePlay.h"
 #include "Engine/Physics/PhysicsWorld.h"
 #include "Engine/Script/ScriptWorld.h"
 #include "Engine/World/PrefabBook.h"
@@ -23,6 +24,7 @@ struct StepContext
 	World& Content;
 	AssetDatabase& Assets;
 	const InputReader& Input;
+	InterfacePlay& Interface;
 	PhysicsWorld& Physics;
 	AudioWorld& Audio;
 	ScriptWorld& Scripts;
@@ -45,7 +47,12 @@ public:
 	Simulation(std::unique_ptr<World> content, AssetDatabase& assets, const ProjectSettings& settings,
 		std::vector<System> systems, ScriptOptions scripts = {});
 
-	void Push(const InputEvent& event) { m_Input.Push(event); }
+	// What is for the interface does not reach the game's actions.
+	void Push(const InputEvent& event)
+	{
+		if (!m_Interface.Push(event))
+			m_Input.Push(event);
+	}
 	void Step();
 	// Takes the steps that fit into the time that has passed since the last call; what is left counts for the next.
 	void Advance(double seconds);
@@ -55,6 +62,8 @@ public:
 	const World& Content() const { return *m_Content; }
 	World& Content() { return *m_Content; } // What is changed between two steps, the next one sees.
 	const InputReader& Input() const { return m_Input; }
+	const InterfacePlay& Interface() const { return m_Interface; }
+	InterfacePlay& Interface() { return m_Interface; } // For whoever shows the game: to say how large the picture is.
 	const PhysicsWorld& Physics() const { return m_Physics; }
 	const AudioWorld& Audio() const { return m_Audio; }
 	AudioWorld& Audio() { return m_Audio; } // For whoever plays it: to turn the music down.
@@ -75,6 +84,7 @@ private:
 	AudioWorld m_Audio;
 	std::vector<System> m_Systems;
 	InputReader m_Input;
+	InterfacePlay m_Interface;
 	ScriptWorld m_Scripts;
 	double m_StepSeconds = 0;
 	double m_Left = 0;

@@ -9,6 +9,10 @@ target_include_directories(engine PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CUR
 target_link_libraries(engine PUBLIC engine_base engine_plugin_api entt_headers nvrhi PRIVATE nvrhi_vk Vulkan::Headers glfw Jolt miniaudio lua
 	stb_headers ${CMAKE_DL_LIBS})
 
+# What the interface of a game is written in when it says nothing else.
+EmbedFile(engine Fonts/Inter-Regular.ttf InterRegular)
+EmbedFile(engine Fonts/Inter-SemiBold.ttf InterSemiBold)
+
 set(shaders Engine/Render/Shaders)
 AddShader(engine ${shaders}/Depth.hlsl vs ShadowVertex)
 AddShader(engine ${shaders}/Depth.hlsl vs ShadowCutoutVertex)
@@ -29,6 +33,8 @@ AddShader(engine ${shaders}/GraphVertex.hlsl vs ShadowVertex)
 AddShader(engine ${shaders}/Sprite.hlsl vs SpriteVertex)
 AddShader(engine ${shaders}/Sprite.hlsl ps SpritePixel)
 AddShader(engine ${shaders}/Sprite.hlsl ps SpriteMaskPixel)
+AddShader(engine ${shaders}/InterfaceDrawing.hlsl vs ItemVertex)
+AddShader(engine ${shaders}/InterfaceDrawing.hlsl ps ItemPixel)
 AddShader(engine ${shaders}/Skin.hlsl cs SkinMain)
 AddShader(engine ${shaders}/Occlusion.hlsl cs DistanceMain)
 AddShader(engine ${shaders}/Occlusion.hlsl cs ShrinkMain)

@@ -41,6 +41,8 @@ enum class WindowPage : uint8_t // What lies below the viewport.
 	General, // The Content Browser, the Output Log and the History.
 	Shader,
 	Animation,
+	Interface,
+	Count
 };
 void Describe(EnumBuilder<WindowPage>& type);
 
@@ -64,6 +66,22 @@ struct CanvasSettings // Of every canvas with nodes or states on it.
 	bool Code = false;
 };
 void Describe(StructBuilder<CanvasSettings>& type);
+
+enum class PaperGround : uint8_t // Behind the Screens of a game on their page.
+{
+	Game,
+	Dark,
+	Light,
+};
+void Describe(EnumBuilder<PaperGround>& type);
+
+struct InterfaceSettings
+{
+	PaperGround Ground = PaperGround::Game;
+	bool Snap = true;
+	bool Side = true;
+};
+void Describe(StructBuilder<InterfaceSettings>& type);
 
 struct TimelineSettings
 {
@@ -135,6 +153,7 @@ struct Preferences
 	float NamesWidth = 0.4f; // The share that the names of properties take of their panel.
 	WindowPage Page = WindowPage::General;
 	CanvasSettings Canvas;
+	InterfaceSettings Interface;
 	TimelineSettings Timeline;
 	GraphSettings Graph;
 	WindowPlace Window;

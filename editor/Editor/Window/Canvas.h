@@ -54,6 +54,7 @@ protected:
 		Wire, // One end of it, or of an arrow, hangs on the pointer.
 		Pan,
 		Cut,
+		Own, // Something that only this canvas knows: see Pull.
 	};
 
 	// `panel`: whose keys these are.
@@ -72,10 +73,14 @@ protected:
 	virtual std::optional<vec2> PositionOf(uint32_t id) const = 0; // None: that cannot be moved.
 	virtual void Place(uint32_t id, vec2 at) = 0;                  // Ahead of the asset, until it is committed.
 
+	virtual void DrawGround(); // Below everything.
 	virtual void DrawThings() = 0;
 	virtual void DrawOnTop() {} // Of all of them. Adds to m_OnTop.
 	virtual void DrawHint() {}  // Of what the pointer is over.
 	virtual std::vector<MapBox> BoxesOnMap() = 0;
+	virtual bool NeedsMap() const { return true; } // If it is wanted.
+	virtual float NextZoom(float zoom, int by) const { return ZoomStep(zoom, by); }
+	virtual float FittingZoom(float most) const { return ZoomThatFits(most); } // No larger than this.
 	// Something wide that lies over it at the left: framing brings nothing below it, if there is room beside it.
 	virtual std::optional<ImVec4> CoveredAtLeft() const { return {}; }
 
@@ -87,9 +92,13 @@ protected:
 	virtual bool BeginsWire() { return false; } // What was pressed is dragged now.
 	virtual void WhileMoved(vec2) {}            // By so much, from where it began.
 	virtual void EndMove(std::span<const uint32_t> ids, bool hasMoved, bool isCopied, bool isTakenBack) = 0;
-	virtual void DropWire() = 0;
+	virtual void DropWire() {}
 	virtual void PickInBox(vec2 low, vec2 high) = 0;
-	virtual void CutAlong(std::span<const ImVec2> line) = 0;
+	virtual bool CanCut() const { return true; }
+	virtual void CutAlong(std::span<const ImVec2>) {}
+	virtual void MoveBy(vec2 by); // What m_Starts names, from where it began.
+	// What Press began with Act::Own, in every picture until the button is let go, which ends it.
+	virtual void Pull(ImVec2, bool /*isOver*/, bool /*isTakenBack*/) {}
 	virtual void AcceptDrop() {} // Between BeginDragDropTarget and its end.
 
 	// --- what the keys and the menus do ---
@@ -151,7 +160,6 @@ private:
 	void UseMouse(bool isPressed);
 	void UseKeys();
 	void BeginMove();
-	void MoveBy(vec2 by);
 	void Drop(bool isTakenBack);
 
 	PanelId m_Panel;

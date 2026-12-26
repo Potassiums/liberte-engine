@@ -323,5 +323,21 @@
 		"5.4 l 16 9.8 s") \
 	x(MeshSplines, \
 		"o 0.85 w 1.9 m 19.6 5 l 9 5 a 9 8.4 3.4 270 90 l 15 11.8 a 15 15.4 3.6 -90 90 l 5 19 s o 1 a 20 5 2 0 " \
-		"360 f a 4.4 19 2 0 360 f")
+		"360 f a 4.4 19 2 0 360 f") \
+	x(Screen, "r 3 4.5 18 12 z m 9 20 l 15 20 s m 12 16.5 l 12 20 s") \
+	x(Frame, "m 7.5 2.5 l 7.5 21.5 s m 16.5 2.5 l 16.5 21.5 s m 2.5 7.5 l 21.5 7.5 s m 2.5 16.5 l 21.5 16.5 s") \
+	x(Panel, "o 0.35 r 3.5 5 17 14 f o 1 r 3.5 5 17 14 z") \
+	x(PushButton, "r 3 6 18 9 z m 12.5 11.5 l 20 18.2 l 16.4 18.4 l 14.4 21.4 f") \
+	x(Letters, "w 2 m 5 7.5 l 5 5 l 19 5 l 19 7.5 s m 12 5 l 12 19 s m 9 19 l 15 19 s") \
+	x(Bar, "r 3 8.5 18 7 z r 5 10.5 8.5 3 f") \
+	x(Row, "r 3 6 5 12 f r 9.5 6 5 12 f r 16 6 5 12 f") \
+	x(Column, "r 6 3 12 5 f r 6 9.5 12 5 f r 6 16 12 5 f") \
+	x(AlignLeft, "m 4 3 l 4 21 s r 7 6 13 4.5 f r 7 13.5 8 4.5 f") \
+	x(AlignMiddleX, "m 12 3 l 12 21 s r 5 6 14 4.5 f r 8 13.5 8 4.5 f") \
+	x(AlignRight, "m 20 3 l 20 21 s r 4 6 13 4.5 f r 9 13.5 8 4.5 f") \
+	x(AlignTop, "m 3 4 l 21 4 s r 6 7 4.5 13 f r 13.5 7 4.5 8 f") \
+	x(AlignMiddleY, "m 3 12 l 21 12 s r 6 5 4.5 14 f r 13.5 8 4.5 8 f") \
+	x(AlignBottom, "m 3 20 l 21 20 s r 6 4 4.5 13 f r 13.5 9 4.5 8 f") \
+	x(SpreadX, "m 3.5 4 l 3.5 20 s m 20.5 4 l 20.5 20 s r 9 7 6 10 f") \
+	x(SpreadY, "m 4 3.5 l 20 3.5 s m 4 20.5 l 20 20.5 s r 7 9 10 6 f")
 // clang-format on

@@ -49,6 +49,7 @@ const ScriptApi& GetScriptApi()
 		AddGameApi(builder);
 		AddPhysicsApi(builder);
 		AddSoundApi(builder);
+		AddInterfaceApi(builder);
 		AddMathApi(builder);
 		// What a state has of Lua, see ScriptState::OpenLibraries.
 		s_Made.FromLua = {"assert", "error", "getmetatable", "ipairs", "next", "pairs", "pcall", "print", "rawequal",

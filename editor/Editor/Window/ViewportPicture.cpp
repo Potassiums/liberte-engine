@@ -59,7 +59,14 @@ void ViewportPicture::Draw(Session& session, nvrhi::ICommandList* commands, cons
 		for (const ToolPreview::Body& body : preview->Bodies)
 			m_Scene.Things.push_back({.WorldFromLocal = body.Place, .Renderer = &body.Look, .Edited = &body.Mesh});
 	}
+	InterfaceLayout over;
+	if (Interface)
+	{
+		over = session.InterfaceFor(*Interface);
+		View.Interface = &over;
+	}
 	renderer->Render(commands, m_Target, m_Scene, View, *m_Buffers);
+	View.Interface = nullptr;
 	m_Cost.Processor = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - began).count();
 	m_Cost.Statistics = renderer->Statistics();
 	m_Cost.Card = 0;

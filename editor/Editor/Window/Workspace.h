@@ -1,5 +1,6 @@
 #pragma once
 // What the panels of the window share: the session they show, the actions, and what one of them wants of another.
+#include "Editor/Commands/Names.h"
 #include "Editor/Session.h"
 #include "Editor/Window/Actions.h"
 #include "Engine/Core/Log.h"
@@ -25,6 +26,7 @@ enum class PanelId : uint8_t
 	Timeline,
 	AnimationGraph,
 	StateMachine,
+	GameInterface,
 	Count
 };
 inline constexpr size_t s_PanelCount = static_cast<size_t>(PanelId::Count);
@@ -160,8 +162,6 @@ Icon IconOfComponent(std::string_view name);
 Icon IconOfEntity(const World& world, Entity entity);
 // "Prefabs/Lamp.prefab" for a new file of the project, and if there is one already "Prefabs/Lamp 2.prefab".
 std::string FreePath(const Session& session, const std::string& folder, const std::string& name);
-// "Cube", and if there is one already "Cube 2".
-std::string FreeName(const World& world, const std::string& name);
 // "Point Light", "Mesh", "Group": what an entity is, in a word or two. Of a copy the name of its prefab.
 std::string KindOfEntity(const World& world, Entity entity);
 

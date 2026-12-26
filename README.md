@@ -100,6 +100,7 @@ answered. `Editor.Quit` ends it.
 - [docs/PHYSICS.md](docs/PHYSICS.md): what is solid, what falls and what holds together
 - [docs/AUDIO.md](docs/AUDIO.md): sounds and music
 - [docs/2D.md](docs/2D.md): flat games
+- [docs/INTERFACE.md](docs/INTERFACE.md): menus, health bars and texts in a game
 - [docs/WINDOW.md](docs/WINDOW.md): the editor's window
 - [docs/MODELLING.md](docs/MODELLING.md): making shapes in the editor
 - [docs/PLUGIN.md](docs/PLUGIN.md): how plugins work

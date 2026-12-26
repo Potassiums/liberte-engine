@@ -104,6 +104,9 @@ public:
 	bool IsHidden(Entity entity) const; // By itself or by what is above it.
 	// What the user sees of the world that is shown. A prefab that has no sun gets one while it is open.
 	void GatherShown(RenderScene& scene);
+	// The interface of the game, or of the scene that is edited, on a picture of this size. Good until the next command
+	// or step.
+	InterfaceLayout InterfaceFor(vec2 pixels);
 	SceneShapes& Shapes() { return m_Shapes; }
 	ScriptBook& Scripts() { return m_Scripts; }
 	// What plugins have for scripts.
@@ -175,6 +178,7 @@ public:
 	Result<void> StepGame(int frames); // Pauses it as well. Fewer, if the game ends itself.
 	Result<void> SendInput(const std::vector<InputEvent>& events);
 	Result<void> MovePointer(vec2 to);
+	Result<void> ClickInGame(EntityId button); // As if somebody had clicked it, wherever it is.
 	// Of the animation graph that a character in the game plays, as its scripts would.
 	Result<void> SetGameParameter(EntityId entity, const std::string& name, float value);
 	void Quit() { m_WantsToQuit = true; }

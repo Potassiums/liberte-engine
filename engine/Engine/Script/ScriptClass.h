@@ -16,6 +16,7 @@ enum class ScriptCallback : uint8_t
 	OnTouchEnd,
 	OnJointBreak,
 	OnEvent,
+	OnClick,
 	Update,
 	OnReload,
 	Destroy,

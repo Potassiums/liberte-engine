@@ -205,6 +205,53 @@ struct SpriteData // A sprite, or a square of the tiles of a map.
 	uint2 Extent;	// Two floats: how many pixels it is long and high. Of tiles two integers: its first cell.
 };
 
+static const uint ItemHasPicture = 1; // Otherwise it is a plain area.
+static const uint ItemIsTiled = 2;
+static const uint ItemIsSliced = 4;
+static const uint ItemIsLetter = 8;
+static const uint ItemIsSmooth = 16; // A letter that is not drawn pixel for pixel.
+static const uint ItemIsShadow = 32;
+static const uint ItemGradientShift = 8; // As PictureGradient.
+static const uint ItemPartShift = 12;	 // As PicturePart.
+
+struct InterfaceItem // Of the interface of a game: a rectangle with round corners, its shadow, or a letter.
+{
+	float2 At;	 // Where its upper left corner is in the picture,
+	float2 X;	 // how far one of its units goes to the right there,
+	float2 Y;	 // and one down.
+	float2 Size; // In its units. Those of a letter are its pixels.
+	uint2 Color; // Four numbers of 16 bits: the screen's and not those of light, as all here. Above 1 for a picture.
+	uint2 SecondColor;
+	uint2 BorderColor;
+	uint Flags;
+	uint Frame;	   // In the buffer of frames. Of a letter: where its pixels begin in that of letters.
+	float2 Extent; // Of its frame, in the frame's pixels, if it is tiled or sliced. Of a shadow: how far it was moved.
+	float Radius;
+	float Border;
+	float Softness; // Of a shadow.
+	float Part;
+	int Clip; // In the buffer of clips. -1: none.
+	uint Unused;
+};
+
+struct InterfaceClip // What is outside of it is not seen.
+{
+	float2 At; // As in InterfaceItem.
+	float2 X;
+	float2 Y;
+	float2 Size;
+	float Radius;
+	int Next; // What is outside of that is not seen either. -1: that is all.
+	uint2 Unused;
+};
+
+struct InterfacePush
+{
+	float2 PixelSize;
+	uint IsTargetSrgb;
+	uint Dither;
+};
+
 struct LightData
 {
 	float3 Position;

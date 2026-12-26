@@ -9,7 +9,6 @@
 #include <algorithm>
 #include <cctype>
 #include <format>
-#include <unordered_set>
 
 namespace Engine::Editor::Ui
 {
@@ -124,17 +123,6 @@ std::string FreePath(const Session& session, const std::string& folder, const st
 	return path;
 }
 
-std::string FreeName(const World& world, const std::string& name)
-{
-	std::unordered_set<std::string_view> taken;
-	for (const World::OutlineEntry& entry : world.Outline())
-		taken.insert(world.NameOf(entry.At));
-	std::string free = name;
-	for (int i = 2; taken.contains(free); i++)
-		free = std::format("{} {}", name, i);
-	return free;
-}
-
 std::string WordsOf(std::string_view name)
 {
 	// "IsOrthographic", but not "Island".
@@ -228,6 +216,11 @@ constexpr Telling s_Tellings[] = {
 	{"SpriteAnimator", Icon::Film, "Animated Sprite"},
 	{"SpriteRenderer", Icon::Picture, "Sprite"},
 	{"MeshRenderer", Icon::Mesh, "Mesh"},
+	{"Screen", Icon::Screen, "Screen"},
+	{"Button", Icon::PushButton, "Button"},
+	{"Label", Icon::Letters, "Text"},
+	{"Stack", Icon::Column, "Stack"},
+	{"Picture", Icon::Picture, "Picture"},
 	{"SoundSource", Icon::Sound, "Sound"},
 	{"SoundListener", Icon::Sound, "Listener"},
 	{"Splines", Icon::DrawSpline, "Spline"},
@@ -235,6 +228,7 @@ constexpr Telling s_Tellings[] = {
 	{"Collider", Icon::Region, "Collider"},
 	{"Joint", Icon::Pin, "Joint"},
 	{"PhysicsRules", Icon::Gear, "Physics Rules"},
+	{"Box", Icon::Frame, "Box"},
 	{"Scripts", Icon::Script, "Script"},
 	{"Transform", Icon::Axes, "Place"},
 };

@@ -68,7 +68,19 @@ void Describe(StructBuilder<PointerArguments>& type)
 {
 	type.Name("PointerArguments");
 	type.Field("Position", &PointerArguments::Position,
-		{.Note = "From the upper left corner of the picture", .Unit = "pixels", .IsRequired = true});
+		{.Note = "From the upper left corner of the game's picture, whose size Play.Read says",
+			.Unit = "pixels",
+			.IsRequired = true});
+}
+
+struct ClickArguments
+{
+	EntityId Entity;
+};
+void Describe(StructBuilder<ClickArguments>& type)
+{
+	type.Name("ClickArguments");
+	type.Field("Entity", &ClickArguments::Entity, {.Note = "With a Button", .IsRequired = true});
 }
 
 struct ParameterArguments
@@ -102,6 +114,7 @@ Result<Json> ReadGame(const Session& session)
 	}
 	out.Set("Step", game->StepCount());
 	out.Set("Seconds", game->Seconds());
+	out.Set("Picture", ToJson(game->Interface().Pixels()));
 	out.Set("Pointer", ToJson(game->Input().Pointer()));
 	out.Set("Actions", std::move(actions));
 	out.Set("Scene", TextOrNull(game->Scripts().Scene()));
@@ -153,6 +166,11 @@ void AddPlayCommands(CommandRegistry& commands, Session& session)
 	commands.AddAction<PointerArguments>(
 		{"Play.MovePointer", "Move the pointer", "Moves the mouse pointer to a place."},
 		[&](const PointerArguments& arguments) { return EmptyOr(session.MovePointer(arguments.Position)); });
+	commands.AddAction<ClickArguments>(
+		{"Play.Click", "Click a button",
+			"Clicks a Button of the game's interface, as the mouse or Enter would, wherever it is on the screen. The "
+			"next step sees it. An error if a player could not click it now, and why. Interface.Read lists them."},
+		[&](const ClickArguments& arguments) { return EmptyOr(session.ClickInGame(arguments.Entity)); });
 	commands.AddAction<ParameterArguments>(
 		{"Play.SetParameter", "Set an animation parameter",
 			"Sets a parameter of the animation graph that a character in the game plays, as the game's own code would. "
@@ -169,7 +187,8 @@ void AddPlayCommands(CommandRegistry& commands, Session& session)
 	commands.AddQuery<NoArguments>(
 		{"Play.Read", "State of the game",
 			"Whether a game is played or paused, how many steps it has taken, and what the project's input actions "
-			"were in the last step. Scene is the one it is in: scripts can go to another. Entity.Read reads its "
+			"were in the last step. Picture is how large the picture is that the player sees, in pixels. Scene is the "
+			"one it is in: scripts can go to another. Entity.Read reads its "
 			"entities."},
 		[&](const NoArguments&) { return ReadGame(session); });
 }

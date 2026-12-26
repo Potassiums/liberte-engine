@@ -3,6 +3,7 @@
 #include "Engine/Animation/AnimationPlayer.h"
 #include "Engine/Animation/SpriteAnimator.h"
 #include "Engine/Audio/AudioComponents.h"
+#include "Engine/Interface/InterfaceComponents.h"
 #include "Engine/Modelling/ModellingComponents.h"
 #include "Engine/Physics/PhysicsComponents.h"
 #include "Engine/Render/Components.h"
@@ -37,6 +38,12 @@ void AddEngineComponents(ComponentRegistry& components)
 	Add<PhysicsRules>(components);
 	Add<SoundSource>(components);
 	Add<SoundListener>(components);
+	Add<Screen>(components);
+	Add<Box>(components);
+	Add<Stack>(components);
+	Add<Picture>(components);
+	Add<Label>(components);
+	Add<Button>(components);
 	AddScriptComponents(components);
 }
 

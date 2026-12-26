@@ -3,6 +3,7 @@
 #include "Editor/ShaderGraph/ShaderMaker.h"
 #include "Engine/Assets/BuiltIn.h"
 #include "Engine/Assets/Texture.h"
+#include "Engine/Interface/InterfaceLayout.h"
 #include "Engine/ShaderGraph/ShaderNodes.h"
 #include "Render/Stage.h"
 
@@ -61,7 +62,14 @@ static void Measure(Stage& stage, const char* name, uvec2 size)
 		GatherScene(*stage.Scene, stage.Renderer->Animations(), scene);
 		const Clock::time_point gathered = Clock::now();
 		commands->open();
-		stage.Renderer->Render(commands, target, scene, {.Eye = stage.Eye, .Seconds = 1.0f / 60}, *buffers);
+		RenderView view{.Eye = stage.Eye, .Seconds = 1.0f / 60};
+		InterfaceLayout over;
+		if (stage.Scene->HasAny<Screen>())
+		{
+			over = LayOut(*stage.Scene, stage.Assets.Kept<TextBook>(), vec2(size));
+			view.Interface = &over;
+		}
+		stage.Renderer->Render(commands, target, scene, view, *buffers);
 		commands->close();
 		device->executeCommandList(commands);
 		const Clock::time_point drawn = Clock::now();
@@ -184,6 +192,45 @@ TEST_CASE("How long nodes take" * doctest::skip())
 	measure("Noise in colours", ShaderNodeKind::NoiseTexture, "Color", detailed);
 	measure("Cells", ShaderNodeKind::VoronoiTexture, "Distance", Json::MakeObject({{"Scale", 12}}));
 	stage.Renderer.reset(); // It asks the maker.
+}
+
+TEST_CASE("How long an interface takes" * doctest::skip())
+{
+	Stage stage;
+	MESSAGE(stage.Card->Adapter().Name);
+	stage.SetSky({.Color = vec3(0.1f)});
+	Measure(stage, "Nothing", {1920, 1080});
+
+	const Entity top = stage.Scene->Create("Screen");
+	stage.Scene->Add(top, Screen());
+	const auto add = [&](const Box& box, Entity parent)
+	{
+		const Entity entity = stage.Scene->Create("Box", parent);
+		stage.Scene->Add(entity, box);
+		return entity;
+	};
+	const auto addPanel = [&](const char* text, int number, Entity parent)
+	{
+		const Entity panel = add({.Size = {180, 48}}, parent);
+		stage.Scene->Add(panel, Picture{.Color = vec4(0.05f, 0.07f, 0.1f, 0.9f),
+									.Radius = 8,
+									.Border = 1,
+									.BorderColor = vec4(1),
+									.Shadow = 8});
+		stage.Scene->Add(add({.Position = {12, 12}, .Fits = BoxFit::Both}, panel),
+			Label{.Text = std::format("{} {}", text, number)});
+	};
+	// What is usual while one plays, and then more than any game has at once.
+	const Entity row = add({.Anchor = BoxAnchor::BottomEdge, .Size = {0, 60}, .Left = 40, .Right = 40}, top);
+	stage.Scene->Add(row, Stack{.Direction = StackDirection::Row});
+	for (int i = 0; i < 10; i++)
+		addPanel("Slot", i, row);
+	Measure(stage, "Ten panels with a text", {1920, 1080});
+	const Entity grid = add({.Anchor = BoxAnchor::Everything}, top);
+	stage.Scene->Add(grid, Stack{.Direction = StackDirection::Row, .Gap = 2, .PerLine = 10});
+	for (int i = 0; i < 500; i++)
+		addPanel("Something worth", i, grid);
+	Measure(stage, "510 of them", {1920, 1080});
 }
 
 TEST_CASE("How long 100,000 sprites take" * doctest::skip())

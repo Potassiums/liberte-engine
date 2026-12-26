@@ -3,12 +3,16 @@
 #include "Engine/Assets/Material.h"
 #include "Engine/Assets/Mesh.h"
 #include "Engine/Assets/Texture.h"
+#include "Engine/Interface/Font.h"
 #include "Engine/Math/Color.h"
 
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <format>
+
+#include "Embedded/InterRegular.h"
+#include "Embedded/InterSemiBold.h"
 
 namespace Engine
 {
@@ -142,7 +146,8 @@ public:
 	std::vector<AssetPart> Parts() const override
 	{
 		return {{"Mesh", "Cube"}, {"Mesh", "Sphere"}, {"Mesh", "Plane"}, {"Mesh", "Cylinder"}, {"Mesh", "Cone"},
-			{"Material", "Default"}, {"Material", "Grid"}, {"Texture", "Grid"}};
+			{"Material", "Default"}, {"Material", "Grid"}, {"Texture", "Grid"}, {"Font", "Inter"},
+			{"Font", "Inter SemiBold"}};
 	}
 	Result<std::shared_ptr<const void>> Read(const AssetPart* part) override
 	{
@@ -162,6 +167,16 @@ public:
 		}
 		if (part->Kind == "Texture")
 			return std::shared_ptr<const void>(std::make_shared<Texture>(MakeGrid()));
+		if (part->Kind == "Font")
+		{
+			std::span<const std::byte> bytes = std::as_bytes(std::span(Embedded::s_InterRegular));
+			if (part->Name == "Inter SemiBold")
+				bytes = std::as_bytes(std::span(Embedded::s_InterSemiBold));
+			Result<Font> font = Font::Parse({bytes.begin(), bytes.end()});
+			if (!font)
+				return font.GetError();
+			return std::shared_ptr<const void>(std::make_shared<const Font>(font.Take()));
+		}
 		auto mesh = std::make_shared<Mesh>();
 		if (part->Name == "Cube")
 		{

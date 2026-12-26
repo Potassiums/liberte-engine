@@ -603,6 +603,8 @@ void ViewportPanel::Draw(Workspace& workspace)
 	ImGui::InvisibleButton("picture", room,
 		ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonRight | ImGuiButtonFlags_MouseButtonMiddle);
 	const bool isHovered = ImGui::IsItemHovered(), seesGame = SeesGame(workspace);
+	if (seesGame)
+		workspace.Edited.Game()->Interface().SetPixels(vec2(uvec2(room.x, room.y)));
 	if (isHovered && (ImGui::IsMouseClicked(1) || ImGui::IsMouseClicked(2)))
 		ImGui::SetWindowFocus();
 	m_Seen = {EyeOf(workspace), {room.x, room.y}};
@@ -670,6 +672,7 @@ void ViewportPanel::Draw(Workspace& workspace)
 			.Clock = workspace.IsPlaying() ? workspace.Edited.Game()->Seconds() : m_Clock,
 			.Show = m_Show,
 			.Overlay = OverlayOf(workspace)};
+		m_Picture.Interface = seesGame ? std::optional(vec2(uvec2(room.x, room.y))) : std::nullopt;
 		list->AddImage(ImTextureRef(picture), m_Low, m_High);
 	}
 	else

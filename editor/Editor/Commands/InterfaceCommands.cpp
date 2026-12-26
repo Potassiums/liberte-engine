@@ -1,0 +1,821 @@
+#include "Editor/Commands/InterfaceCommands.h"
+
+#include "Editor/Commands/Names.h"
+#include "Editor/GameInterface/InterfaceMap.h"
+#include "Editor/Session.h"
+#include "Engine/Assets/BuiltIn.h"
+#include "Engine/Assets/Texture.h"
+#include "Engine/Math/Color.h"
+
+#include <algorithm>
+#include <cmath>
+#include <format>
+
+namespace Engine::Editor
+{
+
+namespace
+{
+
+enum class InterfacePart : uint8_t
+{
+	Screen,
+	Box,
+	Panel,
+	Picture,
+	Text,
+	Button,
+	Bar,
+	Row,
+	Column,
+};
+void Describe(EnumBuilder<InterfacePart>& type)
+{
+	type.Name("InterfacePart");
+	type.Value("Screen", InterfacePart::Screen, "What all others lie in: a menu, or what is seen while one plays");
+	type.Value("Box", InterfacePart::Box, "Nothing but a rectangle, to hold others");
+	type.Value("Panel", InterfacePart::Panel, "A plain area with round corners");
+	type.Value("Picture", InterfacePart::Picture, "Shows a texture");
+	type.Value("Text", InterfacePart::Text);
+	type.Value("Button", InterfacePart::Button, "An area that can be clicked, with a text in it");
+	type.Value("Bar", InterfacePart::Bar,
+		"For health or loading: a dark area, and in it one called Fill. Scripts set how much of that is seen: "
+		"bar:Find(\"Fill\").Picture.Part = 0.5");
+	type.Value("Row", InterfacePart::Row, "Puts what is in it side by side");
+	type.Value("Column", InterfacePart::Column, "Puts what is in it one below the other");
+}
+
+struct CreateArguments
+{
+	InterfacePart Kind = InterfacePart::Panel;
+	EntityId Parent;
+	int Index = -1;
+	std::string Name;
+	Json Low;
+	Json Size;
+	Json Anchor;
+	std::string Text;
+	AssetId Texture;
+};
+void Describe(StructBuilder<CreateArguments>& type)
+{
+	type.Name("CreateArguments");
+	type.Field("Kind", &CreateArguments::Kind, {.IsRequired = true});
+	type.Field("Parent", &CreateArguments::Parent,
+		{.Note = "The Screen or the Box it lies in. Null: the first Screen of the scene, which is made if there is "
+				 "none. A Screen goes to the top"});
+	type.Field("Index", &CreateArguments::Index,
+		{.Note = "Its place among its siblings, from 0. Later ones cover earlier ones. -1: at the end", .Min = -1});
+	type.Field("Name", &CreateArguments::Name, {.Note = "Empty: a free one like \"Button 2\""});
+	type.Field("Low", &CreateArguments::Low,
+		{.Note = "[x, y] of its upper left corner in what it lies in, in units of the Screen. Null: in the middle. In "
+				 "a Stack it does not count"});
+	type.Field("Size", &CreateArguments::Size,
+		{.Note = "[width, height] in units. Null: what is usual, for a Text as large as it is, for a Picture as large "
+				 "as its texture. Of a Screen: its own Size"});
+	type.Field("Anchor", &CreateArguments::Anchor,
+		{.Note = "What it holds on to when the screen has another shape, as Box.Anchor. Null: what is nearest, or both "
+				 "sides if it reaches from one to the other"});
+	type.Field("Text", &CreateArguments::Text, {.Note = "Of a Text or a Button"});
+	type.Field("Texture", &CreateArguments::Texture, {.Note = "Of a Picture", .AssetKind = "Texture"});
+}
+
+struct BoxPlacement
+{
+	EntityId Entity;
+	Json Low, Size;
+};
+void Describe(StructBuilder<BoxPlacement>& type)
+{
+	type.Name("BoxPlacement");
+	type.Field("Entity", &BoxPlacement::Entity, {.IsRequired = true});
+	type.Field("Low", &BoxPlacement::Low, {.Note = "[x, y] of its upper left corner before it is turned"});
+	type.Field("Size", &BoxPlacement::Size, {.Note = "[width, height]"});
+}
+
+struct PlaceArguments
+{
+	std::vector<BoxPlacement> Entities;
+	bool OnScreen = false;
+};
+void Describe(StructBuilder<PlaceArguments>& type)
+{
+	type.Name("PlaceArguments");
+	type.Field("Entities", &PlaceArguments::Entities,
+		{.Note = "Each with what is to change; what is left out or null stays as it is", .IsRequired = true});
+	type.Field("OnScreen", &PlaceArguments::OnScreen,
+		{.Note = "True: Low is measured from the corner of the Screen. False: from that of the Box around it"});
+}
+
+struct AnchorArguments
+{
+	std::vector<EntityId> Entities;
+	BoxAnchor Anchor = BoxAnchor::TopLeft;
+	bool KeepPlace = true;
+};
+void Describe(StructBuilder<AnchorArguments>& type)
+{
+	type.Name("AnchorArguments");
+	type.Field("Entities", &AnchorArguments::Entities, {.IsRequired = true});
+	type.Field("Anchor", &AnchorArguments::Anchor, {.IsRequired = true});
+	type.Field("KeepPlace", &AnchorArguments::KeepPlace,
+		{.Note = "True: it stays where it is on a screen of the Screen's own Size. False: it goes right to that edge, "
+				 "corner or middle; stretched, it fills all there is"});
+}
+
+enum class BoxAlign : uint8_t
+{
+	Left,
+	MiddleX,
+	Right,
+	Top,
+	MiddleY,
+	Bottom,
+	SpreadX,
+	SpreadY,
+};
+void Describe(EnumBuilder<BoxAlign>& type)
+{
+	type.Name("BoxAlign").Value("Left", BoxAlign::Left).Value("MiddleX", BoxAlign::MiddleX);
+	type.Value("Right", BoxAlign::Right).Value("Top", BoxAlign::Top).Value("MiddleY", BoxAlign::MiddleY);
+	type.Value("Bottom", BoxAlign::Bottom);
+	type.Value("SpreadX", BoxAlign::SpreadX, "The same room between them from left to right, for three or more");
+	type.Value("SpreadY", BoxAlign::SpreadY);
+}
+
+struct AlignArguments
+{
+	std::vector<EntityId> Entities;
+	BoxAlign To = BoxAlign::Left;
+};
+void Describe(StructBuilder<AlignArguments>& type)
+{
+	type.Name("AlignArguments");
+	type.Field("Entities", &AlignArguments::Entities, {.IsRequired = true});
+	type.Field("To", &AlignArguments::To, {.IsRequired = true});
+}
+
+struct WrapArguments
+{
+	std::vector<EntityId> Entities;
+	InterfacePart Kind = InterfacePart::Box;
+	std::string Name;
+};
+void Describe(StructBuilder<WrapArguments>& type)
+{
+	type.Name("WrapArguments");
+	type.Field("Entities", &WrapArguments::Entities, {.IsRequired = true});
+	type.Field("Kind", &WrapArguments::Kind,
+		{.Note = "Box: they stay where they are. Panel: the same, with an area behind them. Row and Column: they are "
+				 "put into a line, in the order in which they lie now"});
+	type.Field("Name", &WrapArguments::Name, {.Note = "Empty: a free one"});
+}
+
+struct ReadArguments
+{
+	EntityId Screen;
+	int Width = 0;
+	int Height = 0;
+};
+void Describe(StructBuilder<ReadArguments>& type)
+{
+	type.Name("ReadArguments");
+	type.Field("Screen", &ReadArguments::Screen, {.Note = "Null: all that are shown"});
+	type.Field("Width", &ReadArguments::Width,
+		{.Note = "Of the picture it is laid out for. 0: as large as the game's own",
+			.Unit = "pixels",
+			.Min = 0,
+			.Max = 16384});
+	type.Field("Height", &ReadArguments::Height, {.Unit = "pixels", .Min = 0, .Max = 16384});
+}
+
+// --- helpers ---
+
+TextBook& TextsOf(const EditContext& edit)
+{
+	return edit.Assets().Kept<TextBook>();
+}
+
+Result<vec2> ReadPair(const Json& json, const std::string& name)
+{
+	Result<vec2> value = FromJson<vec2>(json, name);
+	if (value && !(std::isfinite(value->x) && std::isfinite(value->y)))
+		return Error{name + " has to be two numbers"};
+	return value;
+}
+
+Result<Entity> FindBox(const EditContext& edit, EntityId id)
+{
+	const Result<Entity> entity = edit.Find(id);
+	if (entity && !edit.Scene().Has<Box>(*entity))
+		return Error{std::format("\"{}\" has no Box, so it lies nowhere on a screen", edit.Scene().NameOf(*entity))};
+	return entity;
+}
+
+Result<std::vector<Entity>> FindBoxes(const EditContext& edit, const std::vector<EntityId>& ids)
+{
+	std::vector<Entity> boxes;
+	for (const EntityId id : ids)
+	{
+		const Result<Entity> box = FindBox(edit, id);
+		if (!box)
+			return box.GetError();
+		if (std::ranges::find(boxes, *box) == boxes.end())
+			boxes.push_back(*box);
+	}
+	return boxes;
+}
+
+// A colour as programs for pictures write it.
+vec4 Rgb(uint32_t hex, float opacity = 1)
+{
+	const vec3 screen(float(hex >> 16 & 255), float(hex >> 8 & 255), float(hex & 255));
+	return vec4(FromSrgb(screen / 255.0f), opacity);
+}
+
+// --- making something ---
+
+struct Made
+{
+	vec2 Size{0.0f};
+	BoxFit Fits = BoxFit::Nothing;
+};
+
+// Everything is made for a Screen that is 1080 units high; on a smaller one, as for pixel art, it is smaller.
+class Maker
+{
+public:
+	Maker(EditContext& edit, const CreateArguments& arguments, vec2 screen)
+		: m_Edit(edit),
+		  m_Arguments(arguments),
+		  m_Scale(screen.y / Screen::UsualSize.y)
+	{
+	}
+
+	Result<Made> Fill(Entity entity)
+	{
+		Made made;
+		switch (m_Arguments.Kind)
+		{
+		case InterfacePart::Screen:
+			break;
+		case InterfacePart::Box:
+			made.Size = Units({300, 200});
+			break;
+		case InterfacePart::Panel:
+			made.Size = Units({480, 320});
+			m_Edit.SetComponent(entity, Picture{.Color = Rgb(0x1b2430, 0.92f), .Radius = Units(16)});
+			break;
+		case InterfacePart::Picture:
+		{
+			Picture picture{.Texture = m_Arguments.Texture};
+			made.Size = Units({160, 160});
+			if (picture.Texture)
+			{
+				const Result<std::shared_ptr<const Texture>> texture = m_Edit.Assets().Load<Texture>(picture.Texture);
+				if (!texture)
+					return texture.GetError();
+				const std::vector<FrameShape> frames = ShapesOf(**texture);
+				if (!frames.empty() && frames[0].Pixels.x > 0)
+					made.Size = frames[0].Pixels;
+			}
+			m_Edit.SetComponent(entity, picture);
+			break;
+		}
+		case InterfacePart::Text:
+			m_Edit.SetComponent(
+				entity, Label{.Text = TextOr("Text"), .Size = Letters(32), .Wraps = !m_Arguments.Size.IsNull()});
+			made.Fits = BoxFit::Both;
+			break;
+		case InterfacePart::Button:
+		{
+			made.Size = Units({260, 68});
+			m_Edit.SetComponent(entity, Picture{.Color = Rgb(0x2f6fb3),
+											.Gradient = PictureGradient::Down,
+											.SecondColor = Rgb(0x245a94),
+											.Radius = Units(12)});
+			m_Edit.SetComponent(entity, Button());
+			const Result<Entity> text = m_Edit.Create("Label", entity);
+			if (!text)
+				return text.GetError();
+			m_Edit.SetComponent(*text, Box{.Anchor = BoxAnchor::Everything});
+			m_Edit.SetComponent(*text, Label{.Text = TextOr("Button"),
+										   .Font = BuiltInFont("Inter SemiBold"),
+										   .Size = Letters(28),
+										   .Align = TextAlign::Middle,
+										   .Place = TextPlace::Middle});
+			break;
+		}
+		case InterfacePart::Bar:
+		{
+			made.Size = Units({400, 32});
+			m_Edit.SetComponent(entity, Picture{.Color = Rgb(0x0a0e13, 0.8f), .Radius = Units(16)});
+			const Result<Entity> fill = m_Edit.Create("Fill", entity);
+			if (!fill)
+				return fill.GetError();
+			const float edge = Units(4);
+			m_Edit.SetComponent(
+				*fill, Box{.Anchor = BoxAnchor::Everything, .Left = edge, .Top = edge, .Right = edge, .Bottom = edge});
+			m_Edit.SetComponent(*fill, Picture{.Color = Rgb(0xc0392b), .Radius = Units(12), .Part = 0.75f});
+			break;
+		}
+		case InterfacePart::Row:
+		case InterfacePart::Column:
+		{
+			const bool isRow = m_Arguments.Kind == InterfacePart::Row;
+			made.Size = Units(isRow ? vec2(600, 80) : vec2(300, 400));
+			m_Edit.SetComponent(entity, Stack{.Direction = isRow ? StackDirection::Row : StackDirection::Column,
+											.Gap = Units(16),
+											.Align = isRow ? StackAlign::Middle : StackAlign::Stretched});
+			break;
+		}
+		}
+		return made;
+	}
+
+private:
+	// To whole units, which on a screen for pixel art are its pixels.
+	float Units(float size) const { return std::max(std::round(size * m_Scale), 1.0f); }
+	vec2 Units(vec2 size) const { return {Units(size.x), Units(size.y)}; }
+	float Letters(float size) const { return std::max(std::round(size * m_Scale), 8.0f); }
+	std::string TextOr(const char* usual) const { return m_Arguments.Text.empty() ? usual : m_Arguments.Text; }
+
+	EditContext& m_Edit;
+	const CreateArguments& m_Arguments;
+	float m_Scale;
+};
+
+Result<Json> CreateScreen(EditContext& edit, const CreateArguments& arguments)
+{
+	if (arguments.Parent)
+		return Error{"a Screen is not in another one: it goes to the top. Leave out Parent"};
+	Screen screen;
+	if (!arguments.Size.IsNull())
+	{
+		const Result<vec2> size = ReadPair(arguments.Size, "Interface.Create.Size");
+		if (!size)
+			return size.GetError();
+		if (std::min(size->x, size->y) < 16 || std::max(size->x, size->y) > 16384)
+			return Error{"the Size of a Screen has to be from 16 to 16384 units"};
+		screen.Size = *size;
+	}
+	const World& world = edit.Scene();
+	const Result<Entity> entity = edit.Create(arguments.Name.empty() ? FreeName(world, "Screen") : arguments.Name,
+		Entity::None, arguments.Index < 0 ? World::AtEnd : static_cast<size_t>(arguments.Index));
+	if (!entity)
+		return entity.GetError();
+	edit.SetComponent(*entity, screen);
+	const std::string id = world.IdOf(*entity).ToText();
+	return Json::MakeObject({{"Entity", id}, {"Screen", id}});
+}
+
+// Where new things go if nobody says it: the first Screen, or, in a prefab that has none, what it begins with.
+Result<Entity> UsualParent(EditContext& edit, bool isInPrefab)
+{
+	const World& world = edit.Scene();
+	for (const World::OutlineEntry& entry : world.Outline())
+		if (world.Has<Screen>(entry.At))
+			return entry.At;
+	if (isInPrefab)
+		return world.ChildrenOf(Entity::None).at(0);
+	const Result<Entity> made = edit.Create(FreeName(world, "Screen"));
+	if (made)
+		edit.SetComponent(*made, Screen());
+	return made;
+}
+
+Result<Json> Create(EditContext& edit, const CreateArguments& arguments, bool isInPrefab)
+{
+	if (arguments.Kind == InterfacePart::Screen)
+		return CreateScreen(edit, arguments);
+	const World& world = edit.Scene();
+	const Result<Entity> parent = arguments.Parent ? edit.Find(arguments.Parent) : UsualParent(edit, isInPrefab);
+	if (!parent)
+		return parent.GetError();
+	const std::string kind = ToJson(arguments.Kind).AsString();
+	const Result<Entity> entity = edit.Create(arguments.Name.empty() ? FreeName(world, kind) : arguments.Name, *parent,
+		arguments.Index < 0 ? World::AtEnd : static_cast<size_t>(arguments.Index));
+	if (!entity)
+		return entity.GetError();
+
+	edit.SetComponent(*entity, Box());
+	BoxRoom room = InterfaceMap(world, TextsOf(edit)).RoomOf(*entity);
+	const Screen* screen = world.TryGet<Screen>(room.Top);
+	const Result<Made> made = Maker(edit, arguments, screen ? screen->Size : Screen::UsualSize).Fill(*entity);
+	if (!made)
+		return made.GetError();
+	Box box{.Size = made->Size, .Fits = made->Fits};
+	if (!arguments.Size.IsNull())
+	{
+		const Result<vec2> size = ReadPair(arguments.Size, "Interface.Create.Size");
+		if (!size)
+			return size.GetError();
+		box.Size = glm::max(*size, vec2(0));
+		box.Fits = arguments.Kind == InterfacePart::Text ? BoxFit::Height : BoxFit::Nothing;
+	}
+	edit.SetComponent(*entity, box);
+	const vec2 size = InterfaceMap(world, TextsOf(edit)).Find(*entity)->Size; // Of a text it is known only now.
+	vec2 low = glm::floor((room.Size - size) / 2.0f);
+	if (!arguments.Low.IsNull())
+	{
+		const Result<vec2> read = ReadPair(arguments.Low, "Interface.Create.Low");
+		if (!read)
+			return read.GetError();
+		low = *read;
+	}
+	box.Anchor = AnchorFor(room.Size, low, size);
+	if (!arguments.Anchor.IsNull())
+	{
+		const Result<BoxAnchor> anchor = FromJson<BoxAnchor>(arguments.Anchor, "Interface.Create.Anchor");
+		if (!anchor)
+			return anchor.GetError();
+		box.Anchor = *anchor;
+	}
+	if (!room.IsStack)
+		edit.SetComponent(*entity, Placed(box, room.Size, low, size));
+	return Json::MakeObject(
+		{{"Entity", world.IdOf(*entity).ToText()}, {"Screen", screen ? Json(world.IdOf(room.Top).ToText()) : Json()}});
+}
+
+// --- where things lie ---
+
+Result<Json> Place(EditContext& edit, const PlaceArguments& arguments)
+{
+	const World& world = edit.Scene();
+	std::vector<std::pair<Entity, const BoxPlacement*>> wanted;
+	for (const BoxPlacement& placement : arguments.Entities)
+	{
+		const Result<Entity> entity = FindBox(edit, placement.Entity);
+		if (!entity)
+			return entity.GetError();
+		if (std::ranges::any_of(wanted, [&](const auto& one) { return one.first == *entity; }))
+			return Error{std::format("\"{}\" is named twice", world.NameOf(*entity))};
+		wanted.emplace_back(*entity, &placement);
+	}
+	// Those that hold others first: how large they are decides where the others are.
+	const auto depthOf = [&](Entity entity)
+	{
+		int depth = 0;
+		for (Entity at = entity; at != Entity::None; at = world.ParentOf(at))
+			depth++;
+		return depth;
+	};
+	std::ranges::stable_sort(wanted, {}, [&](const auto& one) { return depthOf(one.first); });
+	InterfaceMap map(world, TextsOf(edit));
+	int mapped = wanted.empty() ? 0 : depthOf(wanted.front().first);
+	for (const auto& [entity, placement] : wanted)
+	{
+		// What lies beside it changes nothing about it, unless both are held by something that is as large as they are.
+		const Entity parent = world.ParentOf(entity);
+		const Box* around = parent == Entity::None ? nullptr : world.TryGet<Box>(parent);
+		if (const int depth = depthOf(entity); depth != mapped || (around && around->Fits != BoxFit::Nothing))
+		{
+			map = InterfaceMap(world, TextsOf(edit));
+			mapped = depth;
+		}
+		const BoxRoom room = map.RoomOf(entity);
+		const BoxPlace& now = *map.Find(entity);
+		vec2 low = now.Low, size = now.Size;
+		Box box = *world.TryGet<Box>(entity);
+		if (!placement->Size.IsNull())
+		{
+			const Result<vec2> read = ReadPair(placement->Size, "Interface.Place.Entities.Size");
+			if (!read)
+				return read.GetError();
+			if (read->x < 0 || read->y < 0)
+				return Error{"a Box cannot be smaller than nothing"};
+			// Whoever says how large it is does not want it to be as large as what is in it.
+			const bool fitsWidth = FitsWidth(box.Fits) && std::abs(read->x - size.x) < 0.01f;
+			const bool fitsHeight = FitsHeight(box.Fits) && std::abs(read->y - size.y) < 0.01f;
+			box.Fits = fitsWidth && fitsHeight ? BoxFit::Both
+					   : fitsWidth             ? BoxFit::Width
+					   : fitsHeight            ? BoxFit::Height
+											   : BoxFit::Nothing;
+			size = *read;
+		}
+		if (!placement->Low.IsNull())
+		{
+			const Result<vec2> read = ReadPair(placement->Low, "Interface.Place.Entities.Low");
+			if (!read)
+				return read.GetError();
+			if (room.IsStack)
+				return Error{std::format("\"{}\" lies in the Stack of \"{}\", which decides where it is. "
+										 "Entity.Reparent changes the order",
+					world.NameOf(entity), world.NameOf(world.ParentOf(entity)))};
+			low = *read;
+			if (arguments.OnScreen)
+			{
+				const std::optional<FlatPlace> back = room.Place.Inverse();
+				if (!back)
+					return Error{std::format("what \"{}\" lies in is scaled to nothing", world.NameOf(entity))};
+				low = (*back)(low);
+			}
+		}
+		if (room.IsStack)
+			box.Size = size;
+		else
+			box = Placed(box, room.Size, low, size);
+		edit.SetComponent(entity, box);
+	}
+	return Json::MakeObject();
+}
+
+Result<Json> SetAnchor(EditContext& edit, const AnchorArguments& arguments)
+{
+	const Result<std::vector<Entity>> boxes = FindBoxes(edit, arguments.Entities);
+	if (!boxes)
+		return boxes.GetError();
+	const World& world = edit.Scene();
+	const InterfaceMap map(world, TextsOf(edit)); // None of them moves, so it stays true.
+	for (const Entity entity : *boxes)
+	{
+		const BoxRoom room = map.RoomOf(entity);
+		const BoxPlace& now = *map.Find(entity);
+		Box box = *world.TryGet<Box>(entity);
+		box.Anchor = arguments.Anchor;
+		if (arguments.KeepPlace && !room.IsStack)
+			box = Placed(box, room.Size, now.Low, now.Size);
+		else
+		{
+			const AnchorSides sides = SidesOf(box.Anchor);
+			if (sides.IsStretchedX)
+				box.Left = box.Right = 0;
+			if (sides.IsStretchedY)
+				box.Top = box.Bottom = 0;
+			box.Position = vec2(0);
+			box.Size = now.Size;
+		}
+		edit.SetComponent(entity, box);
+	}
+	return Json::MakeObject();
+}
+
+Result<Json> Align(EditContext& edit, const AlignArguments& arguments)
+{
+	const Result<std::vector<Entity>> boxes = FindBoxes(edit, arguments.Entities);
+	if (!boxes)
+		return boxes.GetError();
+	if (boxes->empty())
+		return Error{"Entities is empty"};
+	const World& world = edit.Scene();
+	const InterfaceMap map(world, TextsOf(edit));
+	struct One
+	{
+		Entity At;
+		BoxSpot Spot;
+	};
+	std::vector<One> all;
+	for (const Entity entity : *boxes)
+	{
+		if (map.RoomOf(entity).IsStack)
+			return Error{std::format("\"{}\" lies in the Stack of \"{}\": its Align and Spread say where it is",
+				world.NameOf(entity), world.NameOf(world.ParentOf(entity)))};
+		if (map.RoomOf(entity).Top != map.RoomOf(boxes->front()).Top)
+			return Error{"they lie on different Screens"};
+		all.push_back({entity, *map.SpotOf(entity)});
+	}
+	const bool spreads = arguments.To == BoxAlign::SpreadX || arguments.To == BoxAlign::SpreadY;
+	const int axis = arguments.To <= BoxAlign::Right || arguments.To == BoxAlign::SpreadX ? 0 : 1;
+	float low = std::numeric_limits<float>::max(), high = std::numeric_limits<float>::lowest(), sum = 0;
+	for (const One& one : all)
+	{
+		low = std::min(low, one.Spot.Low[axis]);
+		high = std::max(high, one.Spot.Low[axis] + one.Spot.Size[axis]);
+		sum += one.Spot.Size[axis];
+	}
+	if (spreads)
+	{
+		if (all.size() < 3)
+			return Error{"it takes three or more to spread them"};
+		std::ranges::stable_sort(all, {}, [&](const One& one) { return one.Spot.Low[axis] + one.Spot.Size[axis] / 2; });
+		const float gap = (high - low - sum) / float(all.size() - 1);
+		float at = low;
+		for (One& one : all)
+		{
+			one.Spot.Low[axis] = at;
+			at += one.Spot.Size[axis] + gap;
+		}
+	}
+	else
+	{
+		if (all.size() == 1) // To what it lies in.
+		{
+			const BoxRoom room = map.RoomOf(all[0].At);
+			low = room.Place(vec2(0))[axis];
+			high = low + room.Size[axis];
+		}
+		const float share = float(static_cast<int>(arguments.To) % 3) * 0.5f;
+		for (One& one : all)
+			one.Spot.Low[axis] = low + (high - low - one.Spot.Size[axis]) * share;
+	}
+	for (const One& one : all)
+		edit.SetComponent(one.At, map.PutTo(one.At, one.Spot));
+	return Json::MakeObject();
+}
+
+Result<Json> Wrap(EditContext& edit, const WrapArguments& arguments)
+{
+	const bool isLine = arguments.Kind == InterfacePart::Row || arguments.Kind == InterfacePart::Column;
+	if (!isLine && arguments.Kind != InterfacePart::Box && arguments.Kind != InterfacePart::Panel)
+		return Error{"Interface.Wrap makes a Box, a Panel, a Row or a Column"};
+	const Result<std::vector<Entity>> boxes = FindBoxes(edit, arguments.Entities);
+	if (!boxes)
+		return boxes.GetError();
+	if (boxes->empty())
+		return Error{"Entities is empty"};
+	const World& world = edit.Scene();
+	const Entity parent = world.ParentOf(boxes->front());
+	BoxSpot around{vec2(std::numeric_limits<float>::max())};
+	vec2 high(std::numeric_limits<float>::lowest());
+	std::vector<std::pair<Entity, BoxSpot>> inside;
+	size_t index = 0;
+	{
+		const InterfaceMap map(world, TextsOf(edit));
+		for (const Entity entity : *boxes)
+		{
+			if (world.ParentOf(entity) != parent)
+				return Error{std::format("\"{}\" and \"{}\" do not lie in the same thing", world.NameOf(boxes->front()),
+					world.NameOf(entity))};
+			inside.emplace_back(entity, BoxSpot{map.Find(entity)->Low, map.Find(entity)->Size});
+			around.Low = glm::min(around.Low, inside.back().second.Low);
+			high = glm::max(high, inside.back().second.Low + inside.back().second.Size);
+			index = std::max(index, world.IndexOf(entity) + 1);
+		}
+	}
+	around.Size = high - around.Low;
+	const int axis = arguments.Kind == InterfacePart::Column ? 1 : 0;
+	if (isLine)
+		std::ranges::stable_sort(
+			inside, {}, [&](const auto& one) { return one.second.Low[axis] + one.second.Size[axis] / 2; });
+	else // One covers the other as before.
+		std::ranges::sort(inside, {}, [&](const auto& one) { return world.IndexOf(one.first); });
+
+	CreateArguments create{.Kind = arguments.Kind,
+		.Parent = world.IdOf(parent),
+		.Index = static_cast<int>(index),
+		.Name = arguments.Name,
+		.Low = ToJson(around.Low),
+		.Size = ToJson(around.Size)};
+	if (parent == Entity::None)
+		return Error{std::format(
+			"\"{}\" lies at the top, where there is nothing to put them into", world.NameOf(boxes->front()))};
+	const float edge = arguments.Kind == InterfacePart::Panel ? 24.0f : 0.0f;
+	create.Low = ToJson(around.Low - edge);
+	create.Size = ToJson(around.Size + edge * 2);
+	const Result<Json> made = Create(edit, create, false);
+	if (!made)
+		return made.GetError();
+	const Entity group = world.Find(*EntityId::Parse(made->Find("Entity")->AsString()));
+	for (const auto& [entity, spot] : inside)
+		if (const Result<void> good = edit.Move(entity, group); !good)
+			return good.GetError();
+	if (isLine)
+	{
+		// As far apart as they are on the average, and as far across as most of them begin.
+		float sum = 0;
+		bool startTogether = true, endTogether = true;
+		for (const auto& [entity, spot] : inside)
+		{
+			sum += spot.Size[axis];
+			startTogether &= std::abs(spot.Low[1 - axis] - around.Low[1 - axis]) < 1;
+			endTogether &= std::abs(spot.Low[1 - axis] + spot.Size[1 - axis] - high[1 - axis]) < 1;
+		}
+		Stack stack = *world.TryGet<Stack>(group);
+		stack.Gap = inside.size() > 1 ? std::max(std::round((around.Size[axis] - sum) / float(inside.size() - 1)), 0.0f)
+									  : stack.Gap;
+		stack.Align = startTogether ? StackAlign::Start : endTogether ? StackAlign::End : StackAlign::Middle;
+		edit.SetComponent(group, stack);
+		Box box = *world.TryGet<Box>(group);
+		box.Fits = BoxFit::Both;
+		edit.SetComponent(group, box);
+		for (const auto& [entity, spot] : inside) // One that was stretched has no size of its own yet.
+		{
+			Box own = *world.TryGet<Box>(entity);
+			own.Size = spot.Size;
+			edit.SetComponent(entity, own);
+		}
+	}
+	else
+		for (const auto& [entity, spot] : inside)
+			edit.SetComponent(entity,
+				Placed(*world.TryGet<Box>(entity), around.Size + edge * 2, spot.Low - around.Low + edge, spot.Size));
+	return made;
+}
+
+// --- reading ---
+
+Json RectangleOf(const BoxPlace& box)
+{
+	vec2 low(std::numeric_limits<float>::max()), high(std::numeric_limits<float>::lowest());
+	for (const vec2 corner : {vec2(0), vec2(box.Size.x, 0), vec2(0, box.Size.y), box.Size})
+	{
+		low = glm::min(low, box.Place(corner));
+		high = glm::max(high, box.Place(corner));
+	}
+	const auto rounded = [](float value) { return std::round(double(value) * 10) / 10; };
+	return Json::MakeArray({rounded(low.x), rounded(low.y), rounded(high.x - low.x), rounded(high.y - low.y)});
+}
+
+Result<Json> Read(Session& session, const ReadArguments& arguments)
+{
+	const World& world = session.Shown();
+	const InterfacePlay* game = session.Game() ? &session.Game()->Interface() : nullptr;
+	vec2 pixels = game ? game->Pixels() : InterfacePlay::UsualPixels;
+	if (arguments.Width > 0)
+		pixels.x = static_cast<float>(arguments.Width);
+	if (arguments.Height > 0)
+		pixels.y = static_cast<float>(arguments.Height);
+	LayoutOptions options;
+	if (arguments.Screen)
+	{
+		options.Only = world.Find(arguments.Screen);
+		if (options.Only == Entity::None)
+			return Error{std::format("there is no entity with the id {}", arguments.Screen.ToText())};
+		if (!world.Has<Screen>(options.Only))
+			return Error{std::format("\"{}\" has no Screen", world.NameOf(options.Only))};
+	}
+	const InterfaceLayout layout = arguments.Screen ? LayOut(world, session.Assets().Kept<TextBook>(), pixels, options)
+													: session.InterfaceFor(pixels);
+	Json screens = Json::MakeArray();
+	for (const ScreenPlace& screen : layout.Screens)
+	{
+		Json boxes = Json::MakeArray();
+		for (uint32_t i = screen.First; i < screen.First + screen.Count; i++)
+		{
+			const BoxPlace& box = layout.Boxes[i];
+			Json one =
+				Json::MakeObject({{"Entity", world.IdOf(box.Source).ToText()}, {"Name", world.NameOf(box.Source)},
+					{"In", box.Parent < 0
+							   ? Json()
+							   : Json(world.IdOf(layout.Boxes[static_cast<size_t>(box.Parent)].Source).ToText())},
+					{"Low", ToJson(box.Low)}, {"Size", ToJson(box.Size)}, {"Pixels", RectangleOf(box)}});
+			if (!box.IsShown)
+				one.Set("IsShown", false);
+			if (box.Text)
+			{
+				one.Set("Text", box.Writing->Text);
+				one.Set("Lines", box.Text->Lines.size());
+				if (box.Text->Size.x > box.Size.x + 0.5f || box.Text->Size.y > box.Size.y + 0.5f)
+					one.Set("TextIsLarger", ToJson(box.Text->Size));
+			}
+			if (box.Pressable)
+			{
+				one.Set("IsEnabled", box.Pressable->IsEnabled);
+				if (game)
+				{
+					one.Set("IsChosen", game->Chosen() == box.Source);
+					one.Set("IsHeld", game->Held() == box.Source);
+				}
+			}
+			boxes.Append(std::move(one));
+		}
+		screens.Append(Json::MakeObject(
+			{{"Entity", screen.Source == Entity::None ? Json() : Json(world.IdOf(screen.Source).ToText())},
+				{"Name", screen.Source == Entity::None ? Json() : Json(world.NameOf(screen.Source))},
+				{"Size", ToJson(screen.Room)}, {"IsMenu", screen.Component && screen.Component->IsMenu},
+				{"Boxes", std::move(boxes)}}));
+	}
+	return Json::MakeObject({{"Pixels", ToJson(pixels)}, {"Screens", std::move(screens)}});
+}
+
+} // namespace
+
+void AddInterfaceCommands(CommandRegistry& commands, Session& session)
+{
+	commands.AddEdit<CreateArguments>(
+		{"Interface.Create", "Create interface",
+			"Adds something to the interface of the game, which is seen on the screen and not in the world, and "
+			"returns its id as Entity. All of it are entities with a Box below one with a Screen; what is in a Box "
+			"lies in it and over it. Everything is measured in units of the Screen, which is 1920 x 1080 of them "
+			"unless it says something else, from the upper left corner to the right and down. Component.Set changes "
+			"how it looks: Picture, Label, Button, Stack. Render.Screenshot shows it."},
+		[&](EditContext& edit, const CreateArguments& arguments)
+		{ return Create(edit, arguments, static_cast<bool>(session.OpenPrefab())); });
+	commands.AddEdit<PlaceArguments>(
+		{"Interface.Place", "Place",
+			"Moves Boxes and changes their size, in units of their Screen. What they hold on to stays the same: the "
+			"numbers in their Box follow. Interface.Read says where they are."},
+		Place);
+	commands.AddEdit<AnchorArguments>(
+		{"Interface.Anchor", "Anchor",
+			"Changes to what Boxes hold on when the screen has another shape, or what is around them another size."},
+		SetAnchor);
+	commands.AddEdit<AlignArguments>(
+		{"Interface.Align", "Align",
+			"Puts Boxes into line with each other, or a single one with what it lies in, or spreads them evenly."},
+		Align);
+	commands.AddEdit<WrapArguments>(
+		{"Interface.Wrap", "Wrap",
+			"Puts Boxes that lie in the same thing together into a new one, right where they are, and returns that as "
+			"Entity."},
+		Wrap);
+	commands.AddQuery<ReadArguments>(
+		{"Interface.Read", "Read interface",
+			"Where everything of the interface lies, in the order in which it is drawn: of the scene, or of the game "
+			"while one is played. Low and Size are in units and in what it lies In, before it is turned; Pixels is "
+			"[left, top, width, height] in the picture. TextIsLarger: how much room a text takes that does not fit "
+			"into its Box."},
+		[&](const ReadArguments& arguments) { return Read(session, arguments); });
+}
+
+} // namespace Engine::Editor

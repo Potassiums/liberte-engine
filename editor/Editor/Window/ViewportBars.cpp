@@ -520,6 +520,7 @@ void ViewportPanel::DrawCameraPreview(Workspace& workspace)
 		RenderCamera eye = AlignToPixels(CameraOf(world, m_PreviewedCamera, session.Animations()), uvec2(m_Seen.Size));
 		eye.Lens.PixelsPerMetre = 0;
 		m_CameraPicture.View = {.Eye = eye, .Seconds = m_Picture.View.Seconds, .Clock = m_Picture.View.Clock};
+		m_CameraPicture.Interface = vec2(high.x - low.x, high.y - low.y);
 		list->AddImage(ImTextureRef(picture), low, high);
 		if (m_CameraPicture.LastCost().Statistics.HasMotion && !m_Picture.LastCost().Statistics.HasMotion)
 		{

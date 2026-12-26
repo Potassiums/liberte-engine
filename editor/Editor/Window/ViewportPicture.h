@@ -17,8 +17,10 @@ public:
 	// left; Problem says what.
 	ImTextureID Prepare(Session& session, uvec2 size);
 	const std::string& Problem() const { return m_Problem; }
+	nvrhi::ITexture* Texture() const { return m_Texture; } // Null: there is none yet.
 	// How it is to be drawn; the panel sets it after Prepare.
 	RenderView View;
+	std::optional<vec2> Interface; // For a picture of this size that of the game lies over it, as large as it is now.
 
 	// Nothing, if nobody asked for it since the last time. `preview`: what a tool shows in it, null for none.
 	void Draw(Session& session, nvrhi::ICommandList* commands, const ToolPreview* preview);

@@ -113,7 +113,7 @@ TEST_CASE_FIXTURE(SessionFixture, "An agent sees the scene, from a camera, from 
 		  std::string::npos);
 	CHECK(FailureOf("Render.Screenshot", R"({"Path": "Red.jpg"})").find("has to end in .png") != std::string::npos);
 	CHECK_EQ(FailureOf("Render.Screenshot", With(R"({"Camera": $1})", {cube})), "\"Cube\" has no Camera");
-	CHECK(FailureOf("Render.Screenshot", R"({"Width": 0})").starts_with("Render.Screenshot.Width has to be"));
+	CHECK(FailureOf("Render.Screenshot", R"({"Width": -1})").starts_with("Render.Screenshot.Width has to be"));
 }
 
 TEST_CASE_FIXTURE(SessionFixture, "A flat scene without a camera is seen from straight before it")

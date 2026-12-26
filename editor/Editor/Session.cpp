@@ -9,6 +9,7 @@
 #include "Editor/Commands/EntityCommands.h"
 #include "Editor/Commands/EntityQueries.h"
 #include "Editor/Commands/FileCommands.h"
+#include "Editor/Commands/InterfaceCommands.h"
 #include "Editor/Commands/MeshCommands.h"
 #include "Editor/Commands/PhysicsCommands.h"
 #include "Editor/Commands/PlayCommands.h"
@@ -66,6 +67,7 @@ Session::Session(ComponentRegistry& components, std::vector<System> systems, Plu
 	AddSpriteCommands(m_Commands, *this);
 	AddMeshCommands(m_Commands, *this);
 	AddPhysicsCommands(m_Commands, *this);
+	AddInterfaceCommands(m_Commands, *this);
 	AddPlayCommands(m_Commands, *this);
 	AddScriptCommands(m_Commands, *this);
 	AddSoundCommands(m_Commands, *this);
@@ -886,6 +888,21 @@ Result<void> Session::MovePointer(vec2 to)
 	std::vector<InputEvent> events;
 	AppendPointerEvents(m_Game->Input().Pointer(), to, events);
 	return SendInput(events);
+}
+
+Result<void> Session::ClickInGame(EntityId id)
+{
+	if (const Result<void> good = CheckPlaying(); !good)
+		return good;
+	const Entity entity = m_Game->Content().Find(id);
+	if (entity == Entity::None)
+		return Error{std::format("there is no entity with the id {} in the game", id.ToText())};
+	return m_Game->Interface().Click(entity);
+}
+
+InterfaceLayout Session::InterfaceFor(vec2 pixels)
+{
+	return m_Game ? m_Game->Interface().LayOutFor(pixels) : LayOut(*m_World, m_Assets.Kept<TextBook>(), pixels);
 }
 
 Result<void> Session::SetGameParameter(EntityId id, const std::string& name, float value)

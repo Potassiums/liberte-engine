@@ -53,6 +53,8 @@ struct RenderOverlay
 	vec3 AxisZ{0.31f, 0.73f, 0.91f};
 };
 
+struct InterfaceLayout;
+
 struct RenderView
 {
 	RenderCamera Eye;
@@ -62,7 +64,8 @@ struct RenderView
 	double Clock = 0;
 	RenderShow Show = RenderShow::Picture;
 	RenderOverlay Overlay;
-	bool Dither = true; // Noise too weak to see that hides the steps between a screen's shades.
+	const InterfaceLayout* Interface = nullptr; // What lies over the picture, laid out for its size.
+	bool Dither = true;                         // Noise too weak to see that hides the steps between a screen's shades.
 };
 
 struct RenderStatistics
@@ -72,7 +75,8 @@ struct RenderStatistics
 	uint32_t Sprites = 0;
 	uint32_t TileSquares = 0; // Of 16 x 16 tiles.
 	uint64_t Triangles = 0;
-	uint32_t Skinned = 0; // Meshes that were moved with the joints of a character.
+	uint32_t Skinned = 0;        // Meshes that were moved with the joints of a character.
+	uint32_t InterfaceItems = 0; // Areas, shadows and letters.
 	uint32_t Lamps = 0;
 	uint32_t LampShadowMaps = 0;
 	uint32_t LampsWithoutTheirShadow = 0; // There were too many: they shine through walls.
@@ -105,6 +109,10 @@ public:
 	// What comes out of single nodes of a shader (NodePictures.h), with the textures it uses anyway.
 	void DrawNodes(nvrhi::ICommandList* commands, nvrhi::IFramebuffer* target, std::span<const NodePicture> pictures,
 		AssetId material, double clock);
+
+	// Interfaces without a scene, over what is in the target already.
+	void DrawInterfaces(
+		nvrhi::ICommandList* commands, nvrhi::IFramebuffer* target, std::span<const InterfaceLayout> layouts);
 
 	// A single picture, for a file. Waits for the card.
 	Result<Image> Picture(

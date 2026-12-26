@@ -5,6 +5,7 @@
 #include "Engine/Assets/BuiltIn.h"
 #include "Engine/Assets/Mesh.h"
 #include "Engine/Audio/Sound.h"
+#include "Engine/Interface/InterfaceComponents.h"
 #include "Engine/Script/Script.h"
 #include "Engine/World/Transform.h"
 
@@ -26,7 +27,7 @@ struct Creation
 	const char* OtherWords; // By which it is found as well.
 	float Height;           // Of its middle over the surface it is put on.
 	bool HasPlace;
-	Json (*Components)(); // Besides Transform.
+	Json (*Components)(); // Besides Transform. Null: it lies on the screen, and Interface.Create makes it.
 	vec3 Degrees{0.0f};   // Lamps shine along -Z, which would be along the ground.
 };
 
@@ -80,6 +81,18 @@ const Creation s_Creations[] = {
 		[] { return Json::MakeObject({{"SoundSource", MusicOf({})}}); }},
 	{"Listener", Icon::Sound, "Sounds", "The game is heard from here, and not from its camera", "audio ears", 1.6f,
 		true, [] { return Only("SoundListener"); }},
+	{"Screen", Icon::Screen, "Interface", "A menu, or what is seen while one plays: everything else lies on one",
+		"canvas hud ui menu", 0, false, nullptr},
+	{"Panel", Icon::Panel, "Interface", "An area with round corners on the screen", "ui box window", 0, false, nullptr},
+	{"Picture", Icon::Picture, "Interface", "Shows a texture on the screen", "ui image icon", 0, false, nullptr},
+	{"Text", Icon::Letters, "Interface", "Words on the screen", "ui label font title", 0, false, nullptr},
+	{"Button", Icon::PushButton, "Interface", "Can be clicked, and chosen with the keys or a gamepad", "ui menu press",
+		0, false, nullptr},
+	{"Bar", Icon::Bar, "Interface", "For health or loading. Scripts set how much of it is filled", "ui progress health",
+		0, false, nullptr},
+	{"Row", Icon::Row, "Interface", "Puts what is in it side by side", "ui stack layout", 0, false, nullptr},
+	{"Column", Icon::Column, "Interface", "Puts what is in it one below the other", "ui stack layout list", 0, false,
+		nullptr},
 	{"Empty", Icon::Axes, "Other", "Only a place: to hold others, or for a script to find", "group folder parent", 0,
 		true, [] { return Json::MakeObject(); }},
 };
@@ -90,7 +103,7 @@ struct Group
 	Icon Look;
 };
 constexpr Group s_Groups[] = {{"Lights", Icon::PointLight}, {"Cameras", Icon::Camera}, {"Shapes", Icon::Cube},
-	{"2D", Icon::Picture}, {"Sounds", Icon::Sound}, {"Other", Icon::Axes}};
+	{"2D", Icon::Picture}, {"Interface", Icon::Screen}, {"Sounds", Icon::Sound}, {"Other", Icon::Axes}};
 
 std::function<ScenePlace(std::optional<ImVec2>)> s_PlaceOf;
 
@@ -136,15 +149,41 @@ void MakeEntity(Workspace& workspace, const std::string& name, Json components, 
 		SelectMade(workspace, *made);
 }
 
+// Into what is selected if that lies on a Screen, and beside it if that is a text.
+void MakeOnScreen(Workspace& workspace, const char* kind)
+{
+	const World& world = workspace.Edited.Scene();
+	Json arguments = Json::MakeObject({{"Kind", kind}});
+	if (const std::vector<EntityId> selected = workspace.Selected(); !selected.empty())
+	{
+		Entity at = world.Find(selected.back());
+		if (at != Entity::None && world.Has<Label>(at))
+			at = world.ParentOf(at);
+		if (at != Entity::None && (world.Has<Box>(at) || world.Has<Screen>(at)) && std::string_view(kind) != "Screen")
+			arguments.Set("Parent", world.IdOf(at).ToText());
+	}
+	const std::optional<Json> made = workspace.Run("Interface.Create", std::move(arguments));
+	const std::optional<EntityId> id = made ? EntityId::Parse(made->Find("Entity")->AsString()) : std::nullopt;
+	if (!id)
+		return;
+	workspace.Select({*id});
+	workspace.Show(PanelId::GameInterface);
+}
+
 void Make(Workspace& workspace, const Creation& what)
 {
 	workspace.ModelTools().Begin(ToolId::None); // One selects what is new now.
-	const ScenePlace place = PlaceFor(s_Menu.Pointer);
-	std::optional<Transform> at;
-	if (what.HasPlace)
-		at = Transform{
-			.Position = place.Position + place.Normal * what.Height, .Rotation = FromEulerDegrees(what.Degrees)};
-	MakeEntity(workspace, what.Name, what.Components(), at);
+	if (!what.Components)
+		MakeOnScreen(workspace, what.Name);
+	else
+	{
+		const ScenePlace place = PlaceFor(s_Menu.Pointer);
+		std::optional<Transform> at;
+		if (what.HasPlace)
+			at = Transform{
+				.Position = place.Position + place.Normal * what.Height, .Rotation = FromEulerDegrees(what.Degrees)};
+		MakeEntity(workspace, what.Name, what.Components(), at);
+	}
 	std::erase(s_Menu.Recent, &what);
 	s_Menu.Recent.insert(s_Menu.Recent.begin(), &what);
 	if (s_Menu.Recent.size() > 5)

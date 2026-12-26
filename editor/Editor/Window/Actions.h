@@ -62,6 +62,7 @@ enum class ActionId : uint8_t
 	Timeline,
 	AnimationGraph,
 	StateMachine,
+	Interface,
 	Larger,
 	Smaller,
 	PlainSize,

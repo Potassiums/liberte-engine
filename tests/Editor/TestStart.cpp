@@ -155,7 +155,7 @@ TEST_CASE("Words stay where they can be read, however long they are")
 TEST_CASE("A number that counts up does not tremble")
 {
 	Result<std::vector<std::byte>> bytes =
-		ReadFile(std::filesystem::path(TESTS_FOLDER) / "../editor/Fonts/Inter-Medium.ttf");
+		ReadFile(std::filesystem::path(TESTS_FOLDER) / "../engine/Fonts/Inter-Medium.ttf");
 	REQUIRE(bytes);
 	const Ui::Lettering font(std::span(reinterpret_cast<const unsigned char*>(bytes->data()), bytes->size()));
 	const Ui::Lettering::Look usual{.Size = 17}, equal{.Size = 17, .HasEqualFigures = true};

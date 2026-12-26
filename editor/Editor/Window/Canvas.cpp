@@ -73,7 +73,7 @@ void Canvas::FrameBox(vec2 low, vec2 high, const std::vector<Part>& parts)
 			   middle = (low + high) / 2.0f;
 	const auto frame = [&](float left) // So much is kept clear there.
 	{
-		view.Zoom = ZoomThatFits(std::min((room.x - left - 48) / size.x, (room.y - 64) / size.y));
+		view.Zoom = FittingZoom(std::min((room.x - left - 48) / size.x, (room.y - 64) / size.y));
 		// A little lower than the middle, because of the line at the top that says what it is.
 		view.Corner = {middle.x - (room.x + left) / view.Zoom / 2, middle.y - (room.y + 20) / view.Zoom / 2};
 		Follow();
@@ -149,7 +149,6 @@ void Canvas::DrawCanvas(ImVec2 size)
 		return;
 	}
 	const ImGuiIO& io = ImGui::GetIO();
-	const CanvasSettings& settings = m_Workspace.Settings().Canvas;
 	ImDrawList* list = ImGui::GetWindowDrawList();
 	Settle(size);
 	Measure();
@@ -170,34 +169,39 @@ void Canvas::DrawCanvas(ImVec2 size)
 		Aim(m_Act == Act::None && IsUnderMouse());
 	if (io.MouseWheel != 0 && m_Act != Act::Box && ImGui::IsMouseHoveringRect(m_Paper.Low, m_Paper.High) &&
 		ImGui::IsWindowHovered())
-		ZoomTo(ZoomStep(View().Zoom, io.MouseWheel > 0 ? 1 : -1), io.MousePos);
+		ZoomTo(NextZoom(View().Zoom, io.MouseWheel > 0 ? 1 : -1), io.MousePos);
 	const bool wasBusy = IsBusy(); // The Esc that ends something ends only that.
 	UseMouse(isPressed);
 	if (!wasBusy)
 		UseKeys();
 	Measure();
 
-	if (settings.Grid)
-		DrawDots(list, m_Paper, settings.Step);
+	DrawGround();
 	DrawThings();
 	if (m_Act == Act::Box)
 		DrawBox(list, m_Paper.ToScreen(m_From.x, m_From.y), io.MousePos);
 	if (m_Act == Act::Cut && m_Cut.size() > 1)
 		list->AddPolyline(m_Cut.data(), int(m_Cut.size()), s_Colors.Bad, Pixels(2));
 	m_OnTop.clear();
-	if (settings.Minimap && HasRoomForMap())
+	if (m_Workspace.Settings().Canvas.Minimap && HasRoomForMap() && NeedsMap())
 	{
 		ImVec4 place{};
 		DrawMinimap(m_Paper, BoxesOnMap(), IsBusy(), View().Corner, place);
 		m_OnTop.push_back(place);
 	}
 	DrawOnTop();
-	if (m_Act == Act::Wire || m_Act == Act::Box || m_Act == Act::Move)
+	if (m_Act == Act::Wire || m_Act == Act::Box || m_Act == Act::Move || m_Act == Act::Own)
 		PanAtEdge();
 	DrawHint();
 	ImGui::EndChild();
 	if (IsBusy())
 		m_Workspace.StayAwake();
+}
+
+void Canvas::DrawGround()
+{
+	if (const CanvasSettings& settings = m_Workspace.Settings().Canvas; settings.Grid)
+		DrawDots(ImGui::GetWindowDrawList(), m_Paper, settings.Step);
 }
 
 void Canvas::Reset()
@@ -273,7 +277,7 @@ void Canvas::UseMouse(bool isPressed)
 	if (isInside && m_Act == Act::None && (ImGui::IsMouseClicked(1) || ImGui::IsMouseClicked(2)))
 	{
 		m_Button = ImGui::IsMouseClicked(2) ? 2 : 1;
-		m_Act = m_Button == 1 && io.KeyCtrl ? Act::Cut : Act::Pan;
+		m_Act = m_Button == 1 && io.KeyCtrl && CanCut() ? Act::Cut : Act::Pan;
 		m_HasGone = m_Button == 2;
 		m_FromScreen = mouse;
 		m_Cut.assign(1, mouse);
@@ -294,16 +298,16 @@ void Canvas::UseMouse(bool isPressed)
 		if (m_Act != Act::Press)
 			break;
 		m_WasPicked = view.IsPicked(m_Pressed);
-		if (m_IsMore || !m_WasPicked)
-			view.Pick(m_Pressed, m_IsMore);
-		else
+		if (m_WasPicked)
 			view.Active = m_Pressed;
+		else
+			view.Pick(m_Pressed, m_IsMore);
 		break;
 	case Act::Press:
 		if (!ImGui::IsMouseDown(0))
 		{
-			if (m_WasPicked && !m_IsMore) // A click on one of several: only that one.
-				view.Pick(m_Pressed);
+			if (m_WasPicked) // A click on one of several: only that one, or no longer that one. A drag moves them all.
+				view.Pick(m_Pressed, m_IsMore);
 			m_Act = Act::None;
 		}
 		else if (DistanceOf(mouse, m_FromScreen) > Pixels(3))
@@ -393,6 +397,14 @@ void Canvas::UseMouse(bool isPressed)
 		if (!isEscape)
 			CutAlong(m_Cut);
 		break;
+	case Act::Own:
+	{
+		const bool isOver = isEscape || !ImGui::IsMouseDown(0);
+		if (isOver)
+			m_Act = Act::None;
+		Pull(at, isOver, isEscape);
+		break;
+	}
 	}
 }
 

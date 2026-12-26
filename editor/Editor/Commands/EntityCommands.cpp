@@ -1,5 +1,6 @@
 #include "Editor/Commands/EntityCommands.h"
 
+#include "Editor/GameInterface/InterfaceMap.h"
 #include "Engine/Animation/AnimationPlayer.h"
 #include "Engine/World/Transform.h"
 #include "Engine/World/World.h"
@@ -68,7 +69,8 @@ void Describe(StructBuilder<ReparentArguments>& type)
 	type.Field("Parent", &ReparentArguments::Parent, {.Note = "Null: to the top", .IsRequired = true});
 	type.Field("Index", &ReparentArguments::Index, {.Note = s_IndexNote, .Min = -1});
 	type.Field("KeepPlace", &ReparentArguments::KeepPlace,
-		{.Note = "True: it stays where it is in the world and its Transform changes. False: the other way round"});
+		{.Note = "True: it stays where it is in the world, or on the screen, and its Transform or Box changes. False: "
+				 "the other way round"});
 }
 
 struct ComponentArguments
@@ -247,6 +249,14 @@ Result<Json> Reparent(EditContext& edit, const ReparentArguments& arguments, Ani
 	const World& world = edit.Scene();
 	const mat4 toWorld = *parent == Entity::None ? mat4(1.0f) : WorldMatrix(world, *parent, animations);
 	const bool isFlat = std::abs(glm::determinant(mat3(toWorld))) < 1e-30f;
+	std::vector<std::pair<Entity, BoxSpot>> boxes; // Where they lay.
+	if (arguments.KeepPlace && world.HasAny<Box>())
+	{
+		const InterfaceMap map(world, edit.Assets().Kept<TextBook>());
+		for (const Entity entity : *entities)
+			if (const std::optional<BoxSpot> spot = map.SpotOf(entity); spot && world.ParentOf(entity) != *parent)
+				boxes.emplace_back(entity, *spot);
+	}
 	Entity previous = Entity::None;
 	for (const Entity entity : *entities)
 	{
@@ -271,6 +281,12 @@ Result<Json> Reparent(EditContext& edit, const ReparentArguments& arguments, Ani
 				world.NameOf(entity), world.NameOf(*parent))};
 		const Placement local = FromMatrix(glm::inverse(toWorld) * before);
 		edit.SetComponent(entity, Transform{local.Position, local.Rotation, local.Scale});
+	}
+	if (!boxes.empty())
+	{
+		const InterfaceMap map(world, edit.Assets().Kept<TextBook>());
+		for (const auto& [entity, spot] : boxes)
+			edit.SetComponent(entity, map.PutTo(entity, spot));
 	}
 	return Json::MakeObject();
 }

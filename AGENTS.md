@@ -31,6 +31,7 @@ To use the editor yourself: `editor --mcp` (`README.md`). For a quick look, pipe
   and lines that are made in the editor: read `docs/MODELLING.md`),
   `Engine/Physics` (what is solid, what moves and what holds together: read `docs/PHYSICS.md`; Jolt is used nowhere else),
   `Engine/Audio` (sounds, where they are, and what comes out: read `docs/AUDIO.md`; miniaudio is used nowhere else),
+  `Engine/Interface` (what a player sees on the screen, fonts and text: read `docs/INTERFACE.md`),
   `Engine/Script` (what scripts in Lua do in a game: read `docs/LUA.md`; Lua and sol2 are used nowhere else),
   `Engine/Game` (projects, and the simulation that plays them), `Engine/PluginApi` (what plugins see of all this) and
   `Engine/Plugin` (what loads them: read `docs/PLUGIN.md`). `Core` without log, `Math` and `Reflect` are `engine_base`, a
@@ -38,7 +39,8 @@ To use the editor yourself: `editor --mcp` (`README.md`). For a quick look, pipe
 - `editor/`: `editor_core`, a library with everything (`Editor/Session.h`, `Editor/Commands`, `Editor/View` (the camera,
   picking and the gizmo's logic), `Editor/Modelling` (the geometry behind modelling), `Editor/Animation` (what is done to clips
   and graphs while they are edited), `Editor/ShaderGraph` (compiles shaders and keeps them), `Editor/Audio` (what is heard of
-  the editor, and what a scene would sound like), `Editor/Script` (what scripts can call, in words), `Editor/Window` (all that the user sees: read `docs/WINDOW.md`),
+  the editor, and what a scene would sound like), `Editor/GameInterface` (where things on a game's screen lie, and what a
+  drag makes of that), `Editor/Script` (what scripts can call, in words), `Editor/Window` (all that the user sees: read `docs/WINDOW.md`),
   `Editor/Automation`, `Editor/PluginApi`, `Editor/Plugin`), `editor`, the program, and `Resources`: the pictures and starters
   that lie beside it
 - `runtime/`: plays an exported project, links `engine`, contains no editor code
@@ -64,6 +66,7 @@ To use the editor yourself: `editor --mcp` (`README.md`). For a quick look, pipe
 - **A project setting**: a field of `ProjectSettings` (`Engine/Game/Project.h`). `Project.Set` and its schema follow.
 - **Something in the editor's window** (an action, a panel, a page): `docs/WINDOW.md`. **A tool of the Modelling Mode**:
   `docs/MODELLING.md`. **A node of the Shader Editor**: `docs/SHADERS.md`. **One of an Animation Graph**: `docs/ANIMATION.md`.
+  **A tool of the Interface page**: a `Tool` and what it makes in `Interface.Create` (`docs/INTERFACE.md`).
 - **Something that happens in a game**: a `System` in `MakeEngineSystems`. It gets the length of the step and never asks the clock.
 - **Something plugins can use**: a header in the list of `cmake/PluginApi.cmake`, or a function of an interface in
   `Engine/PluginApi` or `Editor/PluginApi`, and a use of it in `tests/Plugins/Example`. Raise the numbers in `PluginStamp.h`

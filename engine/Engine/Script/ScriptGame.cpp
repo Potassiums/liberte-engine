@@ -4,6 +4,7 @@
 #include "Engine/Core/File.h"
 #include "Engine/Core/Log.h"
 #include "Engine/Core/Text.h"
+#include "Engine/Interface/InterfacePlay.h"
 #include "Engine/Script/ScriptEvents.h"
 #include "Engine/World/Scene.h"
 
@@ -112,6 +113,7 @@ void ScriptGame::RunAfter()
 	SendBreaks();
 	SendTouches();
 	SendEvents();
+	SendClicks();
 	RunTimers();
 	lua_State* L = m_State->Lua();
 	const size_t count = m_Instances.size();
@@ -274,6 +276,34 @@ void ScriptGame::SendEvents()
 					PushValue(m_State->Current(), TypeOf<ScriptEvent>(), &event);
 					return 1;
 				});
+	}
+}
+
+// To the button itself and then to all above it, so that one script at the top can do what a whole menu does.
+void ScriptGame::SendClicks()
+{
+	const std::span<const Entity> clicked = m_Parts.Interface.Clicks();
+	const std::vector<Entity> clicks(clicked.begin(), clicked.end());
+	for (const Entity button : clicks)
+	{
+		std::vector<Entity> above;
+		for (Entity at = button; at != Entity::None && Content().IsAlive(at); at = Content().ParentOf(at))
+			above.push_back(at);
+		for (const Entity at : above)
+		{
+			const auto found = m_ByEntity.find(at);
+			if (found == m_ByEntity.end() || !Content().IsAlive(at) || !Content().IsAlive(button))
+				continue;
+			const std::vector<Instance*> all = found->second;
+			for (Instance* instance : all)
+				CallBack(*instance, ScriptCallback::OnClick,
+					[&]
+					{
+						const EntityId id = Content().IdOf(button);
+						PushValue(m_State->Current(), TypeOf<EntityId>(), &id);
+						return 1;
+					});
+		}
 	}
 }
 

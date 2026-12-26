@@ -93,6 +93,9 @@ Some things for which people look elsewhere:
 | The time of day | `World.With("Atmosphere")[1].Atmosphere.Time = 20` |
 | Another one of something | `World.Spawn(self.Shot, place, rotation)`, where `Shot` is a value of the kind `Prefab` (`PREFABS.md`) |
 | Another level | `World.Load("Scenes/Level2.scene")` |
+| Points and health on the screen | `self.Words.Label.Text = "3 of 5"`, `self.Bar.Picture.Part = 0.6` (`INTERFACE.md`) |
+| A menu that comes with Esc | `self.Menu.Screen.IsShown = not self.Menu.Screen.IsShown`, and `OnClick` in a script on it |
+| A name over somebody's head | `Interface.FromWorld`; `tests/Projects/Features/Scripts/Screens.lua` |
 
 ## A step
 
@@ -104,7 +107,7 @@ callbacks come once in each step; what differs is what lies between them.
 | 1 | Clock | |
 | 2 | Changed files are taken over; new scripts get `Create`, in the order of the outliner. `FixedUpdate` | Input of this step. Everything stands as the last step left it |
 | 3 | Animation, sprites, physics | What `FixedUpdate` has set moves now: a push, a character's velocity, a joint's motor |
-| 4 | `OnJointBreak`, `OnTouch`, `OnTouchEnd`, `OnEvent` | Of this very step |
+| 4 | `OnJointBreak`, `OnTouch`, `OnTouchEnd`, `OnEvent`, `OnClick` | Of this very step. What was clicked since the last one: `Button:WasClicked` says it from 2 on |
 | 5 | Timers and what waits, then `Update` | Where everything has come to |
 | 6 | What was destroyed gets `Destroy` and goes. If another scene was asked for, it begins | |
 | 7 | Sound | What was played in 2 to 6 begins now. It is heard from where the camera is by now |
@@ -195,7 +198,7 @@ On 24 December 2026, Release, Ryzen 7 7800X3D, nothing else running; `UnitTests 
 - Memory that the engine holds for what scripts made, entities and their components, is not in the 512 MB.
 - One Lua serves the whole game, on one thread. Heavy arithmetic over many things is a system of a plugin, not a script.
 - `Content` of an `EditableMesh` can be read and replaced as a whole only.
-- The interface inside a game comes next (milestone 5) and will be a further table beside `World` and `Input`.
+- A game cannot be paused as a whole by a script: what is to stand still while a menu is shown has to ask.
 - `Game.Quit` ends a game in the editor. A game on its own closes with it once games are exported (6).
 
 ## Tests

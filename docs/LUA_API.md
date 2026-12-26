@@ -22,6 +22,7 @@ What a script has as self. Its file returns a table, and what is in that every e
 | `self:OnTouchEnd(touch: Touch)` | It does not touch that any more. |
 | `self:OnJointBreak(how: JointBreak)` | The Joint of its entity had to hold too much. |
 | `self:OnEvent(event: AnimationEvent)` | A clip told something: that a foot touches the ground. It comes from its entity's Animator, or from one below it. |
+| `self:OnClick(button: Entity)` | A Button was clicked, on its entity or on one anywhere below it: a script at the top of a menu gets those of all its buttons, and button.Name says which it is. |
 | `self:OnReload()` | The script's file was changed while the game is played. self is as it was. |
 | `self:Destroy()` | The entity or the script goes away. Everything is still there. Not when the game ends. |
 
@@ -199,6 +200,21 @@ What Sound.Play gives back. When the sound is over nothing happens any more with
 | `playingSound:SetVolume(volume: number, fadeSeconds?: number)` | 1 is as it was recorded. |
 | `playingSound:SetPitch(pitch: number)` | 2 is twice as fast and an octave higher. |
 | `playingSound:Move(place: Vec3)` | One that was begun with Sound.PlayAt. |
+
+## Interface
+
+What the player sees on the screen and points at. What it consists of are entities with a Screen, a Box, a Picture, a Label or a Button, and those are changed like any others: self.Entity.Label.Text = "3".
+
+| | |
+|---|---|
+| `Interface.Pixels(): Vec2` | How large the picture of the game is. |
+| `Interface.SizeOf(entity: Entity): Vec2` | How large a Box is now, in units of its Screen, or how much room a Screen has: its Size, or more to one side. |
+| `Interface.FromPixels(pixels: Vec2, entity: Entity): Vec2` | Where a place in the picture lies in a Screen or a Box, in its units from its upper left corner: Interface.FromPixels(Input.Pointer(), self.Entity) for something that is dragged, or a slider. |
+| `Interface.FromWorld(place: Vec3, entity: Entity): Vec2?` | The same of a place in the world, or nil if it is behind the camera: for a name over somebody's head. A Box with the Anchor TopLeft gets it as its Position. |
+| `Interface.At(pixels: Vec2): Entity?` | The Box on top that is seen at a place in the picture, or nil: onto which something was let go. |
+| `Interface.IsPointerOver(): boolean` | Whether the mouse is over a button, over a Box that BlocksPointer, or a menu is shown: then clicks do not reach the game. |
+| `Interface.Chosen(): Entity?` | The entity with the button that the mouse is over or that keys have chosen, or nil. |
+| `Interface.Choose(button?: Entity): boolean` | Chooses a button, as keys do; nil: none. False if it cannot be chosen, because it is not seen or not enabled. |
 
 ## Names of their own
 
@@ -424,6 +440,55 @@ While a game is played:
 | `body:Turn(impulse: Vec3)` | A kick around an axis: its length says how much, in kg m²/s. |
 | `body.IsAsleep: boolean` | It has come to rest, and costs nothing until something touches it. |
 
+### Box
+
+A rectangle on the screen, below an entity with a Screen or in another Box. A child of a Stack gets its place from the Stack; Anchor and Position do not count for it then.
+
+| Field | Type | |
+|---|---|---|
+| `Anchor` | "TopLeft", "Top", "TopRight", "Left", "Middle", "Right", "BottomLeft", "Bottom", "BottomRight", "TopEdge", "MiddleRow", "BottomEdge", "LeftEdge", "MiddleColumn", "RightEdge" or "Everything" | Where it holds on to what is around it |
+| `Position` | Vec2 | How far its own corner, edge or middle of that name is from there, to the right and down. In a direction in which it is stretched it does not count |
+| `Size` | Vec2, at least 0 | In a direction in which it is stretched, or that Fits decides, it does not count |
+| `Left` | number | So much is kept free there |
+| `Top` | number | So much is kept free there |
+| `Right` | number | So much is kept free there |
+| `Bottom` | number | So much is kept free there |
+| `Fits` | "Nothing", "Width", "Height" or "Both" | Whether it is as large as what is in it: its Label or its Stack |
+| `Grow` | number, at least 0 | In a Stack: which share of the room that is left over it takes. Two with 1 take half each |
+| `Turn` | number in degrees | Clockwise, about its Pivot, with all that is in it |
+| `Scale` | Vec2 | From its Pivot, with all that is in it. Its place in a Stack stays |
+| `Pivot` | Vec2 | What stays where it is when it is turned: 0, 0 is the upper left corner |
+| `Opacity` | number, 0 to 1 | Of all that is in it |
+| `IsShown` | boolean | With all that is in it. What is not shown takes no room in a Stack and cannot be clicked |
+| `Clips` | boolean | What is in it ends at its edges |
+| `BlocksPointer` | boolean | What the mouse does on it does not reach the game: for windows. Buttons always do that |
+
+### Button
+
+Makes its Box something that is clicked, or chosen with keys or a gamepad and pressed. Scripts on it and on the entities above it get OnClick. It has no looks of its own: those are its Picture and what is in it, such as a Label, and the colours here are multiplied with all of that.
+
+| Field | Type | |
+|---|---|---|
+| `IsEnabled` | boolean |  |
+| `IsFirst` | boolean | In a Screen that IsMenu: it is chosen when the menu is opened with keys or a gamepad. Without one that is it is the first |
+| `ChosenColor` | Vec4, at least 0 | While the mouse is over it, or keys have chosen it. Above 1 it gets brighter |
+| `PressedColor` | Vec4, at least 0 | While it is held down |
+| `DisabledColor` | Vec4, at least 0 | While it is not enabled |
+| `ChosenScale` | number, 0 to 10 | How large it is while it is chosen |
+| `PressedScale` | number, 0 to 10 | And while it is held down |
+| `ChosenFrame` | integer, at least -1 | Another frame of its Picture for that. -1: the same |
+| `PressedFrame` | integer, at least -1 |  |
+| `DisabledFrame` | integer, at least -1 |  |
+| `FadeSeconds` | number, 0 to 10 s | How long it takes from one look to another |
+
+While a game is played:
+
+| | |
+|---|---|
+| `button:WasClicked(): boolean` | Whether that happened since the last step, with the mouse, keys or a gamepad. |
+| `button:IsHeld(): boolean` | Whether it is held down. |
+| `button:IsChosen(): boolean` | Whether the mouse is over it or keys have chosen it. |
+
 ### Camera
 
 The game is seen through the camera with the highest Priority. It looks along -Z.
@@ -542,6 +607,27 @@ Keeps the entity where a joint is, of the nearest Animator above it. That sets i
 |---|---|---|
 | `Joint` | string | Its name in the skeleton |
 
+### Label
+
+Writes a text into its Box, over its Picture if it has one.
+
+| Field | Type | |
+|---|---|---|
+| `Text` | string |  |
+| `Font` | Font | None: Inter, which the engine brings |
+| `Size` | number, 1 to 2000 | Of the letters |
+| `Color` | Vec4, at least 0 | Linear, with the opacity last |
+| `Align` | "Left", "Middle" or "Right" | Where its lines begin or end |
+| `Place` | "Top", "Middle" or "Bottom" | Where it lies in its Box if there is more room than it needs |
+| `Wraps` | boolean | Whether a line that is longer than its Box goes on in the next |
+| `LineHeight` | number, 0.5 to 5 | From one line to the next, in sizes of the letters |
+| `Spacing` | number | More room between letters, or less, in hundredths of their size |
+| `HasEvenDigits` | boolean | All digits are as wide as the widest: for a number that changes, so that nothing jumps |
+| `Outline` | number, 0 to 100 | How wide the line around the letters is |
+| `OutlineColor` | Vec4, at least 0 | Linear, with the opacity last |
+| `ShadowOffset` | Vec2 | To the right and down. 0, 0: it has no shadow |
+| `ShadowColor` | Vec4, at least 0 | Linear, with the opacity last |
+
 ### MeshRenderer
 
 Draws a mesh where the entity is.
@@ -560,6 +646,28 @@ How bodies move in this scene. One is enough; without one gravity is that of the
 |---|---|---|
 | `Gravity` | Vec3 in m/s² | 0, 0, 0 for a game that is seen from above |
 | `IsFlat` | boolean | For a 2D game. Everything collides as if it lay in the plane of X and Y at Z = 0, wherever its Z is, and turns around Z only |
+
+### Picture
+
+Fills its Box: with a texture or a frame of it, or without one with a plain colour, which with Radius, Border, Gradient and Shadow makes panels, bars and buttons.
+
+| Field | Type | |
+|---|---|---|
+| `Texture` | Texture | None: it is a plain area |
+| `Frame` | integer, at least 0 | Its number in the texture's Sheet |
+| `Fill` | "Stretched", "Sliced" or "Tiled" | What happens when the Box is not as large as the frame |
+| `PixelSize` | number, at least 0.01 | How large a pixel of the texture is where it is not stretched |
+| `Color` | Vec4, at least 0 | Linear, with the opacity last. Multiplied with the texture |
+| `Gradient` | "Plain", "Down", "Right" or "Outward" |  |
+| `SecondColor` | Vec4, at least 0 | Linear, with the opacity last |
+| `Radius` | number, at least 0 | Of its corners. More than half its height makes it round |
+| `Border` | number, at least 0 | How wide the line along its inside is |
+| `BorderColor` | Vec4, at least 0 | Linear, with the opacity last |
+| `Shadow` | number, at least 0 | How soft its shadow is, in units. 0: it has none. With a bright colour and no offset it glows |
+| `ShadowOffset` | Vec2 | To the right and down |
+| `ShadowColor` | Vec4, at least 0 | Linear, with the opacity last |
+| `Part` | number, 0 to 1 | How much of it is seen, from 0 to 1, while its shape stays the same: for health and for loading |
+| `PartFrom` | "FromLeft", "FromRight", "FromTop", "FromBottom" or "Around" | Where the part that is seen begins |
 
 ### PointLight
 
@@ -589,6 +697,18 @@ How light becomes a picture. A scene needs only one.
 | `Occlusion` | number, 0 to 1 | Shade in corners and where things stand on each other. 0: none |
 | `OcclusionRadius` | number, 0.01 to 20 m | How far away something may be to give such shade |
 | `AntiAliasing` | boolean | Smooth edges |
+
+### Screen
+
+What lies below this entity is seen on the screen and not in the world: a menu, or what shows health and points. The entities below it have a Box.
+
+| Field | Type | |
+|---|---|---|
+| `Size` | Vec2, 16 to 16384 | In its own units, in which everything below it is measured. A room of this size always fits onto the screen as a whole; on a screen of another shape there is more of it at two sides |
+| `HasWholeSteps` | boolean | For pixel art: a unit is always one, two, three or more whole pixels. Then there is more room at the sides |
+| `Layer` | integer | Higher ones cover lower ones. In the same layer, later ones in the outliner cover earlier ones |
+| `IsShown` | boolean |  |
+| `IsMenu` | boolean | While it is shown, the mouse and the keys that choose and press buttons (arrows, Tab, Enter, Space; D-pad, left stick and lower button of a gamepad) are for it alone, and not for the game or for Screens below it. Other keys, such as Escape, still reach the game |
 
 ### Scripts
 
@@ -698,6 +818,19 @@ Draws a picture, or a frame of it, flat in the entity's plane of X and Y. How la
 | `SortsByHeight` | boolean | For games seen from above: what stands lower in the picture covers what stands higher. In its layer it covers all that does not sort by height |
 | `IsLit` | boolean | Whether lights shine on it. If not, it shows its colours as they are |
 | `AddsLight` | boolean | Makes what is behind it brighter instead of covering it: for fire, beams and sparks |
+
+### Stack
+
+Puts the Boxes right below this one side by side or one below the other, in the order of the outliner: for the buttons of a menu, or, with PerLine, for the squares of an inventory.
+
+| Field | Type | |
+|---|---|---|
+| `Direction` | "Row" or "Column" |  |
+| `Gap` | number | Between them |
+| `Padding` | Vec2 | Between them and the edges: left and right, top and bottom |
+| `Align` | "Start", "Middle", "End" or "Stretched" | Where they lie across the direction |
+| `Spread` | "Start", "Middle", "End" or "Apart" | Where they lie along the direction if there is room left over |
+| `PerLine` | integer, 0 to 1000 | After so many the next line begins. 0: all are in one |
 
 ### TileMap
 

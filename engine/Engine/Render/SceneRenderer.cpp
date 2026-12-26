@@ -5,6 +5,7 @@
 #include "Engine/Render/AtmosphereMaps.h"
 #include "Engine/Render/Cascades.h"
 #include "Engine/Render/FlatPainter.h"
+#include "Engine/Render/InterfacePainter.h"
 #include "Engine/Render/LightGrid.h"
 #include "Engine/Render/NodePictures.h"
 #include "Engine/Render/RenderAssets.h"
@@ -338,6 +339,7 @@ struct SceneRenderer::Parts
 	DaylightMaker Day;
 	FlatPainter Flats;
 	NodePictures Nodes;
+	InterfacePainter Interface;
 
 	nvrhi::ShaderHandle ShadowVertex, ShadowCutoutVertex, ShadowCutoutPixel, PrepassVertex, PrepassPixel,
 		PrepassCutoutPixel, SurfaceVertex, SurfacePixel, SkyVertex, SkyPixel, AtmospherePixel, MaskVertex, MaskPixel,
@@ -444,6 +446,7 @@ Result<void> SceneRenderer::Parts::Create()
 			 Air.Create(Device),
 			 Flats.Create(Device),
 			 Nodes.Create(Device),
+			 Interface.Create(Device),
 			 MoveSkins.Create(Device, {"SkinMain", s_SkinSkinMain}),
 			 MakeDistances.Create(Device, {"DistanceMain", s_OcclusionDistanceMain}),
 			 ShrinkDistances.Create(Device, {"ShrinkMain", s_OcclusionShrinkMain}),
@@ -825,6 +828,15 @@ void SceneRenderer::DrawNodes(nvrhi::ICommandList* commands, nvrhi::IFramebuffer
 	m_Parts->Nodes.Draw(commands, target, pictures, material, static_cast<float>(clock), m_Parts->Assets);
 }
 
+void SceneRenderer::DrawInterfaces(
+	nvrhi::ICommandList* commands, nvrhi::IFramebuffer* target, std::span<const InterfaceLayout> layouts)
+{
+	m_Parts->BeginAssets(commands);
+	m_Parts->Interface.Gather(layouts, m_Parts->Assets);
+	m_Parts->Assets.End();
+	m_Parts->Interface.Draw(commands, target, m_Parts->Assets, true);
+}
+
 std::shared_ptr<ViewBuffers> SceneRenderer::MakeBuffers() const
 {
 	return std::make_shared<ViewBuffers>();
@@ -861,6 +873,9 @@ void SceneRenderer::Render(nvrhi::ICommandList* commands, nvrhi::IFramebuffer* t
 	const SkyPicture sky = day                  ? SkyPicture{}
 						   : scene.Surroundings ? parts.Assets.GetSkyPicture(scene.Surroundings)
 												: parts.Assets.GetSkyPicture(scene.Background.Texture);
+	const bool hasInterface = view.Interface && isPicture;
+	if (hasInterface)
+		parts.Interface.Gather({view.Interface, 1}, parts.Assets);
 	parts.Assets.GetMaterial({}); // So that there is at least one: an empty buffer cannot be bound.
 	parts.Assets.End();
 	buffers.Timer.Begin(commands, "SkyMaps");
@@ -1444,6 +1459,15 @@ void SceneRenderer::Render(nvrhi::ICommandList* commands, nvrhi::IFramebuffer* t
 	else
 		parts.Copy.Run(commands, buffers.Copy.Get(parts.Copy, last), target, finish);
 	buffers.Timer.End(commands);
+
+	if (hasInterface)
+	{
+		buffers.Timer.Begin(commands, "Interface");
+		parts.Interface.Draw(commands, target, parts.Assets, view.Dither);
+		buffers.Timer.End(commands);
+		m_Statistics.InterfaceItems = parts.Interface.Items();
+		m_Statistics.DrawCalls += parts.Interface.DrawCalls();
+	}
 
 	const RenderOverlay& overlay = view.Overlay;
 	const bool hasOutlines = !outlined.empty() || !parts.Flats.Outlined().empty();

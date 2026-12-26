@@ -808,3 +808,61 @@ script, their values and an Animator's parameters by name. Without that a lamp w
 list of scripts for its own, and a script added to the prefab would never reach it. Lists of anything else are still compared by
 place, or as one value when they are not of the same length: nobody can say which of five points is the new one. A key that is
 there twice, or an order that is another one, also makes the whole list one value.
+
+## The interface inside a game
+
+**160. What is seen on the screen is made of ordinary entities**: a `Screen`, `Box`es below it, and on them a `Picture`, a `Label`,
+a `Button` or a `Stack`. So undo, prefabs, scripts, commands, the Details and plugins work on an interface without knowing of it,
+a health bar is one more thing in the scene that can be placed twenty times, and nothing has to be connected to anything. Rejected:
+a file format of its own with an editor of its own, as others have it: then each of those would be written a second time.
+
+**161. A box says what it holds on to, not where it is.** Its `Anchor` is one of sixteen places at or along the box around it, and
+from there its position is counted. So it is right on every screen without a rule for each. Others have two points from 0 to 1 for
+that, which can say more than anybody needs and which nobody reads without a picture. The sixteen are the ones that those programs
+offer as buttons.
+
+**162. A `Screen` is as large as its author says, and always fits as a whole.** All sizes in it are in its own units; on a wider
+or higher screen there is more room at the sides, and never less. Text is laid out in those units too, so a line breaks at the
+same word on every screen. Rejected: a slider between "by width" and "by height", which is set once by trial and never understood.
+
+**163. One function says where everything lies** (`LayOut`), and what draws, what is asked where the mouse is, the editor's
+paper and the commands all use it. It keeps nothing, so none of them can be out of step with the scene.
+
+**164. Text is drawn as exactly as the screen can show it.** Each letter is worked out from its outline at the very size in which it
+is seen, and kept for as long as it is used. Rejected: one picture with the distance to the outline for all sizes, which is less
+work and rounds off corners; small text is what an interface consists of. The reader for TrueType files is our own: the one that
+lies ready (`stb_truetype`) says of itself that a damaged file can crash it, and a font is something people download. Outlines in the
+PostScript form (most `.otf`) are refused with a sentence that says what to do.
+
+**165. The colours of an interface are mixed as the screen has them, after everything else.** So half of white over black is the
+grey that drawing programs show, and neither exposure nor glow changes a menu. It is not smoothed again either: its edges are
+soft by themselves.
+
+**166. Who clicks a button does not shoot.** What the mouse does on a button, or on a box that says so (`BlocksPointer`), does not
+reach the game's actions. That is decided when it happens, with the picture the player saw, and told to scripts in the next step.
+A `Screen` that `IsMenu` keeps the mouse and the keys that choose for itself while it is shown. All other keys go through, or
+nobody could close it with Esc.
+
+**167. There is one chosen button, whoever chose it.** The mouse chooses by being over it, the arrows, the D-pad and the stick by
+going to the next one in that direction, which is found by where the buttons lie. Nobody has to join them by hand, and a game
+that was made with a mouse can be played with a gamepad.
+
+**168. The editor's paper shows what the engine draws**, not something like it, and what is done on it are the same commands that
+agents have. The Interface page takes from Figma what everybody's hands know (frames on endless paper, tools on letters, handles,
+lines where things are in line, `Shift` and `Alt` while dragging) and nothing of its files or code.
+
+**169. The Interface is a page of its own** beside General, the Shader Editor and Animation, not a mode of the viewport. What is
+seen on the screen has no place in the world, so a viewport that shows both shows each of them badly. All Screens of a scene lie
+side by side on one paper, because a menu is judged beside what it covers. Behind them is what the game's camera sees: whether a text
+can be read depends on that. The viewport itself shows the interface only while a game is played.
+
+**170. Where a Screen lies on the paper is not stored.** They stand in the order of the Outliner, a row at a time. To lay them out
+by hand would need a place that means nothing in the game, in every scene file.
+
+**171. What is drawn belongs to what it is drawn on, and holds on to the edges it is near.** Both can be seen at once and changed
+with one more click. Whoever draws a health bar at the lower left has one that stays there on every display, without having heard of
+anchors. A change of the anchor leaves a thing where it is, since that is mostly what is meant; `Shift` puts it there.
+
+**172. What covers the whole Screen does not catch what is dropped or drawn**, unless one has gone into it: a dark veil behind a menu
+would otherwise swallow all that is moved over it. In a row or a column things only change their places while they are dragged,
+and what comes from outside goes between two of them near their edges and into one in its middle.

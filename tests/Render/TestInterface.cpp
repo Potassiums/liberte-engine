@@ -6,6 +6,7 @@
 #include "Editor/WindowFixture.h"
 #include "Engine/Assets/BuiltIn.h"
 #include "Engine/Core/File.h"
+#include "Engine/Core/Log.h"
 #include "Render/Stage.h"
 #include "Unit/SoundMaker.h"
 
@@ -67,15 +68,15 @@ void ShowWidgets()
 	ImGui::SetNextWindowPos(screen->Pos);
 	ImGui::SetNextWindowSize(screen->Size);
 	ImGui::Begin("Widgets", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove);
-	Button("Save", Icon::Save);
+	Ui::Button("Save", Icon::Save);
 	ImGui::SameLine();
-	Button("Modelling", Icon::Cube, {.IsOn = true});
+	Ui::Button("Modelling", Icon::Cube, {.IsOn = true});
 	ImGui::SameLine();
-	Button("Create", Icon::Plus, {.IsFlat = false, .Opens = true});
+	Ui::Button("Create", Icon::Plus, {.IsFlat = false, .Opens = true});
 	ImGui::SameLine();
-	Button("Errors", Icon::Error, {.IsOn = true, .IsQuiet = true, .IconColor = s_Colors.Bad, .Count = "12"});
+	Ui::Button("Errors", Icon::Error, {.IsOn = true, .IsQuiet = true, .IconColor = s_Colors.Bad, .Count = "12"});
 	ImGui::SameLine();
-	Button("Cannot", Icon::Undo, {.IsEnabled = false, .IsFlat = false});
+	Ui::Button("Cannot", Icon::Undo, {.IsEnabled = false, .IsFlat = false});
 	ToolGap();
 	Pill("view", Icon::Perspective, "View", {.Opens = true}, "");
 	ImGui::SameLine();
@@ -183,6 +184,19 @@ struct WindowStage : WindowFixture
 		return image.Take();
 	}
 
+	// What the graphics card's checks have said since this began.
+	std::string Complaints() const
+	{
+		if (Card->ErrorCount() == 0)
+			return {};
+		std::string all = std::format("{} errors", Card->ErrorCount());
+		for (const LogEntry& entry : Log::ReadAfter(LogBefore))
+			if (entry.Level == LogLevel::Error && (entry.Source == "Vulkan" || entry.Source == "NVRHI"))
+				all += "\n" + entry.Message;
+		return all;
+	}
+
+	uint64_t LogBefore = Log::LastNumber();
 	GraphicsDevice* Card = nullptr;
 	nvrhi::TextureHandle Texture;
 	nvrhi::FramebufferHandle Target;
@@ -239,7 +253,7 @@ TEST_CASE("The whole window")
 	FillScene(stage);
 	const Image image = stage.Picture();
 	CHECK(Tests::CheckAgainstReference("Window", image) == "");
-	CHECK(stage.Card->ErrorCount() == 0);
+	CHECK_EQ(stage.Complaints(), "");
 }
 
 TEST_CASE("What the selected camera sees, in the corner of the viewport")
@@ -251,7 +265,7 @@ TEST_CASE("What the selected camera sees, in the corner of the viewport")
 		if (stage.Editor->Scene().Has<Camera>(entry.At))
 			stage.Shared().Select({stage.Editor->Scene().IdOf(entry.At)});
 	CHECK(Tests::CheckAgainstReference("WindowCameraPreview", stage.Picture()) == "");
-	CHECK(stage.Card->ErrorCount() == 0);
+	CHECK_EQ(stage.Complaints(), "");
 }
 
 TEST_CASE("A sound in the scene, with its distances and the row to listen to it")
@@ -278,7 +292,7 @@ TEST_CASE("A sound in the scene, with its distances and the row to listen to it"
 	stage.Run("Selection.Set", R"({"Entities": [")" + source + "\"]}");
 	const Image image = stage.Picture();
 	CHECK(Tests::CheckAgainstReference("WindowSound", image) == "");
-	CHECK(stage.Card->ErrorCount() == 0);
+	CHECK_EQ(stage.Complaints(), "");
 }
 
 TEST_CASE("Scripts of a thing, with their values and a mistake")
@@ -324,7 +338,7 @@ return Player
 	stage.Rest();
 	stage.Click("Content Browser/Player");
 	CHECK(Tests::CheckAgainstReference("WindowScriptText", stage.Picture()) == "");
-	CHECK(stage.Card->ErrorCount() == 0);
+	CHECK_EQ(stage.Complaints(), "");
 }
 
 TEST_CASE("Copies of a prefab, what is different about one of them, and the prefab when it is open")
@@ -380,7 +394,130 @@ TEST_CASE("Copies of a prefab, what is different about one of them, and the pref
 	stage.Rest();
 	stage.Click("Details/Open");
 	CHECK(Tests::CheckAgainstReference("WindowPrefabOpen", stage.Picture()) == "");
-	CHECK(stage.Card->ErrorCount() == 0);
+	CHECK_EQ(stage.Complaints(), "");
+}
+
+// What is seen while one plays, and a menu.
+struct GameInterface
+{
+	explicit GameInterface(WindowStage& stage)
+		: Stage(stage)
+	{
+		Play = Make(R"({"Kind": "Screen", "Name": "Play", "Size": [1280, 720]})");
+		const std::string life =
+			Make(R"({"Kind": "Panel", "Name": "Life", "Parent": "$", "Low": [32, 32], "Size": [360, 92]})", Play);
+		Make(R"({"Kind": "Text", "Name": "Name", "Parent": "$", "Low": [20, 12], "Text": "Wanderer"})", life);
+		Make(R"({"Kind": "Bar", "Name": "Health", "Parent": "$", "Low": [20, 56], "Size": [320, 18]})", life);
+		Slots = Make(
+			R"({"Kind": "Row", "Name": "Slots", "Parent": "$", "Low": [440, 616], "Size": [400, 72], "Anchor": "Bottom"})",
+			Play);
+		for (int i = 0; i < 4; i++)
+			Make(R"({"Kind": "Panel", "Name": "Slot", "Parent": "$", "Size": [72, 72]})", Slots);
+		Make(
+			R"({"Kind": "Text", "Name": "Score", "Parent": "$", "Low": [1130, 36], "Text": "12 450", "Anchor": "TopRight"})",
+			Play);
+
+		Menu = Make(R"({"Kind": "Screen", "Name": "Pause", "Size": [1280, 720]})");
+		List = Make(
+			R"({"Kind": "Column", "Name": "List", "Parent": "$", "Low": [480, 220], "Size": [320, 280], "Anchor": "Middle"})",
+			Menu);
+		for (const char* text : {"Continue", "Settings", "Leave"})
+			Buttons.push_back(
+				Make(std::format(R"({{"Kind": "Button", "Name": "{0}", "Parent": "$", "Text": "{0}"}})", text), List));
+	}
+	std::string Make(std::string arguments, const std::string& parent = {})
+	{
+		if (const size_t at = arguments.find('$'); at != std::string::npos)
+			arguments.replace(at, 1, parent);
+		return Stage.Run("Interface.Create", arguments).Find("Entity")->AsString();
+	}
+
+	WindowStage& Stage;
+	std::string Play, Slots, Menu, List;
+	std::vector<std::string> Buttons;
+};
+
+TEST_CASE("The Interface page: the Screens of a game with one thing selected")
+{
+	WindowStage stage;
+	stage.MakeProject();
+	stage.HalveBelowViewport();
+	FillScene(stage);
+	const GameInterface made(stage);
+	stage.Run("Selection.Set", R"({"Entities": [")" + made.Slots + "\"]}");
+	stage.Shared().Show(Ui::PanelId::GameInterface);
+	stage.Rest();
+	const Image image = stage.Picture();
+	CHECK(Tests::CheckAgainstReference("InterfacePage", image) == "");
+	CHECK_EQ(stage.Complaints(), "");
+}
+
+TEST_CASE("The Interface page in the middle of a drag, with the lines at which it stops")
+{
+	WindowStage stage;
+	stage.MakeProject();
+	stage.HalveBelowViewport();
+	FillScene(stage);
+	const GameInterface made(stage);
+	stage.Shared().Show(Ui::PanelId::GameInterface);
+	stage.Run("Selection.Set", R"({"Entities": [")" + made.List + "\"]}");
+	stage.Rest();
+	stage.Press(ImGuiKey_F);
+	const ImVec2 from = stage.PlaceOf("Interface/box Continue");
+	stage.ClickAt(from); // Into the column, and once more to the button.
+	stage.ClickAt(from);
+	stage.MoveTo(from);
+	stage.Button(true);
+	stage.MoveTo({from.x + 20, from.y + 20});
+	const ImVec2 last = stage.PlaceOf("Interface/box Leave");
+	stage.MoveTo({last.x + 40, last.y + 2});
+	CHECK(Tests::CheckAgainstReference("InterfacePageRow", stage.Picture()) == "");
+	stage.Button(false);
+	stage.Rest();
+	CHECK_EQ(stage.Editor->Scene().NameOf(stage.Editor->Scene().ChildrenOf(stage.Find(made.List))[1]), "Leave");
+
+	stage.Press(ImGuiMod_Shift | ImGuiKey_Enter);
+	const ImVec2 list = stage.PlaceOf("Interface/box List");
+	stage.MoveTo({list.x - 60, list.y - 4});
+	stage.Button(true);
+	stage.MoveTo({list.x - 90, list.y - 30});
+	stage.MoveTo({list.x - 61, list.y - 40});
+	CHECK(Tests::CheckAgainstReference("InterfacePageLines", stage.Picture()) == "");
+	stage.Button(false);
+	CHECK_EQ(stage.Complaints(), "");
+}
+
+TEST_CASE("The Interface page on an upright screen, while a text is typed")
+{
+	WindowStage stage;
+	stage.MakeProject();
+	stage.HalveBelowViewport();
+	FillScene(stage);
+	const GameInterface made(stage);
+	stage.Shared().Show(Ui::PanelId::GameInterface);
+	stage.Shared().Settings().Interface.Ground = PaperGround::Dark;
+	stage.Rest();
+	stage.Click("Interface/shape");
+	stage.Rest();
+	stage.Click("9:16");
+	stage.Rest();
+	const ImVec2 at = stage.PlaceOf("Interface/box Continue");
+	stage.ClickAt(at); // The list. Then a double click into it, and one on the button.
+	stage.Press(ImGuiKey_F);
+	stage.Rest();
+	const ImVec2 now = stage.PlaceOf("Interface/box Continue");
+	for (int i = 0; i < 2; i++)
+	{
+		for (int j = 0; j < 4; j++)
+			stage.Rest();
+		stage.ClickAt(now);
+		stage.ClickAt(now);
+	}
+	stage.Rest();
+	CHECK(stage.Has("Interface/##words"));
+	stage.Type("Go on");
+	CHECK(Tests::CheckAgainstReference("InterfacePageText", stage.Picture()) == "");
+	CHECK_EQ(stage.Complaints(), "");
 }
 
 TEST_CASE("The Shader Editor")
@@ -412,7 +549,7 @@ TEST_CASE("The Shader Editor")
 	stage.FinishShaders();
 	const Image image = stage.Picture();
 	CHECK(Tests::CheckAgainstReference("ShaderEditor", image) == "");
-	CHECK(stage.Card->ErrorCount() == 0);
+	CHECK_EQ(stage.Complaints(), "");
 }
 
 TEST_CASE("The Timeline: the keys of a clip, its curves and the character in that pose")
@@ -452,7 +589,7 @@ TEST_CASE("The Timeline: the keys of a clip, its curves and the character in tha
 	stage.Rest();
 	const Image image = stage.Picture();
 	CHECK(Tests::CheckAgainstReference("Timeline", image) == "");
-	CHECK(stage.Card->ErrorCount() == 0);
+	CHECK_EQ(stage.Complaints(), "");
 }
 
 TEST_CASE("The Animation Graph and the State Machine, while the character goes from walking to running")
@@ -490,7 +627,7 @@ TEST_CASE("The Animation Graph and the State Machine, while the character goes f
 	stage.Rest();
 	stage.Click("node Blend 1D");
 	picture("AnimationGraphBlend");
-	CHECK(stage.Card->ErrorCount() == 0);
+	CHECK_EQ(stage.Complaints(), "");
 }
 
 TEST_CASE("An error is shown at its node, in the code and on the body")
@@ -518,7 +655,7 @@ TEST_CASE("An error is shown at its node, in the code and on the body")
 	stage.FinishShaders();
 	const Image image = stage.Picture();
 	CHECK(Tests::CheckAgainstReference("ShaderNodes", image) == "");
-	CHECK(stage.Card->ErrorCount() == 0);
+	CHECK_EQ(stage.Complaints(), "");
 
 	// The picture of a node that leads nowhere: the shader itself is not compiled again for it.
 	const auto greens = [](const Image& seen)
@@ -634,7 +771,7 @@ TEST_CASE("A shader on every body, and seen through")
 	stage.Click("##node side"); // The preview was the only one that did.
 	stage.Rest();
 	CHECK_FALSE(stage.Shared().IsAwake);
-	CHECK(stage.Card->ErrorCount() == 0);
+	CHECK_EQ(stage.Complaints(), "");
 }
 
 TEST_CASE("A mesh is not read again for every picture of its preview")
@@ -703,7 +840,7 @@ TEST_CASE("The preview shows what was modelled")
 	const float model = share();
 	CHECK(model > 0.15f);
 	CHECK(model < 0.8f);
-	CHECK(stage.Card->ErrorCount() == 0);
+	CHECK_EQ(stage.Complaints(), "");
 }
 
 TEST_CASE("The Modelling Mode with a house in the making")
@@ -735,7 +872,7 @@ TEST_CASE("The Modelling Mode with a house in the making")
 	stage.Press(ImGuiKey_E);
 	stage.MoveTo(at({-1, 0, 3}));
 	CHECK(Tests::CheckAgainstReference("WindowModelling", stage.Picture()) == "");
-	CHECK(stage.Card->ErrorCount() == 0);
+	CHECK_EQ(stage.Complaints(), "");
 }
 
 TEST_CASE("What the panels are made of looks as it was accepted")

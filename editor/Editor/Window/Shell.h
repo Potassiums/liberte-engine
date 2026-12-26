@@ -15,6 +15,7 @@ struct ImGuiWindow;
 namespace Engine::Editor::Ui
 {
 
+class InterfacePanel;
 class ShaderPanel;
 class ViewportPanel;
 
@@ -87,6 +88,7 @@ private:
 	std::array<std::unique_ptr<Panel>, s_PanelCount> m_Panels;
 	ViewportPanel* m_Viewport = nullptr;
 	ShaderPanel* m_Shaders = nullptr;
+	InterfacePanel* m_Interface = nullptr;
 	Pages m_Pages{m_Workspace};
 
 	bool m_HasEnded = false;

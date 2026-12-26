@@ -12,7 +12,7 @@ foreach(name World/Entity World/PrefabAsset World/Transform Assets/Asset Assets/
 	Assets/SpriteSheet Assets/Model Animation/Animation Animation/Animator Animation/GraphPlay
 	Animation/Skeleton Animation/SpriteAnimator
 	Modelling/EditMesh Modelling/ModellingComponents Render/Components Render/SpriteComponents Sky/Atmosphere
-	Physics/PhysicsComponents Audio/AudioComponents Audio/Sound)
+	Physics/PhysicsComponents Audio/AudioComponents Audio/Sound Interface/InterfaceComponents)
 	list(APPEND pluginHeaders ${engineRoot}/engine/Engine/${name}.h)
 endforeach()
 

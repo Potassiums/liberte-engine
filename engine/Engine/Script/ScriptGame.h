@@ -39,6 +39,7 @@ public:
 	World& Content() const { return m_Parts.Content; }
 	AssetDatabase& Assets() const { return m_Parts.Assets; }
 	const InputReader& Input() const { return m_Parts.Input; }
+	InterfacePlay& Interface() { return m_Parts.Interface; }
 	const PhysicsWorld& Physics() const { return m_Parts.Physics; }
 	AudioWorld& Audio() const { return m_Parts.Audio; }
 	uint64_t StepNumber() const { return m_Step; }
@@ -151,6 +152,7 @@ private:
 	void SendTouches();
 	void SendBreaks();
 	void SendEvents();
+	void SendClicks();
 	void RunTimers();
 	void Schedule(uint64_t number, Timer timer);
 	void Continue(Instance& instance, LuaReference thread);

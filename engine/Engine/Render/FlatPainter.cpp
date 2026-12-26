@@ -1,5 +1,7 @@
 #include "Engine/Render/FlatPainter.h"
 
+#include "Engine/Math/Color.h"
+
 #include <algorithm>
 #include <bit>
 #include <cmath>
@@ -15,24 +17,6 @@ namespace Engine
 static_assert(sizeof(Shaders::SpriteData) == 64 && sizeof(Shaders::FrameData) == 32);
 static_assert(Shaders::TilesAcross == TileChunk::Size && Shaders::TileFrame == Tile::MostFrames - 1);
 static_assert(static_cast<uint32_t>(Tile::Nothing) == Shaders::NoTile);
-
-namespace
-{
-
-// A number of sixteen bits, for colours: nothing below zero.
-uint32_t HalfOf(float value)
-{
-	const float scaled =
-		std::min(std::max(0.0f, value), 65504.0f) * 0x1p-112f; // So the exponent begins at the same one.
-	return (std::bit_cast<uint32_t>(scaled) + 0x1000) >> 13;
-}
-
-uvec2 PackColor(const vec4& color)
-{
-	return {HalfOf(color.r) | HalfOf(color.g) << 16, HalfOf(color.b) | HalfOf(color.a) << 16};
-}
-
-} // namespace
 
 Result<void> FlatPainter::Create(nvrhi::IDevice* device)
 {
@@ -140,7 +124,7 @@ void FlatPainter::AddSprite(const RenderFlat& flat, uint32_t flags, RenderAssets
 	}
 	flags |= (sprite.IsLit ? Shaders::SpriteIsLit : 0u) | (sprite.AddsLight ? Shaders::SpriteAddsLight : 0u);
 	m_Seen.push_back(
-		{quad.Corner, frame, quad.Right, flags, quad.Up, 0, PackColor(sprite.Color), std::bit_cast<uvec2>(extent)});
+		{quad.Corner, frame, quad.Right, flags, quad.Up, 0, PackHalves(sprite.Color), std::bit_cast<uvec2>(extent)});
 	m_Places.push_back({vec3(flat.WorldFromLocal[3]), sprite.Layer, sprite.SortsByHeight});
 	m_Orders.push_back(flat.Order);
 	m_SpriteCount++;
@@ -192,7 +176,7 @@ void FlatPainter::AddMap(const RenderFlat& flat, uint32_t flags, RenderAssets& a
 						break;
 					}
 		m_Seen.push_back({cell.Corner, sheet.FirstFrame, cell.Right, flags, cell.Up, static_cast<uint32_t>(first),
-			PackColor(map.Color), std::bit_cast<uvec2>(ivec2(chunk.X, chunk.Y) * TileChunk::Size)});
+			PackHalves(map.Color), std::bit_cast<uvec2>(ivec2(chunk.X, chunk.Y) * TileChunk::Size)});
 		m_Places.push_back({vec3(flat.WorldFromLocal[3]), map.Layer, false});
 		m_Orders.push_back(flat.Order);
 	}

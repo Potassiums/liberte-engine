@@ -141,6 +141,52 @@ void Hint(std::string_view text, const char* keys)
 	ImGui::EndTooltip();
 }
 
+// --- at the side of a canvas ---
+
+void DrawDetailsHead(Icon icon, std::string_view name, std::string_view remark, float width)
+{
+	const ImVec2 at = ImGui::GetCursorScreenPos();
+	const float height = Pixels(26), beside = remark.empty() ? 0 : TextWidth(remark) + Pixels(8);
+	ImDrawList* list = ImGui::GetWindowDrawList();
+	DrawIcon(list, icon, {at.x, at.y + Pixels(5)}, Pixels(16), s_Colors.Dim);
+	PushFace(Face::Strong);
+	TextIn(list, {at.x + Pixels(23), at.y}, {at.x + width - beside, at.y + height}, name, s_Colors.Bright);
+	PopFace();
+	TextIn(list, {at.x + width - beside, at.y}, {at.x + width, at.y + height}, remark, s_Colors.Text, 1);
+	ImGui::Dummy({width, height + Pixels(3)});
+	ImGui::SetCursorScreenPos({at.x, at.y + height + Pixels(3)});
+}
+
+void DrawWords(std::string_view text, ImU32 color, float width)
+{
+	const ImVec2 at = ImGui::GetCursorScreenPos();
+	ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + width);
+	ImGui::PushStyleColor(ImGuiCol_Text, color);
+	ImGui::TextUnformatted(text.data(), text.data() + text.size());
+	ImGui::PopStyleColor();
+	ImGui::PopTextWrapPos();
+	ImGui::SetCursorScreenPos({at.x, ImGui::GetItemRectMax().y + Pixels(6)});
+}
+
+void DrawHelp(std::initializer_list<std::pair<const char*, const char*>> lines, float width)
+{
+	const ImVec2 at = ImGui::GetCursorScreenPos();
+	const float row = Pixels(22);
+	float names = 0, y = at.y;
+	for (const auto& [keys, what] : lines)
+		names = std::max(names, TextWidth(keys));
+	names = std::min(names + Pixels(12), width * 0.55f);
+	ImDrawList* list = ImGui::GetWindowDrawList();
+	for (const auto& [keys, what] : lines)
+	{
+		TextIn(list, {at.x, y}, {at.x + names - Pixels(6), y + row}, keys, s_Colors.Text);
+		TextIn(list, {at.x + names, y}, {at.x + width, y + row}, what, s_Colors.Dim);
+		y += row;
+	}
+	ImGui::Dummy({width, y - at.y});
+	ImGui::SetCursorScreenPos({at.x, y});
+}
+
 // --- buttons ---
 
 bool Button(const char* label, Icon icon, const ButtonLook& look, std::string_view hint, const char* keys)
@@ -514,7 +560,10 @@ Edit NumberField(const char* id, double& value, const NumberLook& look, float wi
 		ImGui::SetMouseCursor(look.IsMixed ? ImGuiMouseCursor_TextInput : ImGuiMouseCursor_ResizeEW);
 
 	ImDrawList* list = window->DrawList;
-	const float radius = Pixels(3), strip = look.Axis ? Pixels(4) : 0, letter = look.Letter ? Pixels(16) : 0;
+	PushFace(Face::Strong);
+	const float radius = Pixels(3), strip = look.Axis ? Pixels(4) : 0,
+				letter = look.Letter ? std::max(Pixels(16), TextWidth(look.Letter) + Pixels(9)) : 0;
+	PopFace();
 	const bool isActive = isTyping || (context.ActiveId == item && !s_Drag.IsOver);
 	list->AddRectFilled(box.Min, box.Max, isHovered ? s_Colors.WellHot : s_Colors.Well, radius);
 	const auto drawAxis = [&](float opacity)
@@ -526,7 +575,7 @@ Edit NumberField(const char* id, double& value, const NumberLook& look, float wi
 			return;
 		PushFace(Face::Strong);
 		TextIn(list, {box.Min.x + strip, box.Min.y}, {box.Min.x + strip + letter, box.Max.y}, look.Letter,
-			Fade(look.Axis, opacity), 0.5f);
+			Fade(look.Axis ? look.Axis : s_Colors.Dim, opacity), 0.5f);
 		PopFace();
 	};
 	if (isTyping)
@@ -725,7 +774,7 @@ Edit ColorField(const char* id, vec4& color, bool hasOpacity, float width, bool 
 	{
 		const float x = std::floor(at.x + width * 0.7f);
 		ImGui::RenderColorRectWithAlphaCheckerboard(list, {x, at.y}, end,
-			ImGui::ColorConvertFloat4ToU32({screen.r, screen.g, screen.b, color.a}), Pixels(6), 0.0f, {0, 0}, Pixels(3),
+			ImGui::ColorConvertFloat4ToU32({screen.r, screen.g, screen.b, color.a}), 1.0f, Pixels(6), {0, 0}, Pixels(3),
 			ImDrawFlags_RoundRight);
 	}
 	list->AddRect(at, end, isHovered ? s_Colors.EdgeHot : s_Colors.Edge, Pixels(3));

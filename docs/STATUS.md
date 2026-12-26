@@ -2,9 +2,9 @@
 
 **Milestones 0, Foundations, 1, Core, 2, Automation, 3, Renderer, 3A, skeletal animation, and 3B, the atmosphere: done on
 Windows.** Linux and macOS are postponed. Of milestone 4, the editor, the interface for plugins is done, and of the window
-viewport, Outliner, Details, Lighting, Content Browser, log, history, playing in it, the Modelling Mode, the Shader Editor and
-the Animation page. Of milestone 4A, 2D, everything is done that needs no brushes. Of milestone 5, gameplay, physics, sound,
-scripts in Lua and prefabs are done.
+viewport, Outliner, Details, Lighting, Content Browser, log, history, playing in it, the Modelling Mode, the Shader Editor, the
+Animation page and the Interface page. Of milestone 4A, 2D, everything is done that needs no brushes. Milestone 5, gameplay, is
+done: physics, sound, scripts in Lua, prefabs and the interface inside a game.
 
 ## What works
 
@@ -34,8 +34,8 @@ out for want of a graphics card.
 **Automation**
 - The editor runs without a window: `--headless` for JSON-RPC, `--mcp` as an MCP server, `--mcp --attach` for one that is running
   (`README.md` says how).
-- 139 commands: projects and their settings, plugins, scenes, entities, components, assets, files, sheets, tile maps,
-  colliders, meshes, animations, shaders, scripts, the atmosphere, history, playing, physics, sounds, screenshots, log. Each tells its
+- 152 commands: projects and their settings, plugins, scenes, entities, components, assets, files, sheets, tile maps,
+  colliders, meshes, animations, shaders, scripts, prefabs, a game's interface, the atmosphere, history, playing, physics, sounds, screenshots, log. Each tells its
   arguments as a JSON Schema. The parity test asks for every one of them over the wire.
 - A game is played in a copy of the scene, in real time or by an exact number of steps, with keys, sticks and pointer injected.
   Its entities and input actions can be read at any moment. Characters play their clips in it, things fall and collide, and
@@ -245,6 +245,21 @@ Measured in release: 50,000 entities are saved in 0.3 s and loaded in 0.6 s; one
 - Six commands. A test does hundreds of things in random order with prefabs, copies and copies in prefabs, and takes them all
   back and does them again.
 
+**The interface inside a game** (`INTERFACE.md` says how it works, how its page is used and what its limits are)
+- Menus, health bars and texts are ordinary entities: a Screen, and on it Boxes with a picture or a plain area, a text, a button,
+  or a stack that puts them in a row, a column or a grid. They hold on to edges and grow with the display.
+- Panels with round corners, borders, gradients, shadows and glow. Text in Inter or in the project's own TrueType fonts, sharp at
+  every size and angle. A damaged font gives a message.
+- Buttons work with the mouse, the keys and a gamepad. Who clicks one does not shoot, and a menu keeps the mouse for itself.
+- Scripts change all of it, hear of clicks, and find where something in the world is on the screen, for a name over a head.
+- **The Interface page**, the fourth at the bottom of the window: all Screens side by side on paper, as the game draws them, over
+  what its camera sees. Draw, drag, pull, turn, align, copy, put into rows, type onto a button, drop pictures and prefabs, and see it in the
+  shape of a phone or a wide display. Lines show where things are in line, and each drag is one step of the history.
+- Seven commands do the same for an agent, and one of them says where everything lies on a display of any size.
+- Ten panels with texts cost 0.02 ms on the card and up to 0.05 ms on the processor; 510 of them 0.35 and 0.33 ms.
+- 81 tests without a card, 22 of them with a made-up mouse on the page; 11 draw, and their new reference pictures were looked at
+  before they were accepted. **Nobody has used the page with a real mouse yet**, and no real gamepad was tried.
+
 ## What is missing from milestones 0 to 3B
 
 Of the brief's list for the automation interface, export comes with what it is about (6).
@@ -271,6 +286,8 @@ Of the brief's list for the automation interface, export comes with what it is a
   Normal maps on sprites and shadows from them are limits, not plans.
 - **Pictures between two steps of a game.** Things are drawn where the last step of 1/60 s left them. Moving them on smoothly
   for faster screens comes with the editor's viewport (4), where it can be seen.
+- **Of a game's interface**: lists that scroll, fields to type into, sliders ready made, words of another colour in a text, writing
+  from right to left (`INTERFACE.md`). The brief asks for none of them.
 - **Of sound**: OGG files, for which the user would have to agree to one more library; echo, muffling, groups inside groups
   (`AUDIO.md`). `runtime` has to open the speakers once it plays games (6), and to close when a script says `Game.Quit`.
 - UndefinedBehaviorSanitizer: MSVC has none. It waits for Linux.
@@ -281,7 +298,7 @@ Of the brief's list for the automation interface, export comes with what it is a
 
 1. The rest of milestone 4: what plugins can add to the window, and what is listed above.
 2. The rest of 4A: painting tiles and cutting sheets in that window.
-3. The rest of milestone 5, gameplay: the interface inside a game, also for scripts.
+3. Particles, then exporting a game (6) and the games that prove it (7).
 
 ## Questions for the user
 

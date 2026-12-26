@@ -45,11 +45,6 @@ protected:
 	virtual void DrawTools(float& x, float y, bool hasSizes, bool hasStep) = 0;
 	virtual void DrawPopups() = 0;
 
-	// --- for what stands at the side ---
-	static void DrawDetailsHead(Icon icon, std::string_view name, std::string_view remark, float width);
-	static void DrawWords(std::string_view text, ImU32 color, float width);
-	static void DrawHelp(std::initializer_list<std::pair<const char*, const char*>> lines, float width);
-
 	// On the canvas, between these corners. Adds the places that keep the mouse to themselves.
 	void DrawOnSheet(ImVec2 low, ImVec2 high, std::vector<ImVec4>& onTop);
 	std::optional<ImVec4> PlaceOfParameters(ImVec2 low, ImVec2 high) const; // None: there is no room for them.

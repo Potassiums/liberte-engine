@@ -1,6 +1,7 @@
 #include "Buoys.h"
 #include "Engine/Assets/Mesh.h"
 #include "Engine/Core/File.h"
+#include "Engine/Interface/InterfaceComponents.h"
 #include "Engine/PluginApi/PluginExport.h"
 #include "Engine/Reflect/Value.h"
 #include "Engine/Render/SpriteComponents.h"
@@ -211,6 +212,9 @@ private:
 			{ sprite.IsFlippedX = std::cos(s_Circle * time / usual) < 0; });
 		step.World.Each<Buoy, TileMap>([&](Entity, const Buoy&, TileMap& map)
 			{ map.Put(ivec2(static_cast<int>(time), 0), Tile{.Frame = 3}.Pack()); });
+		// One that is a text on the screen counts the waves.
+		step.World.Each<Buoy, Label>(
+			[&](Entity, const Buoy&, Label& label) { label.Text = std::format("{:.1f} waves", time / usual); });
 	}
 
 	PluginHost* m_Host = nullptr;

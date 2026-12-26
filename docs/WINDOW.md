@@ -30,6 +30,7 @@ All of it is in `editor/Editor/Window`, namespace `Engine::Editor::Ui`.
 | `Canvas`, `NodeCanvas` | Paper on which things lie: moving and zooming it, picking, dragging, copying, keys. The second one has nodes with sockets and wires. `CanvasLook` draws paper, wires and minimap |
 | `ShaderEditor/` | The Shader Editor (`SHADERS.md`), on a `NodeCanvas` |
 | `Animation/` | The page Animation (`ANIMATION.md`): Timeline, Animation Graph on a `NodeCanvas`, State Machine on a `Canvas`. `AnimationDesk` and `GraphDesk` are what they share, `CharacterPictures` draws the character for them |
+| `GameInterface/` | The page Interface (`INTERFACE.md`), on a `Canvas`: the Screens of a game. Not to be mixed up with `Interface`, which is Dear ImGui |
 | `OwnPicture` | A picture a panel draws for itself with a renderer of its own, and the room that lights it |
 | `Widgets`, `Icons`, `Theme` | Buttons, fields, pills and speech bubbles; icons as outlines; colours and fonts |
 | `Interface`, `InterfaceRenderer` | Dear ImGui with these settings, and its picture through NVRHI |
@@ -68,7 +69,7 @@ A new starter: a folder in `editor/Resources/Starters` with a `Scenes/Main.scene
 
 ## Pages
 
-General (Content Browser, Output Log, History), the Shader Editor and Animation share one dock below the viewport, so it stays as
+General (Content Browser, Output Log, History), the Shader Editor, Animation and Interface share one dock below the viewport, so it stays as
 high as the user made it whichever page is shown. The panels of the other pages are left out, and each page comes back with the
 panel in front that was seen last. A panel that the user has put elsewhere belongs to no page and stays. `Show` turns to the
 page of a panel by itself. In a layout from when each page had a dock of its own, `Pages::ShareOneDock` moves them into that of
@@ -104,6 +105,9 @@ above it, like menus and hints, is `Unzoomed`.
 - **A panel**: a `Panel`, a `PanelId`, its name and icon in `s_PanelTexts`, and a place in `Shell::DefaultLayout`.
 - **Something with nodes**: a panel that is a `NodeCanvas`. It says which nodes and wires there are (`Gather`), draws one node
   and does what the canvas asks for (`Join`, `Separate`, `Remove`, `Commit`). `GraphPanel` is the pattern.
+- **Something else on paper**: a panel that is a `Canvas`. What is there and where, what a drag of it does (`MoveBy`) and what
+  is drawn below it (`DrawGround`) are its own; zooming, picking, copying and keys are the canvas'. What only it can do with the mouse,
+  like pulling at a corner, begins as `Act::Own` and goes on in `Pull`. `InterfaceCanvas.cpp` is the pattern.
 - **A component**: nothing. Its section in Details follows from its description. `ComponentSections` has what a few of them get
   besides.
 - **A tool that makes shapes**: `MODELLING.md`.
@@ -115,7 +119,7 @@ above it, like menus and hints, is `Unzoomed`.
 - `WindowFixture` is the whole interface with a mouse and a keyboard that a test moves: `Click("Outliner/Crate")`,
   `Press(ImGuiMod_Ctrl | ImGuiKey_S)`. It needs neither a window nor a card, and has a clipboard of its own, for the other
   one belongs to whoever works on the computer. `UnitTests`, suites `Window`, `ModellingMode`, `ShaderEditor`, `Timeline`,
-  `GraphPanels`, `StatesPanel`, `ScriptPanels` and `PrefabWindow`.
+  `GraphPanels`, `StatesPanel`, `ScriptPanels`, `PrefabWindow` and `InterfacePage`.
 - `RenderTests`, suite `Interface`, draws it into a texture and compares; suite `EditorWindow` makes the real window, which is
   never shown, and starts the whole program with `--hidden`.
 - The start: `UnitTests`, suite `Start`, for the splash screen and for the menu with a made-up mouse; `RenderTests`, suite

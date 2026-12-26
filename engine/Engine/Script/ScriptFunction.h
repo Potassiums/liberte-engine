@@ -15,6 +15,7 @@ namespace Engine
 class AssetDatabase;
 class AudioWorld;
 class InputReader;
+class InterfacePlay;
 class PhysicsWorld;
 class PrefabBook;
 class World;
@@ -25,6 +26,7 @@ struct ScriptParts // Of a game. They have to be there for as long as its script
 	World& Content;
 	AssetDatabase& Assets;
 	const InputReader& Input;
+	InterfacePlay& Interface;
 	const PhysicsWorld& Physics;
 	AudioWorld& Audio;
 	PrefabBook& Prefabs;

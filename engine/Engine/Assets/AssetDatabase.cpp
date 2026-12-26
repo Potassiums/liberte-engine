@@ -9,6 +9,7 @@
 #include "Engine/Audio/Sound.h"
 #include "Engine/Core/File.h"
 #include "Engine/Core/Log.h"
+#include "Engine/Interface/Font.h"
 #include "Engine/Script/Script.h"
 #include "Engine/ShaderGraph/ShaderGraph.h"
 #include "Engine/World/Prefab.h"
@@ -54,6 +55,7 @@ AssetDatabase::AssetDatabase()
 	AddImporter(MakeAnimationGraphImporter());
 	AddImporter(MakeShaderGraphImporter());
 	AddImporter(MakeSoundImporter());
+	AddImporter(MakeFontImporter());
 	AddImporter(MakeScriptImporter());
 	AddImporter(MakePrefabImporter());
 	ListBuiltIn();

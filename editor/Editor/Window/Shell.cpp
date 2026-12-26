@@ -3,6 +3,7 @@
 #include "Editor/Window/BrowserPanel.h"
 #include "Editor/Window/CreateMenu.h"
 #include "Editor/Window/DetailsPanel.h"
+#include "Editor/Window/GameInterface/InterfacePanel.h"
 #include "Editor/Window/LightingPanel.h"
 #include "Editor/Window/LogPanels.h"
 #include "Editor/Window/Modelling/ModellingPanel.h"
@@ -45,6 +46,7 @@ constexpr PanelText s_PanelTexts[s_PanelCount] = {
 	{"Timeline", Icon::Animation, ActionId::Timeline},
 	{"Animation Graph", Icon::Nodes, ActionId::AnimationGraph},
 	{"State Machine", Icon::States, ActionId::StateMachine},
+	{"Interface", Icon::Screen, ActionId::Interface},
 };
 
 } // namespace
@@ -126,6 +128,9 @@ Shell::Shell(Session& session)
 	put(PanelId::Timeline, m_Animation.MakeTimeline());
 	put(PanelId::AnimationGraph, m_Animation.MakeGraph());
 	put(PanelId::StateMachine, m_Animation.MakeStates());
+	auto screens = std::make_unique<InterfacePanel>(m_Workspace);
+	m_Interface = screens.get();
+	put(PanelId::GameInterface, std::move(screens));
 	AddActions();
 	AddPanelActions();
 }
@@ -140,6 +145,7 @@ void Shell::DrawPictures(nvrhi::ICommandList* commands)
 	m_Viewport->DrawPicture(m_Workspace, commands);
 	m_Shaders->DrawPictures(commands);
 	m_Animation.DrawPictures(commands);
+	m_Interface->DrawPictures(commands);
 	if (!m_Pictures)
 	{
 		m_Pictures = std::make_unique<CardShelf>(commands->getDevice());
@@ -516,6 +522,7 @@ void Shell::AddPanelActions()
 	panel(PanelId::Timeline, ImGuiMod_Shift | ImGuiKey_F12, "The keys and curves of an animation");
 	panel(PanelId::AnimationGraph, 0, "How a character's clips are mixed, as nodes");
 	panel(PanelId::StateMachine, 0, "What a character does, and when it goes over to something else");
+	panel(PanelId::GameInterface, ImGuiMod_Shift | ImGuiKey_F4, "Menus, bars and texts of a game, drawn on a canvas");
 
 	const auto resize = [this](float times)
 	{
@@ -684,6 +691,7 @@ void Shell::DefaultLayout(ImGuiID space, ImVec2 size)
 	dock(PanelId::Timeline, bottom);
 	dock(PanelId::AnimationGraph, bottom);
 	dock(PanelId::StateMachine, bottom);
+	dock(PanelId::GameInterface, bottom);
 	m_Workspace.Settings().Page = WindowPage::General;
 	ImGui::DockBuilderFinish(space);
 	// Each new window takes the front of its place, so once they are there the first ones are brought back.

@@ -104,8 +104,16 @@ TEST_CASE("The feature test project uses every component and every function of s
 	const std::filesystem::path changed = stage.Folder() / "Scripts/Changed.lua";
 	REQUIRE(WriteTextFile(changed, *ReadTextFile(changed) + "\n-- Changed.\n"));
 	stage.Run("Asset.Refresh");
+	bool isClicked = false;
 	for (int i = 0; i < 60 && !stage.Editor->Game()->WantsToQuit(); i++)
+	{
 		stage.Step(10);
+		const Json button = isClicked ? Json() : stage.Ask("Shared.WantsClick");
+		if (button.IsNull())
+			continue;
+		stage.Run("Play.Click", R"({"Entity": ")" + button.AsString() + "\"}");
+		isClicked = true;
+	}
 	stage.ExpectNoProblems();
 	CHECK_MESSAGE(stage.Editor->Game()->WantsToQuit(), "done are only: ",
 		stage

@@ -23,8 +23,9 @@ struct ScreenshotArguments
 	vec3 From{0.0f};
 	vec3 At{0.0f};
 	float FieldOfView = 60;
-	int Width = 1280;
-	int Height = 720;
+	int Width = 0;
+	int Height = 0;
+	bool Interface = true;
 	float Seconds = 0;
 	RenderShow Show = RenderShow::Picture;
 	bool Colliders = false;
@@ -44,8 +45,16 @@ void Describe(StructBuilder<ScreenshotArguments>& type)
 	type.Field("At", &ScreenshotArguments::At, {.Note = "What is in the middle of the picture then", .Unit = "m"});
 	type.Field("FieldOfView", &ScreenshotArguments::FieldOfView,
 		{.Note = "With From and At: from the lower to the upper edge", .Unit = "degrees", .Min = 1, .Max = 170});
-	type.Field("Width", &ScreenshotArguments::Width, {.Unit = "pixels", .Min = 1, .Max = 8192});
-	type.Field("Height", &ScreenshotArguments::Height, {.Unit = "pixels", .Min = 1, .Max = 8192});
+	type.Field("Width", &ScreenshotArguments::Width,
+		{.Note = "0: 1280, or as large as the game's own picture while one is played",
+			.Unit = "pixels",
+			.Min = 0,
+			.Max = 8192});
+	type.Field("Height", &ScreenshotArguments::Height,
+		{.Note = "0: 720, or the same", .Unit = "pixels", .Min = 0, .Max = 8192});
+	type.Field("Interface", &ScreenshotArguments::Interface,
+		{.Note = "Whether what the game shows on the screen lies over the picture. It never does with OfView, or with "
+				 "From and At"});
 	type.Field("Seconds", &ScreenshotArguments::Seconds,
 		{.Note = "Moves the characters this much further for the picture, and only there: how their Animators go on",
 			.Unit = "s",
@@ -65,7 +74,7 @@ void Describe(StructBuilder<ScreenshotArguments>& type)
 }
 
 Result<RenderCamera> ChooseCamera(
-	Session& session, const World& world, const ScreenshotArguments& arguments, const RenderScene& scene)
+	Session& session, const World& world, const ScreenshotArguments& arguments, uvec2 size, const RenderScene& scene)
 {
 	const bool isBetween = arguments.From != arguments.At;
 	if ((arguments.Camera ? 1 : 0) + (arguments.OfView ? 1 : 0) + (isBetween ? 1 : 0) > 1)
@@ -87,8 +96,8 @@ Result<RenderCamera> ChooseCamera(
 		const bool isFlat = scene.Things.empty() && !scene.Flats.empty() &&
 							std::ranges::all_of(scene.Flats, [](const RenderFlat& flat)
 								{ return flat.WorldFromLocal[0].z == 0 && flat.WorldFromLocal[1].z == 0; });
-		return (isFlat ? CameraBefore : CameraAround)(session.Shapes().BoundsOf(scene),
-			static_cast<float>(arguments.Width) / static_cast<float>(arguments.Height));
+		return (isFlat ? CameraBefore : CameraAround)(
+			session.Shapes().BoundsOf(scene), static_cast<float>(size.x) / static_cast<float>(size.y));
 	}
 	const Entity entity = world.Find(arguments.Camera);
 	if (entity == Entity::None)
@@ -139,22 +148,33 @@ Result<Json> TakeScreenshot(Session& session, const ScreenshotArguments& argumen
 		session.GatherShown(scene);
 	else
 		GatherScene(world, (*renderer)->Animations(), scene);
-	const Result<RenderCamera> camera = ChooseCamera(session, world, arguments, scene);
+	uvec2 size(session.Game() ? session.Game()->Interface().Pixels() : InterfacePlay::UsualPixels);
+	if (arguments.Width > 0)
+		size.x = static_cast<uint32_t>(arguments.Width);
+	if (arguments.Height > 0)
+		size.y = static_cast<uint32_t>(arguments.Height);
+	const Result<RenderCamera> camera = ChooseCamera(session, world, arguments, size, scene);
 	if (!camera)
 		return camera.GetError();
 	const double clock = (session.Game() ? session.Game()->Seconds() : 0) + static_cast<double>(arguments.Seconds);
 	RenderView view{.Eye = *camera, .Clock = clock, .Show = arguments.Show, .Dither = false};
 	if (arguments.Colliders)
 		view.Overlay.Lines = LinesOfColliders(world, session.Shapes(), session.Animations());
-	const Result<Image> image = (*renderer)->Picture(scene, view, uvec2(arguments.Width, arguments.Height));
+	InterfaceLayout over;
+	if (arguments.Interface && !arguments.OfView && arguments.From == arguments.At)
+	{
+		over = session.InterfaceFor(vec2(size));
+		view.Interface = &over;
+	}
+	const Result<Image> image = (*renderer)->Picture(scene, view, size);
 	if (!image)
 		return image.GetError();
 
 	const RenderStatistics& statistics = (*renderer)->Statistics();
-	Json out = Json::MakeObject({{"Width", arguments.Width}, {"Height", arguments.Height},
-		{"From", ToJson(camera->Position)}, {"Degrees", ToJson(ToEulerDegrees(camera->Rotation))},
-		{"MeshParts", statistics.Parts}, {"Sprites", statistics.Sprites}, {"TileSquares", statistics.TileSquares},
-		{"DrawCalls", statistics.DrawCalls}, {"Triangles", statistics.Triangles}, {"Lamps", statistics.Lamps},
+	Json out = Json::MakeObject({{"Width", size.x}, {"Height", size.y}, {"From", ToJson(camera->Position)},
+		{"Degrees", ToJson(ToEulerDegrees(camera->Rotation))}, {"MeshParts", statistics.Parts},
+		{"Sprites", statistics.Sprites}, {"TileSquares", statistics.TileSquares}, {"DrawCalls", statistics.DrawCalls},
+		{"Triangles", statistics.Triangles}, {"Lamps", statistics.Lamps},
 		{"LampsWithoutTheirShadow", statistics.LampsWithoutTheirShadow}});
 	const std::vector<std::byte> png = EncodePng(*image);
 	if (path.empty())
@@ -174,7 +194,8 @@ void AddRenderCommands(CommandRegistry& commands, Session& session)
 		{"Render.Screenshot", "Screenshot",
 			"Draws the scene, or the game while it is played, as one of its cameras sees it or from any place. Returns "
 			"the picture, or writes it to a file. MeshParts is how many things are in the picture. A thing whose mesh, "
-			"material or texture is missing is checkered in magenta; Log.Read says why."},
+			"material or texture is missing is checkered in magenta; Log.Read says why. What Interface.Create makes "
+			"lies over it."},
 		[&](const ScreenshotArguments& arguments) { return TakeScreenshot(session, arguments); });
 }
 

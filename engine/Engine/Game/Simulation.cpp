@@ -13,8 +13,9 @@ Simulation::Simulation(std::unique_ptr<World> content, AssetDatabase& assets, co
 	  m_Physics(*m_Content, assets, settings.CollisionLayers),
 	  m_Audio(*m_Content, assets, settings.Audio, settings.StepsPerSecond),
 	  m_Systems(std::move(systems)),
-	  m_Scripts({*m_Content, assets, m_Input, m_Physics, m_Audio, m_Prefabs}, 1.0 / settings.StepsPerSecond,
-		  std::move(scripts)),
+	  m_Interface(*m_Content, assets, 1.0 / settings.StepsPerSecond),
+	  m_Scripts({*m_Content, assets, m_Input, m_Interface, m_Physics, m_Audio, m_Prefabs},
+		  1.0 / settings.StepsPerSecond, std::move(scripts)),
 	  m_StepSeconds(1.0 / settings.StepsPerSecond)
 {
 	m_Content->ForgetLinks();
@@ -24,8 +25,9 @@ Simulation::Simulation(std::unique_ptr<World> content, AssetDatabase& assets, co
 void Simulation::Step()
 {
 	m_Input.Step();
-	StepContext context{
-		*m_Content, m_Assets, m_Input, m_Physics, m_Audio, m_Scripts, static_cast<float>(m_StepSeconds), ++m_StepCount};
+	m_Interface.Step();
+	StepContext context{*m_Content, m_Assets, m_Input, m_Interface, m_Physics, m_Audio, m_Scripts,
+		static_cast<float>(m_StepSeconds), ++m_StepCount};
 	for (const System& system : m_Systems)
 		system.Run(context);
 }

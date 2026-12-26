@@ -407,50 +407,6 @@ void GraphFrame::DrawMachineMenu(ImVec2 at)
 
 // --- the side ---
 
-void GraphFrame::DrawDetailsHead(Icon icon, std::string_view name, std::string_view remark, float width)
-{
-	const ImVec2 at = ImGui::GetCursorScreenPos();
-	const float height = Pixels(26), beside = remark.empty() ? 0 : TextWidth(remark) + Pixels(8);
-	ImDrawList* list = ImGui::GetWindowDrawList();
-	DrawIcon(list, icon, {at.x, at.y + Pixels(5)}, Pixels(16), s_Colors.Dim);
-	PushFace(Face::Strong);
-	TextIn(list, {at.x + Pixels(23), at.y}, {at.x + width - beside, at.y + height}, name, s_Colors.Bright);
-	PopFace();
-	TextIn(list, {at.x + width - beside, at.y}, {at.x + width, at.y + height}, remark, s_Colors.Text, 1);
-	ImGui::Dummy({width, height + Pixels(3)});
-	ImGui::SetCursorScreenPos({at.x, at.y + height + Pixels(3)});
-}
-
-void GraphFrame::DrawWords(std::string_view text, ImU32 color, float width)
-{
-	const ImVec2 at = ImGui::GetCursorScreenPos();
-	ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + width);
-	ImGui::PushStyleColor(ImGuiCol_Text, color);
-	ImGui::TextUnformatted(text.data(), text.data() + text.size());
-	ImGui::PopStyleColor();
-	ImGui::PopTextWrapPos();
-	ImGui::SetCursorScreenPos({at.x, ImGui::GetItemRectMax().y + Pixels(6)});
-}
-
-void GraphFrame::DrawHelp(std::initializer_list<std::pair<const char*, const char*>> lines, float width)
-{
-	const ImVec2 at = ImGui::GetCursorScreenPos();
-	const float row = Pixels(22);
-	float names = 0, y = at.y;
-	for (const auto& [keys, what] : lines)
-		names = std::max(names, TextWidth(keys));
-	names = std::min(names + Pixels(12), width * 0.55f);
-	ImDrawList* list = ImGui::GetWindowDrawList();
-	for (const auto& [keys, what] : lines)
-	{
-		TextIn(list, {at.x, y}, {at.x + names - Pixels(6), y + row}, keys, s_Colors.Text);
-		TextIn(list, {at.x + names, y}, {at.x + width, y + row}, what, s_Colors.Dim);
-		y += row;
-	}
-	ImGui::Dummy({width, y - at.y});
-	ImGui::SetCursorScreenPos({at.x, y});
-}
-
 void GraphFrame::DrawSide(ImVec2 size)
 {
 	ImGui::PushStyleColor(ImGuiCol_ChildBg, s_Colors.Panel);

@@ -19,7 +19,8 @@ repository.
 | [doctest](https://github.com/doctest/doctest) | 2.5.3 | `2d0a9359a60c` | MIT | no | Tests |
 | [DirectXShaderCompiler](https://github.com/microsoft/DirectXShaderCompiler) | 1.10.2611 | `dxc_2026_11_26.zip`, `linux_dxc_2026_11_25.x86_x64.tar.gz` | University of Illinois (LLVM), parts MIT, `dxil.dll` under Microsoft's terms | no | HLSL to SPIR-V while building, and in the editor for materials made of nodes: for that `dxcompiler.dll` (or `libdxcompiler.so`) is copied beside it, without `dxil.dll` |
 
-In this repository, in the editor (`editor/Fonts`), as they are in the release:
+In this repository (`engine/Fonts`), as they are in the release. The editor uses all three; games get Regular and SemiBold with
+the engine, so the licence goes along with every exported game:
 
 | Font | Version | By | Licence |
 |---|---|---|---|
@@ -40,10 +41,3 @@ Only for developers, by `tools/BuildValidationLayers.cmake`, never shipped:
 | [Vulkan-Utility-Libraries](https://github.com/KhronosGroup/Vulkan-Utility-Libraries) | 1.4.352 | `28d3b5930a6d` | Apache-2.0 |
 | [SPIRV-Headers](https://github.com/KhronosGroup/SPIRV-Headers) | as the layers ask | `fe44b2002bf7` | MIT |
 | [SPIRV-Tools](https://github.com/KhronosGroup/SPIRV-Tools) | as the layers ask | `18b08af19b08` | Apache-2.0 |
-
-Chosen and checked for the coming milestones, not fetched yet:
-
-| Library | Version | Commit | Licence | Milestone |
-|---|---|---|---|---|
-| [Lua](https://github.com/lua/lua) | 5.4.9 | `312b9efaa106` | MIT | 5 |
-| [sol2](https://github.com/ThePhD/sol2) | develop, 7 Mar 2025 | `c1f95a773c6f` | MIT | 5 |

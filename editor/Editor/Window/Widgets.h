@@ -4,6 +4,7 @@
 #include "Editor/Window/Theme.h"
 #include "Engine/Math/Math.h"
 
+#include <initializer_list>
 #include <span>
 #include <string>
 #include <string_view>
@@ -36,6 +37,12 @@ void DrawWell(ImDrawList* list, ImVec2 low, ImVec2 high, bool isHovered);       
 void EmptyNote(Icon icon, const char* text, const char* more = nullptr);
 // What hovering over the last item tells.
 void Hint(std::string_view text, const char* keys = nullptr);
+
+// --- at the side of a canvas ---
+
+void DrawDetailsHead(Icon icon, std::string_view name, std::string_view remark, float width);
+void DrawWords(std::string_view text, ImU32 color, float width); // Over several lines, if it takes them.
+void DrawHelp(std::initializer_list<std::pair<const char*, const char*>> lines, float width); // Keys, and what they do.
 
 // --- buttons ---
 
@@ -86,7 +93,7 @@ struct NumberLook
 	bool IsWhole = false;
 	bool IsMixed = false;         // Of several things that have different ones.
 	ImU32 Axis = 0;               // A strip of this colour at its left,
-	const char* Letter = nullptr; // and this beside it.
+	const char* Letter = nullptr; // and this beside it, which can be a short word if there is no strip.
 };
 // Dragged sideways (Shift: finer, Ctrl: coarser, Esc: back) or clicked and typed into. "90/4" is worked out.
 Edit NumberField(const char* id, double& value, const NumberLook& look, float width);

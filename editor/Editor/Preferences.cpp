@@ -43,7 +43,8 @@ void Describe(EnumBuilder<WindowPage>& type)
 	type.Name("WindowPage")
 		.Value("General", WindowPage::General, "The Content Browser, the Output Log and the History")
 		.Value("Shader", WindowPage::Shader, "The Shader Editor")
-		.Value("Animation", WindowPage::Animation, "The Timeline, the Animation Graph and the State Machine");
+		.Value("Animation", WindowPage::Animation, "The Timeline, the Animation Graph and the State Machine")
+		.Value("Interface", WindowPage::Interface, "What a game shows on the screen: menus, bars and texts");
 }
 
 void Describe(EnumBuilder<TextEditor>& type)
@@ -66,6 +67,22 @@ void Describe(StructBuilder<CanvasSettings>& type)
 	type.Field("Minimap", &CanvasSettings::Minimap);
 	type.Field("Side", &CanvasSettings::Side, {.Note = "The preview and the parameters beside the nodes"});
 	type.Field("Code", &CanvasSettings::Code, {.Note = "The HLSL that is made of the nodes"});
+}
+
+void Describe(EnumBuilder<PaperGround>& type)
+{
+	type.Name("PaperGround")
+		.Value("Game", PaperGround::Game, "What the game's camera sees")
+		.Value("Dark", PaperGround::Dark)
+		.Value("Light", PaperGround::Light);
+}
+
+void Describe(StructBuilder<InterfaceSettings>& type)
+{
+	type.Name("InterfaceSettings");
+	type.Field("Ground", &InterfaceSettings::Ground, {.Note = "What is seen behind an interface while it is made"});
+	type.Field("Snap", &InterfaceSettings::Snap, {.Note = "What is moved stops where it is in line with something"});
+	type.Field("Side", &InterfaceSettings::Side, {.Note = "The numbers of what is selected, beside the canvas"});
 }
 
 void Describe(StructBuilder<TimelineSettings>& type)
@@ -149,6 +166,7 @@ void Describe(StructBuilder<Preferences>& type)
 		{.Note = "The share that the names of properties take of their panel", .Min = 0.15, .Max = 0.8});
 	type.Field("Page", &Preferences::Page, {.Note = "What lies below the viewport"});
 	type.Field("Canvas", &Preferences::Canvas, {.Note = "Of every canvas with nodes or states on it"});
+	type.Field("Interface", &Preferences::Interface);
 	type.Field("Timeline", &Preferences::Timeline);
 	type.Field("Graph", &Preferences::Graph);
 	type.Field("Window", &Preferences::Window);
