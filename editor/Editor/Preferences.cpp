@@ -83,7 +83,9 @@ void Describe(StructBuilder<InterfaceSettings>& type)
 	type.Name("InterfaceSettings");
 	type.Field("Ground", &InterfaceSettings::Ground, {.Note = "What is seen behind an interface while it is made"});
 	type.Field("Snap", &InterfaceSettings::Snap, {.Note = "What is moved stops where it is in line with something"});
-	type.Field("Side", &InterfaceSettings::Side, {.Note = "The numbers of what is selected, beside the canvas"});
+	type.Field("Outline", &InterfaceSettings::Outline, {.Note = "Everything on the screen as a tree, at the left"});
+	type.Field(
+		"Side", &InterfaceSettings::Side, {.Note = "The numbers and the looks of what is selected, at the right"});
 }
 
 void Describe(StructBuilder<EffectSettings>& type)
@@ -150,7 +152,7 @@ void Describe(StructBuilder<Preferences>& type)
 	type.Field("Mode", &Preferences::Mode, {.Note = "What the window is set up for"});
 	type.Field("Tool", &Preferences::Tool, {.Note = "What the handles in the viewport do"});
 	type.Field("Axes", &Preferences::Axes, {.Note = "Which way they point"});
-	type.Field("Pivot", &Preferences::Pivot, {.Note = "What several things are turned and scaled around"});
+	type.Field("Pivot", &Preferences::Pivot, {.Note = "What several items are turned and scaled around"});
 	type.Field("Snapping", &Preferences::Snapping);
 	type.Field("FlightSpeed", &Preferences::FlightSpeed,
 		{.Note = "How fast one flies through the scene",

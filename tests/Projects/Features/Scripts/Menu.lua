@@ -3,8 +3,8 @@ local Check = require("Scripts/Check")
 local Menu = {}
 
 function Menu:OnClick(button)
-	Check.That(button.Name == "Go", "OnClick comes to the Screen above the button")
-	self.Entity.Screen.IsShown = false
+	Check.That(button.Name == "Go", "OnClick comes to the Canvas above the button")
+	self.Entity.Canvas.IsShown = false
 	Check.Done("Menu")
 end
 

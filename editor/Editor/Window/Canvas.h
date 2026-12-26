@@ -83,6 +83,7 @@ protected:
 	virtual float FittingZoom(float most) const { return ZoomThatFits(most); } // No larger than this.
 	// Something wide that lies over it at the left: framing brings nothing below it, if there is room beside it.
 	virtual std::optional<ImVec4> CoveredAtLeft() const { return {}; }
+	virtual float CoveredBelow() const { return 0; } // Pixels at its lower edge that framing keeps clear.
 
 	// --- what the mouse does ---
 
@@ -105,7 +106,8 @@ protected:
 
 	virtual void PickAll() = 0;
 	virtual bool CanDuplicate() const = 0;
-	virtual void Duplicate() = 0; // What is picked; the copies are picked then.
+	virtual void Duplicate() = 0;                     // What is picked; the copies are picked then.
+	virtual bool GrabsCopies() const { return true; } // They hang on the pointer until a click.
 	virtual void Remove(bool joinsWires) = 0;
 	virtual void Copy() const = 0;
 	virtual void Paste(vec2 at) = 0;
@@ -116,6 +118,7 @@ protected:
 	virtual bool IsMenuOpening() const = 0;
 	virtual bool PutToolAway() { return false; } // With Esc. False: there is none in use, and what is picked is let go.
 	virtual void UseOwnKeys() {}
+	virtual bool IsListInUse() const { return false; } // One beside it that is gone through with the same keys.
 
 	// --- for those who have it ---
 

@@ -588,6 +588,39 @@ TEST_CASE_FIXTURE(Stage, "What is different in an older version of a component i
 	CHECK_NE(WriteJson(SaveScene(*newer.Content)).find("\"Points\": 30"), std::string::npos);
 }
 
+struct Vigour // As Health was called before.
+{
+	float Points = 100, Most = 100;
+};
+
+void Describe(StructBuilder<Vigour>& type)
+{
+	type.Name("Vigour").FormerName("Stamina").Field("Points", &Vigour::Points).Field("Most", &Vigour::Most);
+}
+
+TEST_CASE_FIXTURE(Stage, "What is different about a copy is found under the name that a component had before")
+{
+	REQUIRE(Registry.Add<Vigour>().IsOk());
+	Lamp lamp(Registry);
+	lamp.Content.Add<Vigour>(lamp.Bulb);
+	lamp.Content.Add<Vigour>(lamp.Shade);
+	const AssetId prefab = Save("Lamp", lamp.Content);
+	const std::string text = std::format(R"({{"format": 1, "kind": "Scene", "versions": {{"Stamina": 1}}, "entities": [
+		{{"id": "00000000000a0000", "name": "Lamp", "prefab": "{}", "parts": {{
+			"0000000000000200": {{"removed": ["Stamina"]}},
+			"0000000000000300": {{"changed": {{"Stamina": {{"Points": 40}}}}}}}}}}]}})",
+		prefab.ToText());
+	Result<LoadedScene> scene = LoadScene(Registry, *ReadJson(text), "A.scene", &Prefabs);
+	REQUIRE_MESSAGE(scene.IsOk(), scene.GetError().Describe());
+	CHECK(scene->Problems.empty());
+	const World& world = *scene->Content;
+	CHECK_FALSE(world.Has<Vigour>(Named(world, "Bulb")));
+	CHECK_EQ(world.TryGet<Vigour>(Named(world, "Shade"))->Points, 40);
+	const std::string saved = WriteJson(SaveScene(world));
+	CHECK_EQ(saved.find("Stamina"), std::string::npos);
+	CHECK_EQ(Describe(*Reload(world)), Describe(world));
+}
+
 TEST_CASE_FIXTURE(Stage, "A damaged scene with copies says where it is wrong")
 {
 	const Lamp lamp(Registry);

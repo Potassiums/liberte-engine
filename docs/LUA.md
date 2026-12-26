@@ -94,8 +94,8 @@ Some things for which people look elsewhere:
 | Another one of something | `World.Spawn(self.Shot, place, rotation)`, where `Shot` is a value of the kind `Prefab` (`PREFABS.md`) |
 | Another level | `World.Load("Scenes/Level2.scene")` |
 | Points and health on the screen | `self.Words.Label.Text = "3 of 5"`, `self.Bar.Picture.Part = 0.6` (`INTERFACE.md`) |
-| A menu that comes with Esc | `self.Menu.Screen.IsShown = not self.Menu.Screen.IsShown`, and `OnClick` in a script on it |
-| A name over somebody's head | `Interface.FromWorld`; `tests/Projects/Features/Scripts/Screens.lua` |
+| A menu that comes with Esc | `self.Menu.Canvas.IsShown = not self.Menu.Canvas.IsShown`, and `OnClick` in a script on it |
+| A name over somebody's head | `Interface.FromWorld`; `tests/Projects/Features/Scripts/Canvases.lua` |
 
 ## A step
 

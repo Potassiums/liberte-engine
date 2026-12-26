@@ -42,7 +42,7 @@ Result<size_t> Fulfil(Session& session, const ProjectWish& wish)
 std::string ProblemsText(size_t count)
 {
 	return std::format(
-		"{} could not be read. The Output Log says more", count == 1 ? "Something" : std::format("{} things", count));
+		"{} could not be read. The Output Log says more", count == 1 ? "Something" : std::format("{} items", count));
 }
 
 void KeepPicture(Session& session)

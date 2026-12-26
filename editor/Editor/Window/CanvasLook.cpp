@@ -187,7 +187,8 @@ void DrawNodePlate(ImDrawList* list, ImVec2 low, ImVec2 high, float title, float
 		low, {high.x, low.y + title}, tint, rounding, isFolded ? ImDrawFlags_RoundAll : ImDrawFlags_RoundTop);
 }
 
-bool DrawMinimap(const Paper& paper, std::span<const MapBox> boxes, bool isBusy, ImVec2& corner, ImVec4& place)
+bool DrawMinimap(
+	const Paper& paper, std::span<const MapBox> boxes, bool isBusy, ImVec2& corner, ImVec4& place, float below)
 {
 	ImVec2 least(FLT_MAX, FLT_MAX), most(-FLT_MAX, -FLT_MAX);
 	for (const MapBox& box : boxes)
@@ -196,7 +197,7 @@ bool DrawMinimap(const Paper& paper, std::span<const MapBox> boxes, bool isBusy,
 		most = ImMax(most, box.High);
 	}
 	constexpr float around = 40;
-	const ImVec2 size(Pixels(176), Pixels(104)), high(paper.High.x - Pixels(10), paper.High.y - Pixels(10)),
+	const ImVec2 size(Pixels(176), Pixels(104)), high(paper.High.x - Pixels(10), paper.High.y - Pixels(10) - below),
 		low(high.x - size.x, high.y - size.y);
 	const float scale = std::min(
 		(size.x - Pixels(8)) / (most.x - least.x + 2 * around), (size.y - Pixels(8)) / (most.y - least.y + 2 * around));

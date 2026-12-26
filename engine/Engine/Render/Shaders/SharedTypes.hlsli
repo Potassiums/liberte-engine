@@ -211,6 +211,7 @@ static const uint ItemIsSliced = 4;
 static const uint ItemIsLetter = 8;
 static const uint ItemIsSmooth = 16; // A letter that is not drawn pixel for pixel.
 static const uint ItemIsShadow = 32;
+static const uint ItemIsInnerShadow = 64; // Of its own edge, into it.
 static const uint ItemGradientShift = 8; // As PictureGradient.
 static const uint ItemPartShift = 12;	 // As PicturePart.
 
@@ -227,11 +228,11 @@ struct InterfaceItem // Of the interface of a game: a rectangle with round corne
 	uint Frame;	   // In the buffer of frames. Of a letter: where its pixels begin in that of letters.
 	float2 Extent; // Of its frame, in the frame's pixels, if it is tiled or sliced. Of a shadow: how far it was moved.
 	float Radius;
-	float Border;
-	float Softness; // Of a shadow.
+	float Border;	 // Of a shadow: how much farther it reaches than what throws it.
+	float BorderOut; // So much of the border lies around it.
+	float Softness;	 // Of a shadow.
 	float Part;
 	int Clip; // In the buffer of clips. -1: none.
-	uint Unused;
 };
 
 struct InterfaceClip // What is outside of it is not seen.

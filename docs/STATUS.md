@@ -272,20 +272,23 @@ Measured in release: 50,000 entities are saved in 0.3 s and loaded in 0.6 s; one
   back and does them again.
 
 **The interface inside a game** (`INTERFACE.md` says how it works, how its page is used and what its limits are)
-- Menus, health bars and texts are ordinary entities: a Screen, and on it Boxes with a picture or a plain area, a text, a button,
+- Menus, health bars and texts are ordinary entities: a Canvas, and on it Boxes with a picture or a plain area, a text, a button,
   or a stack that puts them in a row, a column or a grid. They hold on to edges and grow with the display.
-- Panels with round corners, borders, gradients, shadows and glow. Text in Inter or in the project's own TrueType fonts, sharp at
-  every size and angle. A damaged font gives a message.
+- Panels with round corners, gradients, strokes inside, across or outside the edge, shadows, glow and inner shadows. Text in Inter
+  or in the project's own TrueType fonts, sharp at every size and angle. A damaged font gives a message.
 - Buttons work with the mouse, the keys and a gamepad. Who clicks one does not shoot, and a menu keeps the mouse for itself.
 - Scripts change all of it, hear of clicks, and find where something in the world is on the screen, for a name over a head.
-- **The Interface page**, the fourth at the bottom of the window: all Screens side by side on paper, as the game draws them, over
-  what its camera sees. Draw, drag, pull, turn, align, copy, put into rows, type onto a button, drop pictures and prefabs, and see it in the
-  shape of a phone or a wide display. Lines show where things are in line, and each drag is one step of the history.
+- **The Interface page**, the fourth at the bottom of the window: all Canvases on endless paper, as the game draws them, over what
+  its camera sees. Draw, drag, pull, turn, align, copy, put into rows, type onto a button, drop pictures and prefabs, and see it in
+  the shape of a phone or a wide display. Lines show where things are in line, and each drag is one step of the history.
+- After what the user said on 25 December: the page has an outliner of its own at the left, and the main one leaves those items
+  out; Canvases are moved and pulled larger on the paper and are kept in folders with a colour; the tools are in a bar in the lower
+  middle; X, Y, W and H have colours; and fill, stroke, effects, text and auto layout are changed at the side.
 - Seven commands do the same for an agent, and one of them says where everything lies on a display of any size.
 - Ten panels with texts cost 0.02 ms on the card and up to 0.05 ms on the processor; 510 of them 0.35 and 0.33 ms.
 - The page was gone through a second time on 25 December: some forty things were put right, among them texts that lay over each
   other on an empty page, `Ctrl+G` on a Box at the top, which stopped the editor, and tools that a narrow page had no room for.
-- 101 tests without a card, 43 of them about the page with a made-up mouse; 12 draw, and their new reference pictures were looked
+- 142 tests without a card, 72 of them about the page with a made-up mouse; 16 draw, and their new reference pictures were looked
   at before they were accepted. **Nobody has used the page with a real mouse yet**, and no real gamepad was tried.
 
 ## What is missing from milestones 0 to 3B

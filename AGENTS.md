@@ -52,8 +52,9 @@ To use the editor yourself: `editor --mcp` (`README.md`). For a quick look, pipe
 ## How to add
 
 - **A component**: a struct with a `Describe(StructBuilder<T>&)` beside it (`Engine/World/Transform.h` is the pattern), and one
-  `registry.Add<T>()`. When a later change makes old files unreadable: raise `Version` and add an `Upgrade`. A field that counts
-  only while another is set to something says so with `GoesWith`, and a list whose elements have a name with `KeyedBy`.
+  `registry.Add<T>()`. When a later change makes old files unreadable: raise `Version` and add an `Upgrade`. One that
+  gets another name says with `FormerName` what it was called. A field that counts only while another is set to something says so
+  with `GoesWith`, and a list whose elements have a name with `KeyedBy`.
 - **A command**: a struct of arguments with its `Describe`, a function that works through `EditContext`, one `AddEdit`,
   `AddAction` or, if it changes nothing, `AddQuery` (`Editor/Commands/EntityCommands.cpp`). Undo, menu, JSON-RPC method and MCP
   tool follow from that. Its notes are all an agent gets to read: say there what it cannot guess.

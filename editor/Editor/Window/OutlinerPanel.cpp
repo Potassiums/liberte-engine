@@ -19,15 +19,20 @@ namespace
 
 constexpr float EyePoints = 26, IndentPoints = 14;
 
+std::string Counted(size_t count, const char* one, const char* several)
+{
+	return std::format("{} {}", count, count == 1 ? one : several);
+}
+
 } // namespace
 
 // A group is there to be looked into; what a model or a copy of a prefab consists of is only in the way. In a prefab
 // that is open that is just what one wants to see.
 bool OutlinerPanel::IsOpen(const World& world, Entity entity, EntityId id) const
 {
-	const bool isByItself = m_IsPrefab && world.ParentOf(entity) == Entity::None
-								? true
-								: world.ComponentsOf(entity).empty() && !world.LinkOf(entity);
+	const bool isAlways = (m_IsPrefab && world.ParentOf(entity) == Entity::None) ||
+						  (m_Page && (world.Has<Engine::Canvas>(entity) || m_Parts->IsFolder(entity))),
+			   isByItself = isAlways || (world.ComponentsOf(entity).empty() && !world.LinkOf(entity));
 	return isByItself != m_Turned.contains(id);
 }
 
@@ -52,22 +57,28 @@ void OutlinerPanel::Arrange(Workspace& workspace)
 	m_Stamp = now;
 	m_IsOld = false;
 	m_Lines.clear();
-	m_Found = 0;
+	m_Parts.emplace(world);
+	m_All = m_Found = 0;
 	const bool isSearching = m_Search.find_first_not_of(' ') != std::string::npos;
 	std::unordered_set<Entity> found, above;
-	if (isSearching)
-		for (const World::OutlineEntry& entry : world.Outline())
-			if (HasWords(std::format("{} {}", world.NameOf(entry.At), KindOfEntity(world, entry.At)), m_Search))
-			{
-				found.insert(entry.At);
-				for (Entity up = world.ParentOf(entry.At); up != Entity::None && above.insert(up).second;)
-					up = world.ParentOf(up);
-			}
+	for (const World::OutlineEntry& entry : world.Outline())
+	{
+		if (!Has(entry.At))
+			continue;
+		m_All++;
+		if (!isSearching ||
+			!HasWords(std::format("{} {}", world.NameOf(entry.At), KindOfEntity(world, entry.At)), m_Search))
+			continue;
+		found.insert(entry.At);
+		for (Entity up = world.ParentOf(entry.At); up != Entity::None && above.insert(up).second;)
+			up = world.ParentOf(up);
+	}
 	m_Found = found.size();
 
 	const auto add = [&](const auto& self, Entity parent, int depth) -> void
 	{
-		std::vector<Entity> children = world.ChildrenOf(parent);
+		std::vector<Entity> children = parent == Entity::None && m_Page ? m_Parts->Tops() : world.ChildrenOf(parent);
+		std::erase_if(children, [&](Entity child) { return !Has(child); });
 		if (m_Order != Order::Scene)
 		{
 			const auto textOf = [&](Entity entity)
@@ -93,7 +104,9 @@ void OutlinerPanel::Arrange(Workspace& workspace)
 			if (!isFound && !above.contains(child))
 				continue;
 			const EntityId id = world.IdOf(child);
-			const bool hasChildren = !world.ChildrenOf(child).empty() && (!isSearching || above.contains(child));
+			const bool hasChildren =
+				std::ranges::any_of(world.ChildrenOf(child), [&](Entity one) { return Has(one); }) &&
+				(!isSearching || above.contains(child));
 			const bool isOpen = hasChildren && (isSearching || IsOpen(world, child, id));
 			m_Lines.push_back({child, id, depth, hasChildren, isOpen, isFound});
 			if (isOpen)
@@ -122,8 +135,12 @@ void OutlinerPanel::Update(Workspace& workspace)
 	if (!isNew)
 		return;
 	m_Cursor = m_Anchor = m_LastSelected.back();
-	m_WantsToReveal = true;
-	for (Entity up = world.ParentOf(world.Find(m_Cursor)); up != Entity::None; up = world.ParentOf(up))
+	Arrange(workspace);
+	const Entity cursor = world.Find(m_Cursor);
+	m_WantsToReveal = cursor != Entity::None && Has(cursor);
+	if (!m_WantsToReveal)
+		return;
+	for (Entity up = world.ParentOf(cursor); up != Entity::None; up = world.ParentOf(up))
 		SetOpen(world, up, true);
 }
 
@@ -219,18 +236,21 @@ void OutlinerPanel::DrawHeads(Workspace& workspace, float left, float right, flo
 	list->AddRectFilled(at, {right, at.y + height}, s_Colors.Header);
 	// One eye for everything.
 	const World& world = workspace.Edited.Shown();
-	const bool isAnyHidden = !workspace.Edited.Hidden().empty();
-	if (!world.ChildrenOf(Entity::None).empty())
+	std::vector<EntityId> hidden;
+	for (const EntityId id : workspace.Edited.Hidden())
+		if (const Entity entity = world.Find(id); entity != Entity::None && Has(entity))
+			hidden.push_back(id);
+	const bool isAnyHidden = !hidden.empty();
+	if (!m_Lines.empty())
 	{
 		ImGui::SetCursorScreenPos(at);
 		if (ImGui::InvisibleButton("every eye", {eye, height}))
 		{
-			std::vector<EntityId> all;
-			if (isAnyHidden)
-				all = {workspace.Edited.Hidden().begin(), workspace.Edited.Hidden().end()};
-			else
+			std::vector<EntityId> all = hidden;
+			if (!isAnyHidden)
 				for (const Entity root : world.ChildrenOf(Entity::None))
-					all.push_back(world.IdOf(root));
+					if (Has(root))
+						all.push_back(world.IdOf(root));
 			m_Later.push_back(
 				[&workspace, all, isAnyHidden]
 				{
@@ -299,6 +319,15 @@ void OutlinerPanel::DrawEye(Workspace& workspace, const Line& line, ImVec2 at, f
 							   : Fade(isSelected ? s_Colors.Text : s_Colors.Dim, 0.7f));
 }
 
+bool OutlinerPanel::CanLieIn(const World& world, Entity entity, Entity parent) const
+{
+	if (!m_Page)
+		return true;
+	if (world.Has<Engine::Canvas>(entity) || m_Parts->IsFolder(entity))
+		return parent == Entity::None || m_Parts->IsFolder(parent);
+	return parent != Entity::None && !m_Parts->IsFolder(parent);
+}
+
 // Onto the middle of a row: below it in the tree. Between two rows: beside them.
 void OutlinerPanel::AcceptDrop(Workspace& workspace, const Line& line, ImVec2 low, ImVec2 high)
 {
@@ -317,7 +346,8 @@ void OutlinerPanel::AcceptDrop(Workspace& workspace, const Line& line, ImVec2 lo
 		[&](EntityId id)
 		{
 			const Entity dragged = world.Find(id);
-			return dragged == Entity::None || (parent != Entity::None && world.IsInside(parent, dragged));
+			return dragged == Entity::None || (parent != Entity::None && world.IsInside(parent, dragged)) ||
+				   !Has(dragged) || !CanLieIn(world, dragged, parent);
 		});
 	constexpr ImGuiDragDropFlags flags =
 		ImGuiDragDropFlags_AcceptBeforeDelivery | ImGuiDragDropFlags_AcceptNoDrawDefaultRect;
@@ -399,17 +429,29 @@ void OutlinerPanel::DrawLine(Workspace& workspace, size_t index, float left, flo
 	{
 		if (!isSelected)
 			Pick(workspace, index);
-		m_Later.push_back([] { ImGui::OpenPopup("entity menu"); });
+		m_Later.push_back(
+			[this, at = ImGui::GetIO().MousePos]
+			{
+				if (!m_Page || !m_Page->OpenMenu(at))
+					ImGui::OpenPopup("entity menu");
+			});
 	}
 	if (isOver && ImGui::IsMouseDoubleClicked(0))
-		m_Later.push_back([&workspace] { workspace.Actions.Run(ActionId::FrameSelected); });
+		m_Later.push_back(
+			[this, &workspace]
+			{
+				if (m_Page)
+					m_Page->Frame();
+				else
+					workspace.Actions.Run(ActionId::FrameSelected);
+			});
 	if (!isRenamed && ImGui::BeginDragDropSource(ImGuiDragDropFlags_SourceNoDisableHover))
 	{
 		// Of several that are selected all go along.
 		workspace.Dragged = isSelected ? workspace.Selected() : std::vector{line.Id};
 		ImGui::SetDragDropPayload(s_EntityPayload, nullptr, 0);
 		ImGui::TextUnformatted(
-			workspace.Dragged.size() > 1 ? std::format("{} things", workspace.Dragged.size()).c_str() : name.c_str());
+			workspace.Dragged.size() > 1 ? std::format("{} items", workspace.Dragged.size()).c_str() : name.c_str());
 		ImGui::EndDragDropSource();
 	}
 	AcceptDrop(workspace, line, {at.x + eye, at.y}, end);
@@ -437,12 +479,15 @@ void OutlinerPanel::DrawLine(Workspace& workspace, size_t index, float left, flo
 	const ImU32 mark = !isInCopy                ? ink
 					   : link && !link->Content ? s_Colors.Warning
 												: Mixed(ink, Fade(s_Colors.Prefab, opacity), link ? 1.0f : 0.55f);
-	if (kind == "Group" && !isInCopy)
-		DrawFolder(list, {x, y}, glyph, {.IsOpen = line.IsOpen});
+	const CanvasFolder* const folder = world.TryGet<CanvasFolder>(line.At);
+	if ((folder || kind == "Group") && !isInCopy)
+		DrawFolder(list, {x, y}, glyph,
+			{.IsOpen = line.IsOpen, .Color = folder ? Fade(ColorOnScreen(folder->Color), opacity) : 0});
 	else
 		DrawIcon(list, link ? Icon::Prefab : IconOfEntity(world, line.At), {x, y}, glyph, mark);
-	TextIn(
-		list, {split + Pixels(6), at.y}, {right - Pixels(4), end.y}, kind, isSelected ? s_Colors.Text : s_Colors.Dim);
+	if (!m_Page) // There one can tell them by their icons, and the list is narrow.
+		TextIn(list, {split + Pixels(6), at.y}, {right - Pixels(4), end.y}, kind,
+			isSelected ? s_Colors.Text : s_Colors.Dim);
 
 	const float from = x + Pixels(21);
 	if (isRenamed)
@@ -484,7 +529,7 @@ void OutlinerPanel::DrawMenu(Workspace& workspace)
 	const World& world = workspace.Edited.Shown();
 	const std::vector<EntityId> selected = workspace.Selected();
 	if (selected.size() > 1)
-		MenuHeading(std::format("{} things", selected.size()).c_str());
+		MenuHeading(std::format("{} items", selected.size()).c_str());
 	actions.MenuItem(ActionId::FrameSelected);
 	actions.MenuItem(ActionId::Hide);
 	ImGui::Separator();
@@ -548,17 +593,59 @@ void OutlinerPanel::DrawMenu(Workspace& workspace)
 void OutlinerPanel::DrawFoot(Workspace& workspace, float left, float right, float y, float height)
 {
 	const World& world = workspace.Edited.Shown();
-	std::string more = m_Selected.empty() ? "" : std::format("{} selected", m_Selected.size());
-	if (const size_t hidden = workspace.Edited.Hidden().size())
+	const auto count = [&](const auto& ids)
+	{
+		return std::ranges::count_if(ids,
+			[&](EntityId id)
+			{
+				const Entity entity = world.Find(id);
+				return entity != Entity::None && Has(entity);
+			});
+	};
+	std::string more;
+	if (const auto selected = count(m_Selected))
+		more = std::format("{} selected", selected);
+	if (const auto hidden = count(workspace.Edited.Hidden()))
 		more += std::format("{}{} hidden", more.empty() ? "" : ", ", hidden);
-	const size_t all = world.Outline().size();
-	std::string text = m_Search.empty() ? std::format("{} {}", all, all == 1 ? "thing" : "things")
-										: std::format("{} of {} things", m_Found, all);
+	std::string text =
+		m_Search.empty() ? Counted(m_All, "item", "items") : std::format("{} of {} items", m_Found, m_All);
 	if (!more.empty())
 		text += " (" + more + ")";
 	ImDrawList* list = ImGui::GetWindowDrawList();
 	list->AddRectFilled({left, y}, {right, y + 1}, s_Colors.Line);
+	if (const size_t others = m_Page ? 0 : m_Parts->Tops().size()) // Where the rest of the scene is.
+	{
+		const std::string words =
+			m_Parts->Canvases() ? Counted(m_Parts->Canvases(), "Canvas", "Canvases") : "Interface";
+		const float width = TextWidth(words) + Pixels(38);
+		if (right - left > width + Pixels(90))
+		{
+			right -= width + Pixels(2);
+			ImGui::SetCursorScreenPos({right, y + 1});
+			if (Button(std::format("{}###to the interface", words).c_str(), Icon::Screen,
+					{.Width = width, .Height = height - 1, .IconSize = 14, .IconColor = s_Colors.Dim},
+					std::format("What is seen on the screen is on the Interface page: {} there",
+						others == 1 ? "one item lies" : std::format("{} items lie", others))))
+				workspace.Show(PanelId::GameInterface);
+		}
+	}
 	TextIn(list, {left + Pixels(8), y}, {right - Pixels(8), y + height}, text, s_Colors.Dim);
+}
+
+void OutlinerPanel::DrawNothing(Workspace& workspace)
+{
+	if (m_All > 0)
+		return EmptyNote(Icon::Search, "Nothing is called that");
+	if (m_Page)
+		return EmptyNote(Icon::Screen, "No Canvas yet");
+	if (m_Parts->Tops().empty())
+		return EmptyNote(Icon::Outliner, "Nothing here yet", "Shift+A puts something into the scene");
+	const float width = Pixels(170);
+	EmptyNote(Icon::Screen,
+		m_IsPrefab ? "All of this prefab is seen on the screen" : "All of this scene is seen on the screen",
+		"The Interface page has it", width);
+	if (Button("Open Interface", Icon::Screen, {.IsFlat = false, .Width = width}))
+		workspace.Show(PanelId::GameInterface);
 }
 
 void OutlinerPanel::Draw(Workspace& workspace)
@@ -566,27 +653,47 @@ void OutlinerPanel::Draw(Workspace& workspace)
 	const ImGuiWindow* window = ImGui::GetCurrentWindow();
 	const float left = window->InnerRect.Min.x, right = window->InnerRect.Max.x, bottom = window->InnerRect.Max.y;
 	float y = ImGui::GetCursorScreenPos().y + Pixels(6);
+	const float add = m_Page ? Pixels(30) : 0;
 	ImGui::SetCursorScreenPos({left + Pixels(8), y});
-	if (SearchField("search scene", "Search...", m_Search, right - left - Pixels(16)))
+	if (SearchField("search scene", "Search...", m_Search, right - left - Pixels(16) - add))
 		m_IsOld = true;
+	if (m_Page)
+	{
+		ImGui::SetCursorScreenPos({right - Pixels(8) - FieldHeight(), y});
+		if (Button("##new here", Icon::Plus, {.IsEnabled = workspace.IsEditing(), .Width = FieldHeight()},
+				"A new Canvas or folder"))
+			m_Page->OpenNew({ImGui::GetItemRectMin().x, ImGui::GetItemRectMax().y + Pixels(2)});
+	}
 	Arrange(workspace);
 	const World& world = workspace.Edited.Shown();
-	const float split = std::floor(right - std::min(Pixels(150), (right - left) * 0.36f));
+	const float split = m_Page ? right : std::floor(right - std::min(Pixels(150), (right - left) * 0.36f));
 	y += FieldHeight() + Pixels(4);
-	ImGui::SetCursorScreenPos({left, y});
-	DrawHeads(workspace, left, right, split);
-	y = ImGui::GetCursorScreenPos().y;
+	if (!m_Page)
+	{
+		ImGui::SetCursorScreenPos({left, y});
+		DrawHeads(workspace, left, right, split);
+		y = ImGui::GetCursorScreenPos().y;
+	}
 
 	const float foot = bottom - y >= Pixels(60) ? Pixels(24) : 0;
 	ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0, 0));
 	ImGui::BeginChild("rows", {right - left, std::max(Pixels(20), bottom - y - foot)}, 0, ImGuiWindowFlags_NoNavInputs);
 	const ImGuiWindow* body = ImGui::GetCurrentWindow();
+	m_IsInUse = ImGui::IsWindowFocused();
 	ReadKeys(workspace, RowHeight(), body->InnerRect.GetHeight());
-	if (std::exchange(workspace.WantsToRename, false) && !workspace.Selected().empty())
+	if (workspace.WantsToRename)
 	{
-		m_Renamed = workspace.Selected().back();
-		m_NewName = world.NameOf(world.Find(m_Renamed));
-		m_IsRenameNew = true;
+		const std::vector<EntityId> selected = workspace.Selected();
+		const Entity named = selected.empty() ? Entity::None : world.Find(selected.back());
+		if (named == Entity::None)
+			workspace.WantsToRename = false;
+		else if (Has(named)) // Else the other one does it.
+		{
+			workspace.WantsToRename = false;
+			m_Renamed = selected.back();
+			m_NewName = world.NameOf(named);
+			m_IsRenameNew = true;
+		}
 	}
 	Arrange(workspace);
 	const size_t renamed = m_Renamed
@@ -601,9 +708,7 @@ void OutlinerPanel::Draw(Workspace& workspace)
 			DrawLine(workspace, static_cast<size_t>(i), body->InnerRect.Min.x, body->InnerRect.Max.x, split);
 	clipper.End();
 	if (m_Lines.empty())
-		EmptyNote(world.Outline().empty() ? Icon::Outliner : Icon::Search,
-			world.Outline().empty() ? "Nothing here yet" : "Nothing is called that",
-			world.Outline().empty() ? "Shift+A puts something into the scene" : nullptr);
+		DrawNothing(workspace);
 
 	// Below them all: to select nothing, and to take something out of whatever it is below. Together they are as high
 	// as what can be seen. Measured from where it is scrolled to, a list that got short would stay scrolled away.
@@ -613,12 +718,25 @@ void OutlinerPanel::Draw(Workspace& workspace)
 		ImGui::InvisibleButton("below", {std::max(1.0f, body->InnerRect.GetWidth()), rest},
 			ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonRight);
 		if (ImGui::IsItemHovered() && ImGui::IsMouseReleased(1))
-			m_Later.push_back([] { ImGui::OpenPopup("entity menu"); });
+			m_Later.push_back(
+				[this, at = ImGui::GetIO().MousePos]
+				{
+					if (m_Page)
+						m_Page->OpenNew(at);
+					else
+						ImGui::OpenPopup("entity menu");
+				});
 		if (ImGui::IsItemClicked(0))
 			workspace.Select({});
 		if (workspace.IsEditing() && ImGui::BeginDragDropTarget())
 		{
-			if (ImGui::AcceptDragDropPayload(s_EntityPayload))
+			const bool isPossible = std::ranges::all_of(workspace.Dragged,
+				[&](EntityId id)
+				{
+					const Entity dragged = world.Find(id);
+					return dragged != Entity::None && Has(dragged) && CanLieIn(world, dragged, Entity::None);
+				});
+			if (isPossible && ImGui::AcceptDragDropPayload(s_EntityPayload))
 				m_Later.push_back(
 					[&workspace, dragged = workspace.Dragged]
 					{
@@ -626,7 +744,7 @@ void OutlinerPanel::Draw(Workspace& workspace)
 							"Entity.Reparent", Json::MakeObject({{"Entities", ToJson(dragged)}, {"Parent", Json()}}));
 					});
 			const ImGuiPayload* held = ImGui::GetDragDropPayload();
-			if (held && held->IsDataType(s_AssetPayload))
+			if (held && held->IsDataType(s_AssetPayload) && !m_Page)
 				if (const AssetId asset = *static_cast<const AssetId*>(held->Data);
 					CanPlaceAsset(workspace, asset) && ImGui::AcceptDragDropPayload(s_AssetPayload))
 					workspace.AssetToPlace = asset; // Where the viewport looks.

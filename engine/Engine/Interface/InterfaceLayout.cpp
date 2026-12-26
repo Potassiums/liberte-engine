@@ -15,7 +15,7 @@ constexpr float ToRadians = 0.01745329252f;
 struct Node // A Box while it is being worked out.
 {
 	Entity Source = Entity::None;
-	int Parent = -1; // -1: the Screen.
+	int Parent = -1; // -1: the Canvas.
 	const Box* Component = nullptr;
 	const Label* Writing = nullptr;
 	const Stack* Children = nullptr; // Not null: it puts the boxes in it into lines.
@@ -26,7 +26,7 @@ struct Node // A Box while it is being worked out.
 	std::shared_ptr<const TextLines> Text;
 };
 
-// Goes over what lies below a Screen: first how wide everything wants to be, from the inside out, then how wide it is,
+// Goes over what lies below a Canvas: first how wide everything wants to be, from the inside out, then how wide it is,
 // from the outside in, and then the same for heights, because the height of a text follows from its width.
 class Worker
 {
@@ -43,7 +43,7 @@ public:
 	std::vector<Node> Run(Entity top, vec2 room)
 	{
 		m_Nodes.clear();
-		if (m_World.Has<Screen>(top))
+		if (m_World.Has<Canvas>(top))
 			Collect(top, -1, false, true);
 		else
 			AddBox(top, -1, false, true);
@@ -63,7 +63,7 @@ private:
 	{
 		for (const Entity child : m_World.ChildrenOf(entity))
 		{
-			if (m_World.Has<Screen>(child))
+			if (m_World.Has<Canvas>(child))
 				continue; // That one is by itself.
 			if (m_Boxes.TryGet(child))
 				AddBox(child, parent, isStack, isShown);
@@ -239,27 +239,27 @@ private:
 
 struct Top // What an interface begins with.
 {
-	Entity At = Entity::None; // With a Screen, or a Box that has neither above it.
-	const Screen* Component = nullptr;
+	Entity At = Entity::None; // With a Canvas, or a Box that has neither above it.
+	const Canvas* Component = nullptr;
 	int Layer = 0;
 };
 
 std::vector<Top> FindTops(const World& world)
 {
 	std::vector<Top> tops;
-	const bool hasScreens = world.HasAny<Screen>();
-	const World::Lookup<Screen> screens(world);
+	const bool hasCanvases = world.HasAny<Canvas>();
+	const World::Lookup<Canvas> canvases(world);
 	const World::Lookup<Box> boxes(world);
-	if (hasScreens)
-		world.Each<Screen>(
-			[&](Entity entity, const Screen& screen) { tops.push_back({entity, &screen, screen.Layer}); });
+	if (hasCanvases)
+		world.Each<Canvas>(
+			[&](Entity entity, const Canvas& canvas) { tops.push_back({entity, &canvas, canvas.Layer}); });
 	world.Each<Box>(
 		[&](Entity entity, const Box&)
 		{
-			if (screens.TryGet(entity))
+			if (canvases.TryGet(entity))
 				return;
 			for (Entity above = world.ParentOf(entity); above != Entity::None; above = world.ParentOf(above))
-				if (screens.TryGet(above) || boxes.TryGet(above))
+				if (canvases.TryGet(above) || boxes.TryGet(above))
 					return;
 			tops.push_back({entity, nullptr, 0});
 		});
@@ -334,10 +334,10 @@ bool InterfaceLayout::IsSeen(const BoxPlace& box, vec2 pixel) const
 	return true;
 }
 
-float UnitOf(const Screen& screen, vec2 pixels)
+float UnitOf(const Canvas& canvas, vec2 pixels)
 {
-	const float unit = std::min(pixels.x / std::max(screen.Size.x, 1.0f), pixels.y / std::max(screen.Size.y, 1.0f));
-	return screen.HasWholeSteps && unit >= 1 ? std::floor(unit) : std::max(unit, 1e-6f);
+	const float unit = std::min(pixels.x / std::max(canvas.Size.x, 1.0f), pixels.y / std::max(canvas.Size.y, 1.0f));
+	return canvas.HasWholeSteps && unit >= 1 ? std::floor(unit) : std::max(unit, 1e-6f);
 }
 
 std::pair<vec2, vec2> RectOf(const Box& box, vec2 room)
@@ -393,10 +393,10 @@ InterfaceLayout LayOut(const World& world, TextBook& texts, vec2 pixels, const L
 	layout.CutHigh = paper(pixels);
 	if (!world.HasAny<Box>() && !(options.Only != Entity::None))
 		return layout;
-	static constexpr Screen Usual;
+	static constexpr Canvas Usual;
 	std::vector<Top> tops;
 	if (options.Only != Entity::None)
-		tops.push_back({options.Only, world.TryGet<Screen>(options.Only)});
+		tops.push_back({options.Only, world.TryGet<Canvas>(options.Only)});
 	else
 		tops = FindTops(world);
 
@@ -407,9 +407,9 @@ InterfaceLayout LayOut(const World& world, TextBook& texts, vec2 pixels, const L
 	{
 		if (options.Only == Entity::None && top.Component && !top.Component->IsShown)
 			continue;
-		const Screen& screen = top.Component ? *top.Component : Usual;
-		const float unit = UnitOf(screen, pixels);
-		ScreenPlace place;
+		const Canvas& canvas = top.Component ? *top.Component : Usual;
+		const float unit = UnitOf(canvas, pixels);
+		CanvasPlace place;
 		place.Source = top.Component ? top.At : Entity::None;
 		place.Component = top.Component;
 		place.Room = pixels / unit;
@@ -417,14 +417,14 @@ InterfaceLayout LayOut(const World& world, TextBook& texts, vec2 pixels, const L
 		if (options.Paper)
 			place.Place = *options.Paper * place.Place;
 		place.First = static_cast<uint32_t>(layout.Boxes.size());
-		const auto screenNumber = static_cast<uint32_t>(layout.Screens.size());
+		const auto canvasNumber = static_cast<uint32_t>(layout.Canvases.size());
 
 		std::vector<Node> nodes = worker.Run(top.At, place.Room);
 		for (Node& node : nodes)
 		{
 			BoxPlace box;
 			box.Source = node.Source;
-			box.Screen = screenNumber;
+			box.Canvas = canvasNumber;
 			box.Low = node.Low;
 			box.Size = node.Size;
 			box.IsShown = node.IsShown;
@@ -470,7 +470,7 @@ InterfaceLayout LayOut(const World& world, TextBook& texts, vec2 pixels, const L
 			layout.Boxes.push_back(std::move(box));
 		}
 		place.Count = static_cast<uint32_t>(layout.Boxes.size()) - place.First;
-		layout.Screens.push_back(place);
+		layout.Canvases.push_back(place);
 	}
 	return layout;
 }

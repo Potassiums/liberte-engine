@@ -16,10 +16,12 @@ bool Contains(std::span<const Entity> entities, Entity entity)
 
 bool HasSomethingToSee(const BoxPlace& box)
 {
-	return box.Writing || (box.Fill && (box.Fill->Color.a > 0 || box.Fill->Border > 0));
+	const Picture* fill = box.Fill;
+	return box.Writing || (fill && ((fill->IsFilled && fill->Color.a > 0) || fill->Border > 0 || fill->Shadow > 0 ||
+									   fill->InnerShadow > 0));
 }
 
-// There is nothing to see, but it reaches over the whole Screen, where it would be in the way of everything.
+// There is nothing to see, but it reaches over the whole Canvas, where it would be in the way of everything.
 bool IsVeil(const InterfaceMap::Sheet& sheet, const BoxPlace& box)
 {
 	if (HasSomethingToSee(box))
@@ -30,6 +32,14 @@ bool IsVeil(const InterfaceMap::Sheet& sheet, const BoxPlace& box)
 
 } // namespace
 
+bool IsHiddenForWork(const World& world, const std::unordered_set<EntityId>& hidden, Entity entity)
+{
+	for (; entity != Entity::None && !hidden.empty(); entity = world.ParentOf(entity))
+		if (hidden.contains(world.IdOf(entity)))
+			return true;
+	return false;
+}
+
 void ShowForWork(InterfaceLayout& layout, const World& world, const std::unordered_set<EntityId>& hidden,
 	std::span<const Entity> selected)
 {
@@ -37,7 +47,7 @@ void ShowForWork(InterfaceLayout& layout, const World& world, const std::unorder
 	{
 		const bool isWanted = std::ranges::any_of(
 			selected, [&](Entity entity) { return entity == box.Source || world.IsInside(entity, box.Source); });
-		box.IsShown = (box.Component->IsShown || isWanted) && !hidden.contains(world.IdOf(box.Source)) &&
+		box.IsShown = (box.Component->IsShown || isWanted) && !IsHiddenForWork(world, hidden, box.Source) &&
 					  (box.Parent < 0 || layout.Boxes[static_cast<size_t>(box.Parent)].IsShown);
 	}
 }
@@ -139,7 +149,7 @@ BoxSpot Pulled(const PulledBox& box, const BoxPull& pull)
 	BoxPull own = pull;
 	own.By = toOwn->Turned(pull.By);
 	const vec2 before = box.Spot.Size, size = PulledFrame({vec2(0), before}, own).Size;
-	// What is not pulled stays on the same spot of the Screen, however the Box is turned around its pivot.
+	// What is not pulled stays on the same spot of the Canvas, however the Box is turned around its pivot.
 	const vec2 fixed = pull.IsFromMiddle ? vec2(0.5f) : (vec2(1) - vec2(pull.Side)) / 2.0f;
 	const vec2 still = (*toRoom)(box.Own(fixed * before));
 	const vec2 low = still - box.Pivot * size - toRoom->Turned(box.Own.Turned((fixed - box.Pivot) * size));

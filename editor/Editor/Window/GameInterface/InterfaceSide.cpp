@@ -1,22 +1,16 @@
-// The numbers beside the canvas of the Interface page: where what is selected lies, what it holds on to, and how it is
-// put in line with others. How it looks is in the Details.
-#include "Editor/Window/GameInterface/InterfacePanel.h"
-
-#include "Editor/Window/ItemBook.h"
+// The side of the Interface page: where what is selected lies, what it holds on to, how large it is, and how it is put
+// in line with others. How it looks is in InterfaceStyle.cpp.
+#include "Editor/Window/GameInterface/InterfaceRows.h"
 
 #include <imgui_internal.h>
 
 #include <algorithm>
-#include <cmath>
-#include <format>
 
 namespace Engine::Editor::Ui
 {
 
 namespace
 {
-
-constexpr float s_Gap = 6, s_Row = 28;
 
 struct AlignButton
 {
@@ -35,6 +29,34 @@ constexpr AlignButton s_Aligns[] = {
 	{"SpreadY", Icon::SpreadY, "The same room between them, one above the other"},
 };
 
+constexpr const char* s_Looks[] = {"Box", "Stack", "Picture", "Label"}; // The components that the side changes.
+
+// X, Y, W and H: each has its colour, wherever the numbers of something are.
+constexpr const char* s_Letters[] = {"X", "Y", "W", "H"};
+constexpr ImU32 s_Axes[] = {s_Colors.AxisX, s_Colors.AxisY, s_Colors.AxisZ, s_Colors.AxisW};
+
+struct FolderColor
+{
+	const char* Name;
+	ImU32 Color;
+};
+constexpr FolderColor s_FolderColors[] = {
+	{"Grey", IM_COL32(128, 137, 150, 255)},
+	{"Red", IM_COL32(214, 84, 80, 255)},
+	{"Orange", IM_COL32(222, 138, 62, 255)},
+	{"Yellow", IM_COL32(220, 188, 74, 255)},
+	{"Green", IM_COL32(92, 176, 104, 255)},
+	{"Turquoise", IM_COL32(66, 176, 176, 255)},
+	{"Blue", IM_COL32(84, 140, 226, 255)},
+	{"Purple", IM_COL32(160, 112, 214, 255)},
+};
+
+vec3 LightOf(ImU32 color)
+{
+	const ImVec4 screen = ImGui::ColorConvertU32ToFloat4(color);
+	return FromSrgb({screen.x, screen.y, screen.z});
+}
+
 } // namespace
 
 void InterfacePanel::DrawSide(ImVec2 size)
@@ -45,18 +67,20 @@ void InterfacePanel::DrawSide(ImVec2 size)
 	if (isSeen)
 	{
 		const ImVec2 at = ImGui::GetWindowPos();
-		ImGui::GetWindowDrawList()->AddRectFilled(at, {at.x + 1, at.y + size.y}, s_Colors.Line);
+		ImGui::GetWindowDrawList()->AddRectFilled(at, {at.x + 1, at.y + size.y}, s_Colors.Shell);
 		const float width = ImGui::GetContentRegionAvail().x - Pixels(20);
 		ImGui::SetCursorScreenPos({at.x + Pixels(10), ImGui::GetCursorScreenPos().y + Pixels(6)});
 		ImGui::BeginGroup();
 		const Entity active = EntityOf(m_View.Active);
-		if (!PickedBoxes().empty())
+		if (active != Entity::None && Scene().Has<Engine::Canvas>(active))
+			DrawSheetSide(width);
+		else if (active != Entity::None && m_Parts->IsFolder(active))
+			DrawFolderSide(width);
+		else if (!PickedBoxes().empty())
 			DrawBoxSide(width);
-		else if (active != Entity::None && Scene().Has<Screen>(active))
-			DrawScreenSide(width);
 		else
 			DrawKeysSide(width);
-		ImGui::Dummy({0, 0});
+		ImGui::Dummy({0, Pixels(10)});
 		ImGui::EndGroup();
 	}
 	ImGui::EndChild();
@@ -65,69 +89,242 @@ void InterfacePanel::DrawSide(ImVec2 size)
 void InterfacePanel::DrawKeysSide(float width)
 {
 	DrawDetailsHead(Icon::Screen, "Nothing is selected", "", width);
-	DrawWords("The Outliner has everything in its order, and the Details have the colours and the texts.", s_Colors.Dim,
-		width);
+	DrawWords("Click on something to change how it looks. The tools are at the bottom.", s_Colors.Dim, width);
 	DrawHelp({{"Double-click", "into it, or its text"}, {"Ctrl+click", "what is on top"}, {"Alt+drag", "a copy"},
 				 {"Shift", "straight, in shape"}, {"Alt", "how far apart"}, {"Space", "keeps its parent"},
-				 {"Arrow keys", "1 unit; Shift: 10"}, {"Shift+Enter", "what it lies in"}, {"[ and ]", "back, forward"},
-				 {"Right-drag", "moves the paper"}},
+				 {"Arrow keys", "1 unit; Shift: 10"}, {"Shift+Enter", "what it lies in"}, {"Ctrl+G", "a box, a folder"},
+				 {"[ and ]", "back, forward"}, {"Right-drag", "moves the paper"}},
 		width);
 }
 
-void InterfacePanel::SetScreen(EntityId id, const char* field, Json value, const Edit& edit)
+// --- what is changed ---
+
+void InterfacePanel::Set(std::span<const EntityId> ids, const char* component, Json values)
 {
-	if (edit)
-	{
-		Json values = Json::MakeObject();
-		values.Set(field, std::move(value));
+	if (!ids.empty())
 		Do("Component.Set",
-			Json::MakeObject(
-				{{"Entities", Json::MakeArray({id.ToText()})}, {"Component", "Screen"}, {"Values", std::move(values)}}),
+			Json::MakeObject({{"Entities", ToJson(std::vector(ids.begin(), ids.end()))}, {"Component", component},
+				{"Values", std::move(values)}}),
 			true);
-	}
-	if (edit.IsDone || edit.IsTakenBack)
-		m_Workspace.EndDrag();
 }
 
-void InterfacePanel::DrawScreenSide(float width)
+void InterfacePanel::Set(std::span<const EntityId> ids, const char* component, const char* field, Json value)
+{
+	Json values = Json::MakeObject();
+	values.Set(field, std::move(value));
+	Set(ids, component, std::move(values));
+}
+
+void InterfacePanel::HoldLooks(const Edit& edit, const std::function<void()>& change)
+{
+	if (!edit)
+		return;
+	std::vector<EntityId> ids = PickedBoxes();
+	for (const EntityId label : PickedTexts()) // The words of a button lie in it.
+		if (std::ranges::find(ids, label) == ids.end())
+			ids.push_back(label);
+	if (!std::ranges::equal(m_LooksBefore, ids, {}, &Looks::Id))
+	{
+		m_LooksBefore.clear();
+		m_Wrapped.clear();
+		for (const EntityId id : ids)
+		{
+			Looks looks{.Id = id};
+			for (size_t i = 0; i < std::size(s_Looks); i++)
+				looks.Components[i] = Scene().Read(Scene().Find(id), s_Looks[i]);
+			m_LooksBefore.push_back(std::move(looks));
+		}
+	}
+	if (!edit.IsTakenBack)
+		change();
+	else
+		for (const Looks& looks : std::vector(m_LooksBefore))
+			for (size_t i = 0; i < std::size(s_Looks); i++)
+			{
+				const Entity entity = Scene().Find(looks.Id);
+				const std::optional<ComponentData>& before = looks.Components[i];
+				const std::optional<ComponentData> now =
+					entity == Entity::None ? std::nullopt : Scene().Read(entity, s_Looks[i]);
+				if (now == before || entity == Entity::None)
+					continue;
+				if (now && before)
+					Set({&looks.Id, 1}, s_Looks[i], before->Fields);
+				else if (now)
+					Do("Component.Remove",
+						Json::MakeObject(
+							{{"Entities", Json::MakeArray({looks.Id.ToText()})}, {"Component", s_Looks[i]}}),
+						true);
+			}
+	if (!edit.IsDone && !edit.IsTakenBack)
+		return;
+	m_Workspace.EndDrag();
+	m_LooksBefore.clear();
+	m_Wrapped.clear();
+}
+
+void InterfacePanel::HoldSheets(const Edit& edit, const std::function<void()>& change)
+{
+	if (!edit)
+		return;
+	if (m_CanvasesBefore.empty())
+	{
+		BeginSheets();
+		m_MovedSheets.clear(); // Nothing hangs on the mouse.
+	}
+	if (edit.IsTakenBack)
+		PutCanvasesBack();
+	else
+		change();
+	if (!edit.IsDone && !edit.IsTakenBack)
+		return;
+	m_Workspace.EndDrag();
+	m_CanvasesBefore.clear();
+}
+
+void InterfacePanel::NumberOfPicked(std::span<const EntityId> ids, const char* id, float width, NumberLook look,
+	std::string_view hint, const std::function<double(EntityId)>& valueOf, const std::function<void(float)>& set)
+{
+	double value = std::round(valueOf(ids.back()) * 100) / 100;
+	look.IsMixed = std::ranges::any_of(ids, [&](EntityId one) { return std::abs(valueOf(one) - value) > 0.0051; });
+	look.HasBar = false;
+	const Edit edit = NumberField(id, value, look, width);
+	HoldLooks(edit, [&] { set(float(value)); });
+	Hint(hint);
+}
+
+// --- a Canvas ---
+
+void InterfacePanel::DrawSheetSide(float width)
 {
 	const EntityId id = IdOf(m_View.Active);
-	const Screen screen = *Scene().TryGet<Screen>(Scene().Find(id)); // A copy: a command may move the component.
-	DrawDetailsHead(Icon::Screen, Scene().NameOf(Scene().Find(id)), "Screen", width);
+	const Entity entity = Scene().Find(id);
+	const Engine::Canvas canvas = *Scene().TryGet<Engine::Canvas>(entity); // A copy: a command may move it.
+	const size_t sheet = SheetOf(id);
+	DrawDetailsHead(Icon::Screen, Scene().NameOf(entity), "Canvas", width);
 	ImGui::BeginDisabled(!CanEdit());
-	const float half = std::floor((width - Pixels(s_Gap)) / 2);
-	const ImVec2 at = ImGui::GetCursorScreenPos();
-	for (int axis = 0; axis < 2; axis++)
+	Rows rows(width);
+	const vec2 place = sheet < m_Sheets.size() ? glm::round(m_Sheets[sheet].Corner / m_Map->Stretch()) : canvas.Place;
+	constexpr const char* names[] = {"##canvas x", "##canvas y", "##canvas width", "##canvas height"};
+	constexpr const char* hints[] = {"Where it lies on this page. The game does not care",
+		"Where it lies on this page. The game does not care", "How wide the screen is that it is made for",
+		"How high the screen is that it is made for"};
+	for (int i = 0; i < 4; i++)
 	{
-		double value = double(screen.Size[axis]);
-		ImGui::SetCursorScreenPos({at.x + float(axis) * (half + Pixels(s_Gap)), at.y});
-		const Edit edit = NumberField(axis == 0 ? "##screen width" : "##screen height", value,
-			{.Low = 16, .High = 16384, .Step = 2, .HasBar = false, .IsWhole = true, .Letter = axis == 0 ? "W" : "H"},
-			half);
-		vec2 size = screen.Size;
-		size[axis] = float(value);
-		SetScreen(id, "Size", ToJson(size), edit);
+		const int axis = i % 2;
+		const bool isSize = i >= 2;
+		if (axis == 0)
+			rows.Heading(isSize ? "Layout" : "Position");
+		double value = double(isSize ? canvas.Size[axis] : place[axis]);
+		const float cell = rows.Cell(axis, 2);
+		const Edit edit = NumberField(names[i], value,
+			{.Low = isSize ? 16.0 : -1e6,
+				.High = isSize ? 16384.0 : 1e6,
+				.Step = 2,
+				.HasBar = false,
+				.IsWhole = true,
+				.Axis = s_Axes[i],
+				.Letter = s_Letters[i]},
+			cell);
+		Hint(hints[i]);
+		HoldSheets(edit,
+			[&]
+			{
+				vec2 numbers = isSize ? canvas.Size : place;
+				numbers[axis] = float(value);
+				Do("Interface.Place",
+					Json::MakeObject({{"Entities", Json::MakeArray({Json::MakeObject({{"Entity", id.ToText()},
+													   {isSize ? "Size" : "Low", ToJson(numbers)}})})}}),
+					true);
+			});
+		if (axis == 1)
+			rows.Next();
 	}
-	float y = at.y + Pixels(s_Row) + Pixels(4);
 	const auto check = [&](const char* name, const char* field, bool isOn, const char* note)
 	{
-		ImGui::SetCursorScreenPos({at.x, y});
-		if (CheckBox(std::format("##{}", field).c_str(), isOn))
-			SetScreen(id, field, isOn, {.IsChanged = true, .IsDone = true});
-		Hint(note);
-		TextIn(
-			ImGui::GetWindowDrawList(), {at.x + Pixels(26), y}, {at.x + width, y + FieldHeight()}, name, s_Colors.Text);
-		y += Pixels(s_Row);
+		if (rows.Check(std::format("##{}", field).c_str(), isOn, false, name, note))
+		{
+			Set({&id, 1}, "Canvas", field, isOn);
+			m_Workspace.EndDrag();
+		}
 	};
-	check("Shown when the game begins", "IsShown", screen.IsShown, "Scripts can show and hide it");
-	check("A menu", "IsMenu", screen.IsMenu, "While it is shown, the keys and the gamepad go from button to button");
-	check("In whole steps", "HasWholeSteps", screen.HasWholeSteps,
+	check("In whole steps", "HasWholeSteps", canvas.HasWholeSteps,
 		"For pixel art: a unit is always 1, 2, 3 or more pixels");
+	rows.Heading("In the Game");
+	check("Shown when the game begins", "IsShown", canvas.IsShown, "Scripts can show and hide it");
+	check("A menu", "IsMenu", canvas.IsMenu, "While it is shown, the keys and the gamepad go from button to button");
 	ImGui::EndDisabled();
-	ImGui::SetCursorScreenPos({at.x, y + Pixels(6)});
-	DrawWords("Sizes in it are measured against this one. On larger and smaller screens everything grows with them.",
-		s_Colors.Dim, width);
+	rows.Next(4);
+	rows.Words("Sizes in it are measured against this one. On larger and smaller screens everything grows with them.");
+	rows.End();
 }
+
+// --- a folder ---
+
+void InterfacePanel::DrawFolderSide(float width)
+{
+	const EntityId id = IdOf(m_View.Active);
+	const Entity entity = Scene().Find(id);
+	const std::vector<size_t> sheets = SheetsIn(id);
+	DrawDetailsHead(Icon::Folder, Scene().NameOf(entity), "Folder", width);
+	ImGui::BeginDisabled(!CanEdit());
+	Rows rows(width);
+	rows.Heading("Colour");
+	const CanvasFolder* own = Scene().TryGet<CanvasFolder>(entity);
+	const vec3 now = (own ? *own : CanvasFolder()).Color;
+	const auto give = [&](vec3 color, const Edit& edit)
+	{
+		if (edit.IsChanged)
+		{
+			if (Scene().Has<CanvasFolder>(Scene().Find(id)))
+				Set({&id, 1}, "CanvasFolder", "Color", ToJson(color));
+			else // A group that became one because there are only Canvases in it.
+				Do("Component.Add",
+					Json::MakeObject({{"Entities", Json::MakeArray({id.ToText()})}, {"Component", "CanvasFolder"},
+						{"Fields", Json::MakeObject({{"Color", ToJson(color)}})}}),
+					true);
+		}
+		if (edit.IsDone || edit.IsTakenBack)
+			m_Workspace.EndDrag();
+	};
+	ImDrawList* list = ImGui::GetWindowDrawList();
+	constexpr int count = int(std::size(s_FolderColors));
+	for (int i = 0; i < count; i++)
+	{
+		const float cell = rows.Cell(i, count), size = std::min(cell, Pixels(20));
+		const ImVec2 at = ImGui::GetCursorScreenPos(), middle(at.x + size / 2, at.y + Pixels(12));
+		const std::string name = std::format("##colour {}", s_FolderColors[i].Name);
+		const bool isPressed = ImGui::InvisibleButton(name.c_str(), {size, Pixels(24)});
+		NameItem(ImGui::GetItemID(), name.c_str());
+		Hint(s_FolderColors[i].Name);
+		const vec3 color = LightOf(s_FolderColors[i].Color);
+		list->AddCircleFilled(middle, size / 2, s_FolderColors[i].Color);
+		if (glm::all(glm::lessThan(glm::abs(color - now), vec3(0.004f))) || ImGui::IsItemHovered())
+			list->AddCircle(middle, size / 2 + Pixels(2.5f),
+				ImGui::IsItemHovered() ? s_Colors.EdgeHot : s_Colors.Accent, 0, std::max(1.0f, Pixels(1.5f)));
+		if (isPressed)
+			give(color, {.IsChanged = true, .IsDone = true});
+	}
+	rows.Next();
+	vec4 shown(now, 1);
+	const float cell = rows.Cell(0, 1);
+	const Edit edit = ColorField("##folder colour", shown, false, cell);
+	give(vec3(shown), edit);
+	rows.Next();
+	rows.Heading("In It");
+	rows.Words(sheets.empty()
+				   ? "Nothing yet. Drag Canvases onto it in the list at the left, or choose Folder in their menu."
+				   : std::format("{} {}. Drag its label to move all of it.", sheets.size(),
+						 sheets.size() == 1 ? "Canvas" : "Canvases"));
+	rows.Cell(0, 1);
+	if (Button(
+			"Take Apart", Icon::Arrange, {.IsFlat = false, .Width = width}, "The folder goes, and its Canvases stay"))
+		TakeApart();
+	rows.Next();
+	ImGui::EndDisabled();
+	rows.End();
+}
+
+// --- what lies on a Canvas ---
 
 void InterfacePanel::DrawBoxSide(float width)
 {
@@ -138,19 +335,26 @@ void InterfacePanel::DrawBoxSide(float width)
 	else
 		DrawDetailsHead(Icon::Select, std::format("{} selected", ids.size()), "", width);
 	ImGui::BeginDisabled(!CanEdit());
-	DrawAlign(width);
-	DrawNumbers(width);
-	DrawAnchors(width);
+	Rows rows(width);
+	DrawPosition(rows);
+	DrawAnchors(rows);
+	DrawLayout(rows);
+	DrawStack(rows);
+	DrawAppearance(rows);
+	DrawLetters(rows);
+	DrawFill(rows);
+	DrawStroke(rows);
+	DrawEffects(rows);
 	ImGui::EndDisabled();
+	rows.End();
 }
 
-void InterfacePanel::DrawAlign(float width)
+void InterfacePanel::DrawAlign(Rows& rows)
 {
 	const std::vector<EntityId> ids = PickedBoxes();
 	const std::vector<Entity> boxes = PickedEntities();
 	const bool canMove = std::ranges::none_of(boxes, [&](Entity entity) { return m_Map->RoomOf(entity).IsStack; });
-	const ImVec2 at = ImGui::GetCursorScreenPos();
-	const float each = std::floor(width / float(std::size(s_Aligns)));
+	const float each = std::floor(rows.Width / float(std::size(s_Aligns)));
 	for (size_t i = 0; i < std::size(s_Aligns); i++)
 	{
 		const AlignButton& align = s_Aligns[i];
@@ -158,7 +362,7 @@ void InterfacePanel::DrawAlign(float width)
 		const char* problem = !canMove                     ? "The row or the column that it lies in decides where it is"
 							  : isSpread && ids.size() < 3 ? "It takes three or more to spread them"
 														   : nullptr;
-		ImGui::SetCursorScreenPos({at.x + float(i) * each, at.y});
+		ImGui::SetCursorScreenPos({rows.Left + float(i) * each, rows.Y});
 		if (Button(std::format("##align {}", align.To).c_str(), align.Look,
 				{.IsEnabled = !problem, .Width = each - Pixels(1)},
 				problem                        ? std::format("{}\n{}", align.Note, problem)
@@ -166,133 +370,99 @@ void InterfacePanel::DrawAlign(float width)
 											   : std::string(align.Note)))
 			Do("Interface.Align", Json::MakeObject({{"Entities", ToJson(ids)}, {"To", align.To}}));
 	}
-	ImGui::SetCursorScreenPos({at.x, at.y + Pixels(s_Row) + Pixels(4)});
+	rows.Next(Rows::s_Row + 2);
 }
 
-void InterfacePanel::HoldNumbers(const Edit& edit, const std::function<void()>& change)
+// Where it lies, or how large it is: two numbers, each in its colour.
+void InterfacePanel::DrawPlace(Rows& rows, bool isSize)
 {
+	const World& world = Scene();
 	const std::vector<EntityId> ids = PickedBoxes();
-	if (!std::ranges::equal(m_NumbersBefore, ids, {}, &std::pair<EntityId, Engine::Box>::first))
-	{
-		m_NumbersBefore.clear();
-		m_Wrapped.clear();
-		for (const EntityId id : ids)
-			m_NumbersBefore.push_back({id, *Scene().TryGet<Engine::Box>(Scene().Find(id))});
-	}
-	if (!edit.IsTakenBack)
-		change();
-	else
-		for (const auto& [id, before] : std::vector(m_NumbersBefore))
-			PutBack(id, before);
-	if (!edit.IsDone && !edit.IsTakenBack)
-		return;
-	m_Workspace.EndDrag();
-	m_NumbersBefore.clear();
-	m_Wrapped.clear();
-}
-
-void InterfacePanel::DrawNumbers(float width)
-{
-	const std::vector<EntityId> ids = PickedBoxes();
-	const std::vector<Entity> boxes = PickedEntities();
-	const ImVec2 at = ImGui::GetCursorScreenPos();
-	const float half = std::floor((width - Pixels(s_Gap)) / 2);
 	const InterfaceMap& own = m_Own ? *m_Own : *m_Map; // The numbers are those it is made with.
-	const bool isInStack = std::ranges::any_of(boxes, [&](Entity entity) { return own.RoomOf(entity).IsStack; });
-	float y = at.y;
-	const auto field =
-		[&](int column, const char* id, const char* hint, NumberLook look, const auto& valueOf, const auto& set)
-	{
-		double value = valueOf(boxes.back());
-		look.IsMixed =
-			std::ranges::any_of(boxes, [&](Entity entity) { return std::abs(valueOf(entity) - value) > 0.005; });
-		look.HasBar = false;
-		ImGui::SetCursorScreenPos({at.x + float(column) * (half + Pixels(s_Gap)), y});
-		if (const Edit edit = NumberField(id, value, look, half))
-			HoldNumbers(edit, [&] { set(float(value)); });
-		Hint(hint);
-	};
-
+	const bool isDecided =
+		!isSize && std::ranges::any_of(ids, [&](EntityId id) { return own.RoomOf(world.Find(id)).IsStack; });
 	constexpr const char* names[] = {"##x", "##y", "##width", "##height"};
-	constexpr const char* letters[] = {"X", "Y", "W", "H"};
 	constexpr const char* hints[] = {"From the left edge of what it lies in", "From the upper edge of what it lies in",
 		"How wide it is", "How high it is"};
-	for (int i = 0; i < 4; i++)
+	ImGui::BeginDisabled(isDecided);
+	for (int axis = 0; axis < 2; axis++)
 	{
-		const int axis = i % 2;
-		const bool isSize = i >= 2;
-		ImGui::BeginDisabled(!isSize && isInStack);
-		field(
-			axis, names[i], hints[i], {.Low = isSize ? 0 : -1e6, .High = 1e6, .Step = 1, .Letter = letters[i]},
-			[&](Entity entity)
+		const int i = axis + (isSize ? 2 : 0);
+		const float cell = rows.Cell(axis, 2);
+		NumberOfPicked(
+			ids, names[i], cell,
+			{.Low = isSize ? 0 : -1e6, .High = 1e6, .Step = 1, .Axis = s_Axes[i], .Letter = s_Letters[i]}, hints[i],
+			[&](EntityId id)
 			{
-				const BoxPlace& box = *own.Find(entity);
-				return std::round(double(isSize ? box.Size[axis] : box.Low[axis]) * 100) / 100;
+				const BoxPlace& box = *own.Find(world.Find(id));
+				return double(isSize ? box.Size[axis] : box.Low[axis]);
 			},
 			[&](float value)
 			{
 				Json entities = Json::MakeArray();
-				for (const Entity entity : boxes)
+				for (const EntityId id : ids)
 				{
-					const BoxPlace& box = *own.Find(entity);
+					const BoxPlace& box = *own.Find(world.Find(id));
 					vec2 numbers = isSize ? box.Size : box.Low;
 					// A text that is as wide as its words has to be broken into lines to be of another width.
-					if (i == 2 && std::abs(numbers.x - value) > 0.005f && FitsWidth(box.Component->Fits))
-						WrapText(entity);
+					if (isSize && axis == 0 && std::abs(numbers.x - value) > 0.005f && FitsWidth(box.Component->Fits))
+						WrapText(world.Find(id));
 					numbers[axis] = value;
-					entities.Append(Json::MakeObject(
-						{{"Entity", Scene().IdOf(entity).ToText()}, {isSize ? "Size" : "Low", ToJson(numbers)}}));
+					entities.Append(
+						Json::MakeObject({{"Entity", id.ToText()}, {isSize ? "Size" : "Low", ToJson(numbers)}}));
 				}
 				Do("Interface.Place", Json::MakeObject({{"Entities", std::move(entities)}}), true);
 			});
-		ImGui::EndDisabled();
-		if (axis == 1)
-			y += Pixels(s_Row);
 	}
-	const auto boxOf = [&](Entity entity) -> const Engine::Box& { return *Scene().TryGet<Engine::Box>(entity); };
-	const auto setBox = [&](const char* name, float value)
-	{
-		Json values = Json::MakeObject();
-		values.Set(name, value);
-		Do("Component.Set",
-			Json::MakeObject({{"Entities", ToJson(ids)}, {"Component", "Box"}, {"Values", std::move(values)}}), true);
-	};
-	field(
-		0, "##turn", "How far it is turned, to the right", {.Step = 1, .Unit = "°", .Letter = "Turn"},
-		[&](Entity entity) { return double(boxOf(entity).Turn); }, [&](float value) { setBox("Turn", value); });
-	field(
-		1, "##opacity", "How much of it is seen, with everything in it",
-		{.Low = 0, .High = 100, .Step = 1, .Unit = "%", .IsWhole = true, .Letter = "Seen"},
-		[&](Entity entity) { return std::round(double(boxOf(entity).Opacity) * 100); },
-		[&](float value) { setBox("Opacity", value / 100); });
-	y += Pixels(s_Row);
-	ImGui::SetCursorScreenPos({at.x, y + Pixels(4)});
+	ImGui::EndDisabled();
+	rows.Next();
 }
 
-// A small Screen with a place for each anchor. The last row and the last column stretch it.
-void InterfacePanel::DrawAnchors(float width)
+void InterfacePanel::DrawPosition(Rows& rows)
+{
+	const std::vector<EntityId> ids = PickedBoxes();
+	rows.Heading("Position");
+	DrawAlign(rows);
+	DrawPlace(rows, false);
+	NumberOf<Engine::Box>(ids, rows.Cell(0, 2), {"##turn", "Box", "Turn", "How far it is turned, to the right"},
+		[](const Engine::Box& box) { return box.Turn; }, {.Step = 1, .Unit = "°", .Letter = "Turn"});
+	rows.Next();
+}
+
+void InterfacePanel::DrawLayout(Rows& rows)
+{
+	static const std::string fits[] = {
+		"Its own size", "As wide as its contents", "As high as its contents", "As large as its contents"};
+	const std::vector<EntityId> ids = PickedBoxes();
+	rows.Heading("Layout");
+	DrawPlace(rows, true);
+	ChoiceOf<Engine::Box>(ids, rows.Cell(0, 1),
+		{"##fits", "Box", "Fits", "Whether it is as large as its text, or as what stands in it in a row or a column"},
+		&Engine::Box::Fits, fits);
+	rows.Next();
+	CheckOf<Engine::Box>(
+		rows, ids, {"##clips", "Box", "Clips", "What is in it ends at its edges"}, &Engine::Box::Clips, "Clip content");
+}
+
+// A small Canvas with a place for each anchor. The last row and the last column stretch it.
+void InterfacePanel::DrawAnchors(Rows& rows)
 {
 	const std::vector<EntityId> ids = PickedBoxes();
 	const std::vector<Entity> boxes = PickedEntities();
+	rows.Heading("Anchor Point");
 	const auto isInStack = [&](Entity entity) { return m_Map->RoomOf(entity).IsStack; };
 	if (const auto one = std::ranges::find_if(boxes, isInStack); one != boxes.end())
-	{
-		DrawWords(std::format("Where {} is decided by {}. Drag it to another place in there, or use the arrow keys.",
-					  boxes.size() == 1 ? "it lies" : std::format("{} lies", Scene().NameOf(*one)),
-					  Scene().NameOf(Scene().ParentOf(*one))),
-			s_Colors.Dim, width);
-		return;
-	}
+		return rows.Words(
+			std::format("Where {} is decided by {}. Drag it to another place in there, or use the arrow keys.",
+				boxes.size() == 1 ? "it lies" : std::format("{} lies", Scene().NameOf(*one)),
+				Scene().NameOf(Scene().ParentOf(*one))));
 	ImDrawList* list = ImGui::GetWindowDrawList();
-	const ImVec2 at = ImGui::GetCursorScreenPos();
-	TextIn(list, at, {at.x + width, at.y + Pixels(20)}, "Holds on to", s_Colors.Dim);
+	const ImVec2 at(rows.Left, rows.Y);
 	const BoxAnchor now = Scene().TryGet<Engine::Box>(boxes.back())->Anchor;
 	const bool isSame =
 		std::ranges::all_of(boxes, [&](Entity entity) { return Scene().TryGet<Engine::Box>(entity)->Anchor == now; });
-	TextIn(list, at, {at.x + width, at.y + Pixels(20)}, isSame ? WordsOf(ToJson(now).AsString()) : "Several",
-		s_Colors.Text, 1);
 
-	const float gap = Pixels(4), wide = std::floor((width - 3 * gap) / 4), high = std::floor(wide * 0.62f);
+	const float gap = Pixels(3), wide = Pixels(27), high = Pixels(18);
 	for (int row = 0; row < 4; row++)
 		for (int column = 0; column < 4; column++)
 		{
@@ -301,7 +471,7 @@ void InterfacePanel::DrawAnchors(float width)
 				.IsStretchedY = row == 3};
 			const BoxAnchor anchor = AnchorOf(sides);
 			const std::string name = ToJson(anchor).AsString();
-			const ImVec2 low(at.x + float(column) * (wide + gap), at.y + Pixels(22) + float(row) * (high + gap)),
+			const ImVec2 low(at.x + float(column) * (wide + gap), at.y + float(row) * (high + gap)),
 				top(low.x + wide, low.y + high);
 			ImGui::SetCursorScreenPos(low);
 			const bool isPressed = ImGui::InvisibleButton(name.c_str(), {wide, high});
@@ -313,7 +483,7 @@ void InterfacePanel::DrawAnchors(float width)
 				: isHovered ? s_Colors.EdgeHot
 							: s_Colors.Edge,
 				Pixels(3), isNow ? std::max(1.0f, Pixels(1.5f)) : 1.0f);
-			const ImVec2 edge(Pixels(4), Pixels(4)), room(wide - 2 * edge.x, high - 2 * edge.y),
+			const ImVec2 edge(Pixels(3), Pixels(3)), room(wide - 2 * edge.x, high - 2 * edge.y),
 				size(sides.IsStretchedX ? room.x : room.x * 0.36f, sides.IsStretchedY ? room.y : room.y * 0.36f),
 				from(std::round(low.x + edge.x + (room.x - size.x) * sides.At.x),
 					std::round(low.y + edge.y + (room.y - size.y) * sides.At.y));
@@ -326,7 +496,18 @@ void InterfacePanel::DrawAnchors(float width)
 				Do("Interface.Anchor", Json::MakeObject({{"Entities", ToJson(ids)}, {"Anchor", name},
 										   {"KeepPlace", !ImGui::GetIO().KeyShift}}));
 		}
-	ImGui::SetCursorScreenPos({at.x, at.y + Pixels(22) + 4 * (high + gap) + Pixels(4)});
+	const float beside = at.x + 4 * (wide + gap) + Pixels(8), bottom = at.y + 4 * (high + gap);
+	if (isSame)
+	{
+		TextIn(list, {beside, at.y - Pixels(3)}, {at.x + rows.Width, at.y + Pixels(18)},
+			WordsOf(ToJson(now).AsString()), s_Colors.Text);
+		ImGui::SetCursorScreenPos({beside, at.y + Pixels(18)});
+		DrawWords(now >= BoxAnchor::TopEdge ? "Stretches with it" : "Keeps its distance", s_Colors.Dim,
+			at.x + rows.Width - beside);
+	}
+	else
+		TextIn(list, {beside, at.y - Pixels(3)}, {at.x + rows.Width, at.y + Pixels(18)}, "Several", s_Colors.Dim);
+	rows.Y = bottom + Pixels(2);
 }
 
 } // namespace Engine::Editor::Ui

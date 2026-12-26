@@ -985,7 +985,7 @@ void BrowserPanel::DrawFoot(Workspace&, float left, float right, float y, float 
 {
 	ImDrawList* list = ImGui::GetWindowDrawList();
 	const size_t count = m_Shown.size();
-	std::string text = std::format("{} {}", count, count == 1 ? "thing" : "things");
+	std::string text = std::format("{} {}", count, count == 1 ? "item" : "items");
 	if (m_Selected.size() == 1)
 	{
 		const Entry entry = FindEntry(m_Selected[0]);

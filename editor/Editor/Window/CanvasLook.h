@@ -52,6 +52,8 @@ struct MapBox
 };
 // In the lower right corner. True while the mouse brings another part into the middle: then `corner` is that of it.
 // `place`: what it covers of the screen. `isBusy`: the mouse is in the middle of something else.
-bool DrawMinimap(const Paper& paper, std::span<const MapBox> boxes, bool isBusy, ImVec2& corner, ImVec4& place);
+// `below`: so many pixels are left free under it.
+bool DrawMinimap(
+	const Paper& paper, std::span<const MapBox> boxes, bool isBusy, ImVec2& corner, ImVec4& place, float below = 0);
 
 } // namespace Engine::Editor::Ui

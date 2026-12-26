@@ -30,10 +30,10 @@ struct FlatPlace
 	bool IsUpright() const { return X.y == 0 && Y.x == 0; }
 };
 
-struct ScreenPlace // A Screen, and how it lies on the picture.
+struct CanvasPlace // A Canvas, and how it lies on the picture.
 {
-	Entity Source = Entity::None; // None: of Boxes that have no Screen above them.
-	const Screen* Component = nullptr;
+	Entity Source = Entity::None; // None: of Boxes that have no Canvas above them.
+	const Canvas* Component = nullptr;
 	vec2 Room{0.0f};    // How large it is in its own units: its Size, or more in one direction.
 	FlatPlace Place;    // From its units to pixels.
 	uint32_t First = 0; // Of the boxes,
@@ -43,8 +43,8 @@ struct ScreenPlace // A Screen, and how it lies on the picture.
 struct BoxPlace
 {
 	Entity Source = Entity::None;
-	uint32_t Screen = 0; // In InterfaceLayout.Screens.
-	int Parent = -1;     // The box around it. -1: it lies right on the Screen.
+	uint32_t Canvas = 0; // In InterfaceLayout.Canvases.
+	int Parent = -1;     // The box around it. -1: it lies right on the Canvas.
 	vec2 Low{0.0f};      // Its upper left corner in what is around it, before it is turned.
 	vec2 Size{0.0f};
 	FlatPlace Place;        // From its own units, which begin in its corner, to pixels.
@@ -65,10 +65,10 @@ struct BoxPlace
 struct InterfaceLayout
 {
 	vec2 Pixels{0.0f};
-	vec2 CutLow{0.0f};                // Nothing of it is seen outside of this part of the picture:
-	vec2 CutHigh{0.0f};               // all of it, or as much as the paper takes.
-	std::vector<ScreenPlace> Screens; // In the order in which they are drawn,
-	std::vector<BoxPlace> Boxes;      // and these too.
+	vec2 CutLow{0.0f};                 // Nothing of it is seen outside of this part of the picture:
+	vec2 CutHigh{0.0f};                // all of it, or as much as the paper takes.
+	std::vector<CanvasPlace> Canvases; // In the order in which they are drawn,
+	std::vector<BoxPlace> Boxes;       // and these too.
 
 	const BoxPlace* Find(Entity entity) const;
 	// The one on top that is seen there and that `counts`. Null: there is none.
@@ -95,7 +95,7 @@ struct ButtonLook // How far it is on its way to looking like that, from 0 to 1.
 struct LayoutOptions
 {
 	const std::unordered_map<Entity, ButtonLook>* Looks = nullptr; // Null: as long as no game is played.
-	// Only this Screen or, if it is a Box without one, what lies below that. Shown or not. None: all that are shown.
+	// Only this Canvas or, if it is a Box without one, what lies below that. Shown or not. None: all that are shown.
 	Entity Only = Entity::None;
 	// Of that one, in place of the picture's size: how large its picture is, and where on the other one it lies.
 	std::optional<FlatPlace> Paper;
@@ -105,11 +105,11 @@ struct LayoutOptions
 InterfaceLayout LayOut(const World& world, TextBook& texts, vec2 pixels, const LayoutOptions& options = {});
 
 // What interfaces begin with, in the order in which they are drawn, those that are not shown as well: entities with a
-// Screen, and those with a Box that has neither a Screen nor another Box above it.
+// Canvas, and those with a Box that has neither a Canvas nor another Box above it.
 std::vector<Entity> InterfaceTops(const World& world);
 
-// How many pixels one unit of the Screen is on a picture of that size.
-float UnitOf(const Screen& screen, vec2 pixels);
+// How many pixels one unit of the Canvas is on a picture of that size.
+float UnitOf(const Canvas& canvas, vec2 pixels);
 
 // The Box that lies at `low` with `size` in what is around it, which is `room` large, and holds on to it as before. Of
 // one in a Stack only the size counts.

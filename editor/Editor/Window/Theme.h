@@ -49,6 +49,7 @@ struct Palette
 	ImU32 AxisX = IM_COL32(224, 78, 76, 255);
 	ImU32 AxisY = IM_COL32(67, 192, 114, 255);
 	ImU32 AxisZ = IM_COL32(80, 186, 233, 255);
+	ImU32 AxisW = IM_COL32(236, 172, 74, 255); // A fourth number: X, Y, how wide and how high.
 	// What lies on the viewport's picture is seen through.
 	ImU32 Glass = IM_COL32(17, 18, 20, 195);
 	ImU32 GlassHot = IM_COL32(58, 62, 67, 230);

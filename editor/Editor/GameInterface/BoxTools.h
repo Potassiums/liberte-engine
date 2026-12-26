@@ -1,6 +1,6 @@
 #pragma once
-// The thinking behind the canvas on which interfaces are made: what a click takes, what becomes of a Box whose handle
-// is pulled, at which lines one stops, and where in a row something goes. Everything is in units of the Screen. Nothing
+// The thinking behind the paper on which interfaces are made: what a click takes, what becomes of a Box whose handle
+// is pulled, at which lines one stops, and where in a row something goes. Everything is in units of the Canvas. Nothing
 // here knows of a window.
 #include "Editor/GameInterface/InterfaceMap.h"
 
@@ -10,19 +10,22 @@
 namespace Engine::Editor
 {
 
+// Its eye in the outliner is closed, or that of something it lies in.
+bool IsHiddenForWork(const World& world, const std::unordered_set<EntityId>& hidden, Entity entity);
+
 // Leaves out what is hidden in the editor, and shows what is not shown for as long as it or something in it is
 // selected: a menu that waits for its button has to be made as well.
 void ShowForWork(InterfaceLayout& layout, const World& world, const std::unordered_set<EntityId>& hidden,
 	std::span<const Entity> selected);
 
 // The Boxes at a point, from the outermost to the one on top. One in which there is nothing to see counts unless it
-// reaches over the whole Screen, where it would be in the way of everything.
+// reaches over the whole Canvas, where it would be in the way of everything.
 std::vector<Entity> BoxesAt(const InterfaceMap::Sheet& sheet, vec2 point);
 // Which of them a click takes: the outermost, or what lies beside something selected or beside what that lies in.
 Entity TakenOf(const World& world, std::span<const Entity> boxes, std::span<const Entity> selected);
 
-// Something new goes into this one, or, if they are moved, what is picked. None: right on the Screen. One that reaches
-// over the whole Screen with nothing to see takes only what belongs to it already, or what is made while it is in use.
+// Something new goes into this one, or, if they are moved, what is picked. None: right on the Canvas. One that reaches
+// over the whole Canvas with nothing to see takes only what belongs to it already, or what is made while it is in use.
 Entity HolderAt(
 	const World& world, const InterfaceMap::Sheet& sheet, vec2 point, std::span<const Entity> picked, bool areMoved);
 
@@ -45,7 +48,7 @@ struct BoxPull
 struct PulledBox // As it was when that began.
 {
 	BoxSpot Spot;
-	FlatPlace Room; // What it lies in, on the Screen,
+	FlatPlace Room; // What it lies in, on the Canvas,
 	FlatPlace Own;  // and it itself.
 	vec2 Pivot{0.5f};
 };

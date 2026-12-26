@@ -69,8 +69,9 @@ void Canvas::FrameBox(vec2 low, vec2 high, const std::vector<Part>& parts)
 	if (high.x < low.x)
 		return;
 	CanvasView& view = View();
-	const vec2 room = (ToVec(m_Paper.High) - ToVec(m_Paper.Low)) / ThemeScale(), size = high - low,
-			   middle = (low + high) / 2.0f;
+	const vec2 size = high - low, middle = (low + high) / 2.0f;
+	vec2 room = (ToVec(m_Paper.High) - ToVec(m_Paper.Low)) / ThemeScale();
+	room.y -= CoveredBelow() / ThemeScale();
 	const auto frame = [&](float left) // So much is kept clear there.
 	{
 		view.Zoom = FittingZoom(std::min((room.x - left - 48) / size.x, (room.y - 64) / size.y));
@@ -186,7 +187,8 @@ void Canvas::DrawCanvas(ImVec2 size)
 	if (m_Workspace.Settings().Canvas.Minimap && HasRoomForMap() && NeedsMap())
 	{
 		ImVec4 place{};
-		DrawMinimap(m_Paper, BoxesOnMap(), IsBusy(), View().Corner, place);
+		// What lies at the lower edge lies in its middle, so beside it there is room if it is not narrow.
+		DrawMinimap(m_Paper, BoxesOnMap(), IsBusy(), View().Corner, place, m_Size.x < Pixels(800) ? CoveredBelow() : 0);
 		m_OnTop.push_back(place);
 	}
 	DrawOnTop();
@@ -420,7 +422,7 @@ void Canvas::UseKeys()
 	const auto isPressed = [](ImGuiKeyChord keys) { return ImGui::IsKeyChordPressed(keys); };
 	const bool isAny = !View().Picked.empty();
 	const bool isInside = ImGui::IsMouseHoveringRect(m_Paper.Low, m_Paper.High);
-	if (isPressed(ImGuiKey_Home))
+	if (isPressed(ImGuiKey_Home) && !IsListInUse())
 		Frame(true);
 	else if (isPressed(ImGuiKey_F))
 		Frame(!isAny);
@@ -445,7 +447,8 @@ void Canvas::UseKeys()
 		else if ((isPressed(ImGuiMod_Shift | ImGuiKey_D) || isPressed(ImGuiMod_Ctrl | ImGuiKey_D)) && CanDuplicate())
 		{
 			Duplicate();
-			BeginGrab(true);
+			if (GrabsCopies())
+				BeginGrab(true);
 		}
 		else if (isPressed(ImGuiKey_G) && isAny)
 			BeginGrab(false);

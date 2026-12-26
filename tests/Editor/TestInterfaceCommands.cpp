@@ -28,8 +28,8 @@ struct InterfaceFixture : SessionFixture
 	std::string Where(const std::string& id, const char* size = R"("Width": 1920, "Height": 1080)")
 	{
 		const Json read = Run("Interface.Read", "{" + std::string(size) + "}");
-		for (const Json& screen : read.Find("Screens")->AsArray())
-			for (const Json& box : screen.Find("Boxes")->AsArray())
+		for (const Json& canvas : read.Find("Canvases")->AsArray())
+			for (const Json& box : canvas.Find("Boxes")->AsArray())
 				if (box.Find("Entity")->AsString() == id)
 				{
 					std::string out;
@@ -46,10 +46,10 @@ struct InterfaceFixture : SessionFixture
 
 TEST_SUITE_BEGIN("InterfaceCommands");
 
-TEST_CASE_FIXTURE(InterfaceFixture, "What is made for an interface finds a Screen or gets one")
+TEST_CASE_FIXTURE(InterfaceFixture, "What is made for an interface finds a Canvas or gets one")
 {
 	const std::string button = Make(R"({"Kind": "Button", "Text": "Play"})");
-	CHECK_EQ(Tree(), "Screen(Button(Label))");
+	CHECK_EQ(Tree(), "Canvas(Button(Label))");
 	CHECK_EQ(Where(button), "830 506 260 68");
 	CHECK_EQ(AnchorNow(button), "Middle");
 	const std::string label = Editor->Scene().IdOf(Editor->Scene().ChildrenOf(Find(button))[0]).ToText();
@@ -57,10 +57,10 @@ TEST_CASE_FIXTURE(InterfaceFixture, "What is made for an interface finds a Scree
 	CHECK_EQ(Where(label), Where(button));
 
 	Make(R"({"Kind": "Button"})"); // Into the same one.
-	CHECK_EQ(Tree(), "Screen(Button(Label) Button 2(Label))");
+	CHECK_EQ(Tree(), "Canvas(Button(Label) Button 2(Label))");
 	Run("Edit.Undo");
 	Run("Edit.Undo");
-	CHECK_EQ(Tree(), ""); // The Screen was a part of the same step.
+	CHECK_EQ(Tree(), ""); // The Canvas was a part of the same step.
 }
 
 TEST_CASE_FIXTURE(InterfaceFixture, "Something new holds on to what it is near")
@@ -96,7 +96,7 @@ TEST_CASE_FIXTURE(InterfaceFixture, "Every kind of part can be made, and lies in
 		CHECK_EQ(Editor->Scene().NameOf(Find(id)), kind);
 	}
 	// One for pixel art has units of its own, and what is put on it fits.
-	const std::string small = Make(R"({"Kind": "Screen", "Size": [320, 180], "Name": "Small"})");
+	const std::string small = Make(R"({"Kind": "Canvas", "Size": [320, 180], "Name": "Small"})");
 	const std::string button = Make(R"({"Kind": "Button", "Parent": $1})", {small});
 	CHECK_EQ(Get<Box>(button).Size, vec2(43, 11));
 }
@@ -105,11 +105,11 @@ TEST_CASE_FIXTURE(InterfaceFixture, "What is wrong about a new part is said")
 {
 	CHECK_EQ(FailureOf("Interface.Create", R"({"Kind": "Panel", "Size": [-10, 20]})"),
 		"a Box cannot be smaller than nothing");
-	const std::string screen = Make(R"({"Kind": "Screen"})");
-	CHECK_EQ(FailureOf("Interface.Create", With(R"({"Kind": "Screen", "Parent": $1})", {screen})),
-		"a Screen is not in another one: it goes to the top. Leave out Parent");
-	CHECK_EQ(FailureOf("Interface.Create", R"({"Kind": "Screen", "Size": [4, 4]})"),
-		"the Size of a Screen has to be from 16 to 16384 units");
+	const std::string canvas = Make(R"({"Kind": "Canvas"})");
+	CHECK_EQ(FailureOf("Interface.Create", With(R"({"Kind": "Canvas", "Parent": $1})", {canvas})),
+		"a Canvas goes into a Folder or to the top, and \"Canvas\" is no Folder. Leave out Parent");
+	CHECK_EQ(FailureOf("Interface.Create", R"({"Kind": "Canvas", "Size": [4, 4]})"),
+		"the Size of a Canvas has to be from 16 to 16384 units");
 	CHECK_NE(FailureOf("Interface.Create", R"({"Kind": "Panel", "Low": "left"})").find("Interface.Create.Low"),
 		std::string::npos);
 	CHECK_NE(FailureOf("Interface.Create", R"({"Kind": "Panel", "Anchor": "Corner"})").find("Interface.Create.Anchor"),
@@ -117,20 +117,77 @@ TEST_CASE_FIXTURE(InterfaceFixture, "What is wrong about a new part is said")
 	CHECK_NE(FailureOf("Interface.Create", R"({"Kind": "Slider"})").find("Slider"), std::string::npos);
 }
 
-TEST_CASE_FIXTURE(InterfaceFixture, "The Box of a Screen lies nowhere, and that is said")
+TEST_CASE_FIXTURE(InterfaceFixture, "The Box of a Canvas lies nowhere, and that is said")
 {
-	const std::string screen = Make(R"({"Kind": "Screen"})");
+	const std::string canvas = Make(R"({"Kind": "Canvas"})");
 	const std::string panel = Make(R"({"Kind": "Panel"})");
-	Run("Component.Add", With(R"({"Entities": [$1], "Component": "Box"})", {screen}));
-	const std::string why = "\"Screen\" has a Screen and is as large as the picture: its Box does not count";
-	CHECK_EQ(FailureOf("Interface.Place", With(R"({"Entities": [{"Entity": $1, "Low": [1, 2]}]})", {screen})), why);
-	CHECK_EQ(FailureOf("Interface.Anchor", With(R"({"Entities": [$1], "Anchor": "Top"})", {screen})), why);
-	CHECK_EQ(FailureOf("Interface.Align", With(R"({"Entities": [$2, $1], "To": "Left"})", {screen, panel})), why);
-	CHECK_EQ(FailureOf("Interface.Wrap", With(R"({"Entities": [$1]})", {screen})), why);
+	Run("Component.Add", With(R"({"Entities": [$1], "Component": "Box"})", {canvas}));
+	const std::string why = "\"Canvas\" has a Canvas and is as large as the picture: its Box does not count";
+	CHECK_EQ(FailureOf("Interface.Anchor", With(R"({"Entities": [$1], "Anchor": "Top"})", {canvas})), why);
+	CHECK_EQ(FailureOf("Interface.Align", With(R"({"Entities": [$2, $1], "To": "Left"})", {canvas, panel})), why);
+	CHECK_EQ(FailureOf("Interface.Wrap", With(R"({"Entities": [$1]})", {canvas})), why);
 	CHECK_NE(Where(panel), "nowhere"); // What lies on it is where it was.
 }
 
-TEST_CASE_FIXTURE(InterfaceFixture, "Boxes are moved in units of the Screen, whatever they hold on to")
+TEST_CASE_FIXTURE(InterfaceFixture, "Canvases have a place on the paper, which is asked for or free")
+{
+	const std::string first = Make(R"({"Kind": "Canvas", "Size": [400, 200]})"),
+					  second = Make(R"({"Kind": "Canvas", "Size": [400, 200]})"),
+					  third = Make(R"({"Kind": "Canvas", "Size": [100, 100], "Low": [10, 500]})");
+	const auto place = [&](const std::string& id) { return Get<Canvas>(id).Place; };
+	CHECK_EQ(place(first), vec2(0));
+	CHECK_EQ(place(second), vec2(424, 0));
+	CHECK_EQ(place(third), vec2(10, 500));
+	Do("Interface.Place", R"({"Entities": [{"Entity": $1, "Low": [0, 300], "Size": [320, 180]}]})", {second});
+	CHECK_EQ(place(second), vec2(0, 300));
+	CHECK_EQ(Get<Canvas>(second).Size, vec2(320, 180));
+	Run("Edit.Undo");
+	CHECK_EQ(place(second), vec2(424, 0));
+	CHECK_EQ(Get<Canvas>(second).Size, vec2(400, 200));
+	CHECK_EQ(FailureOf("Interface.Place", With(R"({"Entities": [{"Entity": $1, "Size": [4, 4]}]})", {second})),
+		"the Size of a Canvas has to be from 16 to 16384 units");
+	// So far away there are no numbers between one unit and the next, and never any free room beside it.
+	for (const char* low : {"[1e30, 0]", "[0, -2e6]"})
+		CHECK_EQ(FailureOf("Interface.Place",
+					 With(R"({"Entities": [{"Entity": $1, "Low": )" + std::string(low) + "}]}", {second})),
+			"a Canvas lies at most a million units away from the middle of the paper");
+	CHECK(FailureOf("Component.Set",
+			  With(R"({"Entities": [$1], "Component": "Canvas", "Values": {"Place": [1e30, 0]}})", {second}))
+			  .find("Place") != std::string::npos);
+	Do("Interface.Place", R"({"Entities": [{"Entity": $1, "Low": [1e6, 0]}]})", {second});
+	const vec2 beside = place(Make(R"({"Kind": "Canvas", "Size": [400, 200]})"));
+	CHECK(beside.x >= 1e6f + 400);
+}
+
+TEST_CASE_FIXTURE(InterfaceFixture, "Folders keep Canvases together")
+{
+	const std::string a = Make(R"({"Kind": "Canvas", "Size": [400, 200], "Name": "A"})"),
+					  b = Make(R"({"Kind": "Canvas", "Size": [400, 200], "Name": "B"})"),
+					  c = Make(R"({"Kind": "Canvas", "Size": [400, 200], "Name": "C"})"),
+					  panel = Make(R"({"Kind": "Panel", "Parent": $1})", {a});
+	const std::string folder =
+		Run("Interface.Wrap", With(R"({"Entities": [$2, $1], "Kind": "Folder", "Name": "Menus"})", {a, b}))
+			.Find("Entity")
+			->AsString();
+	CHECK_EQ(Tree(), "Menus(A(Panel) B) C");
+	CHECK_EQ(Get<Canvas>(b).Place, vec2(424, 0));
+
+	// What is made in it lies beside the others that are in it, and past what is in its way.
+	const std::string d = Make(R"({"Kind": "Canvas", "Size": [100, 100], "Parent": $1, "Name": "D"})", {folder});
+	CHECK_EQ(Tree(), "Menus(A(Panel) B D) C");
+	CHECK(Get<Canvas>(d).Place.x >= Get<Canvas>(c).Place.x + 400);
+
+	const std::string inner = Make(R"({"Kind": "Folder", "Parent": $1, "Name": "Inner"})", {folder});
+	CHECK_EQ(Tree(), "Menus(A(Panel) B D Inner) C");
+	CHECK_EQ(FailureOf("Interface.Wrap", With(R"({"Entities": [$1], "Kind": "Folder"})", {panel})),
+		"a Folder keeps Canvases, and \"Panel\" is none");
+	CHECK_NE(FailureOf("Interface.Create", With(R"({"Kind": "Folder", "Parent": $1})", {a})).find("is no Folder"),
+		std::string::npos);
+	CHECK_EQ(Editor->Scene().Has<CanvasFolder>(Find(folder)), true);
+	CHECK_NE(Where(panel), "nowhere"); // To the game it is as if there were no folder.
+}
+
+TEST_CASE_FIXTURE(InterfaceFixture, "Boxes are moved in units of the Canvas, whatever they hold on to")
 {
 	const std::string panel = Make(R"({"Kind": "Panel", "Low": [1400, 700], "Size": [500, 360]})");
 	const std::string bar = Make(R"({"Kind": "Bar", "Parent": $1, "Low": [20, 20], "Size": [460, 30]})", {panel});
@@ -139,11 +196,11 @@ TEST_CASE_FIXTURE(InterfaceFixture, "Boxes are moved in units of the Screen, wha
 	CHECK_EQ(Where(panel), "100 50 500 360");
 	CHECK_EQ(AnchorNow(panel), "BottomRight");
 	CHECK_EQ(Where(bar), "120 70 460 30");
-	Do("Interface.Place", R"({"Entities": [{"Entity": $1, "Low": [130, 60]}], "OnScreen": true})", {bar});
+	Do("Interface.Place", R"({"Entities": [{"Entity": $1, "Low": [130, 60]}], "OnCanvas": true})", {bar});
 	CHECK_EQ(Where(bar), "130 60 460 30");
 	// Both at once: what is said of the inner one counts, although what is around it moves too.
 	Do("Interface.Place",
-		R"({"Entities": [{"Entity": $1, "Low": [300, 300]}, {"Entity": $2, "Low": [200, 200], "Size": [600, 400]}], "OnScreen": true})",
+		R"({"Entities": [{"Entity": $1, "Low": [300, 300]}, {"Entity": $2, "Low": [200, 200], "Size": [600, 400]}], "OnCanvas": true})",
 		{bar, panel});
 	CHECK_EQ(Where(panel), "200 200 600 400");
 	CHECK_EQ(Where(bar).substr(0, 7), "300 300");
@@ -220,7 +277,7 @@ TEST_CASE_FIXTURE(InterfaceFixture, "Boxes are put into line and spread")
 	CHECK_EQ(Where(b), "320 200 60 50");
 	align("SpreadY"); // From 100 to 600 there are 300 left for the two gaps.
 	CHECK_EQ(Where(a) + ", " + Where(b) + ", " + Where(c), "300 100 100 50, 320 300 60 50, 300 500 100 100");
-	Do("Interface.Align", R"({"Entities": [$1], "To": "Bottom"})", {a}); // Alone: to the edge of the Screen.
+	Do("Interface.Align", R"({"Entities": [$1], "To": "Bottom"})", {a}); // Alone: to the edge of the Canvas.
 	CHECK_EQ(Where(a), "300 1030 100 50");
 	CHECK_EQ(FailureOf("Interface.Align", With(R"({"Entities": [$1, $2], "To": "SpreadX"})", {a, b})),
 		"it takes three or more to spread them");
@@ -276,35 +333,35 @@ TEST_CASE_FIXTURE(InterfaceFixture, "Several are put into something new without 
 	const std::string c = Make(R"({"Kind": "Panel", "Low": [100, 200], "Size": [100, 50], "Name": "C"})");
 	const std::string group =
 		Run("Interface.Wrap", With(R"({"Entities": [$2, $1], "Kind": "Panel"})", {a, b})).Find("Entity")->AsString();
-	CHECK_EQ(Tree(), "Screen(Panel(A B) C)");
+	CHECK_EQ(Tree(), "Canvas(Panel(A B) C)");
 	CHECK_EQ(Where(group), "76 76 148 298");
 	CHECK_EQ(Where(a) + ", " + Where(b), "100 100 100 50, 100 300 100 50");
 	Run("Edit.Undo");
-	CHECK_EQ(Tree(), "Screen(A B C)");
+	CHECK_EQ(Tree(), "Canvas(A B C)");
 
 	const std::string column = Run("Interface.Wrap", With(R"({"Entities": [$1, $2, $3], "Kind": "Column"})", {a, b, c}))
 								   .Find("Entity")
 								   ->AsString();
-	CHECK_EQ(Tree(), "Screen(Column(A C B))"); // As they lie there.
+	CHECK_EQ(Tree(), "Canvas(Column(A C B))"); // As they lie there.
 	CHECK_EQ(Get<Stack>(column).Gap, 50);
 	CHECK_EQ(Where(a) + ", " + Where(c) + ", " + Where(b), "100 100 100 50, 100 200 100 50, 100 300 100 50");
 	CHECK_EQ(Where(column), "100 100 100 250");
 
-	const std::string screen = Editor->Scene().IdOf(Editor->Scene().ChildrenOf(Entity::None)[0]).ToText();
+	const std::string canvas = Editor->Scene().IdOf(Editor->Scene().ChildrenOf(Entity::None)[0]).ToText();
 	CHECK_EQ(FailureOf("Interface.Wrap", With(R"({"Entities": [$1, $2]})", {a, column})),
-		"\"A\" and \"Column\" do not lie in the same thing");
+		"\"A\" and \"Column\" do not lie in the same item");
 	CHECK_EQ(FailureOf("Interface.Wrap", With(R"({"Entities": [$1], "Kind": "Text"})", {a})),
-		"Interface.Wrap makes a Box, a Panel, a Row or a Column");
-	CHECK_EQ(FailureOf("Interface.Wrap", With(R"({"Entities": [$1]})", {screen})),
-		"\"Screen\" has no Box, so it lies nowhere on a screen");
+		"Interface.Wrap makes a Box, a Panel, a Row, a Column or a Folder");
+	CHECK_EQ(FailureOf("Interface.Wrap", With(R"({"Entities": [$1]})", {canvas})),
+		"\"Canvas\" has no Box, so it lies nowhere on a screen");
 
 	const std::string loose =
 		Run("Entity.Create", R"({"Name": "Loose", "Components": {"Box": {}}})").Find("Entity")->AsString();
 	CHECK_EQ(FailureOf("Interface.Wrap", With(R"({"Entities": [$1]})", {loose})),
 		"\"Loose\" lies at the top, where there is nothing to put them into");
 
-	// On a small Screen, as for pixel art, there is less room around them.
-	const std::string small = Make(R"({"Kind": "Screen", "Size": [320, 180]})");
+	// On a small Canvas, as for pixel art, there is less room around them.
+	const std::string small = Make(R"({"Kind": "Canvas", "Size": [320, 180]})");
 	const std::string dot = Make(R"({"Kind": "Panel", "Parent": $1, "Low": [100, 100], "Size": [20, 10]})", {small});
 	const std::string frame =
 		Run("Interface.Wrap", With(R"({"Entities": [$1], "Kind": "Panel"})", {dot})).Find("Entity")->AsString();
@@ -315,10 +372,10 @@ TEST_CASE_FIXTURE(InterfaceFixture, "In the tree a Box goes into another one wit
 {
 	const std::string panel = Make(R"({"Kind": "Panel", "Low": [1000, 500], "Size": [800, 500]})");
 	const std::string bar = Make(R"({"Kind": "Bar", "Low": [40, 50], "Size": [300, 30]})");
-	const std::string screen = Editor->Scene().IdOf(Editor->Scene().ChildrenOf(Entity::None)[0]).ToText();
+	const std::string canvas = Editor->Scene().IdOf(Editor->Scene().ChildrenOf(Entity::None)[0]).ToText();
 	Do("Entity.Reparent", R"({"Entities": [$1], "Parent": $2})", {bar, panel});
 	CHECK_EQ(Where(bar), "40 50 300 30");
-	Do("Entity.Reparent", R"({"Entities": [$1], "Parent": $2})", {bar, screen});
+	Do("Entity.Reparent", R"({"Entities": [$1], "Parent": $2})", {bar, canvas});
 	CHECK_EQ(Where(bar), "40 50 300 30");
 	Do("Entity.Reparent", R"({"Entities": [$1], "Parent": $2, "KeepPlace": false})", {bar, panel});
 	CHECK_EQ(Where(bar), "1040 550 300 30");
@@ -329,10 +386,10 @@ TEST_CASE_FIXTURE(InterfaceFixture, "Reading an interface says what does not fit
 	const std::string text = Make(R"({"Kind": "Text", "Text": "Far too long for this", "Size": [60, 20]})");
 	CHECK_GT(Get<Box>(text).Size.y, 20); // As high as it has to be, until somebody says something else.
 	Do("Interface.Place", R"({"Entities": [{"Entity": $1, "Size": [60, 20]}]})", {text});
-	const auto read = [&] { return Run("Interface.Read").Find("Screens")->AsArray().at(0); };
-	const Json screen = read();
-	CHECK_EQ(WriteJson(*screen.Find("Size")), WriteJson(*ReadJson("[1920, 1080]")));
-	const Json& box = screen.Find("Boxes")->AsArray().at(0);
+	const auto read = [&] { return Run("Interface.Read").Find("Canvases")->AsArray().at(0); };
+	const Json canvas = read();
+	CHECK_EQ(WriteJson(*canvas.Find("Size")), WriteJson(*ReadJson("[1920, 1080]")));
+	const Json& box = canvas.Find("Boxes")->AsArray().at(0);
 	CHECK_EQ(box.Find("Text")->AsString(), "Far too long for this");
 	CHECK_GT(box.Find("Lines")->AsInteger(), 1);
 	CHECK(box.Find("TextIsLarger"));
@@ -340,7 +397,7 @@ TEST_CASE_FIXTURE(InterfaceFixture, "Reading an interface says what does not fit
 	Do("Component.Set", R"({"Entities": [$1], "Component": "Box", "Values": {"IsShown": false}})", {text});
 	CHECK_FALSE(read().Find("Boxes")->AsArray().at(0).Find("IsShown")->AsBool());
 	const std::string plain = Create("Plain");
-	CHECK_EQ(FailureOf("Interface.Read", With(R"({"Screen": $1})", {plain})), "\"Plain\" has no Screen");
+	CHECK_EQ(FailureOf("Interface.Read", With(R"({"Canvas": $1})", {plain})), "\"Plain\" has no Canvas");
 }
 
 TEST_CASE_FIXTURE(InterfaceFixture, "A button is clicked in the game, by name or by the mouse")
@@ -372,7 +429,7 @@ TEST_CASE_FIXTURE(InterfaceFixture, "A button is clicked in the game, by name or
 	CHECK_NE(
 		FailureOf("Play.Click", R"({"Entity": "0123456789abcdef"})").find("there is no entity"), std::string::npos);
 	const Json read = Run("Interface.Read");
-	CHECK(read.Find("Screens")->AsArray().at(0).Find("Boxes")->AsArray().at(0).Find("IsHeld"));
+	CHECK(read.Find("Canvases")->AsArray().at(0).Find("Boxes")->AsArray().at(0).Find("IsHeld"));
 }
 
 TEST_SUITE_END();

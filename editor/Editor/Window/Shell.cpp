@@ -1,5 +1,6 @@
 #include "Editor/Window/Shell.h"
 
+#include "Editor/GameInterface/CanvasPaper.h"
 #include "Editor/Window/BrowserPanel.h"
 #include "Editor/Window/CreateMenu.h"
 #include "Editor/Window/DetailsPanel.h"
@@ -289,7 +290,11 @@ void Shell::AddActions()
 		.Run =
 			[&]
 		{
-			shared.Show(PanelId::Outliner);
+			const World& world = session.Shown();
+			const std::vector<EntityId> selected = shared.Selected();
+			const bool isOnScreen = !selected.empty() && InterfaceParts(world).Contains(
+															 world.Find(selected.back())); // Each has its own list.
+			shared.Show(isOnScreen ? PanelId::GameInterface : PanelId::Outliner);
 			shared.WantsToRename = true;
 		},
 		.Can = hasSelection};
@@ -437,7 +442,7 @@ void Shell::AddActions()
 	all[ActionId::Orthographic] = {.Name = "Orthographic",
 		.Look = Icon::Orthographic,
 		.Keys = ImGuiKey_Keypad5,
-		.Note = "Without perspective: far things are as large as near ones",
+		.Note = "Without perspective: far objects are as large as near ones",
 		.IsForScene = true,
 		.Run = [&] { session.View().IsOrthographic = !session.View().IsOrthographic; },
 		.IsOn = [&] { return session.View().IsOrthographic; }};

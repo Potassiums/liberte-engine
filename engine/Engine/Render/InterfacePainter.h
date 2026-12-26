@@ -28,7 +28,7 @@ private:
 		vec2 High{0.0f};
 		bool Touches(const Area& other) const;
 	};
-	struct Run // The items of one interface, which end at the edges of its Screens.
+	struct Run // The items of one interface, which end at the edges of its Canvases.
 	{
 		uint32_t First = 0;
 		uint32_t Count = 0;
@@ -37,6 +37,8 @@ private:
 
 	void AddClip(const InterfaceLayout& layout, size_t number);
 	void AddPicture(const BoxPlace& box, const FlatPlace& place, RenderAssets& assets);
+	void FillArea( // Its colours and its texture.
+		Shaders::InterfaceItem& item, const BoxPlace& box, const Picture& picture, RenderAssets& assets);
 	void AddLabel(const BoxPlace& box);
 	void AddLetters(const BoxPlace& box, vec2 offset, float outline, const vec4& color);
 	const Area& SeenOf(const BoxPlace& box) const; // Outside of it nothing of it can be seen.

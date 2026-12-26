@@ -83,7 +83,7 @@ const Creation s_Creations[] = {
 		true, [] { return Only("SoundListener"); }},
 	{"Particles", Icon::Effect, "Other", "Fire, smoke, sparks: plays an effect made of particles",
 		"effect emitter vfx fire smoke sparks", 0.5f, true, [] { return Only("ParticleSource"); }},
-	{"Screen", Icon::Screen, "Interface", "A menu, or what is seen while one plays: everything else lies on one",
+	{"Canvas", Icon::Screen, "Interface", "A menu, or what is seen while one plays: everything else lies on one",
 		"canvas hud ui menu", 0, false, nullptr},
 	{"Panel", Icon::Panel, "Interface", "An area with round corners on the screen", "ui box window", 0, false, nullptr},
 	{"Picture", Icon::Picture, "Interface", "Shows a texture on the screen", "ui image icon", 0, false, nullptr},
@@ -151,8 +151,8 @@ void MakeEntity(Workspace& workspace, const std::string& name, Json components, 
 		SelectMade(workspace, *made);
 }
 
-// Into what is selected if that lies on a Screen, and beside it if that is a text.
-void MakeOnScreen(Workspace& workspace, const char* kind)
+// Into what is selected if that lies on a Canvas, and beside it if that is a text.
+void MakeOnCanvas(Workspace& workspace, const char* kind)
 {
 	const World& world = workspace.Edited.Scene();
 	Json arguments = Json::MakeObject({{"Kind", kind}});
@@ -161,7 +161,7 @@ void MakeOnScreen(Workspace& workspace, const char* kind)
 		Entity at = world.Find(selected.back());
 		if (at != Entity::None && world.Has<Label>(at))
 			at = world.ParentOf(at);
-		if (at != Entity::None && (world.Has<Box>(at) || world.Has<Screen>(at)) && std::string_view(kind) != "Screen")
+		if (at != Entity::None && (world.Has<Box>(at) || world.Has<Canvas>(at)) && std::string_view(kind) != "Canvas")
 			arguments.Set("Parent", world.IdOf(at).ToText());
 	}
 	const std::optional<Json> made = workspace.Run("Interface.Create", std::move(arguments));
@@ -176,7 +176,7 @@ void Make(Workspace& workspace, const Creation& what)
 {
 	workspace.ModelTools().Begin(ToolId::None); // One selects what is new now.
 	if (!what.Components)
-		MakeOnScreen(workspace, what.Name);
+		MakeOnCanvas(workspace, what.Name);
 	else
 	{
 		const ScenePlace place = PlaceFor(s_Menu.Pointer);
@@ -357,7 +357,7 @@ void PlacePrefab(Workspace& workspace, AssetId prefab, EntityId parent, const Tr
 	SelectMade(workspace, *made);
 	if (const size_t problems = made->Find("Problems")->AsArray().size())
 		workspace.Say(std::format("{} in the prefab could not be read. The Output Log says more",
-						  problems == 1 ? "Something" : std::format("{} things", problems)),
+						  problems == 1 ? "Something" : std::format("{} items", problems)),
 			LogLevel::Warning);
 }
 

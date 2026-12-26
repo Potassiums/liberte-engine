@@ -44,26 +44,40 @@ BoxAnchor AnchorOf(const AnchorSides& sides)
 	return static_cast<BoxAnchor>(y * 3 + x);
 }
 
-void Describe(StructBuilder<Screen>& type)
+void Describe(StructBuilder<Canvas>& type)
 {
-	type.Name("Screen").Note(
+	type.Name("Canvas").FormerName("Screen").Note(
 		"What lies below this entity is seen on the screen and not in the world: a menu, or what shows health "
 		"and points. The entities below it have a Box");
-	type.Field("Size", &Screen::Size,
+	type.Field("Size", &Canvas::Size,
 		{.Note = "In its own units, in which everything below it is measured. A room of this size always fits onto the "
 				 "screen as a whole; on a screen of another shape there is more of it at two sides",
 			.Min = 16,
 			.Max = 16384});
-	type.Field("HasWholeSteps", &Screen::HasWholeSteps,
+	type.Field("HasWholeSteps", &Canvas::HasWholeSteps,
 		{.Note = "For pixel art: a unit is always one, two, three or more whole pixels. Then there is more room at the "
 				 "sides"});
-	type.Field("Layer", &Screen::Layer,
+	type.Field("Layer", &Canvas::Layer,
 		{.Note = "Higher ones cover lower ones. In the same layer, later ones in the outliner cover earlier ones"});
-	type.Field("IsShown", &Screen::IsShown);
-	type.Field("IsMenu", &Screen::IsMenu,
+	type.Field("IsShown", &Canvas::IsShown);
+	type.Field("IsMenu", &Canvas::IsMenu,
 		{.Note = "While it is shown, the mouse and the keys that choose and press buttons (arrows, Tab, Enter, Space; "
 				 "D-pad, left stick and lower button of a gamepad) are for it alone, and not for the game or for "
-				 "Screens below it. Other keys, such as Escape, still reach the game"});
+				 "Canvases below it. Other keys, such as Escape, still reach the game"});
+	type.Field("Place", &Canvas::Place,
+		{.Note = "Where its upper left corner lies on the editor's Interface page, to the right and down, if it "
+				 "IsPlaced. The game does not care",
+			.Min = -1e7,
+			.Max = 1e7});
+	type.Field("IsPlaced", &Canvas::IsPlaced, {.Note = "Without, the page puts it to the right of the others"});
+}
+
+void Describe(StructBuilder<CanvasFolder>& type)
+{
+	type.Name("CanvasFolder")
+		.Note("Keeps the Canvases below this entity together on the editor's Interface page. The "
+			  "game does not care");
+	type.Field("Color", &CanvasFolder::Color, {.Note = "Linear. Of its frame on the page", .Min = 0, .IsColor = true});
 }
 
 void Describe(EnumBuilder<BoxAnchor>& type)
@@ -98,7 +112,7 @@ void Describe(StructBuilder<Box>& type)
 	constexpr std::string_view Wide = "Anchor: TopEdge, MiddleRow, BottomEdge, Everything",
 							   High = "Anchor: LeftEdge, MiddleColumn, RightEdge, Everything";
 	type.Name("Box").Note(
-		"A rectangle on the screen, below an entity with a Screen or in another Box. A child of a Stack gets its place "
+		"A rectangle on the screen, below an entity with a Canvas or in another Box. A child of a Stack gets its place "
 		"from the Stack; Anchor and Position do not count for it then");
 	type.Field("Anchor", &Box::Anchor, {.Note = "Where it holds on to what is around it"});
 	type.Field("Position", &Box::Position,
@@ -175,10 +189,19 @@ void Describe(EnumBuilder<PicturePart>& type)
 	type.Value("Around", PicturePart::Around, "Clockwise around the middle, from the top: for what has to recharge");
 }
 
+void Describe(EnumBuilder<PictureBorder>& type)
+{
+	type.Name("PictureBorder").Value("Inside", PictureBorder::Inside, "Along the edge, within the Box");
+	type.Value("Middle", PictureBorder::Middle, "Half of it within the Box and half around it");
+	type.Value("Outside", PictureBorder::Outside, "Around the Box");
+}
+
 void Describe(StructBuilder<Picture>& type)
 {
 	type.Name("Picture").Note("Fills its Box: with a texture or a frame of it, or without one with a plain colour, "
 							  "which with Radius, Border, Gradient and Shadow makes panels, bars and buttons");
+	type.Field("IsFilled", &Picture::IsFilled,
+		{.Note = "Whether its area is seen. Without, there are only its Border and its shadows"});
 	type.Field("Texture", &Picture::Texture, {.Note = "None: it is a plain area", .AssetKind = "Texture"});
 	type.Field("Frame", &Picture::Frame, {.Note = "Its number in the texture's Sheet", .Min = 0});
 	type.Field("Fill", &Picture::Fill, {.Note = "What happens when the Box is not as large as the frame"});
@@ -195,13 +218,21 @@ void Describe(StructBuilder<Picture>& type)
 			.GoesWith = "Gradient: Down, Right, Outward"});
 	type.Field(
 		"Radius", &Picture::Radius, {.Note = "Of its corners. More than half its height makes it round", .Min = 0});
-	type.Field("Border", &Picture::Border, {.Note = "How wide the line along its inside is", .Min = 0});
+	type.Field("Border", &Picture::Border, {.Note = "How wide the line along its edge is", .Min = 0});
 	type.Field("BorderColor", &Picture::BorderColor, s_Color);
+	type.Field("BorderPlace", &Picture::BorderPlace);
 	type.Field("Shadow", &Picture::Shadow,
 		{.Note = "How soft its shadow is, in units. 0: it has none. With a bright colour and no offset it glows",
 			.Min = 0});
 	type.Field("ShadowOffset", &Picture::ShadowOffset, {.Note = "To the right and down"});
+	type.Field("ShadowSpread", &Picture::ShadowSpread,
+		{.Note = "How much farther than itself the shadow reaches on every side. Below 0: less far"});
 	type.Field("ShadowColor", &Picture::ShadowColor, s_Color);
+	type.Field("InnerShadow", &Picture::InnerShadow,
+		{.Note = "How soft a shadow is that its edge throws into it, as if it were sunk in. 0: there is none",
+			.Min = 0});
+	type.Field("InnerShadowOffset", &Picture::InnerShadowOffset, {.Note = "To the right and down"});
+	type.Field("InnerShadowColor", &Picture::InnerShadowColor, s_Color);
 	type.Field("Part", &Picture::Part,
 		{.Note = "How much of it is seen, from 0 to 1, while its shape stays the same: for health and for loading",
 			.Min = 0,
@@ -250,7 +281,7 @@ void Describe(StructBuilder<Button>& type)
 		"as a Label, and the colours here are multiplied with all of that");
 	type.Field("IsEnabled", &Button::IsEnabled);
 	type.Field("IsFirst", &Button::IsFirst,
-		{.Note = "In a Screen that IsMenu: it is chosen when the menu is opened with keys or a gamepad. Without one "
+		{.Note = "In a Canvas that IsMenu: it is chosen when the menu is opened with keys or a gamepad. Without one "
 				 "that is it is the first"});
 	type.Field("ChosenColor", &Button::ChosenColor,
 		TintWhile("While the mouse is over it, or keys have chosen it. Above 1 it gets brighter"));

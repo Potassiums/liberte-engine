@@ -103,6 +103,12 @@ void DrawIconIn(ImDrawList* list, Icon icon, ImVec2 low, ImVec2 high, float size
 		list, icon, {std::floor((low.x + high.x - size) / 2), std::floor((low.y + high.y - size) / 2)}, size, color);
 }
 
+ImU32 ColorOnScreen(vec3 light, float opacity)
+{
+	const vec3 screen = ToSrgb(light / std::max({light.r, light.g, light.b, 1.0f}));
+	return ImGui::ColorConvertFloat4ToU32({screen.r, screen.g, screen.b, opacity});
+}
+
 void DrawWell(ImDrawList* list, ImVec2 low, ImVec2 high, bool isHovered)
 {
 	list->AddRectFilled(low, high, isHovered ? s_Colors.WellHot : s_Colors.Well, Pixels(3));
@@ -773,15 +779,12 @@ Edit ColorField(const char* id, vec4& color, bool hasOpacity, float width, bool 
 	ImDrawList* list = window->DrawList;
 	// Over 1 it is light, of which the swatch shows the hue at full strength.
 	const float most = std::max({color.r, color.g, color.b, 1.0f});
-	const vec3 screen = ToSrgb(vec3(color) / most);
-	list->AddRectFilled(at, end,
-		isMixed ? s_Colors.Well : ImGui::ColorConvertFloat4ToU32({screen.r, screen.g, screen.b, 1}), Pixels(3));
+	list->AddRectFilled(at, end, isMixed ? s_Colors.Well : ColorOnScreen(vec3(color)), Pixels(3));
 	if (hasOpacity && !isMixed && color.a < 1)
 	{
 		const float x = std::floor(at.x + width * 0.7f);
-		ImGui::RenderColorRectWithAlphaCheckerboard(list, {x, at.y}, end,
-			ImGui::ColorConvertFloat4ToU32({screen.r, screen.g, screen.b, color.a}), 1.0f, Pixels(6), {0, 0}, Pixels(3),
-			ImDrawFlags_RoundRight);
+		ImGui::RenderColorRectWithAlphaCheckerboard(list, {x, at.y}, end, ColorOnScreen(vec3(color), color.a), 1.0f,
+			Pixels(6), {0, 0}, Pixels(3), ImDrawFlags_RoundRight);
 	}
 	list->AddRect(at, end, isHovered ? s_Colors.EdgeHot : s_Colors.Edge, Pixels(3));
 	if (isMixed)
@@ -987,18 +990,32 @@ ImRect RoomForPopups()
 
 // There, or as much further in as it takes to see all of it. Its size is known from its second picture on, and its
 // first one is not shown.
-void PlacePopup(const char* id, ImVec2 at)
+void PlacePopup(const char* id, ImVec2 at, bool isAbove = false)
 {
 	const std::string name = std::format("##Popup_{:08x}", ImGui::GetID(id)); // As Dear ImGui calls it.
 	ImGuiWindow* window = ImGui::FindWindowByName(name.c_str());
 	const ImRect room = RoomForPopups();
-	if (window && window->WasActive)
+	const bool isKnown = window && window->WasActive;
+	if (isKnown)
 	{
 		const ImVec2 size = ImGui::CalcWindowNextAutoFitSize(window);
+		if (isAbove)
+			at.y -= size.y;
 		at.x = std::max(room.Min.x, std::min(at.x, room.Max.x - size.x));
 		at.y = std::max(room.Min.y, std::min(at.y, room.Max.y - size.y));
 	}
-	ImGui::SetNextWindowPos(at);
+	ImGui::SetNextWindowPos(at, ImGuiCond_None, {0, isAbove && !isKnown ? 1.0f : 0.0f});
+}
+
+bool BeginMenuHere(const char* id)
+{
+	PushMenuSpacing(); // Before it begins, because the gap between its columns is taken from this then.
+	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(Pixels(6), Pixels(8)));
+	const bool isOpen = ImGui::BeginPopup(id);
+	ImGui::PopStyleVar();
+	if (!isOpen)
+		ImGui::PopStyleVar();
+	return isOpen;
 }
 
 // Its ground in one piece with its tip: two that overlap would be seen through each other.
@@ -1109,24 +1126,18 @@ bool ChoiceRow(const char* label, Icon icon, bool isOn, std::string_view hint, f
 bool BeginPopupMenu(const char* id, ImVec2 at)
 {
 	PlacePopup(id, at);
-	PushMenuSpacing(); // Before it begins, because the gap between its columns is taken from this then.
-	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(Pixels(6), Pixels(8)));
-	const bool isOpen = ImGui::BeginPopup(id);
-	ImGui::PopStyleVar();
-	if (!isOpen)
-		ImGui::PopStyleVar();
-	return isOpen;
+	return BeginMenuHere(id);
+}
+
+bool BeginPopupMenuAbove(const char* id, ImVec2 at)
+{
+	PlacePopup(id, at, true);
+	return BeginMenuHere(id);
 }
 
 bool BeginContextMenu(const char* id)
 {
-	PushMenuSpacing();
-	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(Pixels(6), Pixels(8)));
-	const bool isOpen = ImGui::BeginPopup(id);
-	ImGui::PopStyleVar();
-	if (!isOpen)
-		ImGui::PopStyleVar();
-	return isOpen;
+	return BeginMenuHere(id);
 }
 
 void EndPopupMenu()

@@ -39,6 +39,12 @@ vec2 LengthsOf(const FlatPlace& place)
 	return {glm::length(place.X), glm::length(place.Y)};
 }
 
+float AroundOf(const Picture& picture) // How much of its border lies around it.
+{
+	const float share = static_cast<float>(picture.BorderPlace) * 0.5f;
+	return std::max(picture.Border, 0.0f) * share;
+}
+
 // To the numbers of a screen, and also above 1, where a picture can still get brighter by it.
 uvec2 PackForScreen(const vec4& light)
 {
@@ -116,7 +122,8 @@ void InterfacePainter::AddClip(const InterfaceLayout& layout, size_t number)
 	float radius = 0;
 	if (box.Fill) // Inside of its border.
 	{
-		const float border = std::min(std::max(box.Fill->Border, 0.0f), std::min(size.x, size.y) / 2);
+		const float border =
+			std::min(std::max(box.Fill->Border - AroundOf(*box.Fill), 0.0f), std::min(size.x, size.y) / 2);
 		radius = std::max(box.Fill->Radius - border, 0.0f);
 		place.At = place(vec2(border));
 		size -= border * 2;
@@ -144,7 +151,8 @@ void InterfacePainter::AddPicture(const BoxPlace& box, const FlatPlace& place, R
 	if (!(scale.x > 0 && scale.y > 0 && std::isfinite(scale.x + scale.y + place.At.x + place.At.y)))
 		return;
 	const vec2 middle = place(box.Size * 0.5f);
-	const float reach = glm::length(box.Size * scale) / 2;
+	const float widest = std::max(scale.x, scale.y), around = AroundOf(picture);
+	const float reach = glm::length(box.Size * scale) / 2 + around * 1.5f * widest;
 	const Area& seen = SeenOf(box);
 	const auto isSeen = [&](vec2 at, float radius) { return seen.Touches({at - radius, at + radius}); };
 
@@ -155,15 +163,22 @@ void InterfacePainter::AddPicture(const BoxPlace& box, const FlatPlace& place, R
 	item.Size = box.Size;
 	item.Radius = std::max(picture.Radius, 0.0f);
 	item.Part = picture.Part;
+	item.Flags = static_cast<uint32_t>(picture.PartFrom) << Shaders::ItemPartShift;
 	item.Clip = box.Clip >= 0 ? m_ClipOf[static_cast<size_t>(box.Clip)] : -1;
 
 	if (picture.Shadow > 0 && picture.ShadowColor.a > 0)
 	{
 		const vec2 offset = place.Turned(picture.ShadowOffset);
-		if (isSeen(middle + offset, reach + picture.Shadow * 1.5f * std::max(scale.x, scale.y)))
+		// No smaller than nothing.
+		const float spread = std::max(picture.ShadowSpread, -std::min(box.Size.x, box.Size.y) / 2 - around);
+		if (isSeen(middle + offset, reach + (picture.Shadow + std::max(spread, 0.0f)) * 1.5f * widest))
 		{
 			Shaders::InterfaceItem shadow = item;
-			shadow.At += offset;
+			const float more = around + spread;
+			shadow.At += offset - place.Turned(vec2(more));
+			shadow.Size += more * 2;
+			shadow.Radius = item.Radius > 0 ? std::max(item.Radius + more, 0.0f) : 0.0f;
+			shadow.Border = spread;
 			shadow.Extent = picture.ShadowOffset;
 			shadow.Softness = picture.Shadow;
 			shadow.Flags = Shaders::ItemIsShadow;
@@ -171,9 +186,49 @@ void InterfacePainter::AddPicture(const BoxPlace& box, const FlatPlace& place, R
 			m_Items.push_back(shadow);
 		}
 	}
-	if (!isSeen(middle, reach + 1))
+	const bool hasInner = picture.InnerShadow > 0 && picture.InnerShadowColor.a > 0;
+	if (!isSeen(middle, reach + 1) || !(picture.IsFilled || picture.Border > 0 || hasInner))
 		return;
 
+	Shaders::InterfaceItem area = item;
+	if (picture.IsFilled)
+		FillArea(area, box, picture, assets);
+	Shaders::InterfaceItem border = item;
+	if (picture.Border > 0)
+	{
+		// Never thinner than a pixel, and on whole ones where that is all it needs to be sharp.
+		const float unit = std::min(scale.x, scale.y), pixels = picture.Border * unit;
+		const float whole = IsPlainPlace(place) ? std::floor(pixels + 0.5f) : pixels;
+		border.Border = std::max(whole, 1.0f) / unit;
+		border.BorderOut = border.Border * static_cast<float>(picture.BorderPlace) * 0.5f;
+		if (border.BorderOut > 0 &&
+			IsPlainPlace(place)) // Of one that is an odd number of pixels wide more lies inside.
+			border.BorderOut = std::floor(border.BorderOut * unit) / unit;
+		border.BorderColor = PackForScreen(picture.BorderColor * box.Tint);
+	}
+	if (!hasInner) // The border and what is within it are drawn in one go, so that nothing shows between them.
+	{
+		area.Border = border.Border;
+		area.BorderOut = border.BorderOut;
+		area.BorderColor = border.BorderColor;
+		m_Items.push_back(area);
+		return;
+	}
+	if (picture.IsFilled)
+		m_Items.push_back(area);
+	Shaders::InterfaceItem inner = item;
+	inner.Flags |= Shaders::ItemIsInnerShadow;
+	inner.Extent = picture.InnerShadowOffset;
+	inner.Softness = picture.InnerShadow;
+	inner.Color = PackForScreen(picture.InnerShadowColor * box.Tint);
+	m_Items.push_back(inner);
+	if (picture.Border > 0)
+		m_Items.push_back(border);
+}
+
+void InterfacePainter::FillArea(
+	Shaders::InterfaceItem& item, const BoxPlace& box, const Picture& picture, RenderAssets& assets)
+{
 	const SheetOnCard& sheet = assets.GetSheet(picture.Texture);
 	const RenderAssets::FrameOnCard frame = assets.GetFrame(picture.Texture, sheet, box.Frame);
 	item.Frame = frame.Index;
@@ -187,18 +242,8 @@ void InterfacePainter::AddPicture(const BoxPlace& box, const FlatPlace& place, R
 		}
 	}
 	item.Flags |= static_cast<uint32_t>(picture.Gradient) << Shaders::ItemGradientShift;
-	item.Flags |= static_cast<uint32_t>(picture.PartFrom) << Shaders::ItemPartShift;
 	item.Color = PackForScreen(picture.Color * box.Tint);
 	item.SecondColor = PackForScreen(picture.SecondColor * box.Tint);
-	if (picture.Border > 0)
-	{
-		// Never thinner than a pixel, and on whole ones where that is all it needs to be sharp.
-		const float pixels = picture.Border * std::min(scale.x, scale.y);
-		const float whole = IsPlainPlace(place) ? std::floor(pixels + 0.5f) : pixels;
-		item.Border = std::max(whole, 1.0f) / std::min(scale.x, scale.y);
-		item.BorderColor = PackForScreen(picture.BorderColor * box.Tint);
-	}
-	m_Items.push_back(item);
 }
 
 void InterfacePainter::AddLabel(const BoxPlace& box)

@@ -13,23 +13,23 @@ namespace Engine
 namespace
 {
 
-// From the units of a Screen or of a Box to pixels.
+// From the units of a Canvas or of a Box to pixels.
 FlatPlace PlaceOf(ScriptCall& call, Entity entity)
 {
 	const World& world = call.Game().Content();
 	const InterfaceLayout layout = call.Game().Interface().LayOutFor(call.Game().Interface().Pixels());
-	for (const ScreenPlace& screen : layout.Screens)
-		if (screen.Source == entity)
-			return screen.Place;
+	for (const CanvasPlace& canvas : layout.Canvases)
+		if (canvas.Source == entity)
+			return canvas.Place;
 	if (const BoxPlace* box = layout.Find(entity))
 		return box->Place;
-	if (const Screen* screen = world.TryGet<Screen>(entity)) // It is not shown, but it is known where it would be.
+	if (const Canvas* canvas = world.TryGet<Canvas>(entity)) // It is not shown, but it is known where it would be.
 	{
-		const float unit = UnitOf(*screen, layout.Pixels);
+		const float unit = UnitOf(*canvas, layout.Pixels);
 		return {vec2(unit, 0), vec2(0, unit), vec2(0)};
 	}
 	FailScript(std::format("'{}' {}", world.NameOf(entity),
-		world.Has<Box>(entity) ? "lies nowhere: its Screen is not shown" : "has neither a Screen nor a Box"));
+		world.Has<Box>(entity) ? "lies nowhere: its Canvas is not shown" : "has neither a Canvas nor a Box"));
 }
 
 vec2 FromPixels(ScriptCall& call, Entity entity, vec2 pixels)
@@ -55,25 +55,25 @@ Entity ButtonOf(ScriptCall& call, LuaPart* self)
 void AddInterfaceApi(ApiBuilder& api)
 {
 	api.Table("Interface",
-		"What the player sees on the screen and points at. What it consists of are entities with a Screen, a Box, a "
+		"What the player sees on the screen and points at. What it consists of are entities with a Canvas, a Box, a "
 		"Picture, a Label or a Button, and those are changed like any others: self.Entity.Label.Text = \"3\"");
 	api.Function("Pixels", {}, "How large the picture of the game is.",
 		[](ScriptCall& call) { return call.Game().Interface().Pixels(); });
 	api.Function("SizeOf", {"entity"},
-		"How large a Box is now, in units of its Screen, or how much room a Screen has: its Size, or more to one side.",
+		"How large a Box is now, in units of its Canvas, or how much room a Canvas has: its Size, or more to one side.",
 		[](ScriptCall& call, LivingEntity entity)
 		{
 			ScriptGame& game = call.Game();
 			const InterfaceLayout layout = game.Interface().LayOutFor(game.Interface().Pixels());
 			if (const BoxPlace* box = layout.Find(entity.At))
 				return box->Size;
-			if (const Screen* screen = game.Content().TryGet<Screen>(entity.At))
-				return layout.Pixels / UnitOf(*screen, layout.Pixels);
+			if (const Canvas* canvas = game.Content().TryGet<Canvas>(entity.At))
+				return layout.Pixels / UnitOf(*canvas, layout.Pixels);
 			(void)PlaceOf(call, entity.At); // Says what is wrong.
 			return vec2(0);
 		});
 	api.Function("FromPixels", {"pixels", "entity"},
-		"Where a place in the picture lies in a Screen or a Box, in its units from its upper left corner: "
+		"Where a place in the picture lies in a Canvas or a Box, in its units from its upper left corner: "
 		"Interface.FromPixels(Input.Pointer(), self.Entity) for something that is dragged, or a slider.",
 		[](ScriptCall& call, vec2 pixels, LivingEntity entity) { return FromPixels(call, entity.At, pixels); });
 	api.Function("FromWorld", {"place", "entity"},

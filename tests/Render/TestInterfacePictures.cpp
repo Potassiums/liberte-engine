@@ -30,8 +30,8 @@ struct Sheet : Stage
 		SetSky({.Color = behind});
 		Scene->Add<PostEffects>(
 			Put("Effects", {0, 0, 0}), {.Tone = Tonemapper::None, .Bloom = 0, .Occlusion = 0, .AntiAliasing = false});
-		Top = Scene->Create("Screen");
-		Scene->Add(Top, Screen{.Size = size});
+		Top = Scene->Create("Canvas");
+		Scene->Add(Top, Canvas{.Size = size});
 	}
 	template <class... Components>
 	Entity Draw(const Box& box, Entity parent, const Components&... components)
@@ -101,6 +101,76 @@ TEST_CASE("Areas lie on whole pixels, and colours are what they are")
 	}
 	CHECK_EQ(Red(image, 4, 8), 0);
 	CHECK_EQ(Red(image, 26, 8), 0);
+}
+
+TEST_CASE("A stroke lies inside, across or outside the edge, and what is not filled is seen through")
+{
+	const auto check = [](PictureBorder place, uint32_t first, uint32_t last) // Which columns are lit at the left.
+	{
+		CAPTURE(int(place));
+		Sheet sheet;
+		sheet.Draw({.Position = {20, 16}, .Size = {24, 16}}, sheet.Top,
+			Picture{.IsFilled = false, .Color = White, .Border = 4, .BorderColor = White, .BorderPlace = place});
+		const Image image = sheet.Seen({64, 48});
+		for (uint32_t x = 10; x < 32; x++)
+		{
+			CAPTURE(x);
+			const int red = Red(image, x, 24);
+			CHECK((x >= first && x <= last ? red > 250 : red < 5));
+		}
+		// Above and below as well.
+		CHECK(Red(image, 32, first - 4) > 250);
+		CHECK(Red(image, 32, first - 5) < 5);
+	};
+	check(PictureBorder::Inside, 20, 23);
+	check(PictureBorder::Middle, 18, 21);
+	check(PictureBorder::Outside, 16, 19);
+}
+
+TEST_CASE("A stroke outside covers nothing of what it is around, and a corner goes on around it")
+{
+	Sheet sheet({64, 64});
+	sheet.Draw({.Position = {16, 16}, .Size = {32, 32}}, sheet.Top,
+		Picture{.Color = {0.2140f, 0.2140f, 0.2140f, 1},
+			.Radius = 8,
+			.Border = 6,
+			.BorderColor = White,
+			.BorderPlace = PictureBorder::Outside});
+	const Image image = sheet.Seen({64, 64});
+	CHECK(std::abs(Red(image, 17, 32) - 128) <= 2);
+	CHECK(std::abs(Red(image, 32, 32) - 128) <= 2);
+	CHECK(Red(image, 12, 32) > 250);
+	CHECK(Red(image, 11, 11) < 5);   // Its outer corner is round, with 14 of them:
+	CHECK(Red(image, 16, 16) > 250); // 3.3 from the inner one,
+	CHECK(Red(image, 14, 14) > 200); // and 6 further out it ends.
+}
+
+TEST_CASE("A shadow can be larger than what throws it, and fall into it")
+{
+	const auto outside = [](float spread, uint32_t x)
+	{
+		Sheet sheet({64, 64});
+		sheet.Draw({.Position = {24, 24}, .Size = {16, 16}}, sheet.Top,
+			Picture{
+				.Color = Black, .Shadow = 1, .ShadowOffset = vec2(0), .ShadowSpread = spread, .ShadowColor = White});
+		return Red(sheet.Seen({64, 64}), x, 32);
+	};
+	CHECK(outside(0, 20) < 10);
+	CHECK(outside(6, 20) > 240);
+	CHECK(outside(6, 15) < 10);
+
+	Sheet sheet({64, 64});
+	const Entity box = sheet.Draw({.Position = {16, 16}, .Size = {32, 32}}, sheet.Top,
+		Picture{.Color = White, .InnerShadow = 6, .InnerShadowOffset = vec2(0), .InnerShadowColor = Black});
+	Image image = sheet.Seen({64, 64});
+	CHECK(Red(image, 16, 32) < 160);
+	CHECK(Red(image, 16, 32) == doctest::Approx(Red(image, 47, 32)).epsilon(0.03));
+	CHECK(Red(image, 20, 32) > Red(image, 16, 32) + 20);
+	CHECK(Red(image, 32, 32) > 250);
+	CHECK(Red(image, 14, 32) < 5); // Nothing of it is outside.
+	sheet.Scene->TryGet<Picture>(box)->InnerShadowOffset = {5, 0};
+	image = sheet.Seen({64, 64});
+	CHECK(Red(image, 18, 32) < Red(image, 45, 32) - 60); // It falls to the right.
 }
 
 TEST_CASE("Something thin is always there")
@@ -369,6 +439,43 @@ TEST_CASE("Panels, bars and texts look right")
 	// The same on a small screen, and on a high one, where nothing may be cut off.
 	check("InterfacePanelsSmall", {480, 270});
 	check("InterfacePanelsHigh", {540, 600});
+}
+
+TEST_CASE("Strokes and effects look right")
+{
+	Sheet sheet({960, 540}, vec3(0.05f, 0.09f, 0.14f));
+	const vec4 blue(0.045f, 0.16f, 0.42f, 1), light(0.35f, 0.62f, 1, 1), gold(1, 0.62f, 0.12f, 1);
+	const auto draw = [&](int column, int row, Picture picture)
+	{
+		picture.Color = picture.Color == White ? blue : picture.Color;
+		picture.Radius = row == 2 ? 100.0f : 14.0f;
+		sheet.Draw(
+			{.Position = {50 + column * 225, 50 + row * 165}, .Size = {row == 2 ? 110 : 180, 110}}, sheet.Top, picture);
+	};
+	for (int i = 0; i < 3; i++)
+		draw(i, 0, {.Border = 8, .BorderColor = {light.r, light.g, light.b, 0.6f}, .BorderPlace = PictureBorder(i)});
+	draw(3, 0, {.IsFilled = false, .Border = 3, .BorderColor = White, .Shadow = 18, .ShadowOffset = {0, 8}});
+	draw(0, 1, {.Shadow = 24, .ShadowOffset = {0, 12}, .ShadowColor = {0, 0, 0, 0.8f}});
+	draw(1, 1, {.Shadow = 26, .ShadowOffset = {0, 0}, .ShadowSpread = 6, .ShadowColor = gold});
+	draw(2, 1, {.InnerShadow = 22, .InnerShadowOffset = {0, 8}, .InnerShadowColor = {0, 0, 0, 0.8f}});
+	draw(3, 1,
+		{.Color = gold,
+			.Gradient = PictureGradient::Down,
+			.SecondColor = {0.6f, 0.16f, 0.02f, 1},
+			.Border = 3,
+			.BorderColor = White,
+			.BorderPlace = PictureBorder::Outside,
+			.Shadow = 14,
+			.ShadowOffset = {0, 10},
+			.ShadowSpread = -4,
+			.InnerShadow = 10,
+			.InnerShadowOffset = {0, -5},
+			.InnerShadowColor = {1, 0.9f, 0.5f, 0.8f}});
+	draw(0, 2, {.Border = 10, .BorderColor = light, .BorderPlace = PictureBorder::Middle});
+	draw(1, 2, {.Shadow = 20, .ShadowOffset = {0, 0}, .ShadowSpread = 10, .ShadowColor = light});
+	draw(2, 2, {.InnerShadow = 30, .InnerShadowOffset = {0, 0}, .InnerShadowColor = light});
+	draw(3, 2, {.IsFilled = false, .InnerShadow = 16, .InnerShadowOffset = {6, 6}, .InnerShadowColor = gold});
+	CHECK_EQ(Tests::CheckAgainstReference("InterfaceEffects", sheet.Seen({960, 540}), sheet.WithTextures()), "");
 }
 
 TEST_SUITE_END();

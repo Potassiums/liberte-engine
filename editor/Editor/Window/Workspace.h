@@ -129,7 +129,7 @@ public:
 	std::array<bool, s_PanelCount> IsOpen{true, true, true, true, true, true, true, true};
 	std::optional<PanelId> ToFront;
 	PanelId InUse = PanelId::Viewport; // Where was clicked last.
-	bool WantsToRename = false;        // What is selected, in the Outliner.
+	bool WantsToRename = false;        // What is selected, in the Outliner or on the Interface page.
 	AssetId AssetToShow;
 	AssetId AssetToPlace;    // Into the middle of what the viewport shows.
 	std::string SceneToOpen; // From the project's folder; first it is asked whether the open one is to be saved.

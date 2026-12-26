@@ -1,5 +1,7 @@
 #include "Editor/GameInterface/InterfaceMap.h"
 
+#include "Editor/GameInterface/CanvasPaper.h"
+
 #include <algorithm>
 
 namespace Engine::Editor
@@ -8,18 +10,35 @@ namespace Engine::Editor
 InterfaceMap::InterfaceMap(const World& world, TextBook& texts, std::optional<vec2> shape)
 	: m_World(&world)
 {
+	const std::vector<CanvasSpot> spots = SpotsOnPaper(world);
 	for (const Entity top : InterfaceTops(world))
 	{
-		const Screen* screen = world.TryGet<Screen>(top);
-		const vec2 own = glm::max(screen ? screen->Size : Screen::UsualSize, vec2(1));
-		Sheet sheet{.Top = top, .Room = own};
+		const CanvasSpot& spot = *std::ranges::find(spots, top, &CanvasSpot::Top);
+		const vec2 own = spot.Size;
+		Sheet sheet{.Top = top, .Corner = spot.Corner, .Room = own};
 		if (shape && shape->x > 0 && shape->y > 0)
 			sheet.Room = *shape / std::min(shape->x / own.x, shape->y / own.y);
+		m_Stretch = glm::max(m_Stretch, sheet.Room / own);
 		sheet.Layout = LayOut(world, texts, sheet.Room, {.Only = top});
-		for (size_t i = 0; i < sheet.Layout.Boxes.size(); i++)
-			m_Places[sheet.Layout.Boxes[i].Source] = {uint32_t(m_Sheets.size()), uint32_t(i)};
 		m_Sheets.push_back(std::move(sheet));
 	}
+	for (Sheet& sheet : m_Sheets)
+		sheet.Corner *= m_Stretch;
+	NotePlaces();
+}
+
+void InterfaceMap::NotePlaces()
+{
+	m_Places.clear();
+	for (size_t i = 0; i < m_Sheets.size(); i++)
+		for (size_t j = 0; j < m_Sheets[i].Layout.Boxes.size(); j++)
+			m_Places[m_Sheets[i].Layout.Boxes[j].Source] = {uint32_t(i), uint32_t(j)};
+}
+
+void InterfaceMap::LeaveOut(const std::function<bool(Entity)>& isHidden)
+{
+	if (std::erase_if(m_Sheets, [&](const Sheet& sheet) { return isHidden(sheet.Top); }) > 0)
+		NotePlaces();
 }
 
 const BoxPlace* InterfaceMap::Find(Entity box) const
@@ -39,7 +58,7 @@ BoxRoom InterfaceMap::RoomIn(Entity parent) const
 			if (sheet.Top == at)
 				return {at, {}, sheet.Room, false};
 	}
-	return {Entity::None, {}, Screen::UsualSize, false};
+	return {Entity::None, {}, Canvas::UsualSize, false};
 }
 
 BoxRoom InterfaceMap::RoomOf(Entity box) const

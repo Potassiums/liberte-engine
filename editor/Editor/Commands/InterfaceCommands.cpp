@@ -1,6 +1,7 @@
 #include "Editor/Commands/InterfaceCommands.h"
 
 #include "Editor/Commands/Names.h"
+#include "Editor/GameInterface/CanvasPaper.h"
 #include "Editor/GameInterface/InterfaceMap.h"
 #include "Editor/Session.h"
 #include "Engine/Assets/BuiltIn.h"
@@ -19,7 +20,7 @@ namespace
 
 enum class InterfacePart : uint8_t
 {
-	Screen,
+	Canvas,
 	Box,
 	Panel,
 	Picture,
@@ -28,11 +29,12 @@ enum class InterfacePart : uint8_t
 	Bar,
 	Row,
 	Column,
+	Folder,
 };
 void Describe(EnumBuilder<InterfacePart>& type)
 {
 	type.Name("InterfacePart");
-	type.Value("Screen", InterfacePart::Screen, "What all others lie in: a menu, or what is seen while one plays");
+	type.Value("Canvas", InterfacePart::Canvas, "What all others lie in: a menu, or what is seen while one plays");
 	type.Value("Box", InterfacePart::Box, "Nothing but a rectangle, to hold others");
 	type.Value("Panel", InterfacePart::Panel, "A plain area with round corners");
 	type.Value("Picture", InterfacePart::Picture, "Shows a texture");
@@ -43,6 +45,8 @@ void Describe(EnumBuilder<InterfacePart>& type)
 		"bar:Find(\"Fill\").Picture.Part = 0.5");
 	type.Value("Row", InterfacePart::Row, "Puts what is in it side by side");
 	type.Value("Column", InterfacePart::Column, "Puts what is in it one below the other");
+	type.Value("Folder", InterfacePart::Folder,
+		"Keeps Canvases together on the editor's Interface page, where they are made. The game does not care");
 }
 
 struct CreateArguments
@@ -62,17 +66,18 @@ void Describe(StructBuilder<CreateArguments>& type)
 	type.Name("CreateArguments");
 	type.Field("Kind", &CreateArguments::Kind, {.IsRequired = true});
 	type.Field("Parent", &CreateArguments::Parent,
-		{.Note = "The Screen or the Box it lies in. Null: the first Screen of the scene, which is made if there is "
-				 "none. A Screen goes to the top"});
+		{.Note = "The Canvas or the Box it lies in. Null: the first Canvas of the scene, which is made if there is "
+				 "none. A Canvas and a Folder go into a Folder or to the top"});
 	type.Field("Index", &CreateArguments::Index,
 		{.Note = "Its place among its siblings, from 0. Later ones cover earlier ones. -1: at the end", .Min = -1});
 	type.Field("Name", &CreateArguments::Name, {.Note = "Empty: a free one like \"Button 2\""});
 	type.Field("Low", &CreateArguments::Low,
-		{.Note = "[x, y] of its upper left corner in what it lies in, in units of the Screen. Null: in the middle. In "
-				 "a Stack it does not count"});
+		{.Note = "[x, y] of its upper left corner in what it lies in, in units of the Canvas. Null: in the middle. In "
+				 "a Stack it does not count. Of a Canvas: where it lies on the Interface page. Null: beside the "
+				 "others"});
 	type.Field("Size", &CreateArguments::Size,
 		{.Note = "[width, height] in units. Null: what is usual, for a Text as large as it is, for a Picture as large "
-				 "as its texture. Of a Screen: its own Size"});
+				 "as its texture. Of a Canvas: its own Size"});
 	type.Field("Anchor", &CreateArguments::Anchor,
 		{.Note = "What it holds on to when the screen has another shape, as Box.Anchor. Null: what is nearest, or both "
 				 "sides if it reaches from one to the other"});
@@ -89,22 +94,23 @@ void Describe(StructBuilder<BoxPlacement>& type)
 {
 	type.Name("BoxPlacement");
 	type.Field("Entity", &BoxPlacement::Entity, {.IsRequired = true});
-	type.Field("Low", &BoxPlacement::Low, {.Note = "[x, y] of its upper left corner before it is turned"});
-	type.Field("Size", &BoxPlacement::Size, {.Note = "[width, height]"});
+	type.Field("Low", &BoxPlacement::Low,
+		{.Note = "[x, y] of its upper left corner before it is turned. Of a Canvas: on the Interface page"});
+	type.Field("Size", &BoxPlacement::Size, {.Note = "[width, height]. Of a Canvas: its own Size"});
 }
 
 struct PlaceArguments
 {
 	std::vector<BoxPlacement> Entities;
-	bool OnScreen = false;
+	bool OnCanvas = false;
 };
 void Describe(StructBuilder<PlaceArguments>& type)
 {
 	type.Name("PlaceArguments");
 	type.Field("Entities", &PlaceArguments::Entities,
 		{.Note = "Each with what is to change; what is left out or null stays as it is", .IsRequired = true});
-	type.Field("OnScreen", &PlaceArguments::OnScreen,
-		{.Note = "True: Low is measured from the corner of the Screen. False: from that of the Box around it"});
+	type.Field("OnCanvas", &PlaceArguments::OnCanvas,
+		{.Note = "True: Low is measured from the corner of the Canvas. False: from that of the Box around it"});
 }
 
 struct AnchorArguments
@@ -119,7 +125,7 @@ void Describe(StructBuilder<AnchorArguments>& type)
 	type.Field("Entities", &AnchorArguments::Entities, {.IsRequired = true});
 	type.Field("Anchor", &AnchorArguments::Anchor, {.IsRequired = true});
 	type.Field("KeepPlace", &AnchorArguments::KeepPlace,
-		{.Note = "True: it stays where it is on a screen of the Screen's own Size. False: it goes right to that edge, "
+		{.Note = "True: it stays where it is on a screen of the Canvas's own Size. False: it goes right to that edge, "
 				 "corner or middle; stretched, it fills all there is"});
 }
 
@@ -167,20 +173,20 @@ void Describe(StructBuilder<WrapArguments>& type)
 	type.Field("Entities", &WrapArguments::Entities, {.IsRequired = true});
 	type.Field("Kind", &WrapArguments::Kind,
 		{.Note = "Box: they stay where they are. Panel: the same, with an area behind them. Row and Column: they are "
-				 "put into a line, in the order in which they lie now"});
+				 "put into a line, in the order in which they lie now. Folder: for Canvases and other Folders"});
 	type.Field("Name", &WrapArguments::Name, {.Note = "Empty: a free one"});
 }
 
 struct ReadArguments
 {
-	EntityId Screen;
+	EntityId Canvas;
 	int Width = 0;
 	int Height = 0;
 };
 void Describe(StructBuilder<ReadArguments>& type)
 {
 	type.Name("ReadArguments");
-	type.Field("Screen", &ReadArguments::Screen, {.Note = "Null: all that are shown"});
+	type.Field("Canvas", &ReadArguments::Canvas, {.Note = "Null: all that are shown"});
 	type.Field("Width", &ReadArguments::Width,
 		{.Note = "Of the picture it is laid out for. 0: as large as the game's own",
 			.Unit = "pixels",
@@ -209,8 +215,8 @@ Result<Entity> FindBox(const EditContext& edit, EntityId id)
 	const Result<Entity> entity = edit.Find(id);
 	if (entity && !edit.Scene().Has<Box>(*entity))
 		return Error{std::format("\"{}\" has no Box, so it lies nowhere on a screen", edit.Scene().NameOf(*entity))};
-	if (entity && edit.Scene().Has<Screen>(*entity))
-		return Error{std::format("\"{}\" has a Screen and is as large as the picture: its Box does not count",
+	if (entity && edit.Scene().Has<Canvas>(*entity))
+		return Error{std::format("\"{}\" has a Canvas and is as large as the picture: its Box does not count",
 			edit.Scene().NameOf(*entity))};
 	return entity;
 }
@@ -238,11 +244,11 @@ int DepthOf(const World& world, Entity entity)
 	return depth;
 }
 
-// Everything is made for a Screen that is 1080 units high; on a smaller one, as for pixel art, it is smaller, but in
+// Everything is made for a Canvas that is 1080 units high; on a smaller one, as for pixel art, it is smaller, but in
 // whole units, which are its pixels.
-float UnitsOn(vec2 screen, float size)
+float UnitsOn(vec2 canvas, float size)
 {
-	return std::max(std::round(size * screen.y / Screen::UsualSize.y), 1.0f);
+	return std::max(std::round(size * canvas.y / Canvas::UsualSize.y), 1.0f);
 }
 
 // A colour as programs for pictures write it.
@@ -263,10 +269,10 @@ struct Made
 class Maker
 {
 public:
-	Maker(EditContext& edit, const CreateArguments& arguments, vec2 screen)
+	Maker(EditContext& edit, const CreateArguments& arguments, vec2 canvas)
 		: m_Edit(edit),
 		  m_Arguments(arguments),
-		  m_Screen(screen)
+		  m_Canvas(canvas)
 	{
 	}
 
@@ -275,7 +281,8 @@ public:
 		Made made;
 		switch (m_Arguments.Kind)
 		{
-		case InterfacePart::Screen:
+		case InterfacePart::Canvas:
+		case InterfacePart::Folder:
 			break;
 		case InterfacePart::Box:
 			made.Size = Units({300, 200});
@@ -352,61 +359,118 @@ public:
 	}
 
 private:
-	float Units(float size) const { return UnitsOn(m_Screen, size); }
+	float Units(float size) const { return UnitsOn(m_Canvas, size); }
 	vec2 Units(vec2 size) const { return {Units(size.x), Units(size.y)}; }
 	float Letters(float size) const { return std::max(Units(size), 8.0f); }
 	std::string TextOr(const char* usual) const { return m_Arguments.Text.empty() ? usual : m_Arguments.Text; }
 
 	EditContext& m_Edit;
 	const CreateArguments& m_Arguments;
-	vec2 m_Screen;
+	vec2 m_Canvas;
 };
 
-Result<Json> CreateScreen(EditContext& edit, const CreateArguments& arguments, bool isInPrefab)
+Result<vec2> ReadCanvasSize(const Json& json, const std::string& name)
 {
-	if (isInPrefab)
-		return Error{"a Screen goes to the top, and a prefab begins with one thing only: close the prefab first"};
-	if (arguments.Parent)
-		return Error{"a Screen is not in another one: it goes to the top. Leave out Parent"};
-	Screen screen;
-	if (!arguments.Size.IsNull())
-	{
-		const Result<vec2> size = ReadPair(arguments.Size, "Interface.Create.Size");
-		if (!size)
-			return size.GetError();
-		if (std::min(size->x, size->y) < 16 || std::max(size->x, size->y) > 16384)
-			return Error{"the Size of a Screen has to be from 16 to 16384 units"};
-		screen.Size = *size;
-	}
-	const World& world = edit.Scene();
-	const Result<Entity> entity = edit.Create(arguments.Name.empty() ? FreeName(world, "Screen") : arguments.Name,
-		Entity::None, arguments.Index < 0 ? World::AtEnd : static_cast<size_t>(arguments.Index));
-	if (!entity)
-		return entity.GetError();
-	edit.SetComponent(*entity, screen);
-	const std::string id = world.IdOf(*entity).ToText();
-	return Json::MakeObject({{"Entity", id}, {"Screen", id}});
+	const Result<vec2> size = ReadPair(json, name);
+	if (size && (std::min(size->x, size->y) < 16 || std::max(size->x, size->y) > 16384))
+		return Error{"the Size of a Canvas has to be from 16 to 16384 units"};
+	return size;
 }
 
-// Where new things go if nobody says it: the first Screen, or, in a prefab that has none, what it begins with.
+// Not as far as a file may say, so that there is still room beside it.
+Result<vec2> ReadCanvasPlace(const Json& json, const std::string& name)
+{
+	const Result<vec2> low = ReadPair(json, name);
+	if (low && std::max(std::abs(low->x), std::abs(low->y)) > 1e6f)
+		return Error{"a Canvas lies at most a million units away from the middle of the paper"};
+	return low;
+}
+
+// Where Canvases stand that nobody placed depends on the others, so before one of those is moved they get the place
+// they have.
+void Settle(EditContext& edit)
+{
+	for (const CanvasSpot& spot : SpotsOnPaper(edit.Scene()))
+		if (const Canvas* canvas = edit.Scene().TryGet<Canvas>(spot.Top); canvas && !spot.IsPlaced)
+		{
+			Canvas placed = *canvas;
+			placed.Place = spot.Corner;
+			placed.IsPlaced = true;
+			edit.SetComponent(spot.Top, placed);
+		}
+}
+
+// A Canvas or a Folder.
+Result<Json> CreateOnPaper(EditContext& edit, const CreateArguments& arguments, bool isInPrefab)
+{
+	const bool isFolder = arguments.Kind == InterfacePart::Folder;
+	const std::string kind = isFolder ? "Folder" : "Canvas";
+	if (isInPrefab)
+		return Error{
+			std::format("a {} goes to the top, and a prefab begins with one item only: close the prefab first", kind)};
+	const World& world = edit.Scene();
+	Entity folder = Entity::None;
+	if (arguments.Parent)
+	{
+		const Result<Entity> parent = edit.Find(arguments.Parent);
+		if (!parent)
+			return parent.GetError();
+		if (!InterfaceParts(world).IsFolder(*parent))
+			return Error{std::format("a {} goes into a Folder or to the top, and \"{}\" is no Folder. Leave out Parent",
+				kind, world.NameOf(*parent))};
+		folder = *parent;
+	}
+	Canvas canvas{.IsPlaced = true};
+	if (!arguments.Size.IsNull() && !isFolder)
+	{
+		const Result<vec2> size = ReadCanvasSize(arguments.Size, "Interface.Create.Size");
+		if (!size)
+			return size.GetError();
+		canvas.Size = *size;
+	}
+	canvas.Place = FreeSpot(world, canvas.Size, folder);
+	if (!arguments.Low.IsNull())
+	{
+		const Result<vec2> low = ReadCanvasPlace(arguments.Low, "Interface.Create.Low");
+		if (!low)
+			return low.GetError();
+		canvas.Place = *low;
+	}
+	if (!isFolder)
+		Settle(edit);
+	const Result<Entity> entity = edit.Create(arguments.Name.empty() ? FreeName(world, kind) : arguments.Name, folder,
+		arguments.Index < 0 ? World::AtEnd : static_cast<size_t>(arguments.Index));
+	if (!entity)
+		return entity.GetError();
+	if (isFolder)
+	{
+		edit.SetComponent(*entity, CanvasFolder());
+		return Json::MakeObject({{"Entity", world.IdOf(*entity).ToText()}, {"Canvas", Json()}});
+	}
+	edit.SetComponent(*entity, canvas);
+	const std::string id = world.IdOf(*entity).ToText();
+	return Json::MakeObject({{"Entity", id}, {"Canvas", id}});
+}
+
+// Where new things go if nobody says it: the first Canvas, or, in a prefab that has none, what it begins with.
 Result<Entity> UsualParent(EditContext& edit, bool isInPrefab)
 {
 	const World& world = edit.Scene();
 	for (const World::OutlineEntry& entry : world.Outline())
-		if (world.Has<Screen>(entry.At))
+		if (world.Has<Canvas>(entry.At))
 			return entry.At;
 	if (isInPrefab)
 		return world.ChildrenOf(Entity::None).at(0);
-	const Result<Entity> made = edit.Create(FreeName(world, "Screen"));
+	const Result<Entity> made = edit.Create(FreeName(world, "Canvas"));
 	if (made)
-		edit.SetComponent(*made, Screen());
+		edit.SetComponent(*made, Canvas());
 	return made;
 }
 
 Result<Json> Create(EditContext& edit, const CreateArguments& arguments, bool isInPrefab)
 {
-	if (arguments.Kind == InterfacePart::Screen)
-		return CreateScreen(edit, arguments, isInPrefab);
+	if (arguments.Kind == InterfacePart::Canvas || arguments.Kind == InterfacePart::Folder)
+		return CreateOnPaper(edit, arguments, isInPrefab);
 	const World& world = edit.Scene();
 	const Result<Entity> parent = arguments.Parent ? edit.Find(arguments.Parent) : UsualParent(edit, isInPrefab);
 	if (!parent)
@@ -419,8 +483,8 @@ Result<Json> Create(EditContext& edit, const CreateArguments& arguments, bool is
 
 	edit.SetComponent(*entity, Box());
 	BoxRoom room = InterfaceMap(world, TextsOf(edit)).RoomOf(*entity);
-	const Screen* screen = world.TryGet<Screen>(room.Top);
-	const Result<Made> made = Maker(edit, arguments, screen ? screen->Size : Screen::UsualSize).Fill(*entity);
+	const Canvas* canvas = world.TryGet<Canvas>(room.Top);
+	const Result<Made> made = Maker(edit, arguments, canvas ? canvas->Size : Canvas::UsualSize).Fill(*entity);
 	if (!made)
 		return made.GetError();
 	Box box{.Size = made->Size, .Fits = made->Fits};
@@ -455,17 +519,50 @@ Result<Json> Create(EditContext& edit, const CreateArguments& arguments, bool is
 	if (!room.IsStack)
 		edit.SetComponent(*entity, Placed(box, room.Size, low, size));
 	return Json::MakeObject(
-		{{"Entity", world.IdOf(*entity).ToText()}, {"Screen", screen ? Json(world.IdOf(room.Top).ToText()) : Json()}});
+		{{"Entity", world.IdOf(*entity).ToText()}, {"Canvas", canvas ? Json(world.IdOf(room.Top).ToText()) : Json()}});
 }
 
 // --- where things lie ---
+
+Result<void> PlaceCanvas(EditContext& edit, Entity entity, const BoxPlacement& placement)
+{
+	Canvas canvas = *edit.Scene().TryGet<Canvas>(entity);
+	if (!placement.Low.IsNull())
+	{
+		const Result<vec2> low = ReadCanvasPlace(placement.Low, "Interface.Place.Entities.Low");
+		if (!low)
+			return low.GetError();
+		canvas.Place = *low;
+	}
+	if (!placement.Size.IsNull())
+	{
+		const Result<vec2> size = ReadCanvasSize(placement.Size, "Interface.Place.Entities.Size");
+		if (!size)
+			return size.GetError();
+		canvas.Size = *size;
+	}
+	edit.SetComponent(entity, canvas);
+	return {};
+}
 
 Result<Json> Place(EditContext& edit, const PlaceArguments& arguments)
 {
 	const World& world = edit.Scene();
 	std::vector<std::pair<Entity, const BoxPlacement*>> wanted;
+	std::vector<Entity> canvases;
 	for (const BoxPlacement& placement : arguments.Entities)
 	{
+		if (const Result<Entity> entity = edit.Find(placement.Entity); entity && world.Has<Canvas>(*entity))
+		{
+			if (canvases.empty())
+				Settle(edit);
+			if (std::ranges::find(canvases, *entity) != canvases.end())
+				return Error{std::format("\"{}\" is named twice", world.NameOf(*entity))};
+			canvases.push_back(*entity);
+			if (const Result<void> good = PlaceCanvas(edit, *entity, placement); !good)
+				return good.GetError();
+			continue;
+		}
 		const Result<Entity> entity = FindBox(edit, placement.Entity);
 		if (!entity)
 			return entity.GetError();
@@ -516,7 +613,7 @@ Result<Json> Place(EditContext& edit, const PlaceArguments& arguments)
 										 "Entity.Reparent changes the order",
 					world.NameOf(entity), world.NameOf(world.ParentOf(entity)))};
 			low = *read;
-			if (arguments.OnScreen)
+			if (arguments.OnCanvas)
 			{
 				const std::optional<FlatPlace> back = room.Place.Inverse();
 				if (!back)
@@ -587,7 +684,7 @@ Result<Json> Align(EditContext& edit, const AlignArguments& arguments)
 	{
 		Entity At;
 		BoxSpot Spot;
-		vec2 Room; // That it takes on the Screen, which is less if what it lies in is scaled down.
+		vec2 Room; // That it takes on the Canvas, which is less if what it lies in is scaled down.
 	};
 	std::vector<One> all;
 	for (const Entity entity : *boxes)
@@ -596,7 +693,7 @@ Result<Json> Align(EditContext& edit, const AlignArguments& arguments)
 			return Error{std::format("\"{}\" lies in the Stack of \"{}\": its Align and Spread say where it is",
 				world.NameOf(entity), world.NameOf(world.ParentOf(entity)))};
 		if (map.RoomOf(entity).Top != map.RoomOf(boxes->front()).Top)
-			return Error{"they lie on different Screens"};
+			return Error{"they lie on different Canvases"};
 		const BoxSpot spot = *map.SpotOf(entity);
 		const FlatPlace place = map.RoomOf(entity).Place;
 		all.push_back({entity, spot, place.IsUpright() ? spot.Size * glm::abs(vec2(place.X.x, place.Y.y)) : spot.Size});
@@ -650,11 +747,63 @@ Result<Json> Align(EditContext& edit, const AlignArguments& arguments)
 	return Json::MakeObject();
 }
 
-Result<Json> Wrap(EditContext& edit, const WrapArguments& arguments)
+// Canvases and folders, which stay where they are on the paper.
+Result<Json> WrapInFolder(EditContext& edit, const WrapArguments& arguments, bool isInPrefab)
 {
+	const World& world = edit.Scene();
+	const InterfaceParts parts(world);
+	std::vector<Entity> inside;
+	for (const EntityId id : arguments.Entities)
+	{
+		const Result<Entity> entity = edit.Find(id);
+		if (!entity)
+			return entity.GetError();
+		if (!world.Has<Canvas>(*entity) && !parts.IsFolder(*entity))
+			return Error{std::format("a Folder keeps Canvases, and \"{}\" is none", world.NameOf(*entity))};
+		if (std::ranges::find(inside, *entity) == inside.end())
+			inside.push_back(*entity);
+	}
+	if (inside.empty())
+		return Error{"Entities is empty"};
+	// What lies in one of the others goes along with that.
+	const std::vector<Entity> all = inside;
+	std::erase_if(inside, [&](Entity one)
+		{ return std::ranges::any_of(all, [&](Entity other) { return other != one && world.IsInside(one, other); }); });
+	Settle(edit); // They stay where they are.
+	const Entity around = parts.FolderOf(inside.front());
+	const auto isBeside = [&](Entity one) { return world.ParentOf(one) == around; };
+	const bool areTogether = std::ranges::all_of(inside, isBeside);
+	const Entity parent = areTogether ? around : Entity::None;
+	int index = -1;
+	if (areTogether)
+		index = static_cast<int>(
+			world.IndexOf(*std::ranges::min_element(inside, {}, [&](Entity one) { return world.IndexOf(one); })));
+	const Result<Json> made = CreateOnPaper(edit,
+		{.Kind = InterfacePart::Folder,
+			.Parent = parent == Entity::None ? EntityId() : world.IdOf(parent),
+			.Index = index,
+			.Name = arguments.Name},
+		isInPrefab);
+	if (!made)
+		return made.GetError();
+	const Entity folder = world.Find(*EntityId::Parse(made->Find("Entity")->AsString()));
+	std::unordered_map<Entity, size_t> order; // As they are in the scene.
+	for (size_t i = 0; const World::OutlineEntry& entry : world.Outline())
+		order[entry.At] = i++;
+	std::ranges::sort(inside, {}, [&](Entity one) { return order[one]; });
+	for (const Entity entity : inside)
+		if (const Result<void> good = edit.Move(entity, folder); !good)
+			return good.GetError();
+	return made;
+}
+
+Result<Json> Wrap(EditContext& edit, const WrapArguments& arguments, bool isInPrefab)
+{
+	if (arguments.Kind == InterfacePart::Folder)
+		return WrapInFolder(edit, arguments, isInPrefab);
 	const bool isLine = arguments.Kind == InterfacePart::Row || arguments.Kind == InterfacePart::Column;
 	if (!isLine && arguments.Kind != InterfacePart::Box && arguments.Kind != InterfacePart::Panel)
-		return Error{"Interface.Wrap makes a Box, a Panel, a Row or a Column"};
+		return Error{"Interface.Wrap makes a Box, a Panel, a Row, a Column or a Folder"};
 	const Result<std::vector<Entity>> boxes = FindBoxes(edit, arguments.Entities);
 	if (!boxes)
 		return boxes.GetError();
@@ -669,15 +818,15 @@ Result<Json> Wrap(EditContext& edit, const WrapArguments& arguments)
 	vec2 high(std::numeric_limits<float>::lowest());
 	std::vector<std::pair<Entity, BoxSpot>> inside;
 	size_t index = 0;
-	vec2 screen = Screen::UsualSize;
+	vec2 canvas = Canvas::UsualSize;
 	{
 		const InterfaceMap map(world, TextsOf(edit));
-		if (const Screen* top = world.TryGet<Screen>(map.RoomOf(boxes->front()).Top))
-			screen = top->Size;
+		if (const Canvas* top = world.TryGet<Canvas>(map.RoomOf(boxes->front()).Top))
+			canvas = top->Size;
 		for (const Entity entity : *boxes)
 		{
 			if (world.ParentOf(entity) != parent)
-				return Error{std::format("\"{}\" and \"{}\" do not lie in the same thing", world.NameOf(boxes->front()),
+				return Error{std::format("\"{}\" and \"{}\" do not lie in the same item", world.NameOf(boxes->front()),
 					world.NameOf(entity))};
 			inside.emplace_back(entity, BoxSpot{map.Find(entity)->Low, map.Find(entity)->Size});
 			around.Low = glm::min(around.Low, inside.back().second.Low);
@@ -695,7 +844,7 @@ Result<Json> Wrap(EditContext& edit, const WrapArguments& arguments)
 
 	CreateArguments create{
 		.Kind = arguments.Kind, .Parent = world.IdOf(parent), .Index = static_cast<int>(index), .Name = arguments.Name};
-	const float edge = arguments.Kind == InterfacePart::Panel ? UnitsOn(screen, 24) : 0.0f;
+	const float edge = arguments.Kind == InterfacePart::Panel ? UnitsOn(canvas, 24) : 0.0f;
 	create.Low = ToJson(around.Low - edge);
 	create.Size = ToJson(around.Size + edge * 2);
 	const Result<Json> made = Create(edit, create, false);
@@ -762,21 +911,21 @@ Result<Json> Read(Session& session, const ReadArguments& arguments)
 	if (arguments.Height > 0)
 		pixels.y = static_cast<float>(arguments.Height);
 	LayoutOptions options;
-	if (arguments.Screen)
+	if (arguments.Canvas)
 	{
-		options.Only = world.Find(arguments.Screen);
+		options.Only = world.Find(arguments.Canvas);
 		if (options.Only == Entity::None)
-			return Error{std::format("there is no entity with the id {}", arguments.Screen.ToText())};
-		if (!world.Has<Screen>(options.Only))
-			return Error{std::format("\"{}\" has no Screen", world.NameOf(options.Only))};
+			return Error{std::format("there is no entity with the id {}", arguments.Canvas.ToText())};
+		if (!world.Has<Canvas>(options.Only))
+			return Error{std::format("\"{}\" has no Canvas", world.NameOf(options.Only))};
 	}
-	const InterfaceLayout layout = arguments.Screen ? LayOut(world, session.Assets().Kept<TextBook>(), pixels, options)
+	const InterfaceLayout layout = arguments.Canvas ? LayOut(world, session.Assets().Kept<TextBook>(), pixels, options)
 													: session.InterfaceFor(pixels);
-	Json screens = Json::MakeArray();
-	for (const ScreenPlace& screen : layout.Screens)
+	Json canvases = Json::MakeArray();
+	for (const CanvasPlace& canvas : layout.Canvases)
 	{
 		Json boxes = Json::MakeArray();
-		for (uint32_t i = screen.First; i < screen.First + screen.Count; i++)
+		for (uint32_t i = canvas.First; i < canvas.First + canvas.Count; i++)
 		{
 			const BoxPlace& box = layout.Boxes[i];
 			Json one =
@@ -805,13 +954,13 @@ Result<Json> Read(Session& session, const ReadArguments& arguments)
 			}
 			boxes.Append(std::move(one));
 		}
-		screens.Append(Json::MakeObject(
-			{{"Entity", screen.Source == Entity::None ? Json() : Json(world.IdOf(screen.Source).ToText())},
-				{"Name", screen.Source == Entity::None ? Json() : Json(world.NameOf(screen.Source))},
-				{"Size", ToJson(screen.Room)}, {"IsMenu", screen.Component && screen.Component->IsMenu},
+		canvases.Append(Json::MakeObject(
+			{{"Entity", canvas.Source == Entity::None ? Json() : Json(world.IdOf(canvas.Source).ToText())},
+				{"Name", canvas.Source == Entity::None ? Json() : Json(world.NameOf(canvas.Source))},
+				{"Size", ToJson(canvas.Room)}, {"IsMenu", canvas.Component && canvas.Component->IsMenu},
 				{"Boxes", std::move(boxes)}}));
 	}
-	return Json::MakeObject({{"Pixels", ToJson(pixels)}, {"Screens", std::move(screens)}});
+	return Json::MakeObject({{"Pixels", ToJson(pixels)}, {"Canvases", std::move(canvases)}});
 }
 
 } // namespace
@@ -821,16 +970,17 @@ void AddInterfaceCommands(CommandRegistry& commands, Session& session)
 	commands.AddEdit<CreateArguments>(
 		{"Interface.Create", "Create interface",
 			"Adds something to the interface of the game, which is seen on the screen and not in the world, and "
-			"returns its id as Entity. All of it are entities with a Box below one with a Screen; what is in a Box "
-			"lies in it and over it. Everything is measured in units of the Screen, which is 1920 x 1080 of them "
+			"returns its id as Entity. All of it are entities with a Box below one with a Canvas; what is in a Box "
+			"lies in it and over it. Everything is measured in units of the Canvas, which is 1920 x 1080 of them "
 			"unless it says something else, from the upper left corner to the right and down. Component.Set changes "
 			"how it looks: Picture, Label, Button, Stack. Render.Screenshot shows it."},
 		[&](EditContext& edit, const CreateArguments& arguments)
 		{ return Create(edit, arguments, static_cast<bool>(session.OpenPrefab())); });
 	commands.AddEdit<PlaceArguments>(
 		{"Interface.Place", "Place",
-			"Moves Boxes and changes their size, in units of their Screen. What they hold on to stays the same: the "
-			"numbers in their Box follow. Interface.Read says where they are."},
+			"Moves Boxes and changes their size, in units of their Canvas. What they hold on to stays the same: the "
+			"numbers in their Box follow. Interface.Read says where they are. Canvases are moved on the Interface "
+			"page."},
 		Place);
 	commands.AddEdit<AnchorArguments>(
 		{"Interface.Anchor", "Anchor",
@@ -842,9 +992,10 @@ void AddInterfaceCommands(CommandRegistry& commands, Session& session)
 		Align);
 	commands.AddEdit<WrapArguments>(
 		{"Interface.Wrap", "Wrap",
-			"Puts Boxes that lie in the same thing together into a new one, right where they are, and returns that as "
-			"Entity."},
-		Wrap);
+			"Puts Boxes that lie in the same item together into a new one, right where they are, or Canvases into a "
+			"Folder, and returns that as Entity."},
+		[&](EditContext& edit, const WrapArguments& arguments)
+		{ return Wrap(edit, arguments, static_cast<bool>(session.OpenPrefab())); });
 	commands.AddQuery<ReadArguments>(
 		{"Interface.Read", "Read interface",
 			"Where everything of the interface lies, in the order in which it is drawn: of the scene, or of the game "

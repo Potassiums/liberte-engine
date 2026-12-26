@@ -203,13 +203,13 @@ What Sound.Play gives back. When the sound is over nothing happens any more with
 
 ## Interface
 
-What the player sees on the screen and points at. What it consists of are entities with a Screen, a Box, a Picture, a Label or a Button, and those are changed like any others: self.Entity.Label.Text = "3".
+What the player sees on the screen and points at. What it consists of are entities with a Canvas, a Box, a Picture, a Label or a Button, and those are changed like any others: self.Entity.Label.Text = "3".
 
 | | |
 |---|---|
 | `Interface.Pixels(): Vec2` | How large the picture of the game is. |
-| `Interface.SizeOf(entity: Entity): Vec2` | How large a Box is now, in units of its Screen, or how much room a Screen has: its Size, or more to one side. |
-| `Interface.FromPixels(pixels: Vec2, entity: Entity): Vec2` | Where a place in the picture lies in a Screen or a Box, in its units from its upper left corner: Interface.FromPixels(Input.Pointer(), self.Entity) for something that is dragged, or a slider. |
+| `Interface.SizeOf(entity: Entity): Vec2` | How large a Box is now, in units of its Canvas, or how much room a Canvas has: its Size, or more to one side. |
+| `Interface.FromPixels(pixels: Vec2, entity: Entity): Vec2` | Where a place in the picture lies in a Canvas or a Box, in its units from its upper left corner: Interface.FromPixels(Input.Pointer(), self.Entity) for something that is dragged, or a slider. |
 | `Interface.FromWorld(place: Vec3, entity: Entity): Vec2?` | The same of a place in the world, or nil if it is behind the camera: for a name over somebody's head. A Box with the Anchor TopLeft gets it as its Position. |
 | `Interface.At(pixels: Vec2): Entity?` | The Box on top that is seen at a place in the picture, or nil: onto which something was let go. |
 | `Interface.IsPointerOver(): boolean` | Whether the mouse is over a button, over a Box that BlocksPointer, or a menu is shown: then clicks do not reach the game. |
@@ -442,7 +442,7 @@ While a game is played:
 
 ### Box
 
-A rectangle on the screen, below an entity with a Screen or in another Box. A child of a Stack gets its place from the Stack; Anchor and Position do not count for it then.
+A rectangle on the screen, below an entity with a Canvas or in another Box. A child of a Stack gets its place from the Stack; Anchor and Position do not count for it then.
 
 | Field | Type | |
 |---|---|---|
@@ -470,7 +470,7 @@ Makes its Box something that is clicked, or chosen with keys or a gamepad and pr
 | Field | Type | |
 |---|---|---|
 | `IsEnabled` | boolean |  |
-| `IsFirst` | boolean | In a Screen that IsMenu: it is chosen when the menu is opened with keys or a gamepad. Without one that is it is the first |
+| `IsFirst` | boolean | In a Canvas that IsMenu: it is chosen when the menu is opened with keys or a gamepad. Without one that is it is the first |
 | `ChosenColor` | Vec4, at least 0 | While the mouse is over it, or keys have chosen it. Above 1 it gets brighter |
 | `PressedColor` | Vec4, at least 0 | While it is held down |
 | `DisabledColor` | Vec4, at least 0 | While it is not enabled |
@@ -501,6 +501,28 @@ The game is seen through the camera with the highest Priority. It looks along -Z
 | `PixelsPerMetre` | number, at least 0 | For pixel art, with an orthographic camera: that of the pictures' Sheet. Height and place are then rounded so that each of their pixels covers whole pixels of the screen. 0: off |
 | `Near` | number, at least 0.001 m | Nothing closer than this is seen |
 | `Priority` | integer |  |
+
+### Canvas
+
+What lies below this entity is seen on the screen and not in the world: a menu, or what shows health and points. The entities below it have a Box.
+
+| Field | Type | |
+|---|---|---|
+| `Size` | Vec2, 16 to 16384 | In its own units, in which everything below it is measured. A room of this size always fits onto the screen as a whole; on a screen of another shape there is more of it at two sides |
+| `HasWholeSteps` | boolean | For pixel art: a unit is always one, two, three or more whole pixels. Then there is more room at the sides |
+| `Layer` | integer | Higher ones cover lower ones. In the same layer, later ones in the outliner cover earlier ones |
+| `IsShown` | boolean |  |
+| `IsMenu` | boolean | While it is shown, the mouse and the keys that choose and press buttons (arrows, Tab, Enter, Space; D-pad, left stick and lower button of a gamepad) are for it alone, and not for the game or for Canvases below it. Other keys, such as Escape, still reach the game |
+| `Place` | Vec2, -10000000 to 10000000 | Where its upper left corner lies on the editor's Interface page, to the right and down, if it IsPlaced. The game does not care |
+| `IsPlaced` | boolean | Without, the page puts it to the right of the others |
+
+### CanvasFolder
+
+Keeps the Canvases below this entity together on the editor's Interface page. The game does not care.
+
+| Field | Type | |
+|---|---|---|
+| `Color` | Vec3, at least 0 | Linear. Of its frame on the page |
 
 ### Character
 
@@ -676,6 +698,7 @@ Fills its Box: with a texture or a frame of it, or without one with a plain colo
 
 | Field | Type | |
 |---|---|---|
+| `IsFilled` | boolean | Whether its area is seen. Without, there are only its Border and its shadows |
 | `Texture` | Texture | None: it is a plain area |
 | `Frame` | integer, at least 0 | Its number in the texture's Sheet |
 | `Fill` | "Stretched", "Sliced" or "Tiled" | What happens when the Box is not as large as the frame |
@@ -684,11 +707,16 @@ Fills its Box: with a texture or a frame of it, or without one with a plain colo
 | `Gradient` | "Plain", "Down", "Right" or "Outward" |  |
 | `SecondColor` | Vec4, at least 0 | Linear, with the opacity last |
 | `Radius` | number, at least 0 | Of its corners. More than half its height makes it round |
-| `Border` | number, at least 0 | How wide the line along its inside is |
+| `Border` | number, at least 0 | How wide the line along its edge is |
 | `BorderColor` | Vec4, at least 0 | Linear, with the opacity last |
+| `BorderPlace` | "Inside", "Middle" or "Outside" |  |
 | `Shadow` | number, at least 0 | How soft its shadow is, in units. 0: it has none. With a bright colour and no offset it glows |
 | `ShadowOffset` | Vec2 | To the right and down |
+| `ShadowSpread` | number | How much farther than itself the shadow reaches on every side. Below 0: less far |
 | `ShadowColor` | Vec4, at least 0 | Linear, with the opacity last |
+| `InnerShadow` | number, at least 0 | How soft a shadow is that its edge throws into it, as if it were sunk in. 0: there is none |
+| `InnerShadowOffset` | Vec2 | To the right and down |
+| `InnerShadowColor` | Vec4, at least 0 | Linear, with the opacity last |
 | `Part` | number, 0 to 1 | How much of it is seen, from 0 to 1, while its shape stays the same: for health and for loading |
 | `PartFrom` | "FromLeft", "FromRight", "FromTop", "FromBottom" or "Around" | Where the part that is seen begins |
 
@@ -720,18 +748,6 @@ How light becomes a picture. A scene needs only one.
 | `Occlusion` | number, 0 to 1 | Shade in corners and where things stand on each other. 0: none |
 | `OcclusionRadius` | number, 0.01 to 20 m | How far away something may be to give such shade |
 | `AntiAliasing` | boolean | Smooth edges |
-
-### Screen
-
-What lies below this entity is seen on the screen and not in the world: a menu, or what shows health and points. The entities below it have a Box.
-
-| Field | Type | |
-|---|---|---|
-| `Size` | Vec2, 16 to 16384 | In its own units, in which everything below it is measured. A room of this size always fits onto the screen as a whole; on a screen of another shape there is more of it at two sides |
-| `HasWholeSteps` | boolean | For pixel art: a unit is always one, two, three or more whole pixels. Then there is more room at the sides |
-| `Layer` | integer | Higher ones cover lower ones. In the same layer, later ones in the outliner cover earlier ones |
-| `IsShown` | boolean |  |
-| `IsMenu` | boolean | While it is shown, the mouse and the keys that choose and press buttons (arrows, Tab, Enter, Space; D-pad, left stick and lower button of a gamepad) are for it alone, and not for the game or for Screens below it. Other keys, such as Escape, still reach the game |
 
 ### Scripts
 

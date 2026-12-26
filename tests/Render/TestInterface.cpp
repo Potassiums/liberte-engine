@@ -471,7 +471,7 @@ struct GameInterface
 	explicit GameInterface(WindowStage& stage)
 		: Stage(stage)
 	{
-		Play = Make(R"({"Kind": "Screen", "Name": "Play", "Size": [1280, 720]})");
+		Play = Make(R"({"Kind": "Canvas", "Name": "Play", "Size": [1280, 720]})");
 		const std::string life =
 			Make(R"({"Kind": "Panel", "Name": "Life", "Parent": "$", "Low": [32, 32], "Size": [360, 92]})", Play);
 		Make(R"({"Kind": "Text", "Name": "Name", "Parent": "$", "Low": [20, 12], "Text": "Wanderer"})", life);
@@ -485,7 +485,7 @@ struct GameInterface
 			R"({"Kind": "Text", "Name": "Score", "Parent": "$", "Low": [1130, 36], "Text": "12 450", "Anchor": "TopRight"})",
 			Play);
 
-		Menu = Make(R"({"Kind": "Screen", "Name": "Pause", "Size": [1280, 720]})");
+		Menu = Make(R"({"Kind": "Canvas", "Name": "Pause", "Size": [1280, 720]})");
 		List = Make(
 			R"({"Kind": "Column", "Name": "List", "Parent": "$", "Low": [480, 220], "Size": [320, 280], "Anchor": "Middle"})",
 			Menu);
@@ -505,7 +505,7 @@ struct GameInterface
 	std::vector<std::string> Buttons;
 };
 
-TEST_CASE("The Interface page of a scene that has no Screen yet")
+TEST_CASE("The Interface page of a scene that has no Canvas yet")
 {
 	WindowStage stage;
 	stage.MakeProject();
@@ -515,13 +515,17 @@ TEST_CASE("The Interface page of a scene that has no Screen yet")
 	CHECK_EQ(stage.Complaints(), "");
 }
 
-TEST_CASE("The Interface page: the Screens of a game with one thing selected")
+TEST_CASE("The Interface page: the Canvases of a game with one thing selected")
 {
 	WindowStage stage;
 	stage.MakeProject();
 	stage.HalveBelowViewport();
 	FillScene(stage);
-	const GameInterface made(stage);
+	GameInterface made(stage);
+	const std::string small = made.Make(R"({"Kind": "Canvas", "Name": "Shop", "Size": [640, 360]})");
+	made.Make(R"({"Kind": "Panel", "Name": "Goods", "Parent": "$", "Low": [40, 40], "Size": [560, 100]})", small);
+	stage.Run("Interface.Wrap",
+		R"({"Entities": [")" + made.Menu + R"(", ")" + small + R"("], "Kind": "Folder", "Name": "Menus"})");
 	stage.Run("Selection.Set", R"({"Entities": [")" + made.Slots + "\"]}");
 	stage.Shared().Show(Ui::PanelId::GameInterface);
 	stage.Rest();

@@ -41,6 +41,15 @@ std::vector<std::string> NamesInOrder(const World& world, Entity from = Entity::
 
 using Names = std::vector<std::string>;
 
+struct Lantern
+{
+	float Light = 1;
+};
+void Describe(StructBuilder<Lantern>& type)
+{
+	type.Name("Lantern").FormerName("Lamp").Field("Light", &Lantern::Light);
+}
+
 // Who is given a world only to look at must not be able to change it: the editor's rule that there is no way around the
 // command layer rests on this.
 template <class W>
@@ -271,6 +280,27 @@ TEST_CASE_FIXTURE(Fixture, "Older components are brought up to date, newer ones 
 	CHECK_EQ(world.KeptOf(entity).size(), 1);
 }
 
+TEST_CASE_FIXTURE(Fixture, "A component that got another name is found by its old one")
+{
+	World world(Registry);
+	const Entity entity = world.Create("a");
+	const Json fields = *ReadJson(R"({"Light": 5})");
+	CHECK_FALSE(world.Write(entity, "Lamp", {1, fields}).IsOk()); // A plugin's, say, that is not there yet.
+	REQUIRE_EQ(world.KeptOf(entity).size(), 1);
+	REQUIRE(Registry.Add<Lantern>().IsOk());
+	CHECK(world.ReadKept().empty());
+	CHECK(world.KeptOf(entity).empty());
+	REQUIRE(world.Has<Lantern>(entity));
+	CHECK_EQ(world.TryGet<Lantern>(entity)->Light, 5);
+	CHECK_EQ(Registry.NameNow("Lamp"), "Lantern");
+	CHECK_EQ(Registry.NameNow("Lantern"), "Lantern");
+	CHECK_EQ(Registry.NameNow("Torch"), "Torch");
+	CHECK_EQ(world.Read(entity, "Lamp")->Fields, fields);
+	CHECK_EQ(world.ComponentsOf(entity), Names{"Lantern"});
+	CHECK(world.Remove(entity, "Lamp"));
+	CHECK_FALSE(world.Has<Lantern>(entity));
+}
+
 TEST_CASE_FIXTURE(Fixture, "Components outlive their type")
 {
 	World world(Registry);
@@ -451,6 +481,29 @@ TEST_CASE_FIXTURE(Fixture, "What is not understood is reported, kept, and saved 
 	CHECK_EQ(scene->Problems[3].Describe(),
 		"A.scene:36:16: Other: Health.Points has to be a whole number of at least 0, not the text \"many\"");
 	CHECK_EQ(WriteJson(SaveScene(*scene->Content)), text);
+}
+
+TEST_CASE_FIXTURE(Fixture, "A scene from before a component got its name is read, and saved with the new one")
+{
+	REQUIRE(Registry.Add<Lantern>().IsOk());
+	const Result<LoadedScene> scene = Load(R"({
+	"format": 1,
+	"kind": "Scene",
+	"versions": {"Lamp": 1},
+	"entities": [
+		{"id": "00000000000000a1", "name": "Hall", "components": {"Lamp": {"Light": 3}}},
+		{"id": "00000000000000a2", "name": "Yard", "components": {"Lamp@1": {"Light": 4}}}
+	]
+})");
+	REQUIRE_MESSAGE(scene.IsOk(), scene.GetError().Describe());
+	CHECK(scene->Problems.empty());
+	const std::string text = WriteJson(SaveScene(*scene->Content));
+	CHECK_EQ(text.find("Lamp"), std::string::npos);
+	CHECK_NE(text.find("\"Light\": 3"), std::string::npos);
+	CHECK_NE(text.find("\"Light\": 4"), std::string::npos);
+	const Result<LoadedScene> again = Load(text);
+	REQUIRE(again.IsOk());
+	CHECK_EQ(WriteJson(SaveScene(*again->Content)), text);
 }
 
 TEST_CASE_FIXTURE(Fixture, "Scenes that make no sense are refused with the place")

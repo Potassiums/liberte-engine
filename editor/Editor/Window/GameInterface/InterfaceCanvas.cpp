@@ -1,4 +1,4 @@
-// What the mouse and the keys do on the canvas of the Interface page.
+// What the mouse and the keys do on the paper of the Interface page.
 #include "Editor/Window/GameInterface/InterfacePanel.h"
 
 #include "Engine/Assets/Texture.h"
@@ -21,7 +21,6 @@ constexpr float s_Zooms[] = {0.03f, 0.05f, 0.07f, 0.1f, 0.15f, 0.2f, 0.25f, 0.33
 	1, 1.25f, 1.5f, 2, 2.5f, 3, 4, 5, 6, 8, 10, 12, 16, 24, 32};
 constexpr float s_MostToFit = 8;  // Framing something small does not go closer than that.
 constexpr float s_SnapPoints = 6; // On the screen: so near something stops in line with another.
-constexpr float s_TitlePoints = 24;
 
 BoxSpot BoundsOf(const FlatPlace& place, vec2 size)
 {
@@ -84,6 +83,7 @@ void InterfacePanel::Measure()
 	const float unit = m_View.Zoom * ThemeScale();
 	m_View.Corner = {std::round(m_View.Corner.x * unit) / unit, std::round(m_View.Corner.y * unit) / unit};
 	Follow();
+	PlaceFolders();
 }
 
 void InterfacePanel::Frame(bool isAll)
@@ -98,6 +98,10 @@ void InterfacePanel::Frame(bool isAll)
 		if (isAll || (m_View.IsPicked(NumberOf(sheet.Id)) && !m_Map->Find(Scene().Find(sheet.Id))))
 			add(sheet.Corner, sheet.Corner + sheet.Room);
 	if (!isAll)
+		for (const EntityId id : PickedOnPaper())
+			for (const size_t sheet : SheetsIn(id))
+				add(m_Sheets[sheet].Corner, m_Sheets[sheet].Corner + m_Sheets[sheet].Room);
+	if (!isAll)
 		for (const EntityId id : PickedBoxes())
 		{
 			const BoxPlace& box = *m_Map->Find(Scene().Find(id));
@@ -110,9 +114,10 @@ void InterfacePanel::Frame(bool isAll)
 
 // --- what is where ---
 
+// Where two of them overlap the later one is on top.
 std::optional<size_t> InterfacePanel::SheetAt(vec2 paper) const
 {
-	for (size_t i = 0; i < m_Sheets.size(); i++)
+	for (size_t i = m_Sheets.size(); i-- > 0;)
 	{
 		const vec2 at = OnSheet(i, paper);
 		if (at.x >= 0 && at.y >= 0 && at.x < m_Sheets[i].Room.x && at.y < m_Sheets[i].Room.y)
@@ -123,10 +128,12 @@ std::optional<size_t> InterfacePanel::SheetAt(vec2 paper) const
 
 std::optional<size_t> InterfacePanel::TitleAt(ImVec2 screen) const
 {
-	for (size_t i = 0; i < m_Sheets.size(); i++)
+	for (size_t i = m_Sheets.size(); i-- > 0;)
 	{
 		const ImVec2 low = ToScreen(i, vec2(0)), high = ToScreen(i, m_Sheets[i].Room);
-		if (IsInside(screen, {low.x, low.y - Pixels(s_TitlePoints)}, {high.x, low.y}))
+		if (IsInside(screen, low, high)) // It lies over the title of another one.
+			return {};
+		if (IsInside(screen, {low.x, low.y - Pixels(s_TitlePoints)}, {std::max(high.x, low.x + Pixels(40)), low.y}))
 			return i;
 	}
 	return {};
@@ -149,10 +156,14 @@ std::optional<vec2> InterfacePanel::PositionOf(uint32_t id) const
 	const Entity entity = EntityOf(id);
 	if (!CanEdit() || entity == Entity::None)
 		return {};
-	const std::optional<BoxSpot> spot = m_Map->SpotOf(entity);
-	if (!spot)
+	if (const std::optional<BoxSpot> spot = m_Map->SpotOf(entity))
+		return spot->Low;
+	std::vector<PlacedSheet> sheets;
+	for (const size_t sheet : SheetsIn(IdOf(id)))
+		sheets.push_back(m_Sheets[sheet]);
+	if (sheets.empty())
 		return {};
-	return spot->Low;
+	return FrameOf(sheets).Low;
 }
 
 std::optional<InterfacePanel::Around> InterfacePanel::AroundPicked() const
@@ -179,7 +190,7 @@ std::optional<InterfacePanel::Around> InterfacePanel::AroundPicked() const
 
 InterfacePanel::Hold InterfacePanel::HoldAt(ImVec2 screen) const
 {
-	const std::optional<Around> around = CanEdit() ? AroundPicked() : std::nullopt;
+	const std::optional<Around> around = CanEdit() ? AroundAll() : std::nullopt;
 	if (!around)
 		return {};
 	const auto at = [&](float x, float y) { return ToScreen(around->Sheet, around->Place(vec2(x, y) * around->Size)); };
@@ -232,7 +243,7 @@ InterfacePanel::Target InterfacePanel::TargetAt(size_t sheet, vec2 point, std::s
 	const auto holderOf = [&](Entity one)
 	{
 		Entity at = world.ParentOf(one);
-		while (at != Entity::None && at != parent && !m_Map->Find(at) && !world.Has<Screen>(at))
+		while (at != Entity::None && at != parent && !m_Map->Find(at) && !world.Has<Engine::Canvas>(at))
 			at = world.ParentOf(at);
 		return at;
 	};
@@ -242,7 +253,7 @@ InterfacePanel::Target InterfacePanel::TargetAt(size_t sheet, vec2 point, std::s
 	return target;
 }
 
-// The edges and the middle of the Screen, of what they lie in and of what lies beside them.
+// The edges and the middle of the Canvas, of what they lie in and of what lies beside them.
 void InterfacePanel::GatherGuides(size_t sheet, EntityId parent, std::span<const Entity> moved)
 {
 	const World& world = Scene();
@@ -274,7 +285,7 @@ void InterfacePanel::Aim(bool isFree)
 	if (m_Tool != Tool::Select)
 	{
 		ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
-		if (sheet && m_Tool != Tool::Screen)
+		if (sheet && m_Tool != Tool::Canvas)
 			m_Hot = NumberOf(TargetAt(*sheet, OnSheet(*sheet, paper), {}).Parent);
 		return;
 	}
@@ -294,12 +305,19 @@ uint32_t InterfacePanel::HotAt(ImVec2 screen)
 	const vec2 paper = ToVec(m_Paper.ToPaper(screen));
 	const std::optional<size_t> sheet = SheetAt(paper);
 	if (!sheet)
-		return 0;
+	{
+		const std::optional<EntityId> folder = FolderAt(screen);
+		return folder ? NumberOf(*folder) : 0;
+	}
 	const std::vector<Entity> boxes = BoxesAt(m_Map->Sheets()[*sheet], OnSheet(*sheet, paper));
 	const Entity taken = boxes.empty()            ? Entity::None
 						 : ImGui::GetIO().KeyCtrl ? boxes.back()
 												  : TakenOf(Scene(), boxes, PickedEntities());
-	return taken == Entity::None ? 0 : NumberOf(Scene().IdOf(taken));
+	if (taken != Entity::None)
+		return NumberOf(Scene().IdOf(taken));
+	// The ground of one that is selected takes hold of it. Of the others it is there to draw a frame on.
+	const uint32_t own = NumberOf(m_Sheets[*sheet].Id);
+	return m_View.IsPicked(own) ? own : 0;
 }
 
 Canvas::Act InterfacePanel::Press(ImVec2 at)
@@ -312,9 +330,9 @@ Canvas::Act InterfacePanel::Press(ImVec2 at)
 	if (m_Tool != Tool::Select)
 	{
 		const std::optional<size_t> sheet = SheetAt(paper);
-		if (m_Tool != Tool::Screen && !sheet)
+		if (m_Tool != Tool::Canvas && !sheet)
 		{
-			m_Workspace.Say("Draw it on a Screen: only what lies there is seen in the game", LogLevel::Warning);
+			m_Workspace.Say("Draw it on a Canvas: only what lies there is seen in the game", LogLevel::Warning);
 			return Act::None;
 		}
 		m_Pulling = Pulling::New;
@@ -322,7 +340,7 @@ Canvas::Act InterfacePanel::Press(ImVec2 at)
 		m_NewTarget = {};
 		m_New = {paper, vec2(0)};
 		m_SheetsBefore = m_Sheets;
-		if (m_Tool != Tool::Screen)
+		if (m_Tool != Tool::Canvas)
 		{
 			m_NewTarget = io.KeyCtrl ? Target{.Parent = m_Sheets[*sheet].Id, .Sheet = *sheet}
 									 : TargetAt(*sheet, OnSheet(*sheet, paper), {});
@@ -341,9 +359,9 @@ Canvas::Act InterfacePanel::Press(ImVec2 at)
 	if (m_Hot && ImGui::IsMouseDoubleClicked(0) && !m_IsMore)
 	{
 		const Entity hot = EntityOf(m_Hot);
-		if (TitleAt(io.MousePos))
+		if (!m_Map->Find(hot)) // A Canvas, on its title or on its ground, or a folder.
 		{
-			if (CanEdit())
+			if (CanEdit() && (m_Parts->IsFolder(hot) || TitleAt(io.MousePos)))
 				OpenRename();
 			return Act::None;
 		}
@@ -365,10 +383,24 @@ void InterfacePanel::PickInBox(vec2 low, vec2 high)
 {
 	std::vector<uint32_t> found = m_IsMore ? m_View.Picked : std::vector<uint32_t>();
 	const World& world = Scene();
+	// Whoever draws around whole Canvases means those, and not what lies on them.
+	const auto isAround = [&](const PlacedSheet& sheet)
+	{
+		return glm::all(glm::lessThanEqual(low, sheet.Corner)) &&
+			   glm::all(glm::greaterThanEqual(high, sheet.Corner + sheet.Room));
+	};
+	if (std::ranges::any_of(m_Sheets, isAround))
+	{
+		for (const PlacedSheet& sheet : m_Sheets)
+			if (const uint32_t number = NumberOf(sheet.Id);
+				isAround(sheet) && std::ranges::find(found, number) == found.end())
+				found.push_back(number);
+		return m_View.PickAll(std::move(found));
+	}
 	for (size_t i = 0; i < m_Sheets.size(); i++)
 	{
 		const vec2 from = OnSheet(i, low), to = OnSheet(i, high);
-		// What holds others together over the whole Screen with nothing to see is looked through.
+		// What holds others together over the whole Canvas with nothing to see is looked through.
 		std::vector<Entity> open{m_Map->Sheets()[i].Top};
 		for (size_t j = 0; j < open.size(); j++)
 			for (const Entity child : world.ChildrenOf(open[j]))
@@ -419,9 +451,9 @@ void InterfacePanel::PullNew(vec2 at, bool isOver, bool isTakenBack)
 		m_Tool = Tool::Select;
 		return;
 	}
-	const bool isScreen = tool == Tool::Screen;
-	const vec2 corner = isScreen ? vec2(0) : m_Sheets[m_NewSheet].Corner;
-	const bool snaps = !isScreen && m_Workspace.Settings().Interface.Snap != io.KeyCtrl;
+	const bool isCanvas = tool == Tool::Canvas;
+	const vec2 corner = isCanvas ? vec2(0) : m_Sheets[m_NewSheet].Corner;
+	const bool snaps = !isCanvas && m_Workspace.Settings().Interface.Snap != io.KeyCtrl;
 	const auto onLines = [&](vec2 point)
 	{
 		const vec2 by = snaps ? m_Guides.Snap({point, vec2(0)}, {}, Reach(s_SnapPoints)) : vec2(0);
@@ -440,12 +472,15 @@ void InterfacePanel::PullNew(vec2 at, bool isOver, bool isTakenBack)
 	if (!isOver)
 		return;
 	const bool isDrawn = m_HasPulled && std::min(m_New.Size.x, m_New.Size.y) >= 1;
-	if (isScreen)
+	if (isCanvas)
 	{
 		if (isDrawn && std::min(m_New.Size.x, m_New.Size.y) >= 16)
-			MakeScreen(m_New.Size, false);
+			MakeCanvas(m_New.Size, false, m_New.Low);
 		else
-			Open(Menu::NewScreen, io.MousePos);
+		{
+			Open(Menu::NewCanvas, io.MousePos);
+			m_NewCanvasAt = ToVec(m_From);
+		}
 		m_Tool = Tool::Select;
 	}
 	else if (!isDrawn)
@@ -462,6 +497,8 @@ void InterfacePanel::PullNew(vec2 at, bool isOver, bool isTakenBack)
 
 void InterfacePanel::BeginChange()
 {
+	if (MovesSheets())
+		return BeginSheets();
 	m_Changed.clear();
 	m_By.reset();
 	m_SheetsBefore = m_Sheets;
@@ -473,7 +510,7 @@ void InterfacePanel::BeginChange()
 			.Pulled = PulledFrom(Scene(), *m_Map, entity),
 			.IsInStack = m_Map->RoomOf(entity).IsStack});
 	const std::vector<Entity> moved = PickedEntities();
-	if (!m_AroundBefore && !moved.empty()) // They lie on several Screens. The one that was taken hold of leads.
+	if (!m_AroundBefore && !moved.empty()) // They lie on several Canvases. The one that was taken hold of leads.
 		if (const size_t sheet = SheetOf(Scene().IdOf(moved.back())); sheet < m_Sheets.size())
 		{
 			const BoxPlace& lead = *m_Map->Find(moved.back());
@@ -489,7 +526,7 @@ void InterfacePanel::BeginChange()
 // An agent works in the same scene, and may delete something while the user has hold of it.
 bool InterfacePanel::HasLostHold() const
 {
-	if (m_Pulling == Pulling::Nothing && m_Changed.empty())
+	if (m_Pulling == Pulling::Nothing && m_Changed.empty() && m_MovedSheets.empty())
 		return false;
 	const auto isGone = [&](const Start& start)
 	{
@@ -505,17 +542,18 @@ void InterfacePanel::EndChange(bool isTakenBack)
 	// To the very numbers it had, so that nothing is left of it, not even a step in the history.
 	if (isTakenBack && m_IsCopy)
 	{
-		std::vector<EntityId> made;
-		for (const Start& start : m_Changed)
-			made.push_back(start.Id);
-		Do("Entity.Delete", Json::MakeObject({{"Entities", ToJson(made)}}), true);
+		Do("Entity.Delete", Json::MakeObject({{"Entities", ToJson(m_Copies)}}), true);
 		Choose(m_CopiedFrom);
 	}
 	else if (isTakenBack && m_HasPulled)
 		for (const Start& start : m_Changed)
 			PutBack(start.Id, start.Before);
+	if (isTakenBack)
+		PutCanvasesBack();
 	m_Workspace.EndDrag();
 	m_Changed.clear();
+	m_MovedSheets.clear();
+	m_CanvasesBefore.clear();
 	m_Lines.clear();
 	m_Wrapped.clear();
 	m_IsCopy = false;
@@ -541,6 +579,8 @@ void InterfacePanel::PutBack(EntityId id, const Engine::Box& before)
 void InterfacePanel::PullSize(vec2 at, bool isOver, bool isTakenBack)
 {
 	const ImGuiIO& io = ImGui::GetIO();
+	if (!m_MovedSheets.empty())
+		return PullSheet(at, isOver, isTakenBack);
 	if (isTakenBack || !m_AroundBefore)
 		return EndChange(isTakenBack);
 	ivec2 side = m_Hold.Side;
@@ -653,8 +693,10 @@ void InterfacePanel::MoveBy(vec2 by)
 	const ImGuiIO& io = ImGui::GetIO();
 	if (m_Starts.empty())
 		return;
-	if (m_Changed.empty())
+	if (m_Changed.empty() && m_MovedSheets.empty())
 		BeginChange();
+	if (!m_MovedSheets.empty())
+		return MoveSheets(by);
 	if (m_Changed.empty() || !m_AroundBefore)
 		return;
 	if (io.KeyShift)
@@ -699,9 +741,10 @@ void InterfacePanel::MoveBy(vec2 by)
 void InterfacePanel::EndMove(std::span<const uint32_t>, bool, bool, bool isTakenBack)
 {
 	const std::optional<Target> target = m_Target;
-	if (m_Changed.empty()) // It was let go before it moved.
+	if (m_Changed.empty() && m_MovedSheets.empty()) // It was let go before it moved.
 		BeginChange();
-	if (!isTakenBack && m_HasPulled && target && (target->IsOther || target->Slot) && m_AroundBefore)
+	if (!isTakenBack && m_HasPulled && !m_Changed.empty() && target && (target->IsOther || target->Slot) &&
+		m_AroundBefore)
 	{
 		const World& world = Scene();
 		// In the order they have, which is that in a row as well.
@@ -727,19 +770,19 @@ void InterfacePanel::EndMove(std::span<const uint32_t>, bool, bool, bool isTaken
 	EndChange(isTakenBack);
 }
 
-bool InterfacePanel::IsScreen(AssetId prefab) const
+bool InterfacePanel::IsCanvas(AssetId prefab) const
 {
 	const Result<std::shared_ptr<const PrefabContent>> content = m_Workspace.Edited.Prefabs().Get(prefab);
-	return content && (*content)->Entities->Has<Screen>((*content)->Root);
+	return content && (*content)->Entities->Has<Engine::Canvas>((*content)->Root);
 }
 
-// A prefab that is a whole Screen: it stands beside the others.
-void InterfacePanel::DropScreen(AssetId prefab)
+// A prefab that is a whole Canvas: it stands beside the others.
+void InterfacePanel::DropCanvas(AssetId prefab)
 {
-	const char* problem = WhyNoScreen();
+	const char* problem = WhyNoCanvas();
 	if (ImGui::BeginTooltip())
 	{
-		ImGui::TextDisabled("%s", problem ? problem : "Puts this Screen beside the others");
+		ImGui::TextDisabled("%s", problem ? problem : "Puts this Canvas beside the others");
 		ImGui::EndTooltip();
 	}
 	if (!ImGui::AcceptDragDropPayload(s_AssetPayload, ImGuiDragDropFlags_AcceptNoDrawDefaultRect) || problem)
@@ -748,7 +791,7 @@ void InterfacePanel::DropScreen(AssetId prefab)
 		Choose({EntityId::Parse(made->Find("Entity")->AsString()).value_or(EntityId())});
 }
 
-// There is no Screen yet, so one is made for it.
+// There is no Canvas yet, so one is made for it.
 void InterfacePanel::DropOnNothing()
 {
 	const ImGuiPayload* dragged = ImGui::GetDragDropPayload();
@@ -758,19 +801,19 @@ void InterfacePanel::DropOnNothing()
 	const AssetEntry* entry = m_Workspace.Edited.Assets().Find(asset);
 	const bool isPrefab = entry && entry->Kind == Prefab::s_AssetKind,
 			   isPicture = entry && entry->Kind == Texture::s_AssetKind;
-	if (isPrefab && IsScreen(asset))
-		return DropScreen(asset);
-	const char* problem = WhyNoScreen();
+	if (isPrefab && IsCanvas(asset))
+		return DropCanvas(asset);
+	const char* problem = WhyNoCanvas();
 	if (!problem && !isPicture && !(isPrefab && HasBox(asset)))
 		problem = "Only textures and prefabs with a Box can be put here";
 	if (ImGui::BeginTooltip())
 	{
-		ImGui::TextDisabled("%s", problem ? problem : "Makes a Screen with this in it");
+		ImGui::TextDisabled("%s", problem ? problem : "Makes a Canvas with this in it");
 		ImGui::EndTooltip();
 	}
 	if (!ImGui::AcceptDragDropPayload(s_AssetPayload, ImGuiDragDropFlags_AcceptNoDrawDefaultRect) || problem)
 		return;
-	if (!Do("Interface.Create", Json::MakeObject({{"Kind", "Screen"}}), true) || m_Sheets.empty())
+	if (!Do("Interface.Create", Json::MakeObject({{"Kind", "Canvas"}}), true) || m_Sheets.empty())
 		return;
 	const vec2 middle = m_Sheets[0].Room / 2.0f; // Whoever puts them there ends the step.
 	if (isPrefab)
@@ -787,8 +830,8 @@ void InterfacePanel::AcceptDrop()
 		return;
 	const AssetId asset = *static_cast<const AssetId*>(dragged->Data);
 	const AssetEntry* entry = m_Workspace.Edited.Assets().Find(asset);
-	if (entry && entry->Kind == Prefab::s_AssetKind && IsScreen(asset)) // It lies on none.
-		return DropScreen(asset);
+	if (entry && entry->Kind == Prefab::s_AssetKind && IsCanvas(asset)) // It lies on none.
+		return DropCanvas(asset);
 	const vec2 paper = ToVec(m_Paper.ToPaper(ImGui::GetIO().MousePos));
 	const std::optional<size_t> sheet = SheetAt(paper);
 	const bool isPrefab = entry && entry->Kind == Prefab::s_AssetKind,
@@ -801,7 +844,7 @@ void InterfacePanel::AcceptDrop()
 	};
 	const bool isFont = entry && entry->Kind == Font::s_AssetKind;
 	const char* note = !isKnown                 ? "Only textures, fonts and prefabs with a Box can be put here"
-					   : !sheet                 ? "Drop it on a Screen"
+					   : !sheet                 ? "Drop it on a Canvas"
 					   : isFont && !labelHere() ? "Drop it on a text"
 					   : isFont                 ? "The text gets this font"
 					   : isPrefab               ? "Puts a copy here"
@@ -836,7 +879,7 @@ void InterfacePanel::PutPrefab(AssetId prefab, size_t sheet, vec2 point)
 	if (!HasBox(prefab))
 	{
 		const AssetEntry* entry = m_Workspace.Edited.Assets().Find(prefab);
-		m_Workspace.Say(std::format("{} has no Box, so it belongs into the world and not on a Screen",
+		m_Workspace.Say(std::format("{} has no Box, so it belongs into the world and not on a Canvas",
 							entry ? entry->Name : "This prefab"),
 			LogLevel::Warning);
 		return;
@@ -877,6 +920,11 @@ void InterfacePanel::PickAll()
 	};
 	if (active != Entity::None && m_Map->Find(active) && world.ParentOf(active) != Entity::None)
 		add(world.ParentOf(active));
+	else if (active != Entity::None && m_Parts->IsFolder(active))
+	{
+		for (const size_t sheet : SheetsIn(IdOf(m_View.Active)))
+			all.push_back(NumberOf(m_Sheets[sheet].Id));
+	}
 	else if (active != Entity::None)
 		add(active);
 	else
@@ -896,6 +944,7 @@ void InterfacePanel::CopyPicked()
 	std::vector<EntityId> ids;
 	for (const Json& id : made->Find("Entities")->AsArray())
 		ids.push_back(EntityId::Parse(id.AsString()).value_or(EntityId()));
+	m_Copies = ids;
 	Choose(std::move(ids));
 	Refresh();
 	m_IsCopy = true;
@@ -904,11 +953,11 @@ void InterfacePanel::CopyPicked()
 void InterfacePanel::Duplicate()
 {
 	CopyPicked();
-	if (PickedBoxes().empty()) // A whole Screen stands beside the others and is not moved.
-	{
-		m_IsCopy = false;
-		m_Workspace.EndDrag();
-	}
+	if (!m_IsCopy || !PickedBoxes().empty())
+		return;
+	PutCanvasesAside();
+	m_IsCopy = false;
+	m_Workspace.EndDrag();
 }
 
 // Out of the menu nothing hangs on the pointer afterwards.
@@ -973,12 +1022,12 @@ void InterfacePanel::Copy() const
 	if (boxes.empty()) // What was copied before stays.
 	{
 		if (m_View.Active)
-			m_Workspace.Say("A Screen lies in nothing, so it cannot be pasted. Duplicate (Ctrl+D) makes another one");
+			m_Workspace.Say("A Canvas lies in nothing, so it cannot be pasted. Duplicate (Ctrl+D) makes another one");
 		return;
 	}
 	m_Copied = boxes;
 	m_IsCut = false;
-	m_Workspace.Say(m_Copied.size() == 1 ? "Copied" : std::format("Copied {} things", m_Copied.size()));
+	m_Workspace.Say(m_Copied.size() == 1 ? "Copied" : std::format("Copied {} items", m_Copied.size()));
 }
 
 void InterfacePanel::Cut()
@@ -1034,7 +1083,7 @@ void InterfacePanel::PasteInto(const Target& target, std::optional<vec2> middle)
 		for (const Json& id : made->Find("Entities")->AsArray())
 			ids.push_back(EntityId::Parse(id.AsString()).value_or(EntityId()));
 	}
-	// The same numbers in another Screen or Box are the same place there.
+	// The same numbers in another Canvas or Box are the same place there.
 	const bool isThere = Do("Entity.Reparent",
 		Json::MakeObject({{"Entities", ToJson(ids)}, {"Parent", target.Parent.ToText()},
 			{"Index", target.Slot ? target.Slot->Index : -1}, {"KeepPlace", false}}),
@@ -1083,22 +1132,23 @@ void InterfacePanel::OpenMenuFor(ImVec2 at)
 	if (m_Hot && m_Map->Find(EntityOf(m_Hot)))
 		Open(Menu::Boxes, at);
 	else if (m_Hot)
-		Open(Menu::Screen, at);
+		Open(m_Parts->IsFolder(EntityOf(m_Hot)) ? Menu::Folder : Menu::Canvas, at);
 	else if (CanEdit())
 		Open(Menu::Add, at);
 }
 
-void InterfacePanel::OpenRename() // Its name is in the Outliner.
+void InterfacePanel::OpenRename()
 {
-	m_Workspace.Actions.Run(ActionId::Rename);
+	m_Workspace.WantsToRename = CanEdit(); // Not with the action, which would bring this page to the front once more.
 }
 
 void InterfacePanel::PickParent()
 {
 	const Entity active = EntityOf(m_View.Active);
-	if (active == Entity::None || !m_Map->Find(active) || Scene().ParentOf(active) == Entity::None)
+	if (active == Entity::None)
 		return;
-	Choose({Scene().IdOf(Scene().ParentOf(active))});
+	if (const Entity parent = Scene().ParentOf(active); parent != Entity::None && m_Parts->Contains(parent))
+		Choose({Scene().IdOf(parent)});
 }
 
 void InterfacePanel::PickChild()
@@ -1109,7 +1159,7 @@ void InterfacePanel::PickChild()
 	if (const EntityId label = LabelOf(active); label == IdOf(m_View.Active) && CanEdit())
 		return EditText(label);
 	for (const Entity child : Scene().ChildrenOf(active))
-		if (m_Map->Find(child))
+		if (m_Map->Find(child) || m_Parts->IsFolder(child) || Scene().Has<Engine::Canvas>(child))
 			return m_View.Pick(NumberOf(Scene().IdOf(child)));
 }
 
@@ -1121,7 +1171,7 @@ void InterfacePanel::PickNext(int by)
 		return;
 	std::vector<Entity> siblings;
 	for (const Entity sibling : world.ChildrenOf(world.ParentOf(active)))
-		if (m_Map->Find(sibling) ||
+		if (m_Map->Find(sibling) || m_Parts->IsFolder(sibling) ||
 			std::ranges::find(m_Sheets, world.IdOf(sibling), &PlacedSheet::Id) != m_Sheets.end())
 			siblings.push_back(sibling);
 	const auto at = std::ranges::find(siblings, active);
@@ -1131,7 +1181,7 @@ void InterfacePanel::PickNext(int by)
 	m_View.Pick(NumberOf(world.IdOf(siblings[size_t(((at - siblings.begin()) + by + count) % count)])));
 }
 
-void InterfacePanel::UseOwnKeys()
+void InterfacePanel::GoThroughBoxes()
 {
 	const auto isPressed = [](ImGuiKeyChord keys) { return ImGui::IsKeyChordPressed(keys); };
 	if (isPressed(ImGuiMod_Shift | ImGuiKey_Enter) || isPressed(ImGuiKey_Backspace))
@@ -1142,18 +1192,33 @@ void InterfacePanel::UseOwnKeys()
 		PickNext(1);
 	else if (isPressed(ImGuiMod_Shift | ImGuiKey_Tab))
 		PickNext(-1);
+}
+
+void InterfacePanel::UseOwnKeys()
+{
+	const auto isPressed = [](ImGuiKeyChord keys) { return ImGui::IsKeyChordPressed(keys); };
+	const bool isListInUse = IsListInUse(); // Then those keys go through the outliner.
+	if (!isListInUse)
+		GoThroughBoxes();
 	if (!CanEdit())
 		return;
 	for (int i = 0; i < int(Tool::Count); i++)
 		if (const ToolText& text = TextOfTool(Tool(i)); text.Key != ImGuiKey_None && isPressed(text.Key))
 		{
-			if (const char* problem = Tool(i) == Tool::Screen ? WhyNoScreen() : nullptr)
+			if (const char* problem = Tool(i) == Tool::Canvas ? WhyNoCanvas() : nullptr)
 				m_Workspace.Say(problem, LogLevel::Warning);
 			else
 				m_Tool = Tool(i);
 		}
-	if (isPressed(ImGuiMod_Ctrl | ImGuiKey_G) && !PickedBoxes().empty())
-		Wrap("Box");
+	if (isPressed(ImGuiMod_Ctrl | ImGuiKey_G) && m_View.Active)
+	{
+		if (!MovesSheets())
+			Wrap("Box");
+		else if (const char* problem = WhyNoCanvas())
+			m_Workspace.Say(problem, LogLevel::Warning);
+		else
+			MakeFolder();
+	}
 	if (isPressed(ImGuiKey_RightBracket))
 		Order(1);
 	else if (isPressed(ImGuiKey_LeftBracket))
@@ -1173,8 +1238,12 @@ void InterfacePanel::UseOwnKeys()
 	add(ImGuiKey_RightArrow, {1, 0});
 	add(ImGuiKey_UpArrow, {0, -1});
 	add(ImGuiKey_DownArrow, {0, 1});
+	if (by == vec2(0) || isListInUse || !m_View.Active)
+		return;
+	if (MovesSheets())
+		return NudgeSheets(by * (ImGui::GetIO().KeyShift ? 10.0f : 1.0f));
 	const std::vector<Entity> picked = PickedEntities();
-	if (by == vec2(0) || picked.empty())
+	if (picked.empty())
 		return;
 	if (m_Map->RoomOf(picked.back()).IsStack)
 		return StepInStack(by);

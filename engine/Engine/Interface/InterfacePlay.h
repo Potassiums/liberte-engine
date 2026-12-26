@@ -53,14 +53,14 @@ private:
 	};
 
 	bool CanPress(const BoxPlace& box) const;
-	int MenuNow() const; // The Screen on top that is a menu, by its place in the layout. -1: there is none.
+	int MenuNow() const; // The Canvas on top that is a menu, by its place in the layout. -1: there is none.
 	void FindPointer(vec2 pointer);
 	void Go(Way way);
 	bool PushKey(const InputEvent& event);
 	void LetGo(bool isClick);
 	void Forget(); // What is gone or cannot be pressed any more.
 	void Fade();
-	const BoxPlace* First(uint32_t screen) const;
+	const BoxPlace* First(uint32_t canvas) const;
 
 	World& m_World;
 	TextBook& m_Texts;

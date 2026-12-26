@@ -914,7 +914,7 @@ seen on the screen has no place in the world, so a viewport that shows both show
 side by side on one paper, because a menu is judged beside what it covers. Behind them is what the game's camera sees: whether a text
 can be read depends on that. The viewport itself shows the interface only while a game is played.
 
-**183. Where a Screen lies on the paper is not stored.** They stand in the order of the Outliner, a row at a time. To lay them out
+**183. Where a Screen lies on the paper is not stored** (no longer so: 190). They stand in the order of the Outliner, a row at a time. To lay them out
 by hand would need a place that means nothing in the game, in every scene file.
 
 **184. What is drawn belongs to what it is drawn on, and holds on to the edges it is near.** Both can be seen at once and changed
@@ -935,3 +935,28 @@ fire wants to go on with the fire. The pin is for those who place one effect whi
 **188. Whoever gives something in a row a length wants that length.** A Box that takes what is left of a row (`Grow`) shows a size
 that is not its `Size`. When somebody pulls it or types a number, that is written and `Grow` is switched off, but only for the
 direction that changed: the other one stays as it was.
+
+**189. What was a Screen is a Canvas** (the user, 25 December 2026). A component can say what it was called before
+(`FormerName`): scenes, prefabs, their copies and scripts that have the old name go on working, and are saved with the new one. That
+is not an `Upgrade`, because it is found before anybody knows which component it is.
+
+**190. A Canvas keeps its place on the paper, in the scene** (the user, 25 December 2026). Whoever lays menus out side by side wants to
+find them there tomorrow, and so does whoever else works on that scene. The game does not read it. Those that nobody placed, as in
+older scenes, stand in a row beside the others, and all of them get their places in the step in which one of them is moved: otherwise
+the rest would move up.
+
+**191. A folder is an entity with a colour, and nothing more.** Canvases that belong together are its children, so the outliner, undo,
+prefabs and commands know it already. A group that holds nothing but Canvases counts as one, because that is how they were kept
+together until now. In the game a folder has no effect: a Canvas in it is as large as the picture and is shown when it says so.
+
+**192. The interface has an outliner of its own, and the other one leaves it out** (the user, 25 December 2026). The world and what lies on
+the screen are worked on at different times. What a search or an agent selects is shown in whichever of the two it belongs to. The
+Outliner says at its end how many Canvases there are, so nobody looks for them in vain.
+
+**193. Fill, stroke and effects are the fields of `Picture` and `Label`, not lists of their own.** Figma has lists of fills and effects; a
+game draws hundreds of Boxes in one call, and each kind once is enough for nearly all of them. The side adds and removes them as if
+they were things, because that is how one thinks of them, and makes the `Picture` that they need.
+
+**194. The bar of tools floats over the paper instead of being a header.** It is near the hand, leaves the width to the paper, and takes
+its form from FigCraft, which the user showed as an example. That program was studied by running it without a window and by its
+pictures; none of its code is in here.

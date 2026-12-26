@@ -68,7 +68,7 @@ struct CanvasSettings // Of every canvas with nodes or states on it.
 };
 void Describe(StructBuilder<CanvasSettings>& type);
 
-enum class PaperGround : uint8_t // Behind the Screens of a game on their page.
+enum class PaperGround : uint8_t // Behind the Canvases of a game on their page.
 {
 	Game,
 	Dark,
@@ -80,6 +80,7 @@ struct InterfaceSettings
 {
 	PaperGround Ground = PaperGround::Game;
 	bool Snap = true;
+	bool Outline = true;
 	bool Side = true;
 };
 void Describe(StructBuilder<InterfaceSettings>& type);

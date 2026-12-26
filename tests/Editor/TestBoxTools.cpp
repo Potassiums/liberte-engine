@@ -13,7 +13,7 @@ namespace
 
 struct ToolFixture : SessionFixture
 {
-	ToolFixture() { Top = Make(Entity::None, "Screen", Screen{.Size = {400, 300}}); }
+	ToolFixture() { Top = Make(Entity::None, "Canvas", Canvas{.Size = {400, 300}}); }
 	template <class T>
 	Entity Make(Entity parent, const char* name, const T& component)
 	{

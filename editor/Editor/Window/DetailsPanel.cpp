@@ -88,7 +88,7 @@ void DetailsPanel::DrawEntities(Workspace& workspace)
 	{
 		PushFace(Face::Strong);
 		TextIn(list, {at.x + glyph + Pixels(8), at.y}, {right, at.y + FieldHeight()},
-			std::format("{} things", entities.size()), s_Colors.Bright);
+			std::format("{} items", entities.size()), s_Colors.Bright);
 		PopFace();
 	}
 	at.y += FieldHeight() + Pixels(6);

@@ -8,14 +8,24 @@
 namespace Engine
 {
 
+namespace
+{
+
+std::string NameFor(std::string_view owner, std::string_view type)
+{
+	return owner.empty() ? std::string(type) : std::format("{}/{}", owner, type);
+}
+
+} // namespace
+
 Result<const ComponentType*> ComponentRegistry::Add(const Type& type, std::string_view owner)
 {
 	if (type.Kind != TypeKind::Struct)
 		return Error{std::format("{} is no struct, so it cannot be a component", type.Name)};
 	if (const Result<void> good = CheckType(type); !good)
 		return good.GetError();
-	const std::string name = owner.empty() ? type.Name : std::format("{}/{}", owner, type.Name);
-	if (Find(name))
+	const std::string name = NameFor(owner, type.Name);
+	if (const ComponentType* other = Find(name); other && other->Name == name)
 		return Error{std::format("there already is a component '{}'", name)};
 	if (const ComponentType* same = FindKey(type.Key))
 		return Error{std::format("'{}' and '{}' are the same C++ type", name, same->Name)};
@@ -39,7 +49,21 @@ const ComponentType* ComponentRegistry::Find(std::string_view name) const
 	for (const auto& type : m_Types)
 		if (type && type->Name == name)
 			return type.get();
+	for (const auto& type : m_Types)
+		if (type && !name.empty() && name == FormerNameOf(*type))
+			return type.get();
 	return nullptr;
+}
+
+std::string ComponentRegistry::FormerNameOf(const ComponentType& type)
+{
+	return type.Description.FormerName.empty() ? "" : NameFor(type.Owner, type.Description.FormerName);
+}
+
+std::string ComponentRegistry::NameNow(std::string_view name) const
+{
+	const ComponentType* type = Find(name);
+	return type ? type->Name : std::string(name);
 }
 
 const ComponentType* ComponentRegistry::FindKey(uint64_t key) const

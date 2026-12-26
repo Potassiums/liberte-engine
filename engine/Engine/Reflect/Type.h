@@ -124,6 +124,7 @@ struct TypeUpgrade
 struct Type
 {
 	std::string Name;
+	std::string FormerName; // What older files and scripts call it. Empty: it has always had this one.
 	std::string Note;
 	TypeKind Kind = TypeKind::Bool;
 	uint64_t Key = 0; // TypeKey<T>()
@@ -195,6 +196,12 @@ public:
 	StructBuilder& Name(std::string_view name)
 	{
 		m_Type.Name = name;
+		return *this;
+	}
+	// Of a component: it is found by this name as well, and written with the new one.
+	StructBuilder& FormerName(std::string_view name)
+	{
+		m_Type.FormerName = name;
 		return *this;
 	}
 	StructBuilder& Note(std::string_view note)

@@ -31,7 +31,7 @@ All of it is in `editor/Editor/Window`, namespace `Engine::Editor::Ui`.
 | `Canvas`, `NodeCanvas` | Paper on which things lie: moving and zooming it, picking, dragging, copying, keys. The second one has nodes with sockets and wires. `CanvasLook` draws paper, wires and minimap |
 | `ShaderEditor/` | The Shader Editor (`SHADERS.md`), on a `NodeCanvas` |
 | `Animation/` | The page Animation (`ANIMATION.md`): Timeline, Animation Graph on a `NodeCanvas`, State Machine on a `Canvas`. `AnimationDesk` and `GraphDesk` are what they share, `CharacterPictures` draws the character for them |
-| `GameInterface/` | The page Interface (`INTERFACE.md`), on a `Canvas`: the Screens of a game. Not to be mixed up with `Interface`, which is Dear ImGui |
+| `GameInterface/` | The page Interface (`INTERFACE.md`), on a `Canvas`: the Canvases of a game. Not to be mixed up with `Interface`, which is Dear ImGui |
 | `Effects/` | The page VFX (`PARTICLES.md`): an effect made of particles, how it plays, its time, its emitters as cards, and their values |
 | `OwnPicture` | A picture a panel draws for itself with a renderer of its own, and the room that lights it |
 | `Widgets`, `Icons`, `Theme` | Buttons, fields, pills and speech bubbles; icons as outlines; colours and fonts |
@@ -129,7 +129,8 @@ keeps the window awake, because nothing says when a gamepad is touched.
 - `WindowFixture` is the whole interface with a mouse and a keyboard that a test moves: `Click("Outliner/Crate")`,
   `Press(ImGuiMod_Ctrl | ImGuiKey_S)`. It needs neither a window nor a card, and has a clipboard of its own, for the other
   one belongs to whoever works on the computer. `UnitTests`, suites `Window`, `ModellingMode`, `ShaderEditor`, `Timeline`,
-  `GraphPanels`, `StatesPanel`, `ScriptPanels`, `ProjectSettings`, `PrefabWindow` and `InterfacePage`.
+  `GraphPanels`, `StatesPanel`, `ScriptPanels`, `ProjectSettings`, `PrefabWindow`, `InterfacePage`, `InterfaceSheets` and
+  `InterfaceLooks`.
 - `RenderTests`, suite `Interface`, draws it into a texture and compares; suite `EditorWindow` makes the real window, which is
   never shown, and starts the whole program with `--hidden`.
 - The start: `UnitTests`, suite `Start`, for the splash screen and for the menu with a made-up mouse; `RenderTests`, suite

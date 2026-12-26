@@ -243,7 +243,7 @@ std::optional<ComponentData> World::Read(Entity entity, std::string_view name) c
 	if (const ComponentType* type = m_Registry.Find(name))
 		if (const void* component = TryGet(entity, *type))
 			return ComponentData{type->Description.Version, ToJson(type->Description, component)};
-	const auto kept = std::ranges::find(KeptOf(entity), name, &KeptComponent::Name);
+	const auto kept = std::ranges::find(KeptOf(entity), m_Registry.NameNow(name), &KeptComponent::Name);
 	return kept == KeptOf(entity).end() ? std::nullopt : std::optional(kept->Data);
 }
 
@@ -253,10 +253,12 @@ Result<void> World::Write(Entity entity, const std::string& name, const Componen
 	if (const ComponentType* type = m_Registry.Find(name))
 	{
 		AnyValue value(type->Description);
-		const Result<void> good = FromVersionedJson(type->Description, value.Data(), data.Version, data.Fields, name);
+		const Result<void> good =
+			FromVersionedJson(type->Description, value.Data(), data.Version, data.Fields, type->Name);
 		if (good)
 		{
-			std::erase_if(Get(entity).Kept, [&](const KeptComponent& kept) { return kept.Name == name; });
+			std::erase_if(Get(entity).Kept,
+				[&](const KeptComponent& kept) { return kept.Name == name || kept.Name == type->Name; });
 			void* component = TryGet(entity, *type);
 			type->Description.MoveAssign(component ? component : Add(entity, *type), value.Data());
 			return {};
@@ -266,7 +268,7 @@ Result<void> World::Write(Entity entity, const std::string& name, const Componen
 	else
 		problem = data.Fields.ErrorHere(m_Registry.DescribeUnknown(name));
 	Remove(entity, name);
-	Get(entity).Kept.push_back({name, data, problem.Message});
+	Get(entity).Kept.push_back({m_Registry.NameNow(name), data, problem.Message});
 	return problem;
 }
 
@@ -278,7 +280,8 @@ bool World::Remove(Entity entity, std::string_view name)
 			Remove(entity, *type);
 			return true;
 		}
-	return std::erase_if(Get(entity).Kept, [&](const KeptComponent& kept) { return kept.Name == name; }) > 0;
+	return std::erase_if(Get(entity).Kept, [&, now = m_Registry.NameNow(name)](const KeptComponent& kept)
+			   { return kept.Name == name || kept.Name == now; }) > 0;
 }
 
 const PrefabLink* World::LinkOf(Entity entity) const

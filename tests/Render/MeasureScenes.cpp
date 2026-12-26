@@ -67,7 +67,7 @@ static void Measure(Stage& stage, const char* name, uvec2 size)
 		commands->open();
 		RenderView view{.Eye = stage.Eye, .Seconds = 1.0f / 60};
 		InterfaceLayout over;
-		if (stage.Scene->HasAny<Screen>())
+		if (stage.Scene->HasAny<Canvas>())
 		{
 			over = LayOut(*stage.Scene, stage.Assets.Kept<TextBook>(), vec2(size));
 			view.Interface = &over;
@@ -204,8 +204,8 @@ TEST_CASE("How long an interface takes" * doctest::skip())
 	stage.SetSky({.Color = vec3(0.1f)});
 	Measure(stage, "Nothing", {1920, 1080});
 
-	const Entity top = stage.Scene->Create("Screen");
-	stage.Scene->Add(top, Screen());
+	const Entity top = stage.Scene->Create("Canvas");
+	stage.Scene->Add(top, Canvas());
 	const auto add = [&](const Box& box, Entity parent)
 	{
 		const Entity entity = stage.Scene->Create("Box", parent);

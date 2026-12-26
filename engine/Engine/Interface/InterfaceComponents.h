@@ -2,8 +2,8 @@
 // The components of what is seen on the screen and not in the world: menus, health bars, texts. docs/INTERFACE.md tells
 // how they go together.
 //
-// Below an entity with a Screen, each entity with a Box is a rectangle. Its children lie in it and over it, and later
-// ones in the outliner over earlier ones. Everything is measured in the units of the Screen, from the upper left corner
+// Below an entity with a Canvas, each entity with a Box is a rectangle. Its children lie in it and over it, and later
+// ones in the outliner over earlier ones. Everything is measured in the units of the Canvas, from the upper left corner
 // to the right and down.
 #include "Engine/Core/Id.h"
 #include "Engine/Math/Math.h"
@@ -15,7 +15,7 @@
 namespace Engine
 {
 
-struct Screen
+struct Canvas
 {
 	static constexpr vec2 UsualSize = vec2(1920, 1080);
 
@@ -24,8 +24,17 @@ struct Screen
 	int Layer = 0;
 	bool IsShown = true;
 	bool IsMenu = false;
+	vec2 Place{0.0f}; // On the editor's page. A game does not care, nor for whether it has one.
+	bool IsPlaced = false;
 };
-void Describe(StructBuilder<Screen>& type);
+void Describe(StructBuilder<Canvas>& type);
+
+// Keeps Canvases together on the editor's page. A game does not care.
+struct CanvasFolder
+{
+	vec3 Color{0.216f, 0.254f, 0.305f};
+};
+void Describe(StructBuilder<CanvasFolder>& type);
 
 enum class BoxAnchor : uint8_t
 {
@@ -151,8 +160,17 @@ enum class PicturePart : uint8_t
 };
 void Describe(EnumBuilder<PicturePart>& type);
 
+enum class PictureBorder : uint8_t
+{
+	Inside,
+	Middle,
+	Outside,
+};
+void Describe(EnumBuilder<PictureBorder>& type);
+
 struct Picture
 {
+	bool IsFilled = true;
 	AssetId Texture;
 	int Frame = 0;
 	SpriteFill Fill = SpriteFill::Stretched;
@@ -163,9 +181,14 @@ struct Picture
 	float Radius = 0;
 	float Border = 0;
 	vec4 BorderColor{1.0f};
+	PictureBorder BorderPlace = PictureBorder::Inside;
 	float Shadow = 0;
 	vec2 ShadowOffset{0.0f, 4.0f};
+	float ShadowSpread = 0;
 	vec4 ShadowColor{0.0f, 0.0f, 0.0f, 0.5f};
+	float InnerShadow = 0;
+	vec2 InnerShadowOffset{0.0f, 4.0f};
+	vec4 InnerShadowColor{0.0f, 0.0f, 0.0f, 0.5f};
 	float Part = 1;
 	PicturePart PartFrom = PicturePart::FromLeft;
 };

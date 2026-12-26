@@ -19,10 +19,10 @@ struct Used : Scripted
 			{.Name = "Turn", .Kind = ActionKind::Axis, .Bindings = {{InputControl::MouseX}}},
 			{.Name = "Walk", .Kind = ActionKind::Axis, .Bindings = {{InputControl::GamepadLeftY}, {InputControl::Up}}}};
 	}
-	Entity AddScreen(const std::string& name, const Screen& screen = {.Size = {1000, 500}})
+	Entity AddCanvas(const std::string& name, const Canvas& canvas = {.Size = {1000, 500}})
 	{
 		const Entity entity = Scene.Create(name);
-		Scene.Add(entity, screen);
+		Scene.Add(entity, canvas);
 		return entity;
 	}
 	Entity AddBox(const std::string& name, Entity parent, vec2 at, vec2 size = {100, 50})
@@ -69,7 +69,7 @@ struct Used : Scripted
 
 TEST_CASE_FIXTURE(Used, "Who clicks a button does not shoot")
 {
-	const Entity hud = AddScreen("Hud");
+	const Entity hud = AddCanvas("Hud");
 	AddButton("Buy", hud, {100, 100});
 	Begin();
 	Point({150, 120});
@@ -95,7 +95,7 @@ TEST_CASE_FIXTURE(Used, "Who clicks a button does not shoot")
 
 TEST_CASE_FIXTURE(Used, "A press counts when it is let go on the same button")
 {
-	const Entity hud = AddScreen("Hud");
+	const Entity hud = AddCanvas("Hud");
 	AddButton("Buy", hud, {100, 100});
 	AddButton("Sell", hud, {300, 100});
 	Begin();
@@ -135,7 +135,7 @@ TEST_CASE_FIXTURE(Used, "A press counts when it is let go on the same button")
 
 TEST_CASE_FIXTURE(Used, "What cannot be clicked: hidden, not enabled, covered")
 {
-	const Entity hud = AddScreen("Hud");
+	const Entity hud = AddCanvas("Hud");
 	const Entity off = AddButton("Off", hud, {100, 100}, {.IsEnabled = false});
 	const Entity hidden = AddButton("Hidden", hud, {300, 100});
 	Scene.TryGet<Box>(hidden)->IsShown = false;
@@ -163,14 +163,14 @@ TEST_CASE_FIXTURE(Used, "What cannot be clicked: hidden, not enabled, covered")
 	CHECK(Game->Interface().Click(Playing(below))); // Who says its name need not reach it.
 	Step();
 	CHECK_EQ(Clicked(), "Below ");
-	Game->Content().TryGet<Screen>(Playing(hud))->IsShown = false;
+	Game->Content().TryGet<Canvas>(Playing(hud))->IsShown = false;
 	Step();
-	CHECK_EQ(refused(below), "'Below' cannot be seen: it has no Box, or its Screen is not shown");
+	CHECK_EQ(refused(below), "'Below' cannot be seen: it has no Box, or its Canvas is not shown");
 }
 
 TEST_CASE_FIXTURE(Used, "A menu is gone through with keys")
 {
-	const Entity menu = AddScreen("Menu", {.Size = {1000, 500}, .IsMenu = true});
+	const Entity menu = AddCanvas("Menu", {.Size = {1000, 500}, .IsMenu = true});
 	AddButton("Title", menu, {700, 0});
 	AddButton("Start", menu, {100, 100}, {.IsFirst = true, .FadeSeconds = 0});
 	AddButton("Off", menu, {100, 160}, {.IsEnabled = false});
@@ -217,7 +217,7 @@ TEST_CASE_FIXTURE(Used, "A menu is gone through with keys")
 
 TEST_CASE_FIXTURE(Used, "An arrow or a stick that is held goes on")
 {
-	const Entity menu = AddScreen("Menu", {.Size = {1000, 500}, .IsMenu = true});
+	const Entity menu = AddCanvas("Menu", {.Size = {1000, 500}, .IsMenu = true});
 	for (int i = 0; i < 6; i++)
 		AddButton(std::to_string(i), menu, {100, 60.0f * float(i)});
 	Begin();
@@ -253,9 +253,9 @@ TEST_CASE_FIXTURE(Used, "An arrow or a stick that is held goes on")
 
 TEST_CASE_FIXTURE(Used, "What a menu keeps for itself, and what not")
 {
-	const Entity hud = AddScreen("Hud");
+	const Entity hud = AddCanvas("Hud");
 	AddButton("Buy", hud, {100, 100});
-	const Entity menu = AddScreen("Menu", {.Size = {1000, 500}, .Layer = 1, .IsShown = false, .IsMenu = true});
+	const Entity menu = AddCanvas("Menu", {.Size = {1000, 500}, .Layer = 1, .IsShown = false, .IsMenu = true});
 	AddButton("Go on", menu, {500, 100});
 	Settings.Input.Actions.push_back({.Name = "Menu", .Bindings = {{InputControl::Escape}}});
 	Begin();
@@ -268,7 +268,7 @@ TEST_CASE_FIXTURE(Used, "What a menu keeps for itself, and what not")
 	Tap(InputControl::Escape);
 	Step();
 	CHECK(Did("Menu"));
-	Game->Content().TryGet<Screen>(Playing(menu))->IsShown = true;
+	Game->Content().TryGet<Canvas>(Playing(menu))->IsShown = true;
 	Step();
 	CHECK_EQ(Chosen(), "Go on"); // Whoever has pressed a key last finds something chosen.
 	Point({150, 120});
@@ -288,7 +288,7 @@ TEST_CASE_FIXTURE(Used, "What a menu keeps for itself, and what not")
 
 	// A key that went down in the menu comes up in it, also if it was closed meanwhile.
 	Send(InputControl::Enter, 1);
-	Game->Content().TryGet<Screen>(Playing(menu))->IsShown = false;
+	Game->Content().TryGet<Canvas>(Playing(menu))->IsShown = false;
 	Step();
 	Send(InputControl::Enter, 0);
 	Step();
@@ -298,13 +298,13 @@ TEST_CASE_FIXTURE(Used, "What a menu keeps for itself, and what not")
 
 TEST_CASE_FIXTURE(Used, "A stick that is let go in a menu is let go in the game, and the other way round")
 {
-	const Entity menu = AddScreen("Menu", {.Size = {1000, 500}, .IsShown = false, .IsMenu = true});
+	const Entity menu = AddCanvas("Menu", {.Size = {1000, 500}, .IsShown = false, .IsMenu = true});
 	AddButton("Left", menu, {100, 100});
 	AddButton("Right", menu, {500, 100});
 	Begin();
 	const auto show = [&](bool isShown)
 	{
-		Game->Content().TryGet<Screen>(Playing(menu))->IsShown = isShown;
+		Game->Content().TryGet<Canvas>(Playing(menu))->IsShown = isShown;
 		Step();
 	};
 	const auto walk = [&] { return Game->Input().Find("Walk")->Value.x; };
@@ -336,16 +336,16 @@ TEST_CASE_FIXTURE(Used, "A stick that is let go in a menu is let go in the game,
 
 TEST_CASE_FIXTURE(Used, "What changes within a step counts at once")
 {
-	const Entity hud = AddScreen("Hud");
+	const Entity hud = AddCanvas("Hud");
 	const Entity buy = AddButton("Buy", hud, {100, 100}), sell = AddButton("Sell", hud, {300, 100});
-	const Entity menu = AddScreen("Menu", {.Size = {1000, 500}, .Layer = 1, .IsShown = false});
+	const Entity menu = AddCanvas("Menu", {.Size = {1000, 500}, .Layer = 1, .IsShown = false});
 	const Entity on = AddButton("Go on", menu, {500, 100});
 	Begin();
 	InterfacePlay& play = Game->Interface();
 	World& world = Game->Content();
 	CHECK(play.Choose(Playing(buy)));
 	CHECK_FALSE(play.Choose(Playing(on)));
-	world.TryGet<Screen>(Playing(menu))->IsShown = true;
+	world.TryGet<Canvas>(Playing(menu))->IsShown = true;
 	CHECK(play.Choose(Playing(on)));
 	world.TryGet<Button>(Playing(sell))->IsEnabled = false;
 	CHECK_EQ(play.Click(Playing(sell)).GetError().Message, "'Sell' is not enabled");
@@ -354,13 +354,13 @@ TEST_CASE_FIXTURE(Used, "What changes within a step counts at once")
 	world.Remove<Button>(Playing(buy));
 	CHECK_EQ(play.Layout().Find(Playing(buy))->Pressable, nullptr);
 	world.Destroy(Playing(menu));
-	CHECK_EQ(play.Layout().Screens.size(), 1u);
+	CHECK_EQ(play.Layout().Canvases.size(), 1u);
 	CHECK_FALSE(play.Choose(Playing(buy)));
 }
 
 TEST_CASE_FIXTURE(Used, "Buttons fade from one look to another")
 {
-	const Entity hud = AddScreen("Hud");
+	const Entity hud = AddCanvas("Hud");
 	const Entity button = AddButton("Buy", hud, {100, 100}, {.ChosenColor = {2, 1, 1, 1}, .FadeSeconds = 0.1f});
 	Begin();
 	const auto red = [&] { return Game->Interface().Layout().Find(Playing(button))->Tint.r; };
@@ -374,7 +374,7 @@ TEST_CASE_FIXTURE(Used, "Buttons fade from one look to another")
 
 TEST_CASE_FIXTURE(Used, "A button that goes away while it is held")
 {
-	const Entity hud = AddScreen("Hud");
+	const Entity hud = AddCanvas("Hud");
 	const Entity button = AddButton("Buy", hud, {100, 100});
 	Begin();
 	Point({150, 120});
@@ -391,7 +391,7 @@ TEST_CASE_FIXTURE(Used, "A button that goes away while it is held")
 
 TEST_CASE_FIXTURE(Used, "Scripts hear of a click on its button and above it")
 {
-	const Entity menu = AddScreen("Menu");
+	const Entity menu = AddCanvas("Menu");
 	const Entity button = AddButton("Start", menu, {100, 100});
 	Scene.Add(button, Scripts{{{.Script = Write("Press", R"(
 		local Press = {}
@@ -418,9 +418,19 @@ TEST_CASE_FIXTURE(Used, "Scripts hear of a click on its button and above it")
 	CHECK(Run("return World.Find('Start').Button:IsChosen()").AsBool());
 }
 
+TEST_CASE_FIXTURE(Used, "Scripts from before may still say Screen")
+{
+	AddCanvas("Menu", {.Size = {1000, 500}, .IsShown = false});
+	Begin();
+	CHECK_FALSE(Run("return World.Find('Menu').Canvas.IsShown").AsBool());
+	Run("World.Find('Menu').Screen.IsShown = true");
+	CHECK(Run("return World.Find('Menu').Canvas.IsShown").AsBool());
+	ExpectNoProblems();
+}
+
 TEST_CASE_FIXTURE(Used, "What scripts can ask")
 {
-	const Entity hud = AddScreen("Hud");
+	const Entity hud = AddCanvas("Hud");
 	const Entity slider = AddBox("Slider", hud, {200, 100}, {400, 20});
 	AddButton("Buy", hud, {100, 300});
 	const Entity camera = Put("Camera", {});
@@ -445,13 +455,13 @@ TEST_CASE_FIXTURE(Used, "What scripts can ask")
 	CHECK_EQ(asked("Interface.Chosen().Name"), "Buy");
 	CHECK_EQ(asked("Interface.Choose(World.Find('Slider'))"), "false");
 	CHECK_EQ(asked("Interface.IsPointerOver()"), "false");
-	CHECK_CONTAINS(Refuse("Interface.SizeOf(World.Find('Camera'))"), "'Camera' has neither a Screen nor a Box");
+	CHECK_CONTAINS(Refuse("Interface.SizeOf(World.Find('Camera'))"), "'Camera' has neither a Canvas nor a Box");
 	static_cast<void>(slider);
 }
 
 TEST_CASE_FIXTURE(Used, "The same clicks give the same game")
 {
-	const Entity hud = AddScreen("Hud");
+	const Entity hud = AddCanvas("Hud");
 	AddButton("Buy", hud, {100, 100});
 	const auto play = [&]
 	{

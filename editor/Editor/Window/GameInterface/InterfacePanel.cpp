@@ -1,5 +1,6 @@
 #include "Editor/Window/GameInterface/InterfacePanel.h"
 
+#include "Editor/Window/PrefabParts.h"
 #include "Engine/Interface/TextLines.h"
 
 #include <imgui_internal.h>
@@ -14,37 +15,22 @@ namespace Engine::Editor::Ui
 namespace
 {
 
-constexpr float s_HeaderHeight = 34, s_SideWidth = 236;
-constexpr float s_ToolStep = 30, s_ViewWidth = 48; // In the header: a button, and the menu View.
+constexpr float s_OutlineWidth = 204, s_SideWidth = 248;
+constexpr float s_LeastPaper = 300; // So wide the paper stays, or what is beside it goes.
 
-struct ScreenChoice
+struct SizeChoice
 {
 	const char* Name;
 	const char* Note;
 	vec2 Size;
 	bool HasWholeSteps = false;
 };
-constexpr ScreenChoice s_Screens[] = {
+constexpr SizeChoice s_Sizes[] = {
 	{"1920 x 1080", "What most screens are", {1920, 1080}},
 	{"1280 x 720", "The same with coarser units", {1280, 720}},
 	{"1080 x 1920", "Upright, as a phone is held", {1080, 1920}},
 	{"640 x 360", "For pixel art: it grows in whole steps", {640, 360}, true},
 	{"320 x 180", "For pixel art with large pixels", {320, 180}, true},
-};
-
-struct ShapeChoice
-{
-	const char* Name;
-	const char* Note;
-	std::optional<vec2> Shape;
-};
-const ShapeChoice s_Shapes[] = {
-	{"As Designed", "Each Screen at its own size", {}},
-	{"16:9", "Most screens", vec2(1920, 1080)},
-	{"16:10", "Many laptops, and small computers to hold", vec2(1920, 1200)},
-	{"21:9", "Wide screens", vec2(2520, 1080)},
-	{"4:3", "Old screens and tablets", vec2(1440, 1080)},
-	{"9:16", "A phone held upright", vec2(1080, 1920)},
 };
 
 EntityId IdIn(const Json& answer, const char* name = "Entity")
@@ -56,7 +42,18 @@ EntityId IdIn(const Json& answer, const char* name = "Entity")
 } // namespace
 
 InterfacePanel::InterfacePanel(Workspace& workspace)
-	: Canvas(workspace, PanelId::GameInterface)
+	: Canvas(workspace, PanelId::GameInterface),
+	  m_Outline({.OpenMenu = [this](ImVec2 at) { return OpenMenuInOutline(at); },
+		  .OpenNew = [this](ImVec2 at) { Open(Menu::NewCanvas, at); },
+		  .Frame =
+			  [this]
+		  {
+			  if (m_Map && !m_Sheets.empty())
+			  {
+				  FollowSelection();
+				  Frame(false);
+			  }
+		  }})
 {
 }
 
@@ -64,7 +61,7 @@ const InterfacePanel::ToolText& InterfacePanel::TextOfTool(Tool tool)
 {
 	static constexpr ToolText texts[] = {
 		{"Select", Icon::Select, ImGuiKey_V, "Click on something, or drag around it"},
-		{"Screen", Icon::Screen, ImGuiKey_S,
+		{"Canvas", Icon::Screen, ImGuiKey_S,
 			"A menu, or what is seen while one plays: a click asks for its size, a drag gives it one"},
 		{"Panel", Icon::Panel, ImGuiKey_R, "An area with round corners"},
 		{"Picture", Icon::Picture, ImGuiKey_P, "Shows a texture. They can also be dragged out of the Content Browser"},
@@ -88,6 +85,7 @@ void InterfacePanel::Refresh()
 	Session& session = m_Workspace.Edited;
 	TextBook& texts = session.Assets().Kept<TextBook>();
 	const World& world = Scene();
+	m_Parts.emplace(world);
 	m_Map.emplace(world, texts, m_Shape);
 	m_Own.reset();
 	if (m_Shape)
@@ -98,17 +96,14 @@ void InterfacePanel::Refresh()
 		for (const EntityId id : m_Workspace.Selected())
 			if (const Entity entity = world.Find(id); entity != Entity::None)
 				selected.push_back(entity);
+		m_Map->LeaveOut([&](Entity top) { return IsHiddenForWork(world, session.Hidden(), top); });
 		for (InterfaceMap::Sheet& sheet : m_Map->Sheets())
 			ShowForWork(sheet.Layout, world, session.Hidden(), selected);
 	}
 
 	const std::vector<PlacedSheet> before = std::exchange(m_Sheets, {});
-	float x = 0;
 	for (const InterfaceMap::Sheet& sheet : m_Map->Sheets())
-	{
-		m_Sheets.push_back({world.IdOf(sheet.Top), {x, 0}, sheet.Room});
-		x += sheet.Room.x + std::max(std::round(std::max(sheet.Room.x, sheet.Room.y) * 0.06f), 16.0f);
-	}
+		m_Sheets.push_back({world.IdOf(sheet.Top), sheet.Corner, sheet.Room});
 	// Another scene: one looks at it from the beginning.
 	const auto isKept = [&](const PlacedSheet& sheet)
 	{ return std::ranges::find(before, sheet.Id, &PlacedSheet::Id) != before.end(); };
@@ -176,8 +171,8 @@ void InterfacePanel::FollowSelection()
 		for (const EntityId id : selected)
 		{
 			const Entity entity = Scene().Find(id);
-			if (entity != Entity::None &&
-				(m_Map->Find(entity) || std::ranges::find(m_Sheets, id, &PlacedSheet::Id) != m_Sheets.end()))
+			if (entity != Entity::None && (m_Map->Find(entity) || m_Parts->IsFolder(entity) ||
+											  std::ranges::find(m_Sheets, id, &PlacedSheet::Id) != m_Sheets.end()))
 				m_View.Picked.push_back(NumberOf(id));
 		}
 		m_View.Active = m_View.Picked.empty() ? 0 : m_View.Picked.back();
@@ -196,47 +191,85 @@ void InterfacePanel::Draw(Workspace&)
 			m_Tool = Tool::Select;
 		EndChange(false);
 	}
-	if (!IsBusy())
-		FollowSelection();
 	if (!CanEdit())
 	{
 		m_Tool = Tool::Select;
 		m_Written = {};
 	}
-	ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0, 0));
-	DrawHeader();
-	Refresh(); // It may be another shape now.
+	const InterfaceSettings& settings = m_Workspace.Settings().Interface;
 	const ImVec2 at = ImGui::GetCursorScreenPos(), room = ImGui::GetContentRegionAvail();
+	m_HasRoomForSide = room.x > Pixels(s_SideWidth + s_LeastPaper);
+	const bool hasSide = settings.Side && m_HasRoomForSide && !m_Sheets.empty();
+	const float side = hasSide ? Pixels(s_SideWidth) : 0;
+	m_HasRoomForOutline = room.x - side > Pixels(s_OutlineWidth + s_LeastPaper);
+	m_HasOutline = settings.Outline && m_HasRoomForOutline && !m_Parts->Tops().empty();
+	const float outline = m_HasOutline ? Pixels(s_OutlineWidth) : 0;
 	if (room.y > Pixels(20) && room.x > Pixels(40))
 	{
-		if (m_Sheets.empty())
+		ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0, 0));
+		if (m_HasOutline)
 		{
-			Reset();
-			m_Changed.clear();
-			m_Pulling = Pulling::Nothing;
-			DrawNothing();
-		}
-		else
-		{
-			const bool hasSide = m_Workspace.Settings().Interface.Side && m_HasRoomForSide;
-			const float side = hasSide ? Pixels(s_SideWidth) : 0;
-			const std::vector<uint32_t> picked = m_View.Picked;
-			const uint32_t active = m_View.Active;
-			const std::vector<EntityId> selected = m_Workspace.Selected();
-			DrawCanvas({room.x - side, room.y});
-			// What somebody clicked here is selected everywhere. If a command selected something else, that counts.
-			if ((picked != m_View.Picked || active != m_View.Active) && selected == m_Workspace.Selected())
-				Choose(PickedIds());
-			if (hasSide)
+			ImGui::PushStyleColor(ImGuiCol_ChildBg, s_Colors.Panel);
+			if (ImGui::BeginChild("outline", {outline - 1, room.y}, 0, ImGuiWindowFlags_NoScrollbar))
 			{
-				ImGui::SetCursorScreenPos({at.x + room.x - side, at.y});
-				DrawSide({side, room.y});
+				ImGui::PopStyleVar();
+				m_Outline.Draw(m_Workspace);
+				ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0, 0));
 			}
+			ImGui::EndChild();
+			ImGui::PopStyleColor();
+			ImGui::GetWindowDrawList()->AddRectFilled(
+				{at.x + outline - 1, at.y}, {at.x + outline, at.y + room.y}, s_Colors.Shell);
+			m_IsOld = true; // Somebody may have done something there.
+			Refresh();
 		}
+		if (!IsBusy())
+			FollowSelection();
+		ImGui::SetCursorScreenPos({at.x + outline, at.y});
+		DrawPaper({room.x - outline - side, room.y});
+		if (hasSide && !m_Sheets.empty())
+		{
+			ImGui::SetCursorScreenPos({at.x + room.x - side, at.y});
+			DrawSide({side, room.y});
+		}
+		ImGui::PopStyleVar();
 	}
-	ImGui::PopStyleVar();
+	if (m_Workspace.WantsToRename && !m_HasOutline)
+		DrawRename();
 	DrawPopups();
 	EndNudge();
+	if (const std::function<void()> later = std::exchange(m_Later, nullptr))
+		later();
+}
+
+void InterfacePanel::DrawPaper(ImVec2 size)
+{
+	if (m_Sheets.empty())
+	{
+		Reset();
+		m_Changed.clear();
+		m_MovedSheets.clear();
+		m_Pulling = Pulling::Nothing;
+		m_BarLow = m_BarHigh = {};
+		return DrawNothing();
+	}
+	const std::vector<uint32_t> picked = m_View.Picked;
+	const uint32_t active = m_View.Active;
+	const std::vector<EntityId> selected = m_Workspace.Selected();
+	DrawCanvas(size);
+	// What somebody clicked here is selected everywhere. If a command selected something else, that counts.
+	if ((picked != m_View.Picked || active != m_View.Active) && selected == m_Workspace.Selected())
+		Choose(PickedIds());
+}
+
+bool InterfacePanel::OpenMenuInOutline(ImVec2 at)
+{
+	FollowSelection();
+	const Entity active = EntityOf(m_View.Active);
+	if (active == Entity::None)
+		return false;
+	Open(m_Map->Find(active) ? Menu::Boxes : m_Parts->IsFolder(active) ? Menu::Folder : Menu::Canvas, at);
+	return true;
 }
 
 std::optional<Json> InterfacePanel::Do(const char* command, Json arguments, bool isDrag)
@@ -248,208 +281,25 @@ std::optional<Json> InterfacePanel::Do(const char* command, Json arguments, bool
 	return answer;
 }
 
-// --- the header ---
-
-void InterfacePanel::DrawHeader()
-{
-	ImDrawList* list = ImGui::GetWindowDrawList();
-	const ImVec2 at = ImGui::GetCursorScreenPos();
-	const float width = ImGui::GetContentRegionAvail().x, height = Pixels(s_HeaderHeight),
-				y = at.y + std::floor((height - FieldHeight()) / 2);
-	list->AddRectFilled({at.x, at.y + height - 1}, {at.x + width, at.y + height}, s_Colors.Line);
-	m_HasRoomForSide = width > Pixels(560);
-	float x = at.x + Pixels(6);
-	DrawTools(x, y, width - 3 * Pixels(s_ToolStep) - Pixels(s_ViewWidth) - Pixels(16)); // View has the rest in it.
-	const float right = at.x + width - Pixels(5);
-	DrawView(right, y, right - x);
-	ImGui::SetCursorScreenPos({at.x, at.y + height});
-	ImGui::Dummy({0, 0}); // Dear ImGui wants something there if nothing follows.
-}
-
-void InterfacePanel::DrawTools(float& x, float y, float room)
-{
-	// On a narrow page those that have no key are in a menu.
-	const bool isNarrow = float(Tool::Count) * Pixels(s_ToolStep) + 2 * Pixels(9) > room;
-	ImGui::BeginDisabled(!CanEdit());
-	for (int i = 0; i < int(Tool::Count); i++)
-	{
-		const Tool tool = Tool(i);
-		const ToolText& text = TextOfTool(tool);
-		if (isNarrow && text.Key == ImGuiKey_None)
-			continue;
-		if (tool == Tool::Panel || tool == Tool::Row)
-			x += Pixels(9);
-		ImGui::SetCursorScreenPos({x, y});
-		const std::string keys = text.Key == ImGuiKey_None ? "" : NameOfKeys(text.Key);
-		const char* problem = tool == Tool::Screen ? WhyNoScreen() : nullptr;
-		if (Button(std::format("##tool {}", text.Name).c_str(), text.Look,
-				{.IsOn = m_Tool == tool, .IsEnabled = !problem, .Width = Pixels(28)},
-				std::format("{}\n{}", text.Name, problem ? problem : text.Note), keys.c_str()))
-			m_Tool = m_Tool == tool ? Tool::Select : tool;
-		x += Pixels(s_ToolStep);
-	}
-	if (isNarrow)
-	{
-		ImGui::SetCursorScreenPos({x, y});
-		if (Button("##more tools", Icon::Dots, {.IsOn = TextOfTool(m_Tool).Key == ImGuiKey_None, .Width = Pixels(28)},
-				"Bars, rows, columns, boxes"))
-			ImGui::OpenPopup("more tools");
-		x += Pixels(s_ToolStep);
-	}
-	ImGui::EndDisabled();
-	if (!BeginPopupMenu("more tools", {x - Pixels(s_ToolStep), y + FieldHeight() + Pixels(2)}))
-		return;
-	for (int i = 0; i < int(Tool::Count); i++)
-		if (const ToolText& text = TextOfTool(Tool(i));
-			text.Key == ImGuiKey_None && ChoiceRow(text.Name, text.Look, m_Tool == Tool(i), text.Note))
-		{
-			m_Tool = Tool(i);
-			ImGui::CloseCurrentPopup();
-		}
-	EndPopupMenu();
-}
-
-const char* InterfacePanel::WhyNoScreen() const
-{
-	return !CanEdit()                        ? "The game is played. Stop it to change something"
-		   : m_Workspace.Edited.OpenPrefab() ? "A prefab begins with one thing only. Close it to make a Screen"
-											 : nullptr;
-}
-
-// At the right of the header. What finds no room is in the menu View, which therefore is the last to go.
-void InterfacePanel::DrawView(float right, float y, float room)
-{
-	InterfaceSettings& settings = m_Workspace.Settings().Interface;
-	const float view = Pixels(s_ViewWidth), switches = 3 * Pixels(s_ToolStep),
-				zoom = 2 * Pixels(28) + Pixels(54) + Pixels(10), shape = Pixels(136);
-	const bool hasView = view <= room, hasSwitches = view + switches <= room, hasZoom = view + switches + zoom <= room,
-			   hasShape = view + switches + zoom + shape <= room;
-	float x =
-		right - (hasView ? view : 0) - (hasSwitches ? switches : 0) - (hasZoom ? zoom : 0) - (hasShape ? shape : 0);
-	const auto menu = [&](const char* label, const char* id, Icon icon, float wide, const char* hint, const auto& fill)
-	{
-		ImGui::SetCursorScreenPos({x, y});
-		if (Button(label, icon, {.Opens = icon != Icon::None, .Width = wide - Pixels(4)}, hint))
-			ImGui::OpenPopup(id);
-		const ImVec2 low = ImGui::GetItemRectMin(), high = ImGui::GetItemRectMax();
-		x += wide;
-		if (BeginPopupMenu(id, {low.x, high.y + Pixels(2)}))
-		{
-			fill();
-			EndPopupMenu();
-		}
-	};
-	const auto button =
-		[&](const char* id, Icon icon, bool isOn, bool isQuiet, const char* hint, float wide, bool isEnabled = true)
-	{
-		ImGui::SetCursorScreenPos({x, y});
-		x += wide;
-		return Button(
-			id, icon, {.IsOn = isOn, .IsEnabled = isEnabled, .IsQuiet = isQuiet, .Width = wide - Pixels(2)}, hint);
-	};
-	ImGui::BeginDisabled(m_Sheets.empty());
-	if (hasShape)
-	{
-		const auto now = std::ranges::find(s_Shapes, m_Shape, &ShapeChoice::Shape);
-		menu(std::format("{}###shape", now == std::end(s_Shapes) ? "Other" : now->Name).c_str(), "shape menu",
-			Icon::Screen, shape, "How it looks on screens of another shape", [&] { DrawShapeMenu(); });
-	}
-	if (hasZoom)
-	{
-		if (button("##smaller", Icon::Minus, false, false, "Smaller", Pixels(28)))
-			ZoomTo(NextZoom(m_View.Zoom, -1), Middle());
-		if (button(std::format("{:.0f} %###plain size", m_View.Zoom * 100).c_str(), Icon::None, false, false,
-				"How large it is shown. A click: 100 %", Pixels(54)))
-			ZoomTo(1, Middle());
-		if (button("##larger", Icon::Plus, false, false, "Larger", Pixels(28)))
-			ZoomTo(NextZoom(m_View.Zoom, 1), Middle());
-		x += Pixels(10);
-	}
-	if (hasView)
-		menu("View", "view menu", Icon::None, view, "", [&] { DrawViewMenu(); });
-	if (hasSwitches)
-	{
-		if (button("##snap to others", Icon::Magnet, settings.Snap, false,
-				settings.Snap
-					? "Things stop where they are in line with others\nHold Ctrl while dragging to move them freely"
-					: "Things move freely\nHold Ctrl while dragging to stop in line with others",
-				Pixels(s_ToolStep)))
-			settings.Snap = !settings.Snap;
-		const bool isGame = settings.Ground == PaperGround::Game;
-		if (button("##game behind", Icon::Camera, isGame, true, "Show what the game's camera sees behind it",
-				Pixels(s_ToolStep)))
-			settings.Ground = isGame ? PaperGround::Dark : PaperGround::Game;
-		if (button("##numbers", Icon::Drawer, settings.Side && m_HasRoomForSide, true,
-				m_HasRoomForSide ? "Show the numbers of what is selected"
-								 : "The numbers of what is selected\nThis page is too narrow for them",
-				Pixels(s_ToolStep), m_HasRoomForSide))
-			settings.Side = !settings.Side;
-	}
-	ImGui::EndDisabled();
-}
-
-void InterfacePanel::DrawShapeMenu()
-{
-	for (const ShapeChoice& choice : s_Shapes)
-		if (ChoiceRow(choice.Name, Icon::Screen, m_Shape == choice.Shape, choice.Note))
-		{
-			m_Shape = choice.Shape;
-			m_View.IsFramed = false;
-			m_IsOld = true;
-			ImGui::CloseCurrentPopup();
-		}
-}
-
-void InterfacePanel::DrawViewMenu()
-{
-	Preferences& settings = m_Workspace.Settings();
-	if (MenuItem("Frame All", Icon::FrameAll, "Home"))
-		Frame(true);
-	if (MenuItem("Frame Selected", Icon::Target, "F", false, !m_View.Picked.empty()))
-		Frame(false);
-	if (BeginMenu("Shape of the Screens", Icon::Screen)) // On a narrow page it is nowhere else.
-	{
-		DrawShapeMenu();
-		EndMenu();
-	}
-	ImGui::Separator();
-	MenuHeading("Behind the Screens");
-	const auto ground = [&](const char* name, Icon icon, PaperGround which)
-	{
-		if (MenuItem(name, icon, nullptr, settings.Interface.Ground == which))
-			settings.Interface.Ground = which;
-	};
-	ground("The Game", Icon::Camera, PaperGround::Game);
-	ground("Dark", Icon::Moon, PaperGround::Dark);
-	ground("Light", Icon::Sun, PaperGround::Light);
-	ImGui::Separator();
-	const auto turn = [](const char* name, Icon icon, bool& isOn)
-	{
-		if (MenuItem(name, icon, nullptr, isOn))
-			isOn = !isOn;
-	};
-	turn("Snap to Others", Icon::Magnet, settings.Interface.Snap);
-	turn("Minimap", Icon::Map, settings.Canvas.Minimap);
-	if (MenuItem("Numbers", Icon::Drawer, nullptr, settings.Interface.Side, m_HasRoomForSide))
-		settings.Interface.Side = !settings.Interface.Side;
-	if (!m_HasRoomForSide)
-		Hint("This page is too narrow for them");
-}
-
 void InterfacePanel::DrawNothing()
 {
 	ImGui::PushStyleColor(ImGuiCol_ChildBg, s_CanvasGround);
 	ImGui::BeginChild("nothing", ImGui::GetContentRegionAvail());
 	ImGui::PopStyleColor();
 	const float width = Pixels(150);
-	const char* problem = WhyNoScreen();
-	EmptyNote(Icon::Screen,
-		m_Workspace.Edited.OpenPrefab() ? "Nothing of this prefab is seen on the screen"
-										: "This scene shows nothing on the screen yet",
-		"Menus, health bars and texts lie on a Screen, over what the camera sees", width);
-	if (Button("New Screen", Icon::Plus, {.IsEnabled = !problem, .IsFlat = false, .Opens = true, .Width = width},
-			problem ? problem : "The sheet that everything else is put on"))
-		Open(Menu::NewScreen, {ImGui::GetItemRectMin().x, ImGui::GetItemRectMax().y + Pixels(2)});
+	const char* problem = WhyNoCanvas();
+	if (m_Parts->Canvases() > 0)
+		EmptyNote(Icon::EyeOff, "Every Canvas is hidden", "The eyes in the list at the left show them again");
+	else
+	{
+		EmptyNote(Icon::Screen,
+			m_Workspace.Edited.OpenPrefab() ? "Nothing of this prefab is seen on the screen"
+											: "This scene shows nothing on the screen yet",
+			"Menus, health bars and texts lie on a Canvas, over what the camera sees", width);
+		if (Button("New Canvas", Icon::Plus, {.IsEnabled = !problem, .IsFlat = false, .Opens = true, .Width = width},
+				problem ? problem : "The sheet that everything else is put on"))
+			Open(Menu::NewCanvas, {ImGui::GetItemRectMin().x, ImGui::GetItemRectMax().y + Pixels(2)});
+	}
 	const ImVec2 low = ImGui::GetWindowPos(), size = ImGui::GetWindowSize();
 	if (ImGui::BeginDragDropTargetCustom({low, {low.x + size.x, low.y + size.y}}, ImGui::GetID("drop")))
 	{
@@ -465,11 +315,12 @@ void InterfacePanel::Open(Menu menu, ImVec2 at)
 {
 	m_ToOpen = menu;
 	m_MenuAt = at;
+	m_NewCanvasAt.reset();
 }
 
 void InterfacePanel::DrawPopups()
 {
-	constexpr std::array ids = {"", "add to screen", "boxes", "screen", "new screen"};
+	constexpr std::array ids = {"", "add to canvas", "boxes", "canvas menu", "new canvas", "folder menu", "rename"};
 	if (const Menu menu = std::exchange(m_ToOpen, Menu::None); menu != Menu::None)
 		ImGui::OpenPopup(ids[size_t(menu)]);
 	const auto draw = [&](Menu menu, bool isThere, const auto& fill)
@@ -484,16 +335,50 @@ void InterfacePanel::DrawPopups()
 	};
 	draw(Menu::Add, CanEdit(), [&] { DrawAddMenu(); });
 	draw(Menu::Boxes, !PickedBoxes().empty(), [&] { DrawBoxesMenu(); });
-	draw(Menu::Screen, m_View.Active != 0, [&] { DrawScreenMenu(); });
-	draw(Menu::NewScreen, CanEdit(), [&] { DrawNewScreens(); });
+	draw(Menu::Canvas, m_View.Active != 0, [&] { DrawSheetMenu(); });
+	draw(Menu::NewCanvas, CanEdit(), [&] { DrawNewMenu(); });
+	draw(Menu::Folder, m_View.Active != 0, [&] { DrawFolderMenu(); });
+	draw(Menu::Rename, CanEdit() && Scene().Find(m_Renamed) != Entity::None,
+		[&]
+		{
+			ImGui::SetNextItemWidth(Pixels(200));
+			if (ImGui::IsWindowAppearing())
+				ImGui::SetKeyboardFocusHere();
+			if (!ImGui::InputText(
+					"##name", &m_NewName, ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll))
+				return;
+			Do("Entity.Rename", Json::MakeObject({{"Entity", m_Renamed.ToText()}, {"Name", m_NewName}}));
+			ImGui::CloseCurrentPopup();
+		});
 }
 
-void InterfacePanel::DrawNewScreens()
+// The outliner does it where there is one.
+void InterfacePanel::DrawRename()
 {
-	for (const ScreenChoice& choice : s_Screens)
+	const std::vector<EntityId> selected = m_Workspace.Selected();
+	const Entity entity = selected.empty() ? Entity::None : Scene().Find(selected.back());
+	if (entity == Entity::None || !m_Parts->Contains(entity))
+		return;
+	m_Workspace.WantsToRename = false;
+	m_Renamed = selected.back();
+	m_NewName = Scene().NameOf(entity);
+	ImVec2 at(Middle().x - Pixels(100), m_Paper.Low.y + Pixels(48));
+	if (const size_t sheet = SheetOf(m_Renamed); sheet < m_Sheets.size() && !m_Map->Find(entity)) // Over its title.
+	{
+		const ImVec2 title = ToScreen(sheet, vec2(0));
+		at = {std::clamp(title.x, m_Paper.Low.x, std::max(m_Paper.Low.x, m_Paper.High.x - Pixels(220))),
+			std::clamp(title.y - Pixels(40), m_Paper.Low.y, m_Paper.High.y)};
+	}
+	Open(Menu::Rename, at);
+}
+
+void InterfacePanel::DrawNewCanvases()
+{
+	for (const SizeChoice& choice : s_Sizes)
 		if (ChoiceRow(choice.Name, Icon::Screen, false, choice.Note))
 		{
-			MakeScreen(choice.Size, choice.HasWholeSteps);
+			MakeCanvas(choice.Size, choice.HasWholeSteps,
+				m_NewCanvasAt && IsClear(*m_NewCanvasAt, choice.Size) ? m_NewCanvasAt : std::nullopt);
 			ImGui::CloseCurrentPopup();
 		}
 }
@@ -509,47 +394,29 @@ void InterfacePanel::DrawAddMenu()
 		if (MenuItem(text.Name, text.Look, nullptr, false, isOnSheet))
 			MakeAt(Tool(i), m_PutAt);
 		if (!isOnSheet)
-			Hint("Click on a Screen with the right button: only what lies there is seen in the game");
+			Hint("Click on a Canvas with the right button: only what lies there is seen in the game");
 	}
 	ImGui::Separator();
-	const char* problem = WhyNoScreen();
-	if (BeginMenu("New Screen", Icon::Screen, !problem))
+	const char* problem = WhyNoCanvas();
+	if (BeginMenu("New Canvas", Icon::Screen, !problem))
 	{
-		DrawNewScreens();
+		m_NewCanvasAt = m_PutAt;
+		DrawNewCanvases();
 		EndMenu();
 	}
 	else if (problem)
 		Hint(problem);
+	if (MenuItem("New Folder", Icon::Folder, nullptr, false, !problem))
+	{
+		m_View.Pick(0);
+		MakeFolder();
+	}
+	Hint(problem ? problem : "To keep several Canvases together");
 	if (MenuItem("Paste", Icon::Paste, "Ctrl+V", false, !m_Copied.empty()))
 		PasteAt(m_PutAt);
 	ImGui::Separator();
 	if (MenuItem("Frame All", Icon::FrameAll, "Home"))
 		Frame(true);
-}
-
-void InterfacePanel::DrawScreenMenu()
-{
-	const EntityId id = IdOf(m_View.Active);
-	const Entity entity = Scene().Find(id);
-	const Screen* screen = entity == Entity::None ? nullptr : Scene().TryGet<Screen>(entity);
-	if (!screen)
-		return;
-	const bool canEdit = CanEdit();
-	if (MenuItem("Frame", Icon::Target, "F"))
-		Frame(false);
-	if (MenuItem("Rename", Icon::Rename, "F2", false, canEdit))
-		OpenRename();
-	if (MenuItem("Shown", Icon::Eye, nullptr, screen->IsShown, canEdit))
-		Do("Component.Set", Json::MakeObject({{"Entities", Json::MakeArray({id.ToText()})}, {"Component", "Screen"},
-								{"Values", Json::MakeObject({{"IsShown", !screen->IsShown}})}}));
-	Hint("Whether it is seen when the game begins. Scripts can change it");
-	ImGui::Separator();
-	if (MenuItem("Duplicate", Icon::Duplicate, "Ctrl+D", false, canEdit))
-		Duplicate();
-	if (MenuItem("Paste", Icon::Paste, "Ctrl+V", false, canEdit && !m_Copied.empty()))
-		PasteInto({.Parent = id});
-	if (MenuItem("Delete", Icon::Trash, "Del", false, canEdit))
-		Remove(false);
 }
 
 void InterfacePanel::DrawBoxesMenu()
@@ -595,30 +462,14 @@ void InterfacePanel::DrawBoxesMenu()
 	}
 	if (MenuItem("Select What It Lies In", Icon::Parent, "Shift+Enter"))
 		PickParent();
+	if (std::function<void()> chosen = PrefabMenu(m_Workspace))
+		m_Later = std::move(chosen);
 	ImGui::Separator();
 	if (MenuItem("Delete", Icon::Trash, "Del", false, canEdit))
 		Remove(false);
 }
 
 // --- what is done ---
-
-void InterfacePanel::MakeScreen(vec2 size, bool hasWholeSteps)
-{
-	const std::optional<Json> made =
-		Do("Interface.Create", Json::MakeObject({{"Kind", "Screen"}, {"Size", ToJson(size)}}), true);
-	if (!made)
-		return;
-	const EntityId id = IdIn(*made);
-	if (hasWholeSteps)
-		Do("Component.Set",
-			Json::MakeObject({{"Entities", Json::MakeArray({id.ToText()})}, {"Component", "Screen"},
-				{"Values", Json::MakeObject({{"HasWholeSteps", true}})}}),
-			true);
-	m_Workspace.EndDrag();
-	m_Tool = Tool::Select;
-	Choose({id});
-	m_View.WantsPicked = m_Sheets.size() > 1;
-}
 
 EntityId InterfacePanel::Make(
 	Tool tool, size_t sheet, EntityId parent, int index, vec2 low, std::optional<vec2> size, AssetId texture)
@@ -632,7 +483,7 @@ EntityId InterfacePanel::Make(
 	if (!made)
 		return {};
 	const EntityId id = IdIn(*made);
-	// Where it is to be is known on the canvas, which may show another shape.
+	// Where it is to be is known on the paper, which may show another shape.
 	if (const std::optional<BoxSpot> spot = m_Map->SpotOf(Scene().Find(id)); spot && sheet < m_Sheets.size())
 		Send({{id, {low, spot->Size}}});
 	Choose({id});
@@ -691,7 +542,7 @@ void InterfacePanel::Send(const std::vector<std::pair<EntityId, BoxSpot>>& spots
 			one.Set("Size", ToJson(glm::max(spot.Size, vec2(0))));
 		entities.Append(std::move(one));
 	}
-	Do("Interface.Place", Json::MakeObject({{"Entities", std::move(entities)}, {"OnScreen", true}}), true);
+	Do("Interface.Place", Json::MakeObject({{"Entities", std::move(entities)}, {"OnCanvas", true}}), true);
 }
 
 void InterfacePanel::Order(int by, bool isAll, bool isHeld)

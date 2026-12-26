@@ -59,22 +59,22 @@ InterfaceLayout InterfacePlay::LayOutFor(vec2 pixels) const
 int InterfacePlay::MenuNow() const
 {
 	const InterfaceLayout& layout = Layout();
-	for (size_t i = layout.Screens.size(); i-- > 0;)
-		if (layout.Screens[i].Component && layout.Screens[i].Component->IsMenu)
+	for (size_t i = layout.Canvases.size(); i-- > 0;)
+		if (layout.Canvases[i].Component && layout.Canvases[i].Component->IsMenu)
 			return static_cast<int>(i);
 	return -1;
 }
 
 bool InterfacePlay::CanPress(const BoxPlace& box) const
 {
-	return box.IsShown && box.Pressable && box.Pressable->IsEnabled && static_cast<int>(box.Screen) >= MenuNow();
+	return box.IsShown && box.Pressable && box.Pressable->IsEnabled && static_cast<int>(box.Canvas) >= MenuNow();
 }
 
-const BoxPlace* InterfacePlay::First(uint32_t screen) const
+const BoxPlace* InterfacePlay::First(uint32_t canvas) const
 {
 	const BoxPlace* first = nullptr;
 	for (const BoxPlace& box : Layout().Boxes)
-		if (box.Screen == screen && CanPress(box) && (!first || (box.Pressable->IsFirst && !first->Pressable->IsFirst)))
+		if (box.Canvas == canvas && CanPress(box) && (!first || (box.Pressable->IsFirst && !first->Pressable->IsFirst)))
 			first = &box;
 	return first;
 }
@@ -103,14 +103,14 @@ Result<void> InterfacePlay::Click(Entity button)
 	m_IsOld = true; // Something may have been changed since the last step.
 	const BoxPlace* box = Layout().Find(button);
 	if (!box)
-		return Error{name() + " cannot be seen: it has no Box, or its Screen is not shown"};
+		return Error{name() + " cannot be seen: it has no Box, or its Canvas is not shown"};
 	if (!box->IsShown)
 		return Error{name() + " cannot be seen: its Box, or one around it, is not shown"};
 	if (!box->Pressable->IsEnabled)
 		return Error{name() + " is not enabled"};
-	if (const int menu = MenuNow(); static_cast<int>(box->Screen) < menu)
+	if (const int menu = MenuNow(); static_cast<int>(box->Canvas) < menu)
 		return Error{std::format("{} cannot be clicked while the menu '{}' is shown", name(),
-			m_World.NameOf(Layout().Screens[static_cast<size_t>(menu)].Source))};
+			m_World.NameOf(Layout().Canvases[static_cast<size_t>(menu)].Source))};
 	m_Clicked.push_back(button);
 	return {};
 }
@@ -126,7 +126,7 @@ void InterfacePlay::FindPointer(vec2 pointer)
 {
 	const int menu = MenuNow();
 	const BoxPlace* over = Layout().At(pointer, [&](const BoxPlace& box)
-		{ return static_cast<int>(box.Screen) >= menu && (box.Pressable || box.Component->BlocksPointer); });
+		{ return static_cast<int>(box.Canvas) >= menu && (box.Pressable || box.Component->BlocksPointer); });
 	m_IsPointerOver = over || menu >= 0;
 	const Entity button = over && CanPress(*over) ? over->Source : Entity::None;
 	// In a menu keys have the last word until the mouse is moved.
@@ -429,7 +429,7 @@ void InterfacePlay::Step()
 	}
 	Forget();
 	const int menu = MenuNow();
-	const Entity menuNow = menu < 0 ? Entity::None : Layout().Screens[static_cast<size_t>(menu)].Source;
+	const Entity menuNow = menu < 0 ? Entity::None : Layout().Canvases[static_cast<size_t>(menu)].Source;
 	if (menuNow != m_LastMenu)
 	{
 		m_LastMenu = menuNow;

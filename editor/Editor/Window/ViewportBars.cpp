@@ -362,7 +362,7 @@ void ViewportPanel::DrawSnapMenu(Workspace& workspace)
 			snapping.CountsFromZero = !snapping.CountsFromZero;
 		TextIn(list, ImGui::GetItemRectMin(), ImGui::GetItemRectMax(), "Absolute Increment Snap",
 			ImGui::IsItemHovered() ? s_Colors.Bright : s_Colors.Text);
-		Hint("Steps are counted from the scene's zero, not from where the thing stood");
+		Hint("Steps are counted from the scene's zero, not from where the item stood");
 	}
 	ImGui::Separator();
 	MenuHeading("Affect");

@@ -837,11 +837,17 @@ void AddComponentMembers(lua_State* L, const std::string& name)
 void OpenComponentApi(lua_State* L, const ComponentRegistry& components)
 {
 	lua_rawgeti(L, LUA_REGISTRYINDEX, s_ComponentTypesKey);
-	for (const ComponentType* type : components.All())
+	const auto add = [&](const ComponentType* type, const std::string& name)
 	{
 		lua_pushlightuserdata(L, const_cast<ComponentType*>(type));
-		lua_setfield(L, -2, type->Name.c_str());
-	}
+		lua_setfield(L, -2, name.c_str());
+	};
+	const std::vector<const ComponentType*> all = components.All();
+	for (const ComponentType* type : all) // First, so that no other one loses its name to them.
+		if (const std::string former = ComponentRegistry::FormerNameOf(*type); !former.empty())
+			add(type, former);
+	for (const ComponentType* type : all)
+		add(type, type->Name);
 	lua_pop(L, 1);
 }
 

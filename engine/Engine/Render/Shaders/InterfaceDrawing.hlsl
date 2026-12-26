@@ -50,7 +50,7 @@ ItemCorner ItemVertex(uint vertex : SV_VertexID)
 	const InterfaceItem item = g_Items[index];
 	const float2 at = float2(0x32u >> corner & 1, 0x2cu >> corner & 1); // Two triangles.
 	// A pixel more on every side, for soft edges.
-	const float2 more = 1 / max(float2(length(item.X), length(item.Y)), 1e-6) + item.Softness * 1.5;
+	const float2 more = 1 / max(float2(length(item.X), length(item.Y)), 1e-6) + item.Softness * 1.5 + item.BorderOut;
 	const float2 units = lerp(-more, item.Size + more, at);
 	const float2 pixels = item.At + item.X * units.x + item.Y * units.y;
 	ItemCorner output;
@@ -78,6 +78,12 @@ float Outside(float2 at, float2 size, float radius, out float2 direction)
 	}
 	direction = beyond.x > beyond.y ? float2(side.x, 0) : float2(0, side.y);
 	return max(beyond.x, beyond.y) - radius;
+}
+
+// Of the same rectangle with its edge moved outward: round corners stay round, and others stay sharp.
+float RadiusMoved(float radius, float by)
+{
+	return radius > 0 ? max(radius + by, 0) : 0;
 }
 
 // How much of a pixel lies inside.
@@ -236,18 +242,34 @@ float4 ItemPixel(ItemCorner input) : SV_Target
 		color.a = saturate(color.a + (color.a > 0 ? Noise(pixel) : 0));
 		// Not below what throws it, which may be half see-through; but under its soft edge.
 		float2 direction;
-		const float outside = Outside(at + item.Extent, item.Size, item.Radius, direction);
+		const float outside = Outside(at + item.Extent - item.Border, item.Size - item.Border * 2,
+			RadiusMoved(item.Radius, -item.Border), direction);
 		cover *= saturate(1.5 + back.Pixels(outside, direction));
+	}
+	else if (item.Flags & ItemIsInnerShadow)
+	{
+		const float finest = 0.4 * max(length(back.X), length(back.Y));
+		color = saturate(Unhalf(item.Color));
+		color.a *= 1 - Blurred(at - item.Extent, item.Size, item.Radius, max(item.Softness * 0.5, finest));
+		color.a = saturate(color.a + (color.a > 0 ? Noise(pixel) : 0));
+		cover *= Cover(back, at, item.Size, item.Radius) * CoverOfPart(back, item, at);
 	}
 	else
 	{
 		color = ColorOf(item, back, at, pixel);
-		cover *= Cover(back, at, item.Size, item.Radius) * CoverOfPart(back, item, at);
+		const float around = item.BorderOut;
+		cover *= Cover(back, at + around, item.Size + around * 2, RadiusMoved(item.Radius, around)) * CoverOfPart(back, item, at);
 		if (item.Border > 0)
 		{
 			const float4 border = saturate(Unhalf(item.BorderColor));
-			const float inside = Cover(
-				back, at - item.Border, item.Size - item.Border * 2, max(item.Radius - item.Border, 0));
+			const float within = item.Border - around;
+			const float inside =
+				Cover(back, at - within, item.Size - within * 2, max(item.Radius - within, 0));
+			if (around > 0) // The area ends below the border, a little beyond its own edge, or a gap would show there.
+			{
+				float2 direction;
+				color.a *= saturate(1 - back.Pixels(Outside(at, item.Size, item.Radius, direction), direction));
+			}
 			const float over = border.a * (1 - inside), under = color.a * (1 - over);
 			color = float4((border.rgb * over + color.rgb * under) / max(over + under, 1e-5), over + under);
 		}

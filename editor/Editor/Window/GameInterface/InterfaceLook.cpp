@@ -1,4 +1,4 @@
-// How the canvas of the Interface page looks: the picture of the Screens, and over it what is selected and what the
+// How the paper of the Interface page looks: the picture of the Canvases, and over it what is selected and what the
 // mouse is doing.
 #include "Editor/Window/GameInterface/InterfacePanel.h"
 
@@ -40,7 +40,8 @@ void DrawDashes(ImDrawList* list, ImVec2 from, ImVec2 to, ImU32 color)
 
 ImVec2 InterfacePanel::ToScreen(size_t sheet, vec2 point) const
 {
-	const ImVec2 corner = m_Paper.ToScreen(m_Sheets[sheet].Corner.x, m_Sheets[sheet].Corner.y);
+	const vec2 from = sheet == s_OnPaper ? vec2(0) : m_Sheets[sheet].Corner;
+	const ImVec2 corner = m_Paper.ToScreen(from.x, from.y);
 	return {std::round(corner.x) + point.x * m_Paper.Unit, std::round(corner.y) + point.y * m_Paper.Unit};
 }
 
@@ -64,12 +65,17 @@ void InterfacePanel::DrawThings()
 		}
 		picture = m_Pictures.Prepare(m_Workspace.Edited, std::move(wish));
 	}
-	if (picture != ImTextureID_Invalid)
-		list->AddImage(ImTextureRef(picture), m_Paper.Low, m_Paper.High);
+	DrawFolders();
 	for (size_t i = 0; i < m_Sheets.size(); i++)
 	{
 		const ImVec2 low = ToScreen(i, vec2(0)), high = ToScreen(i, m_Sheets[i].Room);
-		if (picture == ImTextureID_Invalid)
+		// There is one picture for all of the paper. Only where the Canvases lie, or it would cover the folders.
+		const ImVec2 from(std::floor(low.x), std::floor(low.y)), to(std::ceil(high.x), std::ceil(high.y));
+		const auto inPicture = [&](ImVec2 at)
+		{ return ImVec2((at.x - m_Paper.Low.x) / m_Size.x, (at.y - m_Paper.Low.y) / m_Size.y); };
+		if (picture != ImTextureID_Invalid)
+			list->AddImage(ImTextureRef(picture), from, to, inPicture(from), inPicture(to));
+		else
 		{
 			list->AddRectFilled(low, high, s_NodeBody);
 			for (const BoxPlace& box : m_Map->Sheets()[i].Layout.Boxes)
@@ -105,21 +111,15 @@ void InterfacePanel::DrawThings()
 		if (m_NewTarget.Slot)
 			list->AddLine(ToScreen(m_NewSheet, m_NewTarget.Slot->From), ToScreen(m_NewSheet, m_NewTarget.Slot->To),
 				s_LineColor, Pixels(3));
-		const ImVec2 at = m_Paper.ToScreen(0, 0);
-		const auto onPaper = [&](vec2 point)
-		{
-			return m_NewSheet < m_Sheets.size() && m_Tool != Tool::Screen
-					   ? ToScreen(m_NewSheet, point)
-					   : ImVec2(at.x + point.x * m_Paper.Unit, at.y + point.y * m_Paper.Unit);
-		};
+		const size_t on = m_NewSheet < m_Sheets.size() && m_Tool != Tool::Canvas ? m_NewSheet : s_OnPaper;
 		if (m_HasPulled)
-			DrawBox(list, onPaper(m_New.Low), onPaper(m_New.Low + m_New.Size));
+			DrawBox(list, ToScreen(on, m_New.Low), ToScreen(on, m_New.Low + m_New.Size));
 	}
 	if (m_Act == Act::Move || m_Act == Act::Grab)
 		DrawTarget();
 	else if (m_Pulling == Pulling::Nothing && m_Act == Act::None && ImGui::GetIO().KeyAlt)
 		DrawDistances();
-	if (m_LinesOn < m_Sheets.size())
+	if (m_LinesOn < m_Sheets.size() || m_LinesOn == s_OnPaper)
 		for (const BoxGuide& guide : m_Lines)
 			DrawLine(m_LinesOn, guide);
 	if (m_Act == Act::None || m_Act == Act::Press || m_Pulling != Pulling::Nothing)
@@ -131,10 +131,12 @@ void InterfacePanel::DrawThings()
 
 void InterfacePanel::DrawOnTop()
 {
+	DrawPills();
+	DrawBar();
 	if (!CanEdit())
 	{
 		const char* note = "The game that is played. Stop it to change something";
-		const ImVec2 low(m_Paper.Low.x + Pixels(8), m_Paper.High.y - Pixels(32)),
+		const ImVec2 low(m_Paper.Low.x + Pixels(8), m_Paper.Low.y + Pixels(8)),
 			high(low.x + TextWidth(note) + Pixels(20), low.y + Pixels(24));
 		ImDrawList* list = ImGui::GetWindowDrawList();
 		list->AddRectFilled(low, high, s_Colors.Glass, Pixels(12));
@@ -174,7 +176,7 @@ std::vector<MapBox> InterfacePanel::BoxesOnMap()
 
 bool InterfacePanel::NeedsMap() const
 {
-	// On a small page, as below the viewport, it would lie over a good part of the Screens.
+	// On a small page, as below the viewport, it would lie over a good part of the Canvases.
 	if (m_Paper.High.y - m_Paper.Low.y < Pixels(320) || m_Paper.High.x - m_Paper.Low.x < Pixels(560))
 		return false;
 	for (size_t i = 0; i < m_Sheets.size(); i++)
@@ -182,33 +184,6 @@ bool InterfacePanel::NeedsMap() const
 			low.x < m_Paper.Low.x || low.y < m_Paper.Low.y || high.x > m_Paper.High.x || high.y > m_Paper.High.y)
 			return true;
 	return false;
-}
-
-void InterfacePanel::DrawTitle(size_t index)
-{
-	const PlacedSheet& sheet = m_Sheets[index];
-	const ImVec2 low = ToScreen(index, vec2(0)), high = ToScreen(index, sheet.Room);
-	const float top = low.y - Pixels(24), wide = std::max(high.x - low.x, Pixels(40));
-	const Entity entity = Scene().Find(sheet.Id);
-	const Screen* screen = Scene().TryGet<Screen>(entity);
-	const uint32_t number = NumberOf(sheet.Id);
-	const ImU32 color = m_View.IsPicked(number) ? s_Colors.AccentText
-						: m_Hot == number       ? s_Colors.Bright
-												: s_Colors.Dim;
-	ImDrawList* list = ImGui::GetWindowDrawList();
-	const std::string size = std::format("{:.0f} x {:.0f}", sheet.Room.x, sheet.Room.y);
-	const float beside = TextWidth(size) + Pixels(10);
-	const std::string& name = Scene().NameOf(entity);
-	const bool hasSize = wide > beside + TextWidth(name) + Pixels(30);
-	const Icon icon = screen && !screen->IsShown ? Icon::EyeOff : screen ? Icon::Screen : Icon::Frame;
-	DrawIcon(list, icon, {low.x, top + Pixels(4)}, Pixels(15), color);
-	TextIn(list, {low.x + Pixels(20), top}, {low.x + wide - (hasSize ? beside : 0), top + Pixels(23)}, name, color);
-	if (hasSize)
-		TextIn(list, {high.x - beside, top}, {high.x, top + Pixels(23)}, size, s_Colors.Faint, 1);
-	NamePlace({low.x + Pixels(10), top + Pixels(12)}, ("sheet " + name).c_str());
-	for (const BoxPlace& box : m_Map->Sheets()[index].Layout.Boxes)
-		if (box.IsShown)
-			NamePlace(ToScreen(index, box.Place(box.Size / 2.0f)), ("box " + Scene().NameOf(box.Source)).c_str());
 }
 
 void InterfacePanel::DrawOutline(size_t sheet, const FlatPlace& place, vec2 size, ImU32 color, float width) const
@@ -225,7 +200,7 @@ void InterfacePanel::DrawOutline(size_t sheet, const FlatPlace& place, vec2 size
 
 void InterfacePanel::DrawHolds() const
 {
-	const std::optional<Around> around = AroundPicked();
+	const std::optional<Around> around = AroundAll();
 	if (!around)
 		return;
 	const auto at = [&](float x, float y) { return ToScreen(around->Sheet, around->Place(vec2(x, y) * around->Size)); };
@@ -341,7 +316,7 @@ void InterfacePanel::DrawDistances() const
 	if (!around || !around->Place.IsUpright())
 		return;
 	const vec2 low = around->Place(vec2(0)), high = around->Place(around->Size);
-	vec2 from(0), to = m_Sheets[around->Sheet].Room; // To the edges of the Screen, or of what the pointer is over.
+	vec2 from(0), to = m_Sheets[around->Sheet].Room; // To the edges of the Canvas, or of what the pointer is over.
 	const Entity hot = EntityOf(m_Hot);
 	const BoxPlace* other = hot == Entity::None || m_View.IsPicked(m_Hot) ? nullptr : m_Map->Find(hot);
 	if (other && SheetOf(IdOf(m_Hot)) == around->Sheet && other->Place.IsUpright())

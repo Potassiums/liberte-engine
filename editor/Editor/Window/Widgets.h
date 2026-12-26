@@ -32,7 +32,8 @@ bool TextIn(ImDrawList* list, ImVec2 low, ImVec2 high, std::string_view text, Im
 // Whether all of these words are in the text, whatever their case. "color" is in "Colour" as well.
 bool HasWords(std::string_view text, std::string_view words);
 void DrawIconIn(ImDrawList* list, Icon icon, ImVec2 low, ImVec2 high, float size, ImU32 color); // In the middle.
-void DrawWell(ImDrawList* list, ImVec2 low, ImVec2 high, bool isHovered);                       // Behind a field.
+ImU32 ColorOnScreen(vec3 light, float opacity = 1);                       // Of light above 1 the hue at full strength.
+void DrawWell(ImDrawList* list, ImVec2 low, ImVec2 high, bool isHovered); // Behind a field.
 // For an empty panel, in its middle. If a button is to be below it, that has its width and is drawn next.
 void EmptyNote(Icon icon, const char* text, const char* more = nullptr, float button = 0);
 // What hovering over the last item tells.
@@ -141,7 +142,8 @@ bool ChoiceRow(
 
 // A menu that opens with ImGui::OpenPopup, below the last item or wherever there is room.
 bool BeginPopupMenu(const char* id, ImVec2 at);
-bool BeginContextMenu(const char* id); // Where the mouse is.
+bool BeginPopupMenuAbove(const char* id, ImVec2 at); // `at`: its lower left corner.
+bool BeginContextMenu(const char* id);               // Where the mouse is.
 void EndPopupMenu();
 // The same for a pill between these corners: of its own grey, in the shape of a speech bubble that points at it.
 bool BeginBubbleMenu(const char* id, ImVec2 low, ImVec2 high);

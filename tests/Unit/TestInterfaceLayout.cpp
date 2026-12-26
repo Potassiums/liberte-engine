@@ -21,8 +21,8 @@ struct Drawn
 		: Content(Registry)
 	{
 		AddEngineComponents(Registry);
-		Top = Content.Create("Screen");
-		Content.Add(Top, Screen{.Size = {1000, 500}});
+		Top = Content.Create("Canvas");
+		Content.Add(Top, Canvas{.Size = {1000, 500}});
 	}
 	Entity Put(const std::string& name, const Box& box, Entity parent = Entity::None)
 	{
@@ -96,17 +96,17 @@ TEST_CASE("Every anchor holds on to its place, whatever the screen's shape")
 	CHECK_EQ(place(BoxAnchor::Everything), "A 10 20 960 440; A 10 20 1460 440; ");
 }
 
-TEST_CASE("A Screen always fits as a whole")
+TEST_CASE("A Canvas always fits as a whole")
 {
 	Drawn stage;
 	stage.Put("A", {.Anchor = BoxAnchor::BottomRight, .Size = {100, 50}});
 	CHECK_EQ(stage.Tell({2000, 1000}), "A 1800 900 200 100; ");
 	CHECK_EQ(stage.Tell({500, 1000}), "A 450 975 50 25; "); // Higher: there is more room below.
 	CHECK_EQ(stage.Tell({250, 100}), "A 230 90 20 10; ");
-	CHECK_EQ(stage.LayOut({500, 1000}).Screens.at(0).Room, vec2(1000, 2000));
+	CHECK_EQ(stage.LayOut({500, 1000}).Canvases.at(0).Room, vec2(1000, 2000));
 
 	// Whole steps leave more room, and what is too small for one step gets smaller all the same.
-	stage.Content.TryGet<Screen>(stage.Top)->HasWholeSteps = true;
+	stage.Content.TryGet<Canvas>(stage.Top)->HasWholeSteps = true;
 	CHECK_EQ(stage.Tell({2900, 1400}), "A 2700 1300 200 100; ");
 	CHECK_EQ(stage.Tell({500, 250}), "A 450 225 50 25; ");
 }
@@ -123,7 +123,7 @@ TEST_CASE("Boxes in boxes, and what has no Box between them")
 
 	stage.Content.TryGet<Box>(window)->IsShown = false;
 	CHECK_EQ(stage.Tell(), "Window 300 150 400 200 hidden; Close 675 155 20 20 hidden; Low 300 330 20 20 hidden; ");
-	stage.Content.TryGet<Screen>(stage.Top)->IsShown = false;
+	stage.Content.TryGet<Canvas>(stage.Top)->IsShown = false;
 	CHECK_EQ(stage.Tell(), "");
 	// Unless it is asked for by name.
 	CHECK_EQ(stage.LayOut({1000, 500}, {.Only = stage.Top}).Boxes.size(), 3u);
@@ -187,15 +187,15 @@ TEST_CASE("Which covers which: layers, then the outliner")
 	Drawn stage;
 	stage.Put("A", {.Size = {10, 10}});
 	const Entity other = stage.Content.Create("Other");
-	stage.Content.Add(other, Screen{.Size = {1000, 500}, .Layer = -1});
+	stage.Content.Add(other, Canvas{.Size = {1000, 500}, .Layer = -1});
 	stage.Put("B", {.Size = {10, 10}}, other);
-	// A Box without a Screen, as in a prefab that is worked on, lies on a usual one.
+	// A Box without a Canvas, as in a prefab that is worked on, lies on a usual one.
 	const Entity loose = stage.Content.Create("Loose");
 	stage.Content.Add(loose, Box{.Anchor = BoxAnchor::Right, .Size = {192, 108}});
 	CHECK_EQ(stage.Tell({960, 540}), "B 0 0 9.6 9.6; A 0 0 9.6 9.6; Loose 864 243 96 54; ");
-	// A Screen below another one is one by itself.
+	// A Canvas below another one is one by itself.
 	stage.Content.SetParent(other, stage.Top);
-	CHECK_EQ(stage.LayOut().Screens.size(), 3u);
+	CHECK_EQ(stage.LayOut().Canvases.size(), 3u);
 }
 
 TEST_CASE("A Stack puts one below the other, or side by side")

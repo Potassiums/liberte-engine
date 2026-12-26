@@ -148,7 +148,7 @@ void Describe(StructBuilder<GizmoSnapping>& type)
 	type.Field("RotatesInSteps", &GizmoSnapping::RotatesInSteps);
 	type.Field("ScalesInSteps", &GizmoSnapping::ScalesInSteps);
 	type.Field("CountsFromZero", &GizmoSnapping::CountsFromZero,
-		{.Note = "True: steps are counted from the world's zero. False: from where things stand"});
+		{.Note = "True: steps are counted from the world's zero. False: from where items stand"});
 	type.Field("MoveStep", &GizmoSnapping::MoveStep, {.Unit = "m", .Min = 0.0001});
 	type.Field("RotateStep", &GizmoSnapping::RotateStep, {.Unit = "degrees", .Min = 0.01, .Max = 180});
 	type.Field("ScaleStep", &GizmoSnapping::ScaleStep, {.Min = 0.0001});

@@ -69,7 +69,7 @@ public:
 				.Standard = 30,
 				.IsEnabled = how.IsRound});
 		rows.Switch("One by One", m_Now.Options.AreApart,
-			{.Note = "Each line becomes a thing of its own in the scene", .Standard = 0});
+			{.Note = "Each line becomes an item of its own in the scene", .Standard = 0});
 		if (!m_Thing)
 			rows.Note(
 				"There is no such edge. An edge is where two faces meet: a mesh whose faces are one (Faces: One) has "

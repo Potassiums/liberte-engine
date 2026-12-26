@@ -40,7 +40,8 @@ void AddEngineComponents(ComponentRegistry& components)
 	Add<SoundSource>(components);
 	Add<ParticleSource>(components);
 	Add<SoundListener>(components);
-	Add<Screen>(components);
+	Add<Canvas>(components);
+	Add<CanvasFolder>(components);
 	Add<Box>(components);
 	Add<Stack>(components);
 	Add<Picture>(components);

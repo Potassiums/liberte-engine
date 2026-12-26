@@ -367,7 +367,7 @@ void Shell::DrawKeysWindow()
 	line("Esc", "Gives back the keys and the mouse; again: stops");
 	line("Click into the picture", "Gives them to the game again");
 	heading("On the Interface page");
-	line("V  S  R  P  T  B", "Select, Screen, Panel, Picture, Text, Button");
+	line("V  S  R  P  T  B", "Select, Canvas, Panel, Picture, Text, Button");
 	line("Click", "The outer one; double click: what is in it; Ctrl: what is on top");
 	line("Shift + click, drag around", "Several");
 	line("A, Alt+A", "Everything beside it, nothing");
@@ -382,8 +382,8 @@ void Shell::DrawKeysWindow()
 	line("Ctrl+G", "Puts them into a new Box");
 	line("Shift+A", "Adds something where the mouse is");
 	line("Del or X", "Deletes them");
-	line("Alt", "Hold it to see how far things are apart");
-	line("F, Home", "All of what is selected, all of the Screens");
+	line("Alt", "Hold it to see how far items are apart");
+	line("F, Home", "All of what is selected, all of the Canvases");
 	line("Right button", "Drag: moves the paper. Click: a menu");
 	heading("On the VFX page");
 	line("Space", "Holds the effect, or lets it go on");

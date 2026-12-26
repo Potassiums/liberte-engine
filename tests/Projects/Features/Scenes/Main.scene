@@ -8,6 +8,8 @@
 		"Box": 1,
 		"Button": 1,
 		"Camera": 1,
+		"Canvas": 1,
+		"CanvasFolder": 1,
 		"Character": 1,
 		"Collider": 1,
 		"EditableMesh": 1,
@@ -20,7 +22,6 @@
 		"Picture": 1,
 		"PointLight": 1,
 		"PostEffects": 1,
-		"Screen": 1,
 		"Scripts": 1,
 		"SoundListener": 1,
 		"SoundSource": 1,
@@ -1074,10 +1075,20 @@
 			}
 		},
 		{
+			"id": "52c0a9e4b7f3d618",
+			"name": "Screens",
+			"components": {
+				"CanvasFolder": {
+					"Color": [0.09, 0.27, 0.76]
+				}
+			}
+		},
+		{
 			"id": "9dd71c7c711b281b",
 			"name": "Hud",
+			"parent": "52c0a9e4b7f3d618",
 			"components": {
-				"Screen": {
+				"Canvas": {
 					"Size": [640, 360],
 					"HasWholeSteps": false,
 					"Layer": 0,
@@ -1579,8 +1590,9 @@
 		{
 			"id": "883f8fd8ee5dfff3",
 			"name": "Menu",
+			"parent": "52c0a9e4b7f3d618",
 			"components": {
-				"Screen": {
+				"Canvas": {
 					"Size": [640, 360],
 					"HasWholeSteps": false,
 					"Layer": 0,

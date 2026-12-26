@@ -342,7 +342,8 @@ private:
 		return {};
 	}
 
-	// Of a component with this name, "Light" or "Light@2", from which it takes the number.
+	// Of a component with this name, "Light" or "Light@2", from which it takes the number. The name is then the one it
+	// has now.
 	Result<int> ReadVersion(std::string& name, const Json& place) const
 	{
 		int version = 0;
@@ -355,6 +356,7 @@ private:
 			version = known->second;
 		if (version < 1)
 			return place.ErrorHere(std::format("\"versions\" does not say which version of {} this is", name));
+		name = m_Scene.Content->Registry().NameNow(name);
 		return version;
 	}
 
@@ -397,7 +399,7 @@ private:
 			{
 				if (!name.IsString())
 					return name.ErrorHere(std::format("a component's name is needed, not {}", name.DescribeValue()));
-				changes.Removed.insert(name.AsString());
+				changes.Removed.insert(m_Scene.Content->Registry().NameNow(name.AsString()));
 			}
 		return {};
 	}

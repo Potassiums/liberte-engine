@@ -1355,7 +1355,7 @@ void CubeGridTool::DrawSettings(ModelWork& work, SettingRows& rows)
 		const RowButton more[] = {{"Reset from a Shape", Icon::Target, "",
 									  "The grid takes the place of a mesh that was made here: click it", m_IsTaking},
 			{"Accept and Start New", Icon::Check, "",
-				"What is built becomes a thing of its own; the grid stays, and the next one is begun", false,
+				"What is built becomes an item of its own; the grid stays, and the next one is begun", false,
 				IsReady() || m_Thing}};
 		switch (rows.Buttons(buttons))
 		{

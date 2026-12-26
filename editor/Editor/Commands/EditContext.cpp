@@ -59,8 +59,8 @@ size_t EditContext::BehindParts(Entity parent, size_t index) const
 
 void EditContext::Record(Entity entity, const std::string& component, std::optional<ComponentData> before)
 {
-	m_Changes.Add(
-		ComponentChanged{m_World.IdOf(entity), component, std::move(before), m_World.Read(entity, component)});
+	m_Changes.Add(ComponentChanged{m_World.IdOf(entity), m_World.Registry().NameNow(component), std::move(before),
+		m_World.Read(entity, component)});
 }
 
 Error EditContext::NoSuchComponent(Entity entity, const std::string& component) const

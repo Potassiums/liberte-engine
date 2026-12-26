@@ -34,7 +34,11 @@ public:
 	// Every World has to let go of the type first: World::KeepAll.
 	void Remove(const ComponentType& type);
 
+	// By the name it has, or had.
 	const ComponentType* Find(std::string_view name) const;
+	// The one it has now. What nobody here knows keeps its name.
+	std::string NameNow(std::string_view name) const;
+	static std::string FormerNameOf(const ComponentType& type); // Empty: it has always had the one it has.
 	template <class T>
 	const ComponentType* Find() const
 	{

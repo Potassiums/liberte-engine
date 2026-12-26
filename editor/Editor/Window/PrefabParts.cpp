@@ -173,7 +173,7 @@ std::function<void()> PrefabMenu(Workspace& workspace)
 		item("Apply All", Icon::Check, "Puts all that is different about this copy into the prefab", isRead,
 			run("Prefab.Apply"));
 		item("Revert All", Icon::Reset, "Makes this copy as the prefab is", isRead, run("Prefab.Revert"));
-		item("Unpack", Icon::Layers, "Makes ordinary things of this copy, which follow the prefab no more", isRead,
+		item("Unpack", Icon::Layers, "Makes ordinary items of this copy, which follow the prefab no more", isRead,
 			run("Prefab.Unpack"));
 	}
 	EndMenu();
@@ -362,7 +362,7 @@ void PrefabRow::DrawChanges(Workspace& workspace, const std::string& copy, ImVec
 	button("Revert All", Icon::Reset, count > 0, "Makes this copy as the prefab is. What was put below it stays",
 		"Prefab.Revert");
 	ImGui::SameLine(0, gap);
-	button("Unpack", Icon::Layers, true, "Makes ordinary things of this copy, which follow the prefab no more",
+	button("Unpack", Icon::Layers, true, "Makes ordinary items of this copy, which follow the prefab no more",
 		"Prefab.Unpack");
 	EndPopupMenu();
 }

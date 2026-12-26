@@ -34,7 +34,7 @@ end
 
 function Screens:Look()
 	local pixels, room = Interface.Pixels(), Interface.SizeOf(self.Entity)
-	Near(room.y, 360, "the room of a Screen that is as high as it was made for")
+	Near(room.y, 360, "the room of a Canvas that is as high as it was made for")
 	Near(Interface.FromPixels(pixels, self.Entity), room, "FromPixels at the lower right corner")
 	local slot = self.Entity:Find("Slots"):Find("Slot")
 	Near(Interface.SizeOf(slot), Vec2(44, 44), "SizeOf a Box")
@@ -54,13 +54,13 @@ end
 function Screens:Choose()
 	local button = self.Go.Button
 	That(not Interface.Choose(self.Go), "what is not shown cannot be chosen")
-	self.Menu.Screen.IsShown = true
+	self.Menu.Canvas.IsShown = true
 	Wait()
 	That(Interface.IsPointerOver(), "a menu keeps clicks from the game")
 	That(Interface.Choose(self.Go) and Interface.Chosen() == self.Go and button:IsChosen(), "Choose")
 	Shared.WantsClick = self.Go
 	WaitUntil(function() return button:WasClicked() end)
-	That(not button:IsHeld() and not self.Menu.Screen.IsShown, "OnClick comes before what waits")
+	That(not button:IsHeld() and not self.Menu.Canvas.IsShown, "OnClick comes before what waits")
 	Wait()
 	That(Interface.Chosen() == nil, "and nothing is chosen any more")
 end
