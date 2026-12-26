@@ -20,18 +20,56 @@ TEST_CASE_FIXTURE(PageFixture, "A distance to the left or upward is as long as o
 	CHECK_EQ(Ui::Pixels(0), 0);
 }
 
-TEST_CASE_FIXTURE(PageFixture, "A scene without a Canvas gets one of a size that one chooses")
+TEST_CASE_FIXTURE(PageFixture, "A scene without a Canvas is empty paper, and a right click puts one there")
 {
-	Click("Interface/New Canvas");
+	const ImVec2 at = OnPaper();
+	ClickAt(at, 1);
 	Rest();
-	Click("1280 x 720");
+	CHECK_FALSE(Has("Panel")); // It would lie on nothing.
+	Click("New Canvas");
 	Rest();
 	CHECK_EQ(Tree(), "Canvas");
-	CHECK_EQ(Get<Canvas>(Named("Canvas")).Size, vec2(1280, 720));
+	CHECK_EQ(Get<Canvas>(Named("Canvas")).Size, Canvas::UsualSize);
 	CHECK_EQ(Selected(), "Canvas");
 	CHECK(Has("Interface/sheet Canvas"));
 	Press(ImGuiMod_Ctrl | ImGuiKey_Z);
+	Rest();
 	CHECK_EQ(Tree(), "");
+
+	ClickAt(at, 1);
+	Rest();
+	Click("Canvas of Another Size");
+	Rest();
+	Click("1280 x 720");
+	Rest();
+	CHECK_EQ(Get<Canvas>(Named("Canvas")).Size, vec2(1280, 720));
+}
+
+TEST_CASE_FIXTURE(PageFixture, "The empty paper is moved and zoomed as any other")
+{
+	const ImVec2 at = OnPaper();
+	const auto placeThere = [&]
+	{
+		ClickAt(at, 1);
+		Rest();
+		Click("New Canvas");
+		Rest();
+		const vec2 place = Get<Canvas>(Named("Canvas")).Place;
+		Press(ImGuiMod_Ctrl | ImGuiKey_Z);
+		Rest();
+		return place;
+	};
+	const vec2 before = placeThere();
+	MoveTo(at);
+	Button(true, 1);
+	MoveTo({at.x + 60, at.y});
+	MoveTo({at.x + 90, at.y});
+	Button(false, 1);
+	Rest();
+	CHECK_FALSE(Has("New Canvas")); // That was no click.
+	const vec2 after = placeThere();
+	CHECK_LT(after.x, before.x - 90); // It is seen smaller than it is.
+	CHECK_EQ(after.y, before.y);
 }
 
 TEST_CASE_FIXTURE(PageFixture, "A tool draws something new where the mouse is dragged, or puts it where one clicks")
@@ -120,6 +158,54 @@ TEST_CASE_FIXTURE(PageFixture, "What is moved stops in line with others, unless 
 	CHECK_EQ(PlaceNow(moved), "233 165 80 40");
 	DragBy("Interface/box Moved", -21, 0); // Its middle would come to 252: that of the other one is 250.
 	CHECK_EQ(PlaceNow(moved), "210 165 80 40");
+}
+
+TEST_CASE_FIXTURE(PageFixture, "The menu beside the magnet says at what one stops")
+{
+	MakeCanvas();
+	Click("Interface/##snap to others");
+	Put("Panel", "Still", {200, 30}, {100, 60});
+	const std::string moved = Put("Panel", "Moved", {20, 150}, {80, 40});
+	const auto choose = [&](const char* name)
+	{
+		Click("Interface/##more snap");
+		Rest();
+		Choose(name);
+		CHECK(IsInMenu(name)); // One can choose several.
+		Press(ImGuiKey_Escape);
+		Rest();
+	};
+	DragBy("Interface/box Moved", 277, 13); // Its left edge comes to 297, where the other one ends at 300.
+	CHECK_EQ(PlaceNow(moved), "300 163 80 40");
+	choose("Other Items");
+	DragBy("Interface/box Moved", -20, 0);
+	DragBy("Interface/box Moved", 17, 0);
+	CHECK_EQ(PlaceNow(moved), "297 163 80 40");
+
+	DragBy("Interface/box Moved", 100, 0); // Its right edge comes to 477.
+	CHECK_EQ(PlaceNow(moved), "400 163 80 40");
+	choose("Canvas Edges and Middle");
+	DragBy("Interface/box Moved", -20, 0);
+	DragBy("Interface/box Moved", 17, 0);
+	CHECK_EQ(PlaceNow(moved), "397 163 80 40");
+
+	choose("16 Units"); // That turns the grid on as well.
+	DragBy("Interface/box Moved", 10, 0);
+	CHECK_EQ(PlaceNow(moved), "400 163 80 40");
+	DragBy("Interface/box Moved", 0, 10);
+	CHECK_EQ(PlaceNow(moved), "400 176 80 40");
+	DragBy("Interface/hold 0 0", -10, -10);
+	CHECK_EQ(PlaceNow(moved), "384 160 96 56");
+	With(ImGuiMod_Ctrl, [&] { DragBy("Interface/box Moved", 15, 7); });
+	CHECK_EQ(PlaceNow(moved), "399 167 96 56");
+	Press(ImGuiKey_R);
+	Drag(At(21, 23), At(101, 70));
+	Rest();
+	CHECK_EQ(PlaceNow(Named("Panel")), "16 16 80 48");
+
+	choose("Grid");
+	DragBy("Interface/box Panel", 13, 9);
+	CHECK_EQ(PlaceNow(Named("Panel")), "29 25 80 48");
 }
 
 TEST_CASE_FIXTURE(PageFixture, "The handles change the size")
@@ -454,7 +540,7 @@ TEST_CASE_FIXTURE(PageFixture, "At any size of the paper things begin at whole u
 	Zoom("Smaller");
 	const ImVec2 title = PlaceOf("Interface/sheet Canvas");
 	Press(ImGuiKey_T);
-	ClickAt({title.x + 101, title.y + 77});
+	ClickAt({title.x + 77, title.y + 77});
 	Rest();
 	Press(ImGuiKey_Escape);
 	Rest();
@@ -585,8 +671,7 @@ TEST_CASE_FIXTURE(PageFixture, "What is dropped while there is no Canvas gets on
 	{
 		Run("Scene.New", R"({"DiscardChanges": true})");
 		Bring(asset);
-		REQUIRE(Has("Interface/New Canvas"));
-		LetGo(PlaceOf("Interface/New Canvas"));
+		LetGo(OnPaper());
 	};
 	drop("Heart");
 	CHECK_EQ(Tree(), "Canvas(Picture)");
@@ -599,6 +684,26 @@ TEST_CASE_FIXTURE(PageFixture, "What is dropped while there is no Canvas gets on
 	CHECK_EQ(Tree(), "");
 }
 
+TEST_CASE_FIXTURE(PageFixture, "The menu of the page frames it, and shows or hides the small map")
+{
+	MakeCanvas();
+	Click("Interface/page view");
+	Rest();
+	for (const char* name : {"Frame All", "Frame Selected", "Screen Shape", "Minimap"})
+	{
+		CAPTURE(name);
+		CHECK(IsInMenu(name));
+	}
+	for (const char* name : {"The Game", "Dark", "Light", "Snap to Others", "Links", "Outliner", "Grid"})
+	{
+		CAPTURE(name);
+		CHECK_FALSE(IsInMenu(name));
+	}
+	const bool before = Shared().Settings().Canvas.Minimap;
+	Choose("Minimap");
+	CHECK_NE(Shared().Settings().Canvas.Minimap, before);
+}
+
 TEST_CASE_FIXTURE(PageFixture, "On a narrow page nothing is out of reach")
 {
 	MakeCanvas();
@@ -606,7 +711,7 @@ TEST_CASE_FIXTURE(PageFixture, "On a narrow page nothing is out of reach")
 	Size.x = 360;
 	Rest();
 	CHECK(Has("Interface/##tool Panel"));
-	CHECK_FALSE(Has("Interface/##snap to others")); // It is in the menu, as are the others that found no room.
+	CHECK_FALSE(Has("Interface/##snap to others")); // It is in the menu of the tools.
 	while (!Has("Interface/##more tools"))
 	{
 		Size.x -= 20;
@@ -621,13 +726,14 @@ TEST_CASE_FIXTURE(PageFixture, "On a narrow page nothing is out of reach")
 	}
 	Click("Interface/page view");
 	Rest();
-	for (const char* name : {"Screen Shape", "The Game", "Snap to Others", "Outliner"})
-	{
-		CAPTURE(name);
-		CHECK(Has(name));
-	}
+	CHECK(IsInMenu("Screen Shape"));
 	Press(ImGuiKey_Escape);
 	Rest();
+	Click("Interface/##more tools");
+	Rest();
+	CHECK(IsInMenu("Snap To"));
+	Choose("Snapping");
+	CHECK(Shared().Settings().Interface.Snap);
 	Click("Interface/##more tools");
 	Rest();
 	Click("Row");

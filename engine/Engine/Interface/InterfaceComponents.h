@@ -11,21 +11,63 @@
 #include "Engine/Render/SpriteComponents.h"
 
 #include <string>
+#include <vector>
 
 namespace Engine
 {
+
+enum class CanvasOpening : uint8_t
+{
+	InItsPlace,
+	OnTop,
+};
+void Describe(EnumBuilder<CanvasOpening>& type);
+
+struct CanvasLink // A click on something opens another Canvas.
+{
+	EntityId To;
+	EntityId By; // Null: nobody has said yet what is clicked for that.
+	CanvasOpening Opens = CanvasOpening::InItsPlace;
+};
+void Describe(StructBuilder<CanvasLink>& type);
+
+enum class CanvasPurpose : uint8_t // What it is for says how it behaves. Interface.Use sets what goes with it.
+{
+	NotSet,
+	StartScreen,
+	MainMenu,
+	PauseMenu, // Esc opens it, and the game stands still behind it.
+	Settings,
+	Inventory,
+	Dialogue,
+	HeadsUpDisplay,
+	GameOver,
+	Custom, // As the fields below say.
+};
+void Describe(EnumBuilder<CanvasPurpose>& type);
+
+struct CanvasUse // What is usual for a purpose.
+{
+	bool IsShown = true; // When the game begins.
+	bool IsMenu = false;
+	int Layer = 0;
+};
+CanvasUse UsualFor(CanvasPurpose purpose);
 
 struct Canvas
 {
 	static constexpr vec2 UsualSize = vec2(1920, 1080);
 
 	vec2 Size = UsualSize;
+	vec4 Color{0.0f}; // Behind everything on it.
+	CanvasPurpose Purpose = CanvasPurpose::NotSet;
 	bool HasWholeSteps = false;
 	int Layer = 0;
 	bool IsShown = true;
 	bool IsMenu = false;
 	vec2 Place{0.0f}; // On the editor's page. A game does not care, nor for whether it has one.
 	bool IsPlaced = false;
+	std::vector<CanvasLink> Links;
 };
 void Describe(StructBuilder<Canvas>& type);
 

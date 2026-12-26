@@ -64,6 +64,14 @@ private:
 	std::vector<KeyRef> m_Keys;
 };
 
+// The handle on one side of a key, if there is one to pull there.
+struct SeenHandle
+{
+	vec2 To{0.0f};           // From the key, in seconds and in the curve's values.
+	bool IsStraight = false; // The way is none yet that goes by its handles. It becomes one when this is pulled.
+};
+std::optional<SeenHandle> HandleOf(const Curve& curve, size_t key, bool isOut);
+
 struct CopiedKey
 {
 	std::string Joint;
@@ -114,10 +122,13 @@ public:
 	// lie outside of the clip. `snap`: where a time goes from there.
 	KeySet Scale(const KeySet& keys, float seconds, float bySeconds, float value, float byValues,
 		const std::function<float(float)>& snap = {});
+	// To the other side of a time or of a value, or both. Nothing is done if one of them would leave the clip.
+	std::optional<KeySet> Mirror(const KeySet& keys, std::optional<float> seconds, std::optional<float> value);
 	// Where its end is, from the key. The other one, if it has to stay in line with it, only turns. `steepness`: how
 	// much of a value looks as long as a second.
 	void MoveHandle(const KeyRef& key, bool isOut, vec2 to, float steepness);
 	void SetWay(const KeySet& keys, KeyWay way);
+	void SetEase(const KeySet& keys, KeyEase ease);
 	void SetHandles(const KeySet& keys, HandleKind kind); // Makes curves of the ways on both sides of the keys.
 	// How it does go on: a Turn whose three curves have not their keys at the same times is straight.
 	KeyWay WayOf(const KeyRef& key) const;

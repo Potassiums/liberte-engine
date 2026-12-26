@@ -15,8 +15,42 @@ enum class KeyWay : uint8_t // How a curve goes on from a key to the next.
 	Constant,
 	Curve,
 	Turn,
+	// Eased, from the weakest to the strongest: slow at one end or at both, as KeyEase says.
+	Sinusoidal,
+	Quadratic,
+	Cubic,
+	Quartic,
+	Quintic,
+	Exponential,
+	Circular,
+	// The same with a movement of their own.
+	Back,
+	Bounce,
+	Elastic,
 };
 void Describe(EnumBuilder<KeyWay>& type);
+
+enum class KeyEase : uint8_t // At which end an eased way is slow, or has its movement.
+{
+	Automatic, // Back, Bounce and Elastic at the next key, the others at this one.
+	In,
+	Out,
+	InOut,
+};
+void Describe(EnumBuilder<KeyEase>& type);
+
+constexpr bool IsEased(KeyWay way)
+{
+	return way >= KeyWay::Sinusoidal;
+}
+// Never Automatic.
+constexpr KeyEase EaseOf(KeyWay way, KeyEase ease)
+{
+	return ease != KeyEase::Automatic ? ease : way >= KeyWay::Back ? KeyEase::Out : KeyEase::In;
+}
+// How much of the way from a key to the next is done after a share of its time, both from 0 to 1. A Curve is taken as
+// one that is level at both ends.
+float Eased(KeyWay way, KeyEase ease, float share);
 
 enum class HandleKind : uint8_t // How steeply a curve reaches or leaves a key.
 {
@@ -41,6 +75,7 @@ struct CurveKey
 	float InValue = 0;
 	float OutSeconds = 0;
 	float OutValue = 0;
+	KeyEase Ease = KeyEase::Automatic;
 	bool operator==(const CurveKey&) const = default;
 };
 void Describe(StructBuilder<CurveKey>& type);
@@ -77,6 +112,7 @@ struct AnimationCurves
 	AssetId Skeleton;
 	float Seconds = 1;
 	float FramesPerSecond = 30;
+	bool IsLocked = false; // The editor changes nothing of it, see EditContext::ChangeAsset.
 	std::vector<JointCurves> Joints;
 	std::vector<AnimationEvent> Events;
 
@@ -103,8 +139,9 @@ Placement PlacementAt(const JointCurves& joint, float seconds);
 // laid by hand they are cut, so that the curve stays as it was if it already had the value.
 CurveKey& SetKey(Curve& curve, float seconds, float value);
 // The same for one of three. Where these need their keys at the same times, for KeyWay::Turn, the other two get one as
-// well, with the values they had. `way`: how it goes on; none: as before.
-void SetKey(CurvesXyz& curves, int axis, float seconds, float value, std::optional<KeyWay> way = {});
+// well, with the values they had. `way` and `ease`: how it goes on; none: as before.
+void SetKey(CurvesXyz& curves, int axis, float seconds, float value, std::optional<KeyWay> way = {},
+	std::optional<KeyEase> ease = {});
 // Those from the one time to the other. How many there were.
 size_t RemoveKeys(Curve& curve, float from, float to);
 

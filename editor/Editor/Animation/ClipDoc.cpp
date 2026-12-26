@@ -60,6 +60,19 @@ void Align(CurveKey& key, bool isOut, float steepness)
 	value = to.y * steepness;
 }
 
+bool IsStraight(KeyWay way)
+{
+	return way == KeyWay::Linear || way == KeyWay::Turn;
+}
+
+// Seen from the other side: slow where it was fast.
+KeyEase TurnedRound(KeyWay way, KeyEase ease)
+{
+	if (!IsEased(way) || ease == KeyEase::InOut)
+		return ease;
+	return EaseOf(way, ease) == KeyEase::In ? KeyEase::Out : KeyEase::In;
+}
+
 // About as much of a value as looks as long as a second where all of the curve is seen.
 float SteepnessOf(const Curve& curve)
 {
@@ -107,6 +120,19 @@ CurvesXyz& PartOf(JointCurves& joint, JointPart part)
 const CurvesXyz& PartOf(const JointCurves& joint, JointPart part)
 {
 	return part == JointPart::Position ? joint.Position : part == JointPart::Rotation ? joint.Rotation : joint.Scale;
+}
+
+std::optional<SeenHandle> HandleOf(const Curve& curve, size_t key, bool isOut)
+{
+	if (isOut ? key + 1 >= curve.size() : key == 0)
+		return {};
+	const KeyWay way = curve[isOut ? key : key - 1].Way;
+	if (way == KeyWay::Curve)
+		return SeenHandle{isOut ? HandlesOf(curve, key).Out : HandlesOf(curve, key).In};
+	if (!IsStraight(way))
+		return {};
+	const CurveKey &own = curve[key], &other = curve[isOut ? key + 1 : key - 1];
+	return SeenHandle{vec2(other.Seconds - own.Seconds, other.Value - own.Value) / 3.0f, true};
 }
 
 void KeySet::Add(const KeyRef& key)
@@ -317,28 +343,56 @@ KeySet ClipDoc::Move(const KeySet& keys, const std::function<void(const KeyRef&,
 		[&](const KeyRef& ref, CurveKey& key)
 		{
 			to(ref, key.Seconds, key.Value);
-			key.Seconds = std::clamp(key.Seconds, 0.0f, m_Curves.Seconds);
+			// One after the end, which a shorter clip has kept, stays there and is not pushed onto the last one.
+			key.Seconds = std::clamp(key.Seconds, 0.0f, std::max(m_Curves.Seconds, ref.Seconds));
 		});
 }
 
 KeySet ClipDoc::Scale(const KeySet& keys, float seconds, float bySeconds, float value, float byValues,
 	const std::function<float(float)>& snap)
 {
+	float end = m_Curves.Seconds; // Or where the last of them is, if the clip was made shorter.
+	for (const KeyRef& key : keys.All())
+		end = std::max(end, key.Seconds);
 	for (const KeyRef& key : keys.All()) // Not so far that one of them would leave the clip.
 	{
 		const float from = key.Seconds - seconds;
-		const float most = bySeconds * from > 0 ? m_Curves.Seconds - seconds : seconds;
+		const float most = bySeconds * from > 0 ? end - seconds : seconds;
 		if (std::abs(bySeconds * from) > std::max(most, 0.0f) && from != 0)
 			bySeconds = std::copysign(std::max(most, 0.0f) / std::abs(from), bySeconds);
 	}
-	return Rebuild(keys, false,
-		[&](const KeyRef&, CurveKey& key)
+	std::map<KeyRef, std::pair<KeyWay, KeyEase>> ways;
+	if (bySeconds < 0) // Turned round, the way that led to a key is the one that goes on from it.
+	{
+		std::vector<KeyRef> run; // Of one curve.
+		const auto turn = [&]
 		{
+			for (size_t i = 0; i < run.size(); i++)
+			{
+				const CurveKey& from = *KeyOf(run[i > 0 ? i - 1 : run.size() - 1]);
+				ways[run[i]] = {from.Way, i > 0 ? TurnedRound(from.Way, from.Ease) : from.Ease};
+			}
+			run.clear();
+		};
+		for (const KeyRef& key : keys.All())
+		{
+			if (!run.empty() && run.front().On() != key.On())
+				turn();
+			if (KeyOf(key))
+				run.push_back(key);
+		}
+		turn();
+	}
+	return Rebuild(keys, false,
+		[&](const KeyRef& ref, CurveKey& key)
+		{
+			if (const auto way = ways.find(ref); way != ways.end())
+				std::tie(key.Way, key.Ease) = way->second;
 			if (bySeconds != 1)
 				key.Seconds = seconds + (key.Seconds - seconds) * bySeconds;
 			if (snap)
 				key.Seconds = snap(key.Seconds);
-			key.Seconds = std::clamp(key.Seconds, 0.0f, m_Curves.Seconds);
+			key.Seconds = std::clamp(key.Seconds, 0.0f, end);
 			if (byValues != 1)
 				key.Value = value + (key.Value - value) * byValues;
 			vec2 in(key.InSeconds * bySeconds, key.InValue * byValues),
@@ -352,12 +406,28 @@ KeySet ClipDoc::Scale(const KeySet& keys, float seconds, float bySeconds, float 
 		});
 }
 
+std::optional<KeySet> ClipDoc::Mirror(const KeySet& keys, std::optional<float> seconds, std::optional<float> value)
+{
+	if (seconds)
+		for (const KeyRef& key : keys.All())
+			if (const float to = 2 * *seconds - key.Seconds;
+				to < -SameKeySeconds || to > m_Curves.Seconds + SameKeySeconds)
+				return {};
+	return Scale(keys, seconds.value_or(0), seconds ? -1.0f : 1.0f, value.value_or(0), value ? -1.0f : 1.0f);
+}
+
 void ClipDoc::MoveHandle(const KeyRef& ref, bool isOut, vec2 to, float steepness)
 {
 	if (!KeyOf(ref))
 		return;
 	Curve& curve = Editor::CurveOf(Own(ref.Joint), ref.Channel);
 	const size_t at = IndexAt(curve, ref.Seconds);
+	if (const std::optional<SeenHandle> seen = HandleOf(curve, at, isOut); seen && seen->IsStraight)
+	{
+		const size_t from = isOut ? at : at - 1;
+		curve[from].Way = KeyWay::Curve;
+		curve[from].Out = curve[from + 1].In = HandleKind::Vector; // The other end keeps it as straight as it was.
+	}
 	CurveKey& key = curve[at];
 	HandleKind &own = isOut ? key.Out : key.In, &other = isOut ? key.In : key.Out;
 	const KeyHandles now = HandlesOf(curve, at);
@@ -380,6 +450,16 @@ void ClipDoc::SetWay(const KeySet& keys, KeyWay way)
 			Curve& curve = Editor::CurveOf(Own(ref.Joint), ref.Channel);
 			const bool isTurn = way == KeyWay::Turn && PartOf(ref.Channel) != JointPart::Rotation;
 			curve[IndexAt(curve, ref.Seconds)].Way = isTurn ? KeyWay::Linear : way;
+		}
+}
+
+void ClipDoc::SetEase(const KeySet& keys, KeyEase ease)
+{
+	for (const KeyRef& ref : keys.All())
+		if (KeyOf(ref))
+		{
+			Curve& curve = Editor::CurveOf(Own(ref.Joint), ref.Channel);
+			curve[IndexAt(curve, ref.Seconds)].Ease = ease;
 		}
 }
 
@@ -412,7 +492,7 @@ void ClipDoc::SetHandles(const KeySet& keys, HandleKind kind)
 			if (curve[i].Way == KeyWay::Constant)
 				curve[i].Way = KeyWay::Linear; // Its handle is to count.
 			bend(i);
-			if (i > 0)
+			if (i > 0 && !IsEased(curve[i - 1].Way)) // Such a way has no handles, and is that of another key.
 				bend(i - 1);
 		}
 		const float steepness = SteepnessOf(curve);

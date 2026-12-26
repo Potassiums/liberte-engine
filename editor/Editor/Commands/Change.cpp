@@ -351,6 +351,16 @@ std::string ChangeList::About(const Document& document) const
 	return names.size() == 1 ? names[0].second : std::format("{} and {} more", names[0].second, names.size() - 1);
 }
 
+bool ChangeList::IsPartlyGone(const AssetDatabase& assets) const
+{
+	const auto isGone = [&](const Change& change)
+	{
+		const auto* asset = std::get_if<AssetChanged>(&change);
+		return asset && !assets.Find(asset->Id);
+	};
+	return std::ranges::any_of(m_Changes, isGone) && !std::ranges::all_of(m_Changes, isGone);
+}
+
 void ChangeList::RemoveUnchanged()
 {
 	std::erase_if(m_Changes,

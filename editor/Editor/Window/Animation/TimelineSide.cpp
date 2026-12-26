@@ -175,6 +175,7 @@ void TimelinePanel::DrawNumber(int joint, int channel, ImVec2 at, float width, v
 		isLocked  ? "\nLocked in the list of curves"
 		: isLoose ? "\nChanged, but no key holds it"
 				  : ""));
+	AnswerClick();
 	if (isLoose)
 		ImGui::GetWindowDrawList()->AddRect(
 			ImGui::GetItemRectMin(), ImGui::GetItemRectMax(), s_LooseColor, Pixels(3), Pixels(1.2f));
@@ -228,7 +229,7 @@ void TimelinePanel::DrawMark(int joint, int channel, ImVec2 at, float width)
 						 : !doc.CurveOf({joint, channel}).empty()        ? KeyMark::Moves
 																		 : KeyMark::None;
 	ImGui::SetCursorScreenPos(at);
-	ImGui::BeginDisabled(IsLocked(joint, part) || !m_Desk.CanChange());
+	ImGui::BeginDisabled(IsLocked(joint, part) || !m_Workspace.IsEditing());
 	const bool isPressed = ImGui::InvisibleButton("mark", {width, FieldHeight()});
 	ImGui::EndDisabled();
 	NameItem(ImGui::GetItemID(), std::format("key here {}", NameOfChannel(channel)).c_str());

@@ -1,5 +1,6 @@
 #include "Editor/Preferences.h"
 
+#include "Engine/Animation/Animation.h"
 #include "Engine/Core/File.h"
 #include "Engine/Core/Log.h"
 #include "Engine/Reflect/Value.h"
@@ -21,6 +22,10 @@ void Describe(StructBuilder<ViewportOverlays>& type)
 	type.Field("Compass", &ViewportOverlays::Compass);
 	type.Field("CameraPreview", &ViewportOverlays::CameraPreview,
 		{.Note = "In a corner of the viewport, what the selected camera sees"});
+	type.Field("CameraPreviewWidth", &ViewportOverlays::CameraPreviewWidth,
+		{.Note = "The share of the viewport's width it takes, as far as there is room. 0: the usual size",
+			.Min = 0,
+			.Max = 0.7});
 	type.Field("FrameTime", &ViewportOverlays::FrameTime);
 }
 
@@ -70,20 +75,15 @@ void Describe(StructBuilder<CanvasSettings>& type)
 	type.Field("Code", &CanvasSettings::Code, {.Note = "The HLSL that is made of the nodes"});
 }
 
-void Describe(EnumBuilder<PaperGround>& type)
-{
-	type.Name("PaperGround")
-		.Value("Game", PaperGround::Game, "What the game's camera sees")
-		.Value("Dark", PaperGround::Dark)
-		.Value("Light", PaperGround::Light);
-}
-
 void Describe(StructBuilder<InterfaceSettings>& type)
 {
 	type.Name("InterfaceSettings");
-	type.Field("Ground", &InterfaceSettings::Ground, {.Note = "What is seen behind an interface while it is made"});
-	type.Field("Snap", &InterfaceSettings::Snap, {.Note = "What is moved stops where it is in line with something"});
-	type.Field("Outline", &InterfaceSettings::Outline, {.Note = "Everything on the screen as a tree, at the left"});
+	type.Field("Snap", &InterfaceSettings::Snap, {.Note = "What is moved, pulled or drawn stops at what follows"});
+	type.Field("SnapItems", &InterfaceSettings::SnapItems, {.Note = "Where it is in line with other items"});
+	type.Field("SnapCanvas", &InterfaceSettings::SnapCanvas, {.Note = "At the edges and the middle of the Canvas"});
+	type.Field("SnapGrid", &InterfaceSettings::SnapGrid, {.Note = "On a grid, where nothing else is near"});
+	type.Field("GridStep", &InterfaceSettings::GridStep,
+		{.Note = "From one line of that grid to the next, in units of the Canvas", .Min = 1, .Max = 1000});
 }
 
 void Describe(StructBuilder<EffectSettings>& type)
@@ -97,7 +97,10 @@ void Describe(StructBuilder<TimelineSettings>& type)
 	type.Name("TimelineSettings");
 	type.Field("Clips", &TimelineSettings::Clips, {.Note = "The list of clips at the left"});
 	type.Field("Side", &TimelineSettings::Side, {.Note = "The character and the numbers of the joint at the right"});
-	type.Field("Snap", &TimelineSettings::Snap, {.Note = "Keys that are moved stop on whole frames"});
+	type.Field("Snap", &TimelineSettings::Snap, {.Note = "Keys that are moved stop at what the three say"});
+	type.Field("SnapFrames", &TimelineSettings::SnapFrames, {.Note = "Whole frames"});
+	type.Field("SnapKeys", &TimelineSettings::SnapKeys, {.Note = "The times of other keys"});
+	type.Field("SnapValues", &TimelineSettings::SnapValues, {.Note = "The values of the keys beside them"});
 	type.Field("Keys", &TimelineSettings::Keys,
 		{.Note = "How high the keys above the curves are", .Unit = "points", .Min = 60});
 }
@@ -142,6 +145,13 @@ void Describe(StructBuilder<KnownProject>& type)
 	type.Field("RecentAssets", &KnownProject::RecentAssets, {.AssetKind = AnyAssetKind});
 }
 
+void Describe(StructBuilder<LockedClip>& type)
+{
+	type.Name("LockedClip");
+	type.Field("Folder", &LockedClip::Folder, {.Note = "Of its project, the whole path"});
+	type.Field("Clip", &LockedClip::Clip, {.AssetKind = Animation::s_AssetKind});
+}
+
 void Describe(StructBuilder<Preferences>& type)
 {
 	type.Name("Preferences");
@@ -152,6 +162,7 @@ void Describe(StructBuilder<Preferences>& type)
 	type.Field("Axes", &Preferences::Axes, {.Note = "Which way they point"});
 	type.Field("Pivot", &Preferences::Pivot, {.Note = "What several items are turned and scaled around"});
 	type.Field("Snapping", &Preferences::Snapping);
+	type.Field("AllLighting", &Preferences::AllLighting);
 	type.Field("FlightSpeed", &Preferences::FlightSpeed,
 		{.Note = "How fast one flies through the scene",
 			.Unit = "m/s",
@@ -180,6 +191,8 @@ void Describe(StructBuilder<Preferences>& type)
 	type.Field("Window", &Preferences::Window);
 	type.Field("Layout", &Preferences::Layout, {.Note = "Where the panels are. Empty: as they come"});
 	type.Field("Projects", &Preferences::Projects, {.Note = "The one that was open last first"});
+	type.Field("LockedClips", &Preferences::LockedClips,
+		{.Note = "Those in models' files that the Timeline changes nothing of"});
 }
 
 KnownProject& Preferences::Remember(const std::filesystem::path& folder, const std::string& name)
@@ -198,6 +211,25 @@ KnownProject& Preferences::Remember(const std::filesystem::path& folder, const s
 	return Projects.front();
 }
 
+// Without the fields that its type does not have.
+static Json OnlyKnown(const Type& type, const Json& value)
+{
+	if (type.Kind == TypeKind::List && value.IsArray())
+	{
+		Json out = Json::MakeArray();
+		for (const Json& one : value.AsArray())
+			out.Append(OnlyKnown(*type.Element, one));
+		return out;
+	}
+	if (type.Kind != TypeKind::Struct || !value.IsObject())
+		return value;
+	Json out = Json::MakeObject();
+	for (const Json::Member& member : value.AsObject())
+		if (const Field* field = type.FindField(member.Name))
+			out.Set(member.Name, OnlyKnown(*field->ValueType, member.Value));
+	return out;
+}
+
 Preferences LoadPreferences(const std::filesystem::path& path)
 {
 	Preferences preferences;
@@ -213,7 +245,8 @@ Preferences LoadPreferences(const std::filesystem::path& path)
 	}
 	if (!json->IsObject())
 		return preferences;
-	// One by one, so that a single one that is wrong, or from a newer editor, does not take the others with it.
+	// One by one, so that a single one that is wrong does not take the others with it. Those that this editor does not
+	// know, because it is older or newer than the one that wrote them, are nothing the user has to hear of.
 	const Type& type = TypeOf<Preferences>();
 	const auto set = [&](const std::string& name, const Json& value)
 	{
@@ -224,11 +257,28 @@ Preferences LoadPreferences(const std::filesystem::path& path)
 	for (const Json::Member& member : json->AsObject())
 	{
 		const Field* field = type.FindField(member.Name);
-		if (!field || field->ValueType->Kind != TypeKind::Struct || !member.Value.IsObject())
+		if (!field)
+			continue;
+		if (member.Name == "Projects" && member.Value.IsArray())
+		{
+			for (const Json& one : member.Value.AsArray())
+			{
+				Result<KnownProject> project =
+					FromJson<KnownProject>(OnlyKnown(TypeOf<KnownProject>(), one), "Projects");
+				if (project)
+					preferences.Projects.push_back(project.Take());
+				else
+					Log::Warning(
+						"Editor", "One of the projects you had open was left out: {}", project.GetError().Describe());
+			}
+			continue;
+		}
+		if (field->ValueType->Kind != TypeKind::Struct || !member.Value.IsObject())
 			set(member.Name, member.Value);
 		else // Those that belong together, such as all of one page.
 			for (const Json::Member& part : member.Value.AsObject())
-				set(member.Name + "." + part.Name, part.Value);
+				if (field->ValueType->FindField(part.Name))
+					set(member.Name + "." + part.Name, part.Value);
 	}
 	return preferences;
 }

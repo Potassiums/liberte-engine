@@ -35,6 +35,7 @@ private:
 		Area Cut;
 	};
 
+	void AddGround(const CanvasPlace& canvas, RenderAssets& assets); // Its Color, over the whole of its room.
 	void AddClip(const InterfaceLayout& layout, size_t number);
 	void AddPicture(const BoxPlace& box, const FlatPlace& place, RenderAssets& assets);
 	void FillArea( // Its colours and its texture.

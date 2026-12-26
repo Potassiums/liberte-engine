@@ -11,6 +11,8 @@
 namespace Engine::Editor::Ui
 {
 
+inline constexpr Edit s_Click{.IsChanged = true, .IsDone = true};
+
 struct InterfaceDetails::Rows // Fields below each other.
 {
 	static constexpr float s_Gap = 6, s_Row = 29; // Points.

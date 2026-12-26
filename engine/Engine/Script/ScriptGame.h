@@ -129,6 +129,8 @@ private:
 
 	void RunBefore();
 	void RunAfter();
+	bool GoesOn(const Instance& instance) const; // While the game is paused only the scripts of the menu do.
+	void BringNearer();                          // The timers of those.
 	ScriptWorld::Answer Answer(const std::string& text, EntityId entity);
 	// False: Lua gave up while this was running, or before. Then no script runs any more.
 	bool Try(const std::function<void()>& work);

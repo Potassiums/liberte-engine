@@ -18,8 +18,15 @@ static std::chrono::year_month_day DateOf(const Atmosphere& atmosphere)
 void Describe(StructBuilder<Atmosphere>& type)
 {
 	type.Name("Atmosphere")
+		.Version(2)
 		.Note("A sky from a place, a date and a time: sun, moon, stars, thin clouds and haze, and all light that comes "
 			  "from them. It takes the place of a DirectionalLight and a Sky. A scene needs only one");
+	type.Upgrade(1,
+		[](Json& fields) // In version 1 the phase said where the moon stands as well.
+		{
+			if (const Json* phase = fields.Find("MoonPhase"); phase && phase->IsNumber())
+				fields.Set("MoonBehind", 360 * phase->AsReal());
+		});
 	type.Field("Time", &Atmosphere::Time,
 		{.Note = "Of the day, by the sun of the place: at 12 it stands about at its highest",
 			.Unit = "hours",
@@ -79,12 +86,22 @@ void Describe(StructBuilder<Atmosphere>& type)
 		{.Note = "Of moonlight, against how strong it is by the moon's phase", .Min = 0, .Max = 100});
 	type.Field("MoonSize", &Atmosphere::MoonSize, {.Note = "Against its real one", .Min = 0.1, .Max = 50});
 	type.Field("MoonFollowsDate", &Atmosphere::MoonFollowsDate,
-		{.Note = "The moon stands where it really does on that date. If not, MoonPhase says where"});
+		{.Note = "The moon stands where it really does on that date, lit as it is then. If not, MoonPhase and "
+				 "MoonBehind "
+				 "say it"});
 	type.Field("MoonPhase", &Atmosphere::MoonPhase,
-		{.Note = "Only without MoonFollowsDate. 0: new, up by day; 0.25: half, up in the evening; 0.5: full, up all "
-				 "night; 0.75: half, up in the morning",
+		{.Note = "How much of its face lies in shadow. 0: all, 0.12: all but a crescent, 0.25: one half, 0.5: nothing, "
+				 "0.75: the other half, 1: all again",
 			.Min = 0,
-			.Max = 1});
+			.Max = 1,
+			.GoesWith = "MoonFollowsDate: false"});
+	type.Field("MoonBehind", &Atmosphere::MoonBehind,
+		{.Note = "How far the moon is behind the sun on its way. 0: beside it, up by day; 90: up in the evening; 180: "
+				 "opposite, up all night; 270: up in the morning",
+			.Unit = "degrees",
+			.Min = 0,
+			.Max = 360,
+			.GoesWith = "MoonFollowsDate: false"});
 	type.Field("Stars", &Atmosphere::Stars, {.Note = "How bright they are. 0: none", .Min = 0, .Max = 20});
 	type.Field("MilkyWay", &Atmosphere::MilkyWay, {.Note = "How bright it is. 0: none", .Min = 0, .Max = 20});
 	type.Field("Clouds", &Atmosphere::Clouds,

@@ -486,6 +486,7 @@ void ViewportPanel::FindCameraPreview(Workspace& workspace)
 {
 	m_PreviewedCamera = Entity::None;
 	m_CameraPreview = {};
+	const std::optional<vec2> pull = std::exchange(m_PreviewPull, std::nullopt); // It ends with the preview.
 	const ImVec2 room(m_High.x - m_Low.x, m_High.y - m_Low.y);
 	if (!workspace.Settings().Overlays.CameraPreview || SeesGame(workspace) ||
 		workspace.ModelTools().InUse() != ToolId::None || room.x < Pixels(480) || room.y < Pixels(300))
@@ -496,9 +497,22 @@ void ViewportPanel::FindCameraPreview(Workspace& workspace)
 			m_PreviewedCamera = entity;
 	if (m_PreviewedCamera == Entity::None)
 		return;
+	// The tools and the speed keep their room above it.
+	const float above = Pixels(BarTop + 8) + SizeOfTools().y + Pixels(26) + 2 * Pixels(Edge);
+	const float usual = std::min(0.28f, Pixels(420) / room.x), least = Pixels(140) / room.x,
+				most = std::min(0.7f, 1 - above / room.y);
+	const auto fit = [&](float share) { return std::max(least, std::min(share, most)); };
+	float& chosen = workspace.Settings().Overlays.CameraPreviewWidth;
+	if (pull && ImGui::IsMouseDown(0))
+	{
+		m_PreviewPull = pull;
+		const ImVec2 way = ImGui::GetMouseDragDelta(0, 0);
+		if (ImGui::IsMouseDragging(0, Pixels(2))) // Else it was only a click.
+			chosen = fit(m_ShareBefore + pull->x * way.x / room.x - pull->y * way.y / room.y);
+	}
+	const float share = fit(chosen > 0 ? chosen : usual);
 	// As wide for its height as the viewport: so does the game look when it is played there, and so are the camera's
 	// lines.
-	const float share = std::min(0.28f, Pixels(420) / room.x);
 	const ImVec2 size(std::floor(room.x * share), std::floor(room.y * share));
 	const float left = Pixels(Edge), bottom = room.y - Pixels(Edge);
 	m_CameraPreview = {left, bottom - size.y, left + size.x, bottom};
@@ -511,16 +525,17 @@ void ViewportPanel::DrawCameraPreview(Workspace& workspace)
 	const ImVec2 low(m_Low.x + m_CameraPreview.x, m_Low.y + m_CameraPreview.y),
 		high(m_Low.x + m_CameraPreview.z, m_Low.y + m_CameraPreview.w);
 	ImDrawList* list = ImGui::GetWindowDrawList();
-	const ImTextureID picture = workspace.Frame.HasCard ? m_CameraPicture.Prepare(session,
-															  uvec2(uint32_t(high.x - low.x), uint32_t(high.y - low.y)))
-														: ImTextureID_Invalid;
+	if (!m_PreviewPull) // While its size is dragged the picture is only stretched, or each step would make a new one.
+		m_PreviewPixels = uvec2(uint32_t(high.x - low.x), uint32_t(high.y - low.y));
+	const ImTextureID picture =
+		workspace.Frame.HasCard ? m_CameraPicture.Prepare(session, m_PreviewPixels) : ImTextureID_Invalid;
 	if (picture != ImTextureID_Invalid)
 	{
 		// One that keeps to whole pixels does so for the size of the game, not for that of this small picture.
 		RenderCamera eye = AlignToPixels(CameraOf(world, m_PreviewedCamera, session.Animations()), uvec2(m_Seen.Size));
 		eye.Lens.PixelsPerMetre = 0;
 		m_CameraPicture.View = {.Eye = eye, .Seconds = m_Picture.View.Seconds, .Clock = m_Picture.View.Clock};
-		m_CameraPicture.Interface = vec2(high.x - low.x, high.y - low.y);
+		m_CameraPicture.Interface = vec2(m_PreviewPixels);
 		list->AddImage(ImTextureRef(picture), low, high);
 		if (m_CameraPicture.LastCost().Statistics.HasMotion && !m_Picture.LastCost().Statistics.HasMotion)
 		{
@@ -531,7 +546,6 @@ void ViewportPanel::DrawCameraPreview(Workspace& workspace)
 	else
 		list->AddRectFilled(low, high, s_Colors.Well);
 	list->AddRect({low.x - 1, low.y - 1}, {high.x + 1, high.y + 1}, IM_COL32(10, 10, 12, 200), 0, Pixels(2));
-	list->AddRect(low, high, IM_COL32(255, 255, 255, 90), 0, 1.0f);
 
 	const std::string& name = world.NameOf(m_PreviewedCamera);
 	const float pad = Pixels(6), glyph = Pixels(14), height = Pixels(20);
@@ -541,10 +555,55 @@ void ViewportPanel::DrawCameraPreview(Workspace& workspace)
 	DrawIcon(list, Icon::Camera, {from.x + pad, from.y + std::floor((height - glyph) / 2)}, glyph, s_Colors.Bright);
 	TextIn(list, {from.x + 1.5f * pad + glyph, from.y}, {from.x + width - pad, from.y + height}, name, s_Colors.Bright);
 
+	// Where its size is dragged; the lower left corner stays. It keeps its shape, so at the corner across and up count
+	// half each. Where two of these meet the first one has it.
+	struct Hold
+	{
+		const char* Name;
+		ImVec2 Low, High;
+		vec2 Pull;
+		ImGuiMouseCursor Cursor;
+	};
+	const float reach = Pixels(4), corner = Pixels(10);
+	const Hold holds[] = {
+		{"camera preview corner", {high.x - corner, low.y - reach}, {high.x + reach, low.y + corner}, vec2(0.5f),
+			ImGuiMouseCursor_ResizeNESW},
+		{"camera preview right edge", {high.x - reach, low.y}, {high.x + reach, high.y}, vec2(1, 0),
+			ImGuiMouseCursor_ResizeEW},
+		{"camera preview upper edge", {low.x, low.y - reach}, {high.x, low.y + reach}, vec2(0, 1),
+			ImGuiMouseCursor_ResizeNS},
+	};
+	bool isOnEdge = false;
+	for (const Hold& hold : holds)
+	{
+		ImGui::SetCursorScreenPos(hold.Low);
+		ImGui::InvisibleButton(hold.Name, {hold.High.x - hold.Low.x, hold.High.y - hold.Low.y});
+		if (ImGui::IsItemActivated())
+		{
+			m_PreviewPull = hold.Pull;
+			m_ShareBefore = (high.x - low.x) / (m_High.x - m_Low.x);
+		}
+		if (isOnEdge || (!ImGui::IsItemHovered() && !ImGui::IsItemActive()))
+			continue;
+		isOnEdge = true;
+		ImGui::SetMouseCursor(hold.Cursor);
+	}
 	ImGui::SetCursorScreenPos(low);
 	ImGui::InvisibleButton(
 		"camera preview", {high.x - low.x, high.y - low.y}); // A click is not for what lies behind it.
+	const bool isOver = isOnEdge || ImGui::IsItemHovered();
 	Hint(std::format("What {} sees\nOverlays > Camera Preview turns this off", name));
+	if (isOver && ImGui::IsMouseDoubleClicked(0))
+	{
+		workspace.Settings().Overlays.CameraPreviewWidth = 0;
+		m_PreviewPull.reset();
+	}
+	if (isOver)
+		list->AddRect(low, high, s_Colors.AxisZ, 0, Pixels(isOnEdge ? 3.0f : 2.0f));
+	else
+		list->AddRect(low, high, IM_COL32(255, 255, 255, 90), 0, 1.0f);
+	if (isOnEdge)
+		list->AddTriangleFilled({high.x - corner, low.y}, {high.x, low.y}, {high.x, low.y + corner}, s_Colors.AxisZ);
 }
 
 // How fast one flies: a bar at the left, for a moment after it was changed. Each notch of the wheel is as long on it.

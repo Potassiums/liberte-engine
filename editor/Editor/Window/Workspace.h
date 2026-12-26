@@ -38,6 +38,7 @@ struct WindowFrame
 	// What the window says.
 	bool HasOwnTitle = false; // The first row is its title, with its three buttons; else the system gives it one.
 	bool IsActive = true;
+	bool IsWatched = false; // Somebody sees it and works in it, so what only looks well may move.
 	bool IsMaximized = false;
 	bool WasAskedToClose = false;
 	bool HasCard = true; // False: nothing draws the scene, for want of a graphics card.
@@ -117,6 +118,8 @@ public:
 	bool CanOpenScript(AssetId script) const;
 	// There is something that moves, so another picture has to follow this one.
 	void StayAwake() { IsAwake = true; }
+	// The same where fewer pictures do: so many seconds later at the latest.
+	void DrawAgainIn(double seconds) { LongestRest = std::min(LongestRest, seconds); }
 
 	struct Remark
 	{
@@ -143,6 +146,7 @@ public:
 	bool IsFlying = false; // The keys move the view.
 	double SpeedChangedAt = -1000;
 	bool IsAwake = false;
+	double LongestRest = std::numeric_limits<double>::infinity(); // Until the next picture.
 
 	// A key for RunOptions::MergeKey: the same as long as a value is being dragged, another one for the next drag.
 	std::string DragKey() const { return "drag " + std::to_string(m_Drag); }
@@ -165,6 +169,9 @@ Icon IconOfEntity(const World& world, Entity entity);
 std::vector<std::string> ScenesOf(const Session& session);
 // "Prefabs/Lamp.prefab" for a new file of the project, and if there is one already "Prefabs/Lamp 2.prefab".
 std::string FreePath(const Session& session, const std::string& folder, const std::string& name);
+// A name without what that of a file cannot have, on Windows at least. `otherwise`: when nothing is left of it.
+std::string FileNameFrom(std::string name, const char* otherwise);
+bool IsFileName(Workspace& workspace, const std::string& name); // Says why not.
 // "Point Light", "Mesh", "Group": what an entity is, in a word or two. Of a copy the name of its prefab.
 std::string KindOfEntity(const World& world, Entity entity);
 

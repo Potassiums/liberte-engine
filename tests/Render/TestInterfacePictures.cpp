@@ -103,6 +103,40 @@ TEST_CASE("Areas lie on whole pixels, and colours are what they are")
 	CHECK_EQ(Red(image, 26, 8), 0);
 }
 
+TEST_CASE("The colour of a Canvas covers the whole picture, below what lies on it and over Canvases below")
+{
+	Sheet sheet;
+	const auto isAll = [&](const Image& image, int red) // Also in the room at both sides of what it was made for.
+	{
+		for (const uvec2 at : {uvec2(0, 0), uvec2(95, 0), uvec2(48, 24), uvec2(0, 47), uvec2(95, 47)})
+		{
+			CAPTURE(at.x);
+			CAPTURE(at.y);
+			CHECK((std::abs(Red(image, at.x, at.y) - red) <= 1));
+		}
+	};
+	sheet.Scene->TryGet<Canvas>(sheet.Top)->Color = {0.2140f, 0.2140f, 0.2140f, 1};
+	isAll(sheet.Seen({96, 48}), 128); // There is nothing on it.
+
+	sheet.Draw({.Position = {4, 4}, .Size = {8, 8}}, sheet.Top, Picture{.Color = White});
+	Image image = sheet.Seen({96, 48});
+	isAll(image, 128);
+	CHECK_EQ(Red(image, 4, 4), 255);
+	CHECK_EQ(Red(image, 11, 11), 255);
+	CHECK((std::abs(Red(image, 12, 11) - 128) <= 1));
+
+	const Entity below = sheet.Scene->Create("Below");
+	sheet.Scene->Add(below, Canvas{.Size = {48, 48}, .Color = White, .Layer = -1});
+	sheet.Draw({.Position = {20, 4}, .Size = {8, 8}}, below, Picture{.Color = Black});
+	sheet.Scene->TryGet<Canvas>(sheet.Top)->Color = {0, 0, 0, 0.5f};
+	image = sheet.Seen({96, 48});
+	isAll(image, 128); // Half of it over white.
+	CHECK_EQ(Red(image, 5, 5), 255);
+	CHECK_EQ(Red(image, 24, 8), 0);
+	sheet.Scene->TryGet<Canvas>(sheet.Top)->Color.a = 0;
+	isAll(sheet.Seen({96, 48}), 255);
+}
+
 TEST_CASE("A stroke lies inside, across or outside the edge, and what is not filled is seen through")
 {
 	const auto check = [](PictureBorder place, uint32_t first, uint32_t last) // Which columns are lit at the left.

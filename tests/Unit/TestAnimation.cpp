@@ -265,6 +265,55 @@ TEST_CASE("Curves go as their keys say")
 	}
 }
 
+TEST_CASE("Eased ways begin and end at their keys, slow where they are to be")
+{
+	const KeyWay ways[] = {KeyWay::Sinusoidal, KeyWay::Quadratic, KeyWay::Cubic, KeyWay::Quartic, KeyWay::Quintic,
+		KeyWay::Exponential, KeyWay::Circular, KeyWay::Back, KeyWay::Bounce, KeyWay::Elastic};
+	for (const KeyWay way : ways)
+	{
+		CAPTURE(way);
+		const bool isDynamic = way >= KeyWay::Back;
+		for (const KeyEase ease : {KeyEase::Automatic, KeyEase::In, KeyEase::Out, KeyEase::InOut})
+		{
+			CAPTURE(ease);
+			CHECK_EQ(Eased(way, ease, 0), 0);
+			CHECK_EQ(Eased(way, ease, 1), 1);
+			float last = 0, low = 0, high = 1;
+			for (int i = 1; i <= 2000; i++) // Without a jump, and always onwards if it is not to swing.
+			{
+				const float now = Eased(way, ease, static_cast<float>(i) / 2000);
+				CHECK_LT(std::abs(now - last), 0.04f);
+				if (!isDynamic)
+					CHECK_GE(now, last - 1e-6f);
+				last = now;
+				low = std::min(low, now);
+				high = std::max(high, now);
+			}
+			CHECK_EQ(low < -0.05f || high > 1.05f, way == KeyWay::Back || way == KeyWay::Elastic);
+		}
+		for (const float t : {0.1f, 0.35f, 0.5f, 0.8f})
+		{
+			CHECK_EQ(Eased(way, KeyEase::Out, t), doctest::Approx(1 - Eased(way, KeyEase::In, 1 - t)));
+			CHECK_EQ(Eased(way, KeyEase::Automatic, t), Eased(way, isDynamic ? KeyEase::Out : KeyEase::In, t));
+		}
+		CHECK_EQ(Eased(way, KeyEase::InOut, 0.5f), doctest::Approx(0.5));
+	}
+	CHECK_EQ(Eased(KeyWay::Cubic, KeyEase::In, 0.5f), doctest::Approx(0.125));
+	CHECK_EQ(Eased(KeyWay::Sinusoidal, KeyEase::In, 1.0f / 3), doctest::Approx(1 - std::sqrt(3.0) / 2));
+	CHECK_EQ(Eased(KeyWay::Circular, KeyEase::In, 0.6f), doctest::Approx(0.2));
+	// A ball that is dropped touches the ground at these times, and is a quarter as high after the first.
+	for (const float touch : {1 / 2.75f, 2 / 2.75f, 2.5f / 2.75f})
+		CHECK_EQ(Eased(KeyWay::Bounce, KeyEase::Out, touch), doctest::Approx(1).epsilon(1e-3));
+	CHECK_EQ(Eased(KeyWay::Bounce, KeyEase::Out, 1.5f / 2.75f), doctest::Approx(0.75));
+
+	// The stronger, the longer it waits.
+	for (size_t i = 0; i < 5; i++)
+		CHECK_GT(Eased(ways[i], KeyEase::In, 0.5f), Eased(ways[i + 1], KeyEase::In, 0.5f));
+	Curve curve = {{.Seconds = 1, .Value = 10, .Way = KeyWay::Cubic, .Ease = KeyEase::Out}, {.Seconds = 3, .Value = 2}};
+	CHECK_EQ(ValueAt(curve, 2, 0), doctest::Approx(3));
+	CHECK_EQ(SetKey(curve, 2, 3).Ease, KeyEase::Out);
+}
+
 TEST_CASE("A key that is put into a curve laid by hand leaves it as it was")
 {
 	Curve curve = {
@@ -302,7 +351,7 @@ TEST_CASE("Baking gives what the curves say")
 		{.Joint = "Arm", .RestPosition = {1, 2, 3}, .RestRotation = FromEulerDegrees({10, 20, 30})});
 	JointCurves& joint = curves.Joints[0];
 	joint.Position.X = {{0, 0, KeyWay::Curve}, {1, 5, KeyWay::Constant}, {2, 0}};
-	joint.Position.Y = {{0.5f, 1}, {1.5f, -1}};
+	joint.Position.Y = {{0.5f, 1, KeyWay::Elastic}, {1.5f, -1}};
 	joint.Rotation.X = {{0, 0, KeyWay::Curve}, {2, 300}};
 	joint.Rotation.Y = {{0, 0}, {1, -90, KeyWay::Constant}, {1.5f, 45}};
 	const Animation clip = Bake(curves);

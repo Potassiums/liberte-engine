@@ -137,7 +137,7 @@ float4 AtmospherePixel(ScreenVertex input) : SV_Target
 		const float3 side = normalize(cross(g_Moment.StarsZ, toMoon)), top = cross(toMoon, side);
 		const float2 at = float2(dot(direction, side), dot(direction, top)) / sin(g_Moment.MoonRadius);
 		const float3 normal = side * at.x + top * at.y - toMoon * sqrt(saturate(1 - dot(at, at)));
-		const float lit = dot(normal, toSun);
+		const float lit = dot(normal, g_Moment.MoonLitFrom);
 		const float day = smoothstep(-0.04, 0.10, lit) * lerp(1, saturate(lit) * 1.2, 0.35);
 		const float3 earthshine = float3(0.012, 0.015, 0.022);
 		// As bright as looks right at night, and by day no brighter than it is.

@@ -3,6 +3,7 @@
 // sky, the sun, and what is done to the finished picture.
 #include "Editor/Window/ComponentSections.h"
 #include "Editor/Window/Panel.h"
+#include "Editor/Window/SimpleLighting.h"
 
 namespace Engine::Editor::Ui
 {
@@ -15,6 +16,7 @@ public:
 private:
 	ComponentSections m_Sections;
 	PropertyRows::Filter m_Filter;
+	SimpleLighting m_Simple;
 };
 
 } // namespace Engine::Editor::Ui

@@ -42,6 +42,8 @@ struct PageFixture : WindowFixture
 		Rest();
 	}
 	void PlainSize() { Zoom("100 %"); }
+	// The empty paper, in its middle.
+	ImVec2 OnPaper() const { return PlaceOf("Interface/canvas"); }
 	std::string Put(const char* kind, const char* name, vec2 low, vec2 size, const std::string& parent = {})
 	{
 		return Make(std::format(R"({{"Kind": "{}", "Name": "{}", "Parent": "{}", "Low": [{}, {}], "Size": [{}, {}]}})",
@@ -49,13 +51,27 @@ struct PageFixture : WindowFixture
 	}
 	ImVec2 At(float x, float y, const char* sheet = "Interface/sheet Canvas") // This unit of the Canvas in the window.
 	{
-		const ImVec2 title = PlaceOf(sheet);
-		return {title.x - 10 + x, title.y + 12 + y};
+		const ImVec2 title = PlaceOf(sheet); // Beside the camera at the upper left.
+		return {title.x - 34 + x, title.y + 12 + y};
 	}
 	void DragBy(std::string_view name, float x, float y)
 	{
 		const ImVec2 at = PlaceOf(name);
 		Drag(at, {at.x + x, at.y + y});
+		Rest();
+	}
+	// The menu that is open: other panels have things of the same names.
+	std::string OpenMenu()
+	{
+		Interface.MakeCurrent();
+		const ImVector<ImGuiPopupData>& open = ImGui::GetCurrentContext()->OpenPopupStack;
+		REQUIRE_FALSE(open.empty());
+		return open.back().Window->Name;
+	}
+	bool IsInMenu(std::string_view name) { return Has(std::format("{}/{}", OpenMenu(), name)); }
+	void Choose(std::string_view name)
+	{
+		Click(std::format("{}/{}", OpenMenu(), name));
 		Rest();
 	}
 	void With(ImGuiKey mod, const std::function<void()>& what) // While it is held.

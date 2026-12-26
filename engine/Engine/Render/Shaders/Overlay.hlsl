@@ -93,6 +93,33 @@ float4 GroundGrid(float2 pixel)
 	return color;
 }
 
+// The main line's own colour, and opposite of that the one that goes around it.
+float3 MainOutlineAt(float2 pixel)
+{
+	const float2 away = pixel - g_Push.OutlineMiddle;
+	const float turn = atan2(away.y, away.x + 1e-4) - g_Push.OutlineTurn * 2 * Pi;
+	const float share = 0.5 + 0.5 * cos(turn);
+	return lerp(g_Push.MainOutline.rgb, g_Push.OutlineRun, share * share * (3 - 2 * share));
+}
+
+// How much of what lies around a pixel belongs to the main thing: that is light which falls beyond its line.
+float GlowAt(int2 pixel)
+{
+	float sum = 0, all = 0;
+	[loop] for (int ring = 1; ring <= 3; ring++)
+		[loop] for (int i = 0; i < 8; i++)
+		{
+			float2 way;
+			sincos((i + ring * 0.33) * Pi / 4, way.y, way.x);
+			const int2 at = pixel + (int2)round(way * (g_Push.GlowWidth * ring / 3));
+			const float2 mask = g_Mask.Load(int3(clamp(at, 0, (int2)g_Frame.ScreenSize - 1), 0));
+			const float weight = 4 - ring;
+			sum += mask.r > 0.75 ? weight * lerp(0.35, 1, mask.g) : 0;
+			all += weight;
+		}
+	return sum / all;
+}
+
 float4 Outline(int2 pixel)
 {
 	const float width = g_Push.OutlineWidth;
@@ -113,8 +140,12 @@ float4 Outline(int2 pixel)
 			seen = max(seen, mask.g);
 		}
 	const float cover = max(main, others);
-	const float4 color = main > 0 ? g_Push.MainOutline : g_Push.Outline;
-	return float4(color.rgb, color.a * cover * lerp(0.35, 1, seen));
+	const float3 around = MainOutlineAt(pixel);
+	const float4 color = main > 0 ? float4(around, g_Push.MainOutline.a) : g_Push.Outline;
+	const float strength = color.a * cover * lerp(0.35, 1, seen);
+	const float glow = g_Push.GlowWidth > 0 && own <= 0 ? GlowAt(pixel) * g_Push.Glow : 0;
+	const float all = 1 - (1 - strength) * (1 - glow);
+	return float4(lerp(around, color.rgb, strength / max(all, 1e-6)), all);
 }
 
 float4 OverlayPixel(ScreenVertex input) : SV_Target

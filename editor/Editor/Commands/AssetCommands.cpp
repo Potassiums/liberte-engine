@@ -504,10 +504,17 @@ Result<Json> Create(Session& session, const CreateArguments& arguments)
 		const Result<std::shared_ptr<const void>> from = assets.Load(arguments.From, importer->Kind);
 		if (!from)
 			return from.GetError();
-		if (importer->MakeContent)
-			importer->MakeContent(from->get(), content.Data());
-		else
+		if (!importer->MakeContent)
 			content = AnyValue(type, from->get());
+		else if (assets.EditableTypeOf(arguments.From) == &type) // As it was made, not as it was loaded.
+		{
+			Result<AnyValue> made = assets.ReadValues(arguments.From);
+			if (!made)
+				return made.GetError();
+			content = made.Take();
+		}
+		else
+			importer->MakeContent(from->get(), content.Data());
 	}
 	else if (importer->StartContent)
 		importer->StartContent(PathToUtf8(PathFromUtf8(arguments.Path).stem()), content.Data());

@@ -6,9 +6,10 @@
 //
 // Its parts are in files of their own: InterfacePanel.cpp has how it is laid out, the menus and what is done;
 // InterfaceCanvas.cpp what the mouse takes hold of; InterfaceSheets.cpp the Canvases themselves and their folders;
-// InterfaceLook.cpp what lies over the picture; InterfaceBar.cpp the tools. How the Canvases are drawn is the business
-// of InterfacePictures.
+// InterfaceLinks.cpp the arrows from one Canvas to another; InterfaceLook.cpp what lies over the picture;
+// InterfaceBar.cpp the tools. How the Canvases are drawn is the business of InterfacePictures.
 #include "Editor/GameInterface/BoxTools.h"
+#include "Editor/GameInterface/CanvasLinks.h"
 #include "Editor/GameInterface/CanvasPaper.h"
 #include "Editor/Window/Canvas.h"
 #include "Editor/Window/GameInterface/InterfacePictures.h"
@@ -19,6 +20,7 @@
 #include <array>
 #include <functional>
 #include <span>
+#include <unordered_set>
 
 namespace Engine::Editor::Ui
 {
@@ -38,6 +40,7 @@ private:
 	{
 		Select,
 		Canvas,
+		Link,
 		Panel,
 		Picture,
 		Text,
@@ -50,7 +53,7 @@ private:
 	};
 	struct ToolText
 	{
-		const char* Name; // As Interface.Create knows it.
+		const char* Name; // As Interface.Create knows it, if that makes one.
 		Icon Look;
 		ImGuiKey Key;
 		const char* Note;
@@ -58,15 +61,15 @@ private:
 	static const ToolText& TextOfTool(Tool tool);
 	struct ToolSet // Those that share a button. It shows the one that was used last.
 	{
-		std::array<Tool, 4> Tools{};
+		std::array<Tool, 5> Tools{};
 		int Count = 0;
 	};
 	static std::span<const ToolSet> ToolSets();
 	struct BarParts // How wide they are, in pixels. 0: there is no room for them.
 	{
 		float Tools = 0;
-		float Switches = 0;
-		bool IsShort = false; // One button for all tools.
+		float Magnet = 0;
+		bool IsShort = false; // One button for all tools, with the magnet in its menu.
 		bool IsThere = false;
 	};
 	enum class Menu : uint8_t
@@ -78,13 +81,37 @@ private:
 		NewCanvas,
 		Folder,
 		Rename, // Where there is no outliner to do it in.
+		Link,   // For the arrow that is picked.
+		LinkTo, // The Canvases that a link can lead to.
 	};
 	enum class Pulling : uint8_t // While the mouse is in the middle of something of this page's own.
 	{
 		Nothing,
-		New,  // Something is drawn.
-		Size, // A handle,
-		Turn, // or the place beside a corner.
+		New,   // Something is drawn.
+		Size,  // A handle,
+		Turn,  // or the place beside a corner.
+		Link,  // The end of a new arrow.
+		Arrow, // A click on one.
+	};
+	struct LinkRef
+	{
+		EntityId From;    // The Canvas,
+		size_t Index = 0; // and which of its Links.
+		// What it was when it was picked. Others move up when one is gone, and it would be another one's place then.
+		EntityId To;
+		size_t Count = 0;
+		bool operator==(const LinkRef&) const = default;
+	};
+	struct PlacedArrow // From what is clicked, or from its Canvas, to the one that this opens. In pixels.
+	{
+		LinkRef Of;
+		EntityId To, By; // By is null if nobody has said it, or if it is gone.
+		std::vector<ImVec2> Line;
+		ImVec2 Out{};    // From the edge that it comes to.
+		ImVec2 Middle{}; // Between the two Canvases.
+		std::string Words;
+		bool HasWords = false; // There is room for them, and not only for an icon,
+		ImVec2 Low{}, High{};  // in here. Nothing: not even for that.
 	};
 	struct PlacedSheet // Where a Canvas lies on the paper.
 	{
@@ -132,8 +159,7 @@ private:
 	void DrawAddMenu();
 	void DrawBoxesMenu();
 	void DrawNewCanvases(); // The sizes to choose from.
-	void DrawNothing();     // There is no Canvas yet, or none that is not hidden.
-	void DropOnNothing();
+	void DropOnNothing();   // There is no Canvas yet, or none that is not hidden.
 	void DrawTextField();
 	void DrawRename();
 	void Open(Menu menu, ImVec2 at);
@@ -195,7 +221,12 @@ private:
 	void OpenAddMenu(ImVec2 at) override { Open(Menu::Add, at); }
 	void OpenMenuFor(ImVec2 at) override;
 	void OpenRename() override;
-	bool PutToolAway() override { return std::exchange(m_Tool, Tool::Select) != Tool::Select; }
+	bool PutToolAway() override;
+	void ChooseTool(Tool tool)
+	{
+		m_Tool = tool;
+		m_LinkToFill.reset(); // Who draws does not pick what opens something any more.
+	}
 	bool IsMenuOpening() const override { return m_ToOpen != Menu::None || m_Written; }
 	void UseOwnKeys() override;
 	bool IsListInUse() const override { return m_HasOutline && m_Outline.IsInUse(); }
@@ -226,7 +257,8 @@ private:
 	vec2 OnSheet(size_t sheet, vec2 paper) const { return paper - m_Sheets[sheet].Corner; }
 	// How far on the paper a distance on the screen is.
 	float Reach(float points) const { return Pixels(points) / m_Paper.Unit; }
-	void GatherGuides(size_t sheet, EntityId parent, std::span<const Entity> moved);
+	void GatherGuides(size_t sheet, EntityId parent, std::span<const Entity> moved); // At what one stops there,
+	void GatherSheetGuides();                                                        // or on the paper.
 	Target TargetAt(size_t sheet, vec2 point, std::span<const Entity> moved) const;
 	std::optional<Around> AroundPicked() const;
 	Hold HoldAt(ImVec2 screen) const;
@@ -245,6 +277,8 @@ private:
 	ImU32 ColorOfFolder(Entity folder) const;
 	void DrawFolders();
 	void DrawTitle(size_t sheet);
+	std::optional<ImVec4> CameraAt(size_t sheet) const; // The button by which one sees the game behind it.
+	void DrawCameras();
 	void BeginSheets();
 	void SendSheets(std::span<const PlacedSheet> sheets, bool hasSizes);
 	void MoveSheets(vec2 by);
@@ -255,11 +289,39 @@ private:
 	bool IsClear(vec2 low, vec2 size) const; // Nothing lies there on the paper.
 	const char* WhyNoCanvas() const;         // Null: one can be made now.
 	void MakeCanvas(vec2 size, bool hasWholeSteps, std::optional<vec2> low = {}); // Else where there is room.
+	EntityId PutCanvas(vec2 size, bool hasWholeSteps, std::optional<vec2> low);   // Until EndDrag it is the same step.
+	void MakeUsualCanvas(vec2 low);
 	void MakeFolder();                  // Around what is picked, or an empty one.
 	void MoveToFolder(EntityId folder); // Null: out of the one it is in.
 	void DrawSheetMenu();
 	void DrawFolderMenu();
 	void DrawFolderChoices();
+
+	// --- InterfaceLinks.cpp ---
+	LinkRef RefTo(EntityId from, size_t index) const;
+	const CanvasLink* LinkOf(const LinkRef& ref) const; // Null: it is gone, or what it leads to is.
+	void PlaceArrows();
+	std::optional<size_t> ArrowAt(ImVec2 screen) const;
+	std::optional<ImVec2> LinkHandle() const;    // Beside what is selected, to draw an arrow from.
+	bool AimForLinks(ImVec2 screen, vec2 paper); // True: the pointer is for them.
+	std::optional<Act> PressLinks();             // Nothing: it is not.
+	void BeginLink(Entity from);                 // A Canvas, or something on one.
+	void PullLink(vec2 at, bool isOver, bool isTakenBack);
+	void PickArrow(const LinkRef& ref);
+	// Null `by`: it is asked for then. In place of the one that this opens already.
+	void MakeLink(EntityId from, EntityId to, EntityId by);
+	void ChangeLink(const LinkRef& ref, const char* name, Json value);
+	void MakeLinkedCanvas(EntityId from, EntityId by, std::optional<vec2> low);
+	std::optional<vec2> SpotForNew() const; // Where that would lie if the arrow was let go now.
+	void MakeButtonFor(const LinkRef& ref);
+	void RemoveLink(LinkRef ref);
+	void DrawArrows();
+	void DrawLinkHandle();
+	void DrawPulledLink(); // Or the one for which somebody picks what is clicked.
+	void DrawLinkMenu();
+	void DrawLinkTargets(EntityId from, EntityId by);
+	void DrawLinkHint() const;
+	ImVec4 BoundsOnScreen(EntityId id) const; // Of a Canvas or a Box on the paper.
 
 	// --- InterfaceLook.cpp ---
 	void DrawThings() override;
@@ -280,8 +342,8 @@ private:
 	BarParts PartsOfBar() const;
 	float CoveredBelow() const override;
 	void DrawBar();
-	void DrawSwitches(float x, float y);
 	void DrawBarMenus();
+	void DrawSnapMenu();
 	void DrawNewMenu();
 	void DrawPills();
 	void DrawShapeMenu();
@@ -297,7 +359,8 @@ private:
 	std::vector<PlacedFolder> m_Folders; // Those around others come first.
 	OutlinerPanel m_Outline;
 	bool m_IsOld = true;
-	std::optional<vec2> m_Shape; // The paper shows how it looks on a screen of this shape.
+	std::optional<vec2> m_Shape;             // The paper shows how it looks on a screen of this shape.
+	std::unordered_set<EntityId> m_OverGame; // Canvases behind which one sees what the game's camera does.
 
 	std::vector<EntityId> m_Ids; // The paper knows everything by a number, from 1.
 	std::unordered_map<EntityId, uint32_t> m_Numbers;
@@ -330,12 +393,17 @@ private:
 	static constexpr float s_TitlePoints = 24; // Above a Canvas, for its name.
 	std::optional<Target> m_Target;
 	std::optional<vec2> m_Ghost; // How far those have been moved that lie in a row, which decides where they are.
+	std::vector<PlacedArrow> m_Arrows;
+	std::optional<size_t> m_HotArrow; // Under the pointer.
+	bool m_IsHandleHot = false;
+	std::optional<LinkRef> m_PickedArrow;    // That was clicked last. Then nothing else is selected.
+	std::optional<LinkRef> m_LinkToFill;     // A click on something says that this is what opens it.
+	EntityId m_LinkFrom, m_LinkBy, m_LinkTo; // The new one that hangs on the pointer. No m_LinkTo: over nothing.
 	BoxGuides m_Guides;
 	std::vector<BoxGuide> m_Lines; // At which it stopped.
 	size_t m_LinesOn = 0;          // Which sheet, or s_OnPaper.
 
-	bool m_HasRoomForOutline = true;
-	bool m_HasOutline = true; // It is shown.
+	bool m_HasOutline = true; // There is room for it.
 
 	Menu m_ToOpen = Menu::None;
 	ImVec2 m_MenuAt{};

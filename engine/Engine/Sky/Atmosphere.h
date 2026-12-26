@@ -36,6 +36,7 @@ struct Atmosphere
 	float MoonSize = 1;
 	bool MoonFollowsDate = true;
 	float MoonPhase = 0.5f;
+	float MoonBehind = 180;
 	float Stars = 1;
 	float MilkyWay = 1;
 	float Clouds = 0.3f;

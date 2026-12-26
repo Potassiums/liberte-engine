@@ -94,9 +94,9 @@ Heavens HeavensOf(const Atmosphere& atmosphere)
 						   0.28 * SineOf(318.3 + 6003.15 * t) - 0.17 * SineOf(217.6 - 407332.21 * t)) *
 					   s_Radians;
 	}
-	else // As far along its way as the phase says, and as far beside the sun's as it is there.
+	else // As far beside the sun's way as it is there.
 	{
-		moonLongitude = sunLongitude + 2 * s_Pi * static_cast<double>(atmosphere.MoonPhase);
+		moonLongitude = sunLongitude + static_cast<double>(atmosphere.MoonBehind) * s_Radians;
 		moonLatitude = 5.13 * s_Radians * std::sin(moonLongitude - (125.04 - 0.0529538 * days) * s_Radians);
 	}
 	const Place moon = FromEcliptic(moonLongitude, moonLatitude, tilt);
@@ -113,7 +113,21 @@ Heavens HeavensOf(const Atmosphere& atmosphere)
 	heavens.MoonHeight = moonSeen.Height;
 	heavens.MoonBearing = moonSeen.Bearing;
 	heavens.ToMoon = DirectionInSky(moonSeen.Height, moonSeen.Bearing, atmosphere.North);
-	heavens.MoonLit = 0.5f * (1 - glm::dot(heavens.ToSun, heavens.ToMoon));
+	const double behind = Wrap((moonLongitude - sunLongitude) / s_Radians, 360);
+	heavens.MoonBehind = static_cast<float>(behind);
+	heavens.MoonPhase = atmosphere.MoonFollowsDate ? static_cast<float>(behind / 360) : atmosphere.MoonPhase;
+	heavens.MoonLitFrom = heavens.ToSun;
+	if (!atmosphere.MoonFollowsDate)
+	{
+		// A quarter of the way back is where the sun is that lights just one half.
+		const Place back = FromEcliptic(moonLongitude - s_Pi / 2, 0, tilt);
+		const Sighting backSeen = SeenFrom(latitude, sidereal - back.Ascension, back.Declination);
+		const vec3 toBack = DirectionInSky(backSeen.Height, backSeen.Bearing, atmosphere.North);
+		const vec3 beside = glm::normalize(toBack - heavens.ToMoon * glm::dot(toBack, heavens.ToMoon));
+		const float turn = static_cast<float>(2 * s_Pi) * atmosphere.MoonPhase;
+		heavens.MoonLitFrom = heavens.ToMoon * std::cos(turn) + beside * std::sin(turn);
+	}
+	heavens.MoonLit = 0.5f * (1 - glm::dot(heavens.MoonLitFrom, heavens.ToMoon));
 
 	const Sighting spring = SeenFrom(latitude, sidereal, 0), sixHoursOn = SeenFrom(latitude, sidereal - s_Pi / 2, 0);
 	heavens.StarsX = DirectionInSky(spring.Height, spring.Bearing, atmosphere.North);
@@ -141,6 +155,26 @@ double TimeOfSun(const Atmosphere& atmosphere, float height, bool isAfternoon)
 		then.Time = std::clamp(noon + (isAfternoon ? fromNoon : -fromNoon), 0.0, 24.0);
 	}
 	return then.Time;
+}
+
+Atmosphere WithSunAt(const Atmosphere& atmosphere, vec3 toSun)
+{
+	const Heavens before = HeavensOf(atmosphere);
+	const vec3 way = glm::normalize(toSun);
+	const float height = glm::degrees(std::asin(std::clamp(way.y, -1.0f, 1.0f)));
+	Atmosphere after = atmosphere;
+	// It gets to 90 - |latitude - declination| at noon, and down to |latitude + declination| - 90 at midnight.
+	const float declination = before.Declination, highest = 90 - height, lowest = 90 + height;
+	after.Latitude = declination + std::clamp(after.Latitude - declination, -highest, highest);
+	after.Latitude = std::clamp(after.Latitude + declination, -lowest, lowest) - declination;
+	const bool isAfternoon = atmosphere.Time + static_cast<double>(before.EquationOfTime) / 60 >= 12;
+	after.Time = TimeOfSun(after, height, isAfternoon);
+	if (std::hypot(way.x, way.z) > 1e-4f) // Straight up or down north says nothing.
+	{
+		const float north = HeavensOf(after).SunBearing - glm::degrees(std::atan2(way.x, -way.z));
+		after.North = north - 360 * std::floor(north / 360 + 0.5f); // From -180 to 180.
+	}
+	return after;
 }
 
 } // namespace Engine

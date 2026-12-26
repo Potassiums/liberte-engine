@@ -106,6 +106,7 @@ const Daylight& DaylightMaker::Of(const Atmosphere& atmosphere)
 	moment.SunTurn = std::atan2(at.ToSun.x, at.ToSun.z);
 	moment.SunLight = drawn;
 	moment.ToMoon = at.ToMoon;
+	moment.MoonLitFrom = at.MoonLitFrom;
 	moment.MoonLight = moon * s_MoonInAir * drawn;
 	// Near the horizon both look larger than they are, to the eye though not to a camera.
 	const auto looks = [](float height) { return 1 + 0.7f * std::exp(-std::max(height, 0.0f) / 7); };

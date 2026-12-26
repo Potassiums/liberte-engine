@@ -38,6 +38,7 @@ public:
 	void SendToGame(const std::vector<InputEvent>& events, vec2 pixelsPerPoint);
 	// Whether something moves, so that another picture is needed although nothing was pressed.
 	bool IsAwake() const { return m_Workspace.IsAwake; }
+	double LongestRest() const { return m_Workspace.LongestRest; }
 	bool HasEnded() const { return m_HasEnded; }
 	// The projects menu, in front of everything else.
 	void ShowProjects(bool isForNew = false);
@@ -101,6 +102,7 @@ private:
 	int m_Settling = 2;                  // Pictures. Until then panels come to the front, which closes a question.
 	float m_PlayMiddle = 0;              // Over it stands the project's name.
 	bool m_KeysAreForScene = true;
+	bool m_IsEscapeForGame = false; // The one that was just sent. After its step the game would no longer say so.
 
 	std::function<void()> m_AfterSaving;
 	std::function<void()> m_WhenAnswered;

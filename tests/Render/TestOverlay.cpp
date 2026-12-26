@@ -114,6 +114,45 @@ TEST_CASE("What is hidden has a weaker line, and the main one goes over the othe
 	CHECK_GT(both.At(185, 119)[0], 200);
 }
 
+TEST_CASE("A second colour goes around the line, and a faint glow lies beyond it")
+{
+	Stage stage;
+	LookDown(stage);
+	stage.SetSky({.Color = vec3(0)});
+	const Entity cube = stage.Put("Cube", "Cube", Black(), vec3(0), vec3(0), vec3(2)); // From 170 to 230 pixels across.
+	RenderOverlay overlay{.MainOutlined = {cube}, .OutlineWidth = 2, .MainOutlineColor = {1, 0, 0, 1}};
+	overlay.OutlineRun = {0, 1, 0};
+	const auto isRun = [](const Image& image, int x, int y)
+	{
+		const auto pixel = image.At(uint32_t(x), uint32_t(y));
+		CHECK_GT(std::max(pixel[0], pixel[1]), 100);
+		return pixel[1] > pixel[0];
+	};
+	const Image first = Draw(stage, overlay);
+	CHECK(isRun(first, 230, 150));
+	CHECK_FALSE(isRun(first, 169, 150));
+	overlay.OutlineClock = 1; // A quarter of the way round, as a clock goes.
+	const Image second = Draw(stage, overlay);
+	CHECK(isRun(second, 200, 180));
+	CHECK_FALSE(isRun(second, 200, 119));
+	overlay.OutlineClock = 2;
+	const Image third = Draw(stage, overlay);
+	CHECK(isRun(third, 169, 150));
+	CHECK_FALSE(isRun(third, 230, 150));
+
+	overlay.GlowWidth = 9;
+	overlay.OutlineClock = 0;
+	const Image bright = Draw(stage, overlay);
+	overlay.OutlineClock = 1.5; // Half of its pulse.
+	const Image dim = Draw(stage, overlay);
+	const auto glowAt = [&](const Image& image, int x) { return DifferenceAt(image, first, x, 150); };
+	CHECK_GT(glowAt(dim, 235), 0);
+	CHECK_LE(glowAt(dim, 235), glowAt(bright, 235));
+	CHECK_LT(glowAt(bright, 235), 90); // Never as strong as the line.
+	CHECK_EQ(glowAt(bright, 245), 0);
+	CHECK_EQ(DifferenceAt(bright, first, 200, 150), 0); // Nor on the thing.
+}
+
 TEST_CASE("The grid lies where the ground is, a metre apart, and behind what stands on it")
 {
 	Stage stage;

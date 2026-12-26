@@ -768,6 +768,74 @@ TEST_CASE_FIXTURE(PanelFixture, "Details lists the parameters of an Animator's g
 	CHECK_FALSE(Has("Details/OnGround"));
 }
 
+TEST_CASE_FIXTURE(PanelFixture, "A model's clip that a graph plays gets its own file there as well")
+{
+	const auto count = [&](const std::string& clip)
+	{
+		const AnimationGraph graph = Graph();
+		return std::ranges::count(graph.Nodes, *AssetId::Parse(clip), &GraphNode::Clip);
+	};
+	const std::string walk = Hero.Clips["Walk"];
+	REQUIRE_EQ(count(walk), 1);
+	Shared().Show(Ui::PanelId::Timeline);
+	Rest();
+	Click("clip Walk");
+	Rest();
+	const size_t before = Editor->GetHistory().Position();
+	Press(ImGuiKey_A);
+	Press(ImGuiKey_Delete);
+	Rest();
+	CHECK_EQ(Editor->GetHistory().Position(), before + 1); // All of it.
+	CHECK_EQ(count(walk), 0);
+	std::string made;
+	for (const AssetEntry* entry : Editor->Assets().All())
+		if (entry->Path == "Animations/Walk.animation")
+			made = entry->Id.ToText();
+	REQUIRE_FALSE(made.empty());
+	CHECK_EQ(count(made), 1);
+	CHECK_NE(Shared().LastRemark.Text.find("plays it"), std::string::npos);
+	Run("Edit.Undo");
+	Rest();
+	CHECK_EQ(count(walk), 1);
+	CHECK_FALSE(Item("##delete clip").IsEnabled); // The model's again.
+
+	// One that the graph does not have is played by nobody, although it is among the motions.
+	Run("AnimationGraph.Set",
+		With(R"({"Graph": $1, "Parts": [{"Id": 41, "Clip": $2}]})", {Hero.Graph, Hero.Clips["Run"]}));
+	Rest();
+	Press(ImGuiKey_A);
+	Press(ImGuiKey_Delete);
+	Rest();
+	CHECK_NE(Shared().LastRemark.Text.find("is a file of the project now"), std::string::npos);
+	CHECK_EQ(Shared().LastRemark.Text.find("plays it"), std::string::npos);
+}
+
+TEST_CASE_FIXTURE(PanelFixture, "A graph does not get a clip again whose file is gone")
+{
+	const auto count = [&](const std::string& clip)
+	{
+		const AnimationGraph graph = Graph();
+		return std::ranges::count(graph.Nodes, *AssetId::Parse(clip), &GraphNode::Clip);
+	};
+	// So the step changes files only, and nothing of the scene.
+	Run("Component.Set",
+		With(R"({"Entities": [$1], "Component": "Animator", "Values": {"Motions": []}})", {Hero.Figure}));
+	Shared().Show(Ui::PanelId::Timeline);
+	Rest();
+	Click("clip Walk");
+	Rest();
+	Press(ImGuiKey_A);
+	Press(ImGuiKey_Delete);
+	Rest();
+	REQUIRE_EQ(count(Hero.Clips["Walk"]), 0);
+	Run("Edit.Undo");
+	Rest();
+	Run("File.Delete", R"({"Paths": ["Animations/Walk.animation"]})");
+	Rest();
+	CHECK_NE(FailureOf("Edit.Redo").find("deleted since"), std::string::npos);
+	CHECK_EQ(count(Hero.Clips["Walk"]), 1);
+}
+
 TEST_SUITE_END();
 
 TEST_SUITE_BEGIN("StatesPanel");
@@ -981,6 +1049,27 @@ TEST_CASE_FIXTURE(StatesFixture, "States are copied, and moved in one step")
 	Press(ImGuiMod_Ctrl | ImGuiKey_V);
 	Rest();
 	CHECK_EQ(Graph().States.size(), 5);
+}
+
+TEST_CASE_FIXTURE(StatesFixture, "A parameter may be called like a menu beside it")
+{
+	DoubleClick("parameter Wave");
+	Rest();
+	Press(ImGuiMod_Ctrl | ImGuiKey_A);
+	Type("Compare");
+	Press(ImGuiKey_Enter);
+	Rest();
+	Click("arrow Stand > Move");
+	Rest();
+	Click("condition names");
+	Rest();
+	// The menu stands above the next one. The fixture sees to it that it is not one with the parameter.
+	const ImVec2 join = PlaceOf("Join");
+	MoveTo({join.x, 2 * join.y - PlaceOf("Work Out").y});
+	Rest();
+	Click("Compare###use Compare");
+	Rest();
+	CHECK_EQ(Graph().FindTransition(30)->Condition, "Speed > 0.1 Compare");
 }
 
 TEST_CASE_FIXTURE(StatesFixture, "Clips and parameters are dropped where they belong")

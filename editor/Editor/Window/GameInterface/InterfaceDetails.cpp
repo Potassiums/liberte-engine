@@ -33,8 +33,6 @@ constexpr AlignButton s_Aligns[] = {
 
 constexpr const char* s_Decided = "The row or the column that it lies in decides where it is";
 
-constexpr Edit s_Click{.IsChanged = true, .IsDone = true};
-
 // Those that change here.
 constexpr const char* s_Components[] = {"Box", "Stack", "Picture", "Label", "Canvas", "CanvasFolder"};
 
@@ -47,7 +45,8 @@ constexpr std::string_view s_OfPicture[] = {"IsFilled", "Texture", "Fill", "Colo
 constexpr size_t s_OfBackground = 7; // The first ones: all that the design has for the area behind a text.
 constexpr std::string_view s_OfLabel[] = {"Text", "Font", "Size", "Color", "Align", "Place", "Wraps", "LineHeight",
 	"Spacing", "HasEvenDigits", "Outline", "OutlineColor", "ShadowOffset", "ShadowColor"};
-constexpr std::string_view s_OfCanvas[] = {"Size", "HasWholeSteps", "Layer", "IsShown", "IsMenu", "Place", "IsPlaced"};
+constexpr std::string_view s_OfCanvas[] = {
+	"Size", "Color", "Purpose", "HasWholeSteps", "Layer", "IsShown", "IsMenu", "Place", "IsPlaced", "Links"};
 constexpr std::string_view s_OfFolder[] = {"Color"};
 
 // X, Y, W and H: each has its colour, wherever the numbers of something are.
@@ -126,7 +125,7 @@ bool InterfaceDetails::Knows(const std::vector<EntityId>& selected)
 	if (entities.empty() || std::ranges::find(entities, Entity::None) != entities.end())
 		return false;
 	const Entity main = entities.back();
-	if (entities.size() == 1 && world.Has<Engine::Canvas>(main))
+	if (std::ranges::all_of(entities, [&](Entity entity) { return world.Has<Engine::Canvas>(entity); }))
 		m_Kind = Kind::Canvas;
 	else if (std::ranges::all_of(entities, [&](Entity entity) { return world.Has<Box>(entity); }))
 		m_Kind = Kind::Boxes;
@@ -163,10 +162,11 @@ void InterfaceDetails::DrawKeys(float width)
 {
 	DrawDetailsHead(Icon::Screen, "Nothing is selected", "", width);
 	DrawWords("Click on something on the Interface page to change how it looks.", s_Colors.Dim, width);
-	DrawHelp({{"Double-click", "into it, or its text"}, {"Ctrl+click", "what is on top"}, {"Alt+drag", "a copy"},
-				 {"Shift", "straight, in shape"}, {"Alt", "how far apart"}, {"Space", "keeps its parent"},
-				 {"Arrow keys", "1 unit; Shift: 10"}, {"Shift+Enter", "what it lies in"}, {"Ctrl+G", "a box, a folder"},
-				 {"[ and ]", "back, forward"}, {"Right-drag", "moves the paper"}},
+	DrawHelp({{"Right-click", "a new Canvas"}, {"L", "links two of them"}, {"Double-click", "into it, or its text"},
+				 {"Ctrl+click", "what is on top"}, {"Alt+drag", "a copy"}, {"Shift", "straight, in shape"},
+				 {"Alt", "how far apart"}, {"Space", "keeps its parent"}, {"Arrow keys", "1 unit; Shift: 10"},
+				 {"Shift+Enter", "what it lies in"}, {"Ctrl+G", "a box, a folder"}, {"[ and ]", "back, forward"},
+				 {"Right-drag", "moves the paper"}},
 		width);
 }
 
@@ -208,7 +208,7 @@ std::vector<EntityId> InterfaceDetails::Touched() const
 	}
 	else if (m_Kind == Kind::Canvas) // When one gets a place on the paper, the others get theirs as well.
 		for (const InterfaceMap::Sheet& sheet : m_Map->Sheets())
-			if (const EntityId id = Scene().IdOf(sheet.Top); id != m_Ids.back())
+			if (const EntityId id = Scene().IdOf(sheet.Top); std::ranges::find(m_Ids, id) == m_Ids.end())
 				ids.push_back(id);
 	return ids;
 }
@@ -275,15 +275,18 @@ void InterfaceDetails::NumberOfAll(std::span<const EntityId> ids, const char* id
 	Hint(hint);
 }
 
-// --- a Canvas ---
+// --- Canvases ---
 
 void InterfaceDetails::DrawCanvas(Rows& rows)
 {
-	const EntityId id = m_Ids.back();
-	const Entity entity = Scene().Find(id);
-	const Engine::Canvas canvas = *Scene().TryGet<Engine::Canvas>(entity); // A copy: a command may move it.
-	const auto sheet = std::ranges::find(m_Map->Sheets(), entity, &InterfaceMap::Sheet::Top);
-	const vec2 place = sheet == m_Map->Sheets().end() ? canvas.Place : glm::round(sheet->Corner);
+	const std::vector<EntityId> ids = m_Ids;
+	const auto numbersOf = [&](EntityId id, bool isSize)
+	{
+		const Entity entity = Scene().Find(id);
+		const Engine::Canvas& canvas = *Scene().TryGet<Engine::Canvas>(entity);
+		const auto sheet = std::ranges::find(m_Map->Sheets(), entity, &InterfaceMap::Sheet::Top);
+		return isSize ? canvas.Size : sheet == m_Map->Sheets().end() ? canvas.Place : glm::round(sheet->Corner);
+	};
 	constexpr const char* names[] = {"##canvas x", "##canvas y", "##canvas width", "##canvas height"};
 	constexpr const char* hints[] = {"Where it lies on the Interface page. The game does not care",
 		"Where it lies on the Interface page. The game does not care", "How wide the screen is that it is made for",
@@ -294,45 +297,72 @@ void InterfaceDetails::DrawCanvas(Rows& rows)
 		const bool isSize = i >= 2;
 		if (axis == 0)
 			rows.Heading(isSize ? "Layout" : "Position");
-		double value = double(isSize ? canvas.Size[axis] : place[axis]);
-		const float cell = rows.Cell(axis, 2);
-		const Edit edit = NumberField(names[i], value,
+		NumberOfAll(
+			ids, names[i], rows.Cell(axis, 2),
 			{.Low = isSize ? 16.0 : -1e6,
 				.High = isSize ? 16384.0 : 1e6,
 				.Step = 2,
-				.HasBar = false,
 				.IsWhole = true,
 				.Axis = s_Axes[i],
 				.Letter = s_Letters[i]},
-			cell);
-		Hint(hints[i]);
-		Hold(edit,
-			[&]
+			hints[i], [&](EntityId id) { return double(numbersOf(id, isSize)[axis]); },
+			[&](float value)
 			{
-				vec2 numbers = isSize ? canvas.Size : place;
-				numbers[axis] = float(value);
-				Do("Interface.Place",
-					Json::MakeObject({{"Entities", Json::MakeArray({Json::MakeObject({{"Entity", id.ToText()},
-													   {isSize ? "Size" : "Low", ToJson(numbers)}})})}}));
+				Json entities = Json::MakeArray();
+				for (const EntityId id : ids)
+				{
+					vec2 numbers = numbersOf(id, isSize);
+					numbers[axis] = value;
+					entities.Append(
+						Json::MakeObject({{"Entity", id.ToText()}, {isSize ? "Size" : "Low", ToJson(numbers)}}));
+				}
+				Do("Interface.Place", Json::MakeObject({{"Entities", std::move(entities)}}));
 			});
 		if (axis == 1)
 			rows.Next();
 	}
-	const auto check = [&](const FieldText& text, bool Engine::Canvas::* member, const char* words)
-	{ CheckOf<Engine::Canvas>(rows, m_Ids, text, member, words); };
-	check({"##HasWholeSteps", "Canvas", "HasWholeSteps", "For pixel art: a unit is always 1, 2, 3 or more pixels"},
+	CheckOf<Engine::Canvas>(rows, ids,
+		{"##HasWholeSteps", "Canvas", "HasWholeSteps", "For pixel art: a unit is always 1, 2, 3 or more pixels"},
 		&Engine::Canvas::HasWholeSteps, "In whole steps");
-	rows.Heading("In the Game");
+	DrawGround(rows);
+	DrawUse(rows);
+	if (ids.size() == 1)
+		DrawLinks(rows);
+}
+
+void InterfaceDetails::DrawUse(Rows& rows)
+{
+	static const std::string uses[] = {"Choose...", "Start Screen", "Main Menu", "Pause Menu", "Settings Menu",
+		"Inventory", "Dialogue", "Heads-Up Display", "Game Over", "Custom"}; // As CanvasPurpose.
+	const std::vector<EntityId> ids = m_Ids;
+	const auto purposeOf = [&](EntityId id) { return Scene().TryGet<Engine::Canvas>(Scene().Find(id))->Purpose; };
+	const CanvasPurpose now = purposeOf(ids.back());
+	const bool isMixed = std::ranges::any_of(ids, [&](EntityId id) { return purposeOf(id) != now; });
+	rows.Heading("Used For");
+	int index = int(now);
+	const float cell = rows.Cell(0, 1);
+	if (ChoiceField("##used for", index, uses, cell, isMixed))
+		Hold(s_Click,
+			[&]
+			{
+				Do("Interface.Use",
+					Json::MakeObject({{"Canvases", ToJson(ids)}, {"For", ToJson(static_cast<CanvasPurpose>(index))}}));
+			});
+	Hint("Says when it is shown, and what it covers");
+	rows.Next();
+	if (now != CanvasPurpose::Custom || isMixed)
+		return;
+	const auto check = [&](const FieldText& text, bool Engine::Canvas::* member, const char* words)
+	{ CheckOf<Engine::Canvas>(rows, ids, text, member, words); };
 	check({"##IsShown", "Canvas", "IsShown", "Scripts can show and hide it"}, &Engine::Canvas::IsShown,
 		"Shown when the game begins");
 	check({"##IsMenu", "Canvas", "IsMenu", "While it is shown, the keys and the gamepad go from button to button"},
 		&Engine::Canvas::IsMenu, "A menu");
-	NumberOf<Engine::Canvas>(m_Ids, rows.Cell(0, 2),
+	NumberOf<Engine::Canvas>(ids, rows.Cell(0, 2),
 		{"##layer", "Canvas", "Layer", "Higher ones cover lower ones. In the same layer the later one does"},
 		[](const Engine::Canvas& one) { return one.Layer; },
 		{.Low = -1e6, .High = 1e6, .Step = 0.1, .IsWhole = true, .Letter = "Layer"});
 	rows.Next(Rows::s_Row + 2);
-	rows.Words("Sizes in it are measured against this one. On larger and smaller screens everything grows with them.");
 }
 
 // --- a folder ---
@@ -383,11 +413,7 @@ void InterfaceDetails::DrawFolder(Rows& rows)
 	rows.Heading("In It");
 	const auto canvases = std::ranges::count_if(
 		m_Map->Sheets(), [&](const InterfaceMap::Sheet& sheet) { return Scene().IsInside(sheet.Top, entity); });
-	rows.Words(
-		canvases == 0
-			? "Nothing yet. Drag Canvases onto it in the list of the Interface page, or choose Folder in their menu."
-			: std::format("{} {}. Drag its label on the page to move all of it.", canvases,
-				  canvases == 1 ? "Canvas" : "Canvases"));
+	rows.Words(canvases == 0 ? "Nothing yet" : std::format("{} {}", canvases, canvases == 1 ? "Canvas" : "Canvases"));
 	const float width = rows.Cell(0, 1);
 	if (Button(
 			"Take Apart", Icon::Arrange, {.IsFlat = false, .Width = width}, "The folder goes, and its Canvases stay"))
@@ -399,6 +425,7 @@ void InterfaceDetails::DrawFolder(Rows& rows)
 
 void InterfaceDetails::DrawBoxes(Rows& rows)
 {
+	DrawOpens(rows);
 	DrawPosition(rows);
 	DrawAnchors(rows);
 	DrawLayout(rows);

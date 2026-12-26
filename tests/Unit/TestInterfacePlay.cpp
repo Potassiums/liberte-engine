@@ -296,6 +296,637 @@ TEST_CASE_FIXTURE(Used, "What a menu keeps for itself, and what not")
 	CHECK_FALSE(Game->Input().Find("Use")->WasReleased);
 }
 
+namespace
+{
+
+// A main menu that leads to its options, those to the sound, and that back to both.
+struct Linked : Used
+{
+	Linked()
+	{
+		Settings.Input.Actions.push_back({.Name = "Menu", .Bindings = {{InputControl::Escape}}});
+		Sound = AddMenu("Sound"); // In the outliner the first one lies below the others.
+		Main = AddMenu("Main", true);
+		Options = AddMenu("Options");
+		AddButton("Begin", Main, {100, 100});
+		Link(Main, "Options...", Options);
+		Link(Options, "Sound...", Sound);
+		Link(Options, "Back", Main);
+		Link(Sound, "Home", Main);
+		Link(Sound, "Up", Options);
+	}
+	Entity AddMenu(const char* name, bool isShown = false)
+	{
+		return AddCanvas(name, {.Size = {1000, 500}, .IsShown = isShown, .IsMenu = true});
+	}
+	// With a button below those it has.
+	void Link(Entity from, const char* name, Entity to, CanvasOpening opens = CanvasOpening::InItsPlace)
+	{
+		const float y = 100 + 100 * float(Scene.ChildrenOf(from).size());
+		const Entity button = AddButton(name, from, {100, y});
+		Scene.TryGet<Canvas>(from)->Links.push_back({Scene.IdOf(to), Scene.IdOf(button), opens});
+	}
+	void ClickOn(const char* name)
+	{
+		for (const Entity entity : Scene.InOrder())
+			if (Scene.NameOf(entity) == name)
+				REQUIRE_FALSE(FailureOf(Game->Interface().Click(Playing(entity))));
+		Step();
+	}
+	static bool FailureOf(const Result<void>& result) { return !result.IsOk(); }
+	std::string Shown() const
+	{
+		std::string names;
+		for (const CanvasPlace& canvas : Game->Interface().Layout().Canvases) // The one on top at the end.
+			names += (names.empty() ? "" : " ") + Game->Content().NameOf(canvas.Source);
+		return names;
+	}
+
+	Entity Main{}, Options{}, Sound{};
+};
+
+} // namespace
+
+TEST_CASE_FIXTURE(Linked, "A button opens the Canvas that it is linked to, and another one leads back")
+{
+	Begin();
+	CHECK_EQ(Shown(), "Main");
+	ClickOn("Begin"); // It leads nowhere.
+	CHECK_EQ(Shown(), "Main");
+	ClickOn("Options...");
+	CHECK_EQ(Shown(), "Options");
+	CHECK_EQ(Clicked(), "Options... "); // Scripts hear of it as of any other.
+	ClickOn("Sound...");
+	CHECK_EQ(Shown(), "Sound");
+	ClickOn("Up");
+	CHECK_EQ(Shown(), "Options");
+	ClickOn("Sound...");
+	ClickOn("Home"); // Over both of them at once.
+	CHECK_EQ(Shown(), "Main");
+	CHECK_FALSE(Game->Interface().CanGoBack());
+}
+
+TEST_CASE_FIXTURE(Linked, "Esc and a gamepad go back what links have opened, and are the game's again after that")
+{
+	Begin();
+	Tap(InputControl::Escape);
+	Step();
+	CHECK(Did("Menu"));
+	Tap(InputControl::Enter); // Whoever uses keys finds the first one chosen.
+	Step();
+	Tap(InputControl::Down);
+	Tap(InputControl::Enter);
+	Step();
+	CHECK_EQ(Shown(), "Options");
+	CHECK_EQ(Chosen(), "Sound...");
+	Tap(InputControl::Down);
+	Tap(InputControl::Up);
+	Tap(InputControl::Enter);
+	Step();
+	CHECK_EQ(Shown(), "Sound");
+	CHECK(Game->Interface().CanGoBack());
+	Send(InputControl::Escape, 1);
+	Step();
+	CHECK_FALSE(Did("Menu"));
+	CHECK_EQ(Shown(), "Options");
+	Send(InputControl::Escape, 0);
+	Step();
+	CHECK_EQ(Shown(), "Options"); // One press is one step back.
+	Tap(InputControl::GamepadEast);
+	Step();
+	CHECK_EQ(Shown(), "Main");
+	CHECK_EQ(Chosen(), "Options..."); // Where one was.
+	Tap(InputControl::Escape);
+	Step();
+	CHECK(Did("Menu"));
+}
+
+TEST_CASE_FIXTURE(Linked, "A Canvas opens on top of the one that leads there, wherever they lie in the outliner")
+{
+	Scene.TryGet<Canvas>(Main)->Layer = 3;
+	Scene.TryGet<Canvas>(Main)->Links[0].Opens = CanvasOpening::OnTop;
+	Scene.TryGet<Canvas>(Options)->Links[0].Opens = CanvasOpening::OnTop;
+	Begin();
+	ClickOn("Options...");
+	CHECK_EQ(Shown(), "Main Options");
+	ClickOn("Sound...");
+	CHECK_EQ(Shown(), "Main Options Sound");
+	CHECK_EQ(Game->Interface().Click(Playing(Scene.ChildrenOf(Main)[0])).GetError().Message,
+		"'Begin' cannot be clicked while the menu 'Sound' is shown");
+	ClickOn("Home");
+	CHECK_EQ(Shown(), "Main");
+	CHECK_EQ(Game->Content().TryGet<Canvas>(Playing(Options))->Layer, 0);
+}
+
+TEST_CASE_FIXTURE(Linked, "What scripts hide is not open any more, and links that lead nowhere do nothing")
+{
+	const Entity hud = AddCanvas("Hud", {.Size = {1000, 500}, .IsShown = false});
+	Link(Main, "Play", hud);
+	Link(Main, "Nowhere", Options);
+	Scene.TryGet<Canvas>(Main)->Links.back().To = {123};
+	Begin();
+	const auto show = [&](Entity canvas, bool isShown)
+	{ Game->Content().TryGet<Canvas>(Playing(canvas))->IsShown = isShown; };
+	ClickOn("Nowhere");
+	CHECK_EQ(Shown(), "Main");
+	ClickOn("Options...");
+	ClickOn("Sound...");
+	show(Sound, false);
+	Step();
+	CHECK_FALSE(Game->Interface().CanGoBack());
+	show(Main, true);
+	Step();
+	ClickOn("Options..."); // From the beginning.
+	CHECK_EQ(Shown(), "Options");
+	Game->Content().Destroy(Playing(Options));
+	Step();
+	CHECK_FALSE(Game->Interface().CanGoBack());
+	show(Main, true);
+	Step();
+	ClickOn("Play");
+	CHECK_EQ(Shown(), "Hud");
+	Tap(InputControl::Escape); // No menu: whoever plays wants something else with that key.
+	Step();
+	CHECK(Did("Menu"));
+	CHECK_EQ(Shown(), "Hud");
+}
+
+TEST_CASE_FIXTURE(Linked, "Clicks and Esc that come in one step count until their Canvas is closed")
+{
+	Link(Main, "Sound at once", Sound);
+	Begin();
+	ClickOn("Options...");
+	const Entity back = Playing(Scene.ChildrenOf(Options)[1]);
+	REQUIRE_EQ(Scene.NameOf(Scene.ChildrenOf(Options)[1]), "Back");
+	REQUIRE(Game->Interface().Click(back).IsOk());
+	REQUIRE(Game->Interface().Click(back).IsOk());
+	Step();
+	CHECK_EQ(Shown(), "Main");
+	CHECK_FALSE(Game->Interface().CanGoBack()); // Else Esc would open the options.
+	CHECK_EQ(Game->Content().TryGet<Canvas>(Playing(Main))->Layer, 0);
+
+	for (const size_t button : {1u, 2u})
+		REQUIRE(Game->Interface().Click(Playing(Scene.ChildrenOf(Main)[button])).IsOk());
+	Step();
+	CHECK_EQ(Shown(), "Options");
+}
+
+namespace
+{
+
+// The same menus in a game that is under way: a stone falls, and a Pause Menu leads to the options and to the game.
+struct Pausing : Linked
+{
+	Pausing()
+	{
+		Settings.Input.Actions.back().Bindings.push_back({InputControl::GamepadStart}); // Of "Menu".
+		Scene.TryGet<Canvas>(Main)->IsShown = false;
+		const std::vector<ScriptUse> counts = {{.Script = Write("Counter", R"(
+			local Counter = {}
+			function Counter:Create()
+				self.Fixed, self.Updates, self.Beats, self.Touches = 0, 0, 0, 0
+				self:Every(0.1, function() self.Beats = self.Beats + 1 end)
+			end
+			function Counter:FixedUpdate() self.Fixed = self.Fixed + 1 end
+			function Counter:Update() self.Updates = self.Updates + 1 end
+			function Counter:OnTouch() self.Touches = self.Touches + 1 end
+			function Counter:OnClick(button) self.Clicked = button.Name end
+			return Counter)")}};
+		Hud = AddCanvas("Hud", {.Size = {1000, 500}, .Purpose = CanvasPurpose::HeadsUpDisplay, .Layer = 2});
+		Scene.Add(Hud, Scripts{counts});
+		Pause = AddCanvas("Pause", {.Size = {1000, 500}, .Purpose = CanvasPurpose::PauseMenu, .IsShown = false});
+		Scene.Add(Pause, Scripts{counts});
+		Link(Pause, "Resume", Hud);
+		Link(Pause, "Settings...", Options);
+		Stone = Put("Stone", counts);
+		Scene.Add(Stone, Collider{.Shape = ColliderShape::Sphere});
+		Scene.Add(Stone, Body{});
+	}
+	void Press(InputControl control)
+	{
+		Tap(control);
+		Step();
+	}
+	bool IsPaused() const { return Game->Interface().IsPaused(); }
+	int LayerOf(Entity canvas) const { return Game->Content().TryGet<Canvas>(Playing(canvas))->Layer; }
+	float Height() const { return Game->Content().TryGet<Transform>(Playing(Stone))->Position.y; }
+	std::string Counted(Entity entity) // How often FixedUpdate, Update and the timer came.
+	{
+		return Run("self.Fixed .. ' ' .. self.Updates .. ' ' .. self.Beats", entity).AsString();
+	}
+
+	Entity Hud{}, Pause{}, Stone{};
+};
+
+} // namespace
+
+TEST_CASE_FIXTURE(Pausing, "Esc and a gamepad open the Pause Menu and close it, and the game does not hear of it")
+{
+	AddCanvas("Second", {.Size = {1000, 500}, .Purpose = CanvasPurpose::PauseMenu, .IsShown = false});
+	Begin();
+	CHECK_EQ(Shown(), "Hud");
+	CHECK(Game->Interface().TakesEscape());
+	Send(InputControl::Escape, 1);
+	Step();
+	CHECK_EQ(Shown(), "Hud Pause"); // On top, although its Layer is a lower one.
+	CHECK(IsPaused());
+	CHECK_FALSE(Did("Menu"));
+	CHECK_EQ(Chosen(), "Resume");
+	Send(InputControl::Escape, 0);
+	Step();
+	CHECK_EQ(Shown(), "Hud Pause");
+	CHECK_FALSE(Game->Input().Find("Menu")->WasReleased);
+	CHECK(Game->Interface().TakesEscape());
+	Press(InputControl::Escape);
+	CHECK_EQ(Shown(), "Hud");
+	CHECK_FALSE(IsPaused());
+	CHECK_FALSE(Did("Menu"));
+	CHECK_EQ(LayerOf(Pause), 0);
+
+	for (const InputControl control : {InputControl::GamepadStart, InputControl::GamepadEast})
+	{
+		Press(InputControl::GamepadStart);
+		CHECK_EQ(Shown(), "Hud Pause");
+		CHECK_FALSE(Did("Menu"));
+		Press(control);
+		CHECK_EQ(Shown(), "Hud");
+		CHECK_FALSE(Did("Menu"));
+	}
+}
+
+TEST_CASE_FIXTURE(Pausing, "Esc is the game's without a Pause Menu, and while another menu is open")
+{
+	Scene.TryGet<Canvas>(Main)->IsShown = true;
+	Begin();
+	CHECK_FALSE(Game->Interface().TakesEscape());
+	for (const InputControl control : {InputControl::Escape, InputControl::GamepadStart})
+	{
+		Press(control);
+		CHECK(Did("Menu"));
+		CHECK_EQ(Shown(), "Main Hud");
+	}
+	ClickOn("Options...");
+	CHECK_EQ(Shown(), "Options Hud");
+	Press(InputControl::GamepadStart);
+	CHECK(Did("Menu"));
+	Press(InputControl::Escape); // Back, as ever.
+	CHECK_EQ(Shown(), "Main Hud");
+	CHECK_FALSE(IsPaused());
+
+	Scene.TryGet<Canvas>(Main)->IsShown = false;
+	Scene.TryGet<Canvas>(Pause)->Purpose = CanvasPurpose::NotSet;
+	Begin();
+	CHECK_FALSE(Game->Interface().TakesEscape());
+	Press(InputControl::Escape);
+	CHECK(Did("Menu"));
+	CHECK_EQ(Shown(), "Hud");
+}
+
+TEST_CASE_FIXTURE(Pausing, "The game stands still behind a Pause Menu, and the menu does not")
+{
+	Begin();
+	Step(5);
+	const float height = Height();
+	CHECK(height < 0);
+	CHECK_EQ(Counted(Stone), "6 6 0");
+	CHECK_EQ(Counted(Pause), "6 6 0");
+	Tap(InputControl::Escape);
+	Step(30);
+	CHECK_EQ(Height(), height);
+	CHECK_EQ(Counted(Stone), "6 6 0");
+	CHECK_EQ(Counted(Hud), "6 6 0"); // It may count down the time that is left.
+	CHECK_EQ(Counted(Pause), "36 36 5");
+	CHECK_EQ(Run("Game.Step()"), Json(6));
+	CHECK(Run("Game.IsPaused()").AsBool());
+	CHECK_EQ(Game->Seconds(), doctest::Approx(0.1));
+	CHECK_EQ(Game->StepCount(), 36);
+	ClickOn("Settings...");
+	CHECK_EQ(Run("self.Clicked", Pause), Json("Settings...")); // Although it is not shown any more.
+	Press(InputControl::Escape);
+	Tap(InputControl::Escape);
+	Step(5);
+	CHECK_EQ(Counted(Stone), "11 11 1"); // The timer was as far as it was.
+	CHECK_FALSE(Run("Game.IsPaused()").AsBool());
+	ExpectNoProblems();
+	const float after = Height();
+	Begin();
+	Step(10);
+	CHECK_EQ(Height(), after); // To the last bit, as if nobody had paused.
+}
+
+TEST_CASE_FIXTURE(Pausing, "What happened in the last step before a pause is told once")
+{
+	const Entity floor = Put("Floor", {});
+	Scene.TryGet<Transform>(floor)->Position.y = -1.05f;
+	Scene.Add(floor, Collider{.Size = {10, 1, 10}});
+	Begin();
+	const auto touches = [&] { return Run("self.Touches", Stone).AsInteger(); };
+	for (int i = 0; i < 60 && touches() == 0; i++)
+		Step();
+	REQUIRE_EQ(touches(), 1);
+	Tap(InputControl::Escape);
+	Step(5);
+	CHECK_EQ(touches(), 1);
+}
+
+TEST_CASE_FIXTURE(Pausing, "What a Pause Menu opens goes back to it, and the game waits for as long")
+{
+	Begin();
+	Press(InputControl::Escape);
+	const std::string counted = Counted(Stone);
+	ClickOn("Settings...");
+	CHECK_EQ(Shown(), "Hud Options");
+	CHECK(IsPaused());
+	ClickOn("Sound...");
+	CHECK_EQ(Shown(), "Hud Sound");
+	Step(5);
+	CHECK(IsPaused());
+	Press(InputControl::GamepadStart);
+	CHECK_EQ(Shown(), "Hud Options");
+	Press(InputControl::Escape);
+	CHECK_EQ(Shown(), "Hud Pause");
+	CHECK_EQ(Chosen(), "Settings...");
+	CHECK(IsPaused());
+	CHECK_EQ(Counted(Stone), counted);
+	Press(InputControl::Escape);
+	CHECK_EQ(Shown(), "Hud");
+	CHECK_FALSE(IsPaused());
+	CHECK_EQ(LayerOf(Options), 0);
+	CHECK_NE(Counted(Stone), counted);
+}
+
+TEST_CASE_FIXTURE(Pausing, "A link to what the game shows leads from a Pause Menu back to the game")
+{
+	Link(Options, "To the game", Hud);
+	for (const CanvasPurpose purpose : {CanvasPurpose::HeadsUpDisplay, CanvasPurpose::NotSet})
+	{
+		Scene.TryGet<Canvas>(Hud)->Purpose = purpose;
+		Begin();
+		Press(InputControl::Escape);
+		ClickOn("Resume");
+		CHECK_EQ(Shown(), "Hud");
+		CHECK_FALSE(IsPaused());
+		Press(InputControl::Escape);
+		ClickOn("Settings...");
+		ClickOn("To the game"); // Over both of them at once.
+		CHECK_EQ(Shown(), "Hud");
+		CHECK_FALSE(IsPaused());
+		CHECK_EQ(LayerOf(Hud), 2);
+		CHECK_EQ(LayerOf(Pause), 0);
+	}
+
+	// A game that a main menu has begun, and to which it leads back.
+	Scene.TryGet<Canvas>(Main)->IsShown = true;
+	Scene.TryGet<Canvas>(Hud)->IsShown = false;
+	Link(Main, "Play", Hud);
+	Link(Pause, "Leave", Main);
+	Begin();
+	ClickOn("Play");
+	CHECK_EQ(Shown(), "Hud");
+	Press(InputControl::Escape);
+	CHECK_EQ(Shown(), "Hud Pause");
+	ClickOn("Resume");
+	CHECK_EQ(Shown(), "Hud");
+	Press(InputControl::Escape);
+	ClickOn("Leave");
+	CHECK_EQ(Shown(), "Main");
+	CHECK_FALSE(IsPaused());
+}
+
+TEST_CASE_FIXTURE(Pausing, "What a script shows is closed by its links as often as it is shown")
+{
+	const Entity bag = AddMenu("Bag"), over = AddMenu("Game Over");
+	Scene.TryGet<Canvas>(bag)->Layer = 10;
+	Scene.TryGet<Canvas>(over)->Layer = Scene.TryGet<Canvas>(Main)->Layer = 30;
+	Link(bag, "Close", Hud);
+	Link(over, "Main Menu", Main);
+	Link(over, "Try Again", Hud);
+	Link(Main, "Play", Hud);
+	const auto show = [&](const char* name)
+	{
+		Run(std::format("World.Find('{}').Canvas.IsShown = true", name));
+		Step();
+	};
+	for (const bool beginsWithMenu : {false, true})
+	{
+		Scene.TryGet<Canvas>(Main)->IsShown = beginsWithMenu;
+		Scene.TryGet<Canvas>(Hud)->IsShown = !beginsWithMenu;
+		Begin();
+		if (beginsWithMenu)
+			ClickOn("Play");
+		CHECK_EQ(
+			LayerOf(Hud), 2); // It came in the place of a menu, and what comes later lies on top of it all the same.
+		for (int time = 0; time < 3; ++time)
+		{
+			show("Bag");
+			CHECK_EQ(Shown(), "Hud Bag");
+			ClickOn("Close");
+			CHECK_EQ(Shown(), "Hud");
+			show("Game Over");
+			CHECK_EQ(Shown(), "Hud Game Over");
+			ClickOn("Try Again");
+			CHECK_EQ(Shown(), "Hud");
+		}
+		show("Game Over");
+		ClickOn("Main Menu");
+		CHECK_EQ(Shown(), beginsWithMenu ? "Main" : "Hud Main");
+		ClickOn("Play");
+		CHECK_EQ(Shown(), "Hud");
+		CHECK_EQ(LayerOf(Hud), 2);
+	}
+	ExpectNoProblems();
+}
+
+TEST_CASE_FIXTURE(Pausing, "What is shown beneath a menu stays when one goes back to where that came from")
+{
+	const Entity bag = AddMenu("Bag");
+	Scene.TryGet<Canvas>(bag)->Layer = 10;
+	Link(bag, "Close", Hud);
+	Link(Hud, "Open", bag, CanvasOpening::OnTop);
+	Begin();
+	for (int time = 0; time < 2; ++time)
+	{
+		Run("World.Find('Bag').Canvas.IsShown = true"); // The first time by a script, and then by the button.
+		Step();
+		ClickOn("Close");
+		CHECK_EQ(Shown(), "Hud");
+		ClickOn("Open");
+		CHECK_EQ(Shown(), "Hud Bag");
+		Press(InputControl::Escape); // It was opened from there, whatever closed it before.
+		CHECK_EQ(Shown(), "Hud");
+		CHECK_FALSE(IsPaused());
+		ClickOn("Open");
+		ClickOn("Close");
+		CHECK_EQ(Shown(), "Hud");
+	}
+}
+
+TEST_CASE_FIXTURE(Pausing, "What was closed by its link once is opened from the Pause Menu like anything else")
+{
+	const Entity bag = AddMenu("Bag");
+	Link(bag, "Close", Hud);
+	Link(Pause, "Things", bag);
+	Begin();
+	Run("World.Find('Bag').Canvas.IsShown = true");
+	Step();
+	ClickOn("Close");
+	Press(InputControl::Escape);
+	CHECK(IsPaused());
+	ClickOn("Things");
+	CHECK(IsPaused());
+	CHECK_EQ(Shown(), "Hud Bag");
+	Press(InputControl::Escape);
+	CHECK(IsPaused());
+	CHECK_EQ(Shown(), "Hud Pause");
+	ClickOn("Things");
+	ClickOn("Close");
+	CHECK_FALSE(IsPaused());
+	CHECK_EQ(Shown(), "Hud");
+	ExpectNoProblems();
+}
+
+TEST_CASE_FIXTURE(Pausing, "What a Pause Menu took the place of is there again after it, as with Esc")
+{
+	const Entity bag = AddMenu("Bag"), talk = AddMenu("Talk");
+	Link(Hud, "Things", bag);
+	Link(bag, "Menu", Pause);
+	Link(talk, "Wait", Pause);
+	Link(Options, "To the Game", Hud);
+	Scene.TryGet<Canvas>(talk)->Layer = 10;
+	Begin();
+	for (const bool isDeeper : {false, true})
+	{
+		ClickOn("Things");
+		ClickOn("Menu");
+		CHECK_EQ(Shown(), "Pause");
+		CHECK(IsPaused());
+		if (isDeeper)
+			ClickOn("Settings...");
+		ClickOn(isDeeper ? "To the Game" : "Resume");
+		CHECK_EQ(Shown(), "Bag");
+		CHECK_FALSE(IsPaused());
+		Press(InputControl::Escape);
+		CHECK_EQ(Shown(), "Hud");
+	}
+	// Nor is what a script shows gone, which may wait for an answer.
+	Run("World.Find('Talk').Canvas.IsShown = true");
+	Step();
+	ClickOn("Wait");
+	CHECK_EQ(Shown(), "Hud Pause");
+	ClickOn("Resume");
+	CHECK_EQ(Shown(), "Hud Talk");
+	CHECK_FALSE(IsPaused());
+	ExpectNoProblems();
+}
+
+TEST_CASE_FIXTURE(
+	Pausing, "What a script shows stays closed when its Options lead back to the Main Menu or to the game")
+{
+	const Entity over = AddMenu("Game Over"), volume = AddMenu("Volume");
+	Link(Main, "Play", Hud);
+	Link(over, "Volume...", volume);
+	Link(volume, "Main Menu", Main);
+	Link(volume, "Try Again", Hud);
+	Scene.TryGet<Canvas>(over)->Layer = 10;
+	const auto die = [&]
+	{
+		Run("World.Find('Game Over').Canvas.IsShown = true");
+		Step();
+		ClickOn("Volume...");
+	};
+	Scene.TryGet<Canvas>(Main)->IsShown = true;
+	Scene.TryGet<Canvas>(Hud)->IsShown = false;
+	Begin();
+	ClickOn("Play");
+	die();
+	CHECK_EQ(Shown(), "Hud Volume");
+	ClickOn("Main Menu");
+	CHECK_EQ(Shown(), "Main");
+	ClickOn("Play");
+	CHECK_EQ(Shown(), "Hud");
+	Press(InputControl::Escape);
+	die(); // Over the Pause Menu.
+	CHECK_EQ(Shown(), "Hud Pause Volume");
+	ClickOn("Try Again");
+	CHECK_EQ(Shown(), "Hud");
+	CHECK_FALSE(IsPaused());
+	ExpectNoProblems();
+}
+
+TEST_CASE_FIXTURE(Linked, "What a script hides lies again where it lay")
+{
+	Scene.TryGet<Canvas>(Main)->Layer = 30;
+	Begin();
+	ClickOn("Options...");
+	const auto layer = [&] { return Game->Content().TryGet<Canvas>(Playing(Options))->Layer; };
+	CHECK_EQ(layer(), 31);
+	Game->Content().TryGet<Canvas>(Playing(Options))->IsShown = false;
+	Step();
+	CHECK_EQ(layer(), 0);
+}
+
+TEST_CASE_FIXTURE(Pausing, "A Pause Menu that is shown by something else pauses as well")
+{
+	Scene.TryGet<Canvas>(Pause)->IsShown = true;
+	Begin();
+	Step(3);
+	CHECK(IsPaused());
+	CHECK_EQ(Counted(Stone), "0 0 0");
+	Press(InputControl::Escape);
+	CHECK_EQ(Shown(), "Hud");
+	CHECK_FALSE(IsPaused());
+	CHECK_FALSE(Did("Menu"));
+	CHECK_EQ(Counted(Stone), "1 1 0");
+
+	Run("World.Find('Pause').Canvas.IsShown = true");
+	Step();
+	CHECK(IsPaused());
+	Run("World.Find('Pause').Canvas.IsShown = false");
+	Step();
+	CHECK_FALSE(IsPaused());
+	CHECK_EQ(Counted(Stone), "2 2 0");
+	ExpectNoProblems();
+}
+
+TEST_CASE_FIXTURE(Pausing, "A menu with nothing on it yet keeps the mouse as well")
+{
+	const Entity empty = AddCanvas("Empty", {.Size = {1000, 500}, .IsShown = false, .IsMenu = true});
+	for (const Entity other : {Main, Options, Sound, Hud, Pause})
+		Scene.Destroy(other);
+	Begin();
+	CHECK_FALSE(Game->Interface().IsMenuOpen());
+	Game->Content().TryGet<Canvas>(Playing(empty))->IsShown = true;
+	Step();
+	CHECK(Game->Interface().IsMenuOpen());
+	Game->Push({InputControl::Count, 0, {500, 250}});
+	CHECK(Game->Interface().IsPointerOver());
+}
+
+TEST_CASE_FIXTURE(Pausing, "What was held before a pause is let go after it, and what was pressed in it is over")
+{
+	Settings.Input.Actions.push_back({.Name = "Run", .Bindings = {{InputControl::W}}});
+	Settings.Input.Actions.push_back({.Name = "Jump", .Bindings = {{InputControl::E}}});
+	Begin();
+	const auto run = [&]() -> const ActionState& { return *Game->Input().Find("Run"); };
+	Send(InputControl::W, 1);
+	Step();
+	CHECK(run().WasPressed);
+	Press(InputControl::Escape);
+	Press(InputControl::Escape); // It was held all the time.
+	CHECK(run().IsDown);
+	CHECK_FALSE(run().WasPressed);
+	Press(InputControl::Escape);
+	Send(InputControl::W, 0);
+	Tap(InputControl::E);
+	Step(3);
+	Press(InputControl::Escape);
+	CHECK(run().WasReleased);
+	CHECK_FALSE(run().IsDown);
+	CHECK_FALSE(Did("Jump"));
+	Step();
+	CHECK_FALSE(run().WasReleased);
+}
+
 TEST_CASE_FIXTURE(Used, "A stick that is let go in a menu is let go in the game, and the other way round")
 {
 	const Entity menu = AddCanvas("Menu", {.Size = {1000, 500}, .IsShown = false, .IsMenu = true});

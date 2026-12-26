@@ -15,6 +15,20 @@ struct SheetFixture : PageFixture
 {
 	std::string Other;
 
+	// "PauseMenu, a menu, layer 20": what it is for, and what goes with it.
+	std::string Tell(const std::string& id)
+	{
+		const Canvas& canvas = Get<Canvas>(id);
+		return std::format("{}{}{}, layer {}", ToJson(canvas.Purpose).AsString(), canvas.IsShown ? ", shown" : "",
+			canvas.IsMenu ? ", a menu" : "", canvas.Layer);
+	}
+	void UseFor(const char* purpose)
+	{
+		Click("Details/##used for");
+		Rest();
+		Click(purpose);
+		Rest();
+	}
 	SheetFixture() { MakeCanvas(); }
 	void MakeOther() { Other = Make(R"({"Kind": "Canvas", "Name": "Other", "Size": [200, 120]})"); }
 	vec2 CornerOf(const std::string& id) { return Get<Canvas>(id).Place; }
@@ -151,6 +165,63 @@ TEST_CASE_FIXTURE(SheetFixture, "Canvases stop in line with each other")
 	CHECK_EQ(CornerOf(Other).y, low + 40);
 	DragBy("Interface/sheet Other", 30, -37); // 3 units below the upper edge of the other one.
 	CHECK_EQ(CornerOf(Other).y, low);
+	const float left = CornerOf(Other).x;
+	Shared().Settings().Interface.SnapCanvas = false;
+	DragBy("Interface/sheet Other", 30, 3);
+	CHECK_EQ(CornerOf(Other), vec2(left + 30, low + 3));
+}
+
+TEST_CASE_FIXTURE(SheetFixture, "On the grid Canvases are drawn, moved and pulled larger in its steps")
+{
+	Click("Interface/##snap to others");
+	Rest();
+	Shared().Settings().Interface.SnapGrid = true;
+	Shared().Settings().Interface.GridStep = 32;
+	Press(ImGuiKey_S);
+	Drag(At(510, 20), At(670, 120));
+	Rest();
+	const std::string drawn = Named("Canvas 2");
+	CHECK_EQ(CornerOf(drawn), vec2(512, 32));
+	CHECK_EQ(Get<Canvas>(drawn).Size, vec2(160, 96));
+	DragBy("Interface/sheet Canvas 2", 50, 40);
+	CHECK_EQ(CornerOf(drawn), vec2(576, 64));
+	DragBy("Interface/hold 1 1", 20, 20);
+	CHECK_EQ(CornerOf(drawn), vec2(576, 64));
+	CHECK_EQ(Get<Canvas>(drawn).Size, vec2(192, 128));
+}
+
+TEST_CASE_FIXTURE(SheetFixture, "The camera beside the name of a Canvas shows the game behind that one only")
+{
+	MakeOther();
+	Rest();
+	const std::string before = Text(), selected = Selected();
+	const size_t steps = Steps();
+	CHECK_FALSE(Has("Interface/game behind Canvas"));
+	CHECK_FALSE(Has("Interface/game behind Other"));
+	Click("Interface/##camera Other");
+	Rest();
+	CHECK(Has("Interface/game behind Other"));
+	CHECK_FALSE(Has("Interface/game behind Canvas"));
+	Click("Interface/##camera Canvas");
+	Rest();
+	CHECK(Has("Interface/game behind Other"));
+	CHECK(Has("Interface/game behind Canvas"));
+	Click("Interface/##camera Other");
+	Rest();
+	CHECK_FALSE(Has("Interface/game behind Other"));
+	CHECK(Has("Interface/game behind Canvas"));
+	CHECK_EQ(Selected(), selected); // Nothing below it took the click,
+	CHECK_EQ(Text(), before);       // and the scene knows nothing of it.
+	CHECK_EQ(Steps(), steps);
+}
+
+TEST_CASE_FIXTURE(SheetFixture, "A Canvas that is seen too small has no camera")
+{
+	MakeOther();
+	Zoom("25 %");
+	CHECK(Has("Interface/##camera Canvas"));
+	CHECK(Has("Interface/sheet Other"));
+	CHECK_FALSE(Has("Interface/##camera Other"));
 }
 
 TEST_CASE_FIXTURE(SheetFixture, "Copies of a Canvas: beside it with the keys, and where one lets go with Alt")
@@ -363,6 +434,82 @@ TEST_CASE_FIXTURE(SheetFixture, "The numbers of a Canvas: where it lies and how 
 	CHECK_EQ(Steps(), steps);
 }
 
+// --- what a Canvas is for ---
+
+TEST_CASE_FIXTURE(SheetFixture, "What a Canvas is for is chosen in the Details, and all that goes with it is one step")
+{
+	MakeOther();
+	Pick({Top});
+	const std::string before = Text();
+	const size_t steps = Steps();
+	CHECK_EQ(Tell(Top), "NotSet, shown, layer 0");
+	UseFor("Pause Menu");
+	CHECK_EQ(Tell(Top), "PauseMenu, a menu, layer 20");
+	CHECK_EQ(Steps(), steps + 1);
+	Press(ImGuiMod_Ctrl | ImGuiKey_Z);
+	Rest();
+	CHECK_EQ(Text(), before);
+
+	UseFor("Main Menu");
+	CHECK_EQ(Tell(Top), "MainMenu, shown, a menu, layer 30");
+	Pick({Other});
+	const std::string main = Text();
+	UseFor("Start Screen"); // Which comes before the Main Menu.
+	CHECK_EQ(Tell(Other), "StartScreen, shown, a menu, layer 40");
+	CHECK_EQ(Tell(Top), "MainMenu, a menu, layer 30");
+	CHECK_EQ(Steps(), steps + 2);
+	Press(ImGuiMod_Ctrl | ImGuiKey_Z);
+	Rest();
+	CHECK_EQ(Text(), main);
+}
+
+TEST_CASE_FIXTURE(SheetFixture, "Only a Canvas for something of one's own asks how it behaves")
+{
+	const char* rows[] = {"Details/##IsShown", "Details/##IsMenu", "Details/##layer"};
+	const auto hasRows = [&](bool areThere)
+	{
+		for (const char* row : rows)
+		{
+			CAPTURE(row);
+			CHECK_EQ(Has(row), areThere);
+		}
+	};
+	Pick({Top});
+	hasRows(false);
+	UseFor("Inventory");
+	hasRows(false);
+	UseFor("Custom");
+	hasRows(true);
+	CHECK_EQ(Tell(Top), "Custom, a menu, layer 10"); // As it was.
+	Click("Details/##IsShown");
+	Click("Details/##IsMenu");
+	Rest();
+	CHECK_EQ(Tell(Top), "Custom, shown, layer 10");
+	UseFor("Heads-Up Display");
+	hasRows(false);
+	CHECK_EQ(Tell(Top), "HeadsUpDisplay, shown, layer 0");
+}
+
+TEST_CASE_FIXTURE(SheetFixture, "Several Canvases get the same fill, and are for the same")
+{
+	MakeOther();
+	Pick({Top});
+	UseFor("Custom");
+	Pick({Top, Other});
+	CHECK_FALSE(Has("Details/##IsShown")); // Not all of them have it.
+	CHECK_FALSE(Has("Details/##add link"));
+	UseFor("Game Over");
+	CHECK_EQ(Tell(Top), "GameOver, a menu, layer 30");
+	CHECK_EQ(Tell(Other), "GameOver, a menu, layer 30");
+	DoubleClick("Details/##fill hex");
+	Press(ImGuiMod_Ctrl | ImGuiKey_A);
+	Type("FFFFFF");
+	Press(ImGuiKey_Enter);
+	Rest();
+	for (const std::string& id : {Top, Other})
+		CHECK(glm::all(glm::greaterThan(Get<Canvas>(id).Color, vec4(0.999f))));
+}
+
 // --- the outliners ---
 
 TEST_CASE_FIXTURE(SheetFixture, "The page has an outliner of its own, and the other one leaves out what is there")
@@ -419,9 +566,15 @@ TEST_CASE_FIXTURE(SheetFixture, "Names are given in the page's outliner, and wit
 	Rest();
 	CHECK_EQ(Tree(), "Canvas(Life)");
 
-	Click("Interface/##outline");
+	while (Has("Interface/Life"))
+	{
+		Size.x -= 100;
+		Rest();
+		REQUIRE(Size.x > 400);
+	}
+	Click("Interface/page view");
 	Rest();
-	CHECK_FALSE(Has("Interface/Life"));
+	Choose("Frame All");
 	ClickAt(PlaceOf("Interface/box Life"));
 	Press(ImGuiKey_F2);
 	Rest();
@@ -450,8 +603,8 @@ TEST_CASE_FIXTURE(SheetFixture, "What is hidden in the outliner is not on the pa
 	Editor->Hide(*EntityId::Parse(Top), true);
 	Rest();
 	CHECK_FALSE(Has("Interface/sheet Canvas"));
-	CHECK_FALSE(Has("Interface/New Canvas")); // There are some.
-	CHECK(Has("Interface/Life"));             // They are still in the list.
+	CHECK(Has("Interface/note"));
+	CHECK(Has("Interface/Life")); // They are still in the list.
 	CHECK_EQ(Text(), before);
 }
 

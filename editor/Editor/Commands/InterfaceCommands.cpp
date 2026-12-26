@@ -1,6 +1,7 @@
 #include "Editor/Commands/InterfaceCommands.h"
 
 #include "Editor/Commands/Names.h"
+#include "Editor/GameInterface/CanvasLinks.h"
 #include "Editor/GameInterface/CanvasPaper.h"
 #include "Editor/GameInterface/InterfaceMap.h"
 #include "Editor/Session.h"
@@ -175,6 +176,55 @@ void Describe(StructBuilder<WrapArguments>& type)
 		{.Note = "Box: they stay where they are. Panel: the same, with an area behind them. Row and Column: they are "
 				 "put into a line, in the order in which they lie now. Folder: for Canvases and other Folders"});
 	type.Field("Name", &WrapArguments::Name, {.Note = "Empty: a free one"});
+}
+
+struct LinkArguments
+{
+	EntityId From, To, By;
+	Json Opens;
+	int Index = -1;
+};
+void Describe(StructBuilder<LinkArguments>& type)
+{
+	type.Name("LinkArguments");
+	type.Field("From", &LinkArguments::From, {.Note = "The Canvas that leads there", .IsRequired = true});
+	type.Field("To", &LinkArguments::To,
+		{.Note =
+				"The Canvas that is opened. A new link makes it one that is hidden until then, unless it leads to From "
+				"itself, and a menu, unless there is something on it already but no Button. Its Purpose comes first: a "
+				"MainMenu that a PauseMenu leads to is still shown when the game begins. Null, with an Index: as it "
+				"is"});
+	type.Field("By", &LinkArguments::By,
+		{.Note = "What is clicked for that, somewhere on From. It gets a Button if it has none. Null: as it is, and in "
+				 "a new link nothing yet"});
+	type.Field("Opens", &LinkArguments::Opens,
+		{.Note = "InItsPlace (From is hidden meanwhile; a new link does that) or OnTop. Null: as it is"});
+	type.Field("Index", &LinkArguments::Index,
+		{.Note = "Which of the Links of From is changed, from 0. -1: a new one", .Min = -1});
+}
+
+struct UnlinkArguments
+{
+	EntityId From;
+	int Index = 0;
+};
+void Describe(StructBuilder<UnlinkArguments>& type)
+{
+	type.Name("UnlinkArguments");
+	type.Field("From", &UnlinkArguments::From, {.IsRequired = true});
+	type.Field("Index", &UnlinkArguments::Index, {.Note = "Which of its Links, from 0", .Min = 0, .IsRequired = true});
+}
+
+struct UseArguments
+{
+	std::vector<EntityId> Canvases;
+	CanvasPurpose For = CanvasPurpose::NotSet;
+};
+void Describe(StructBuilder<UseArguments>& type)
+{
+	type.Name("UseArguments");
+	type.Field("Canvases", &UseArguments::Canvases, {.IsRequired = true});
+	type.Field("For", &UseArguments::For, {.IsRequired = true});
 }
 
 struct ReadArguments
@@ -887,6 +937,158 @@ Result<Json> Wrap(EditContext& edit, const WrapArguments& arguments, bool isInPr
 	return made;
 }
 
+// --- from one Canvas to another ---
+
+Result<Entity> FindCanvas(const EditContext& edit, EntityId id)
+{
+	const Result<Entity> entity = edit.Find(id);
+	if (entity && !edit.Scene().Has<Canvas>(*entity))
+		return Error{std::format("\"{}\" has no Canvas", edit.Scene().NameOf(*entity))};
+	return entity;
+}
+
+Error NoLink(const World& world, Entity canvas, int index)
+{
+	return {std::format("\"{}\" has no link with the Index {}: its Canvas has {}", world.NameOf(canvas), index,
+		world.TryGet<Canvas>(canvas)->Links.size())};
+}
+
+Result<Json> Link(EditContext& edit, const LinkArguments& arguments)
+{
+	const World& world = edit.Scene();
+	const Result<Entity> from = FindCanvas(edit, arguments.From);
+	if (!from)
+		return from.GetError();
+	Canvas canvas = *world.TryGet<Canvas>(*from);
+	const bool isNew = arguments.Index < 0;
+	if (!isNew && static_cast<size_t>(arguments.Index) >= canvas.Links.size())
+		return NoLink(world, *from, arguments.Index);
+	const size_t index = isNew ? canvas.Links.size() : static_cast<size_t>(arguments.Index);
+	CanvasLink link = isNew ? CanvasLink() : canvas.Links[index];
+	const bool isElsewhere = isNew || arguments.To;
+	if (isElsewhere)
+	{
+		const Result<Entity> to = FindCanvas(edit, arguments.To);
+		if (!to)
+			return to.GetError();
+		if (*to == *from)
+			return Error{"a Canvas cannot open itself"};
+		link.To = arguments.To;
+	}
+	if (!arguments.Opens.IsNull())
+	{
+		const Result<CanvasOpening> opens = FromJson<CanvasOpening>(arguments.Opens, "Interface.Link.Opens");
+		if (!opens)
+			return opens.GetError();
+		link.Opens = *opens;
+	}
+	Entity by = Entity::None;
+	if (arguments.By)
+	{
+		const Result<Entity> box = FindBox(edit, arguments.By);
+		if (!box)
+			return box.GetError();
+		by = *box;
+		if (CanvasAround(world, by) != *from)
+			return Error{std::format("\"{}\" does not lie on \"{}\"", world.NameOf(by), world.NameOf(*from))};
+		if (const std::optional<size_t> other = LinkBy(world, *from, by); other && *other != index)
+			return Error{std::format("\"{}\" opens \"{}\" already, and one item opens one Canvas", world.NameOf(by),
+				world.NameOf(world.Find(canvas.Links[*other].To)))};
+		link.By = arguments.By;
+	}
+	if (isNew)
+		canvas.Links.push_back(link);
+	else
+		canvas.Links[index] = link;
+	edit.SetComponent(*from, canvas);
+	if (by != Entity::None && !world.Has<Button>(by))
+		edit.SetComponent(by, Button());
+	if (const Entity to = world.Find(link.To); isElsewhere && !LeadsTo(world, to, *from))
+	{
+		Canvas opened = *world.TryGet<Canvas>(to);
+		const bool isEmpty = std::ranges::none_of(world.InOrder(to), [&](Entity one) { return world.Has<Box>(one); });
+		opened.IsShown &= !WaitsFor(opened, canvas);
+		if (!SaysHowItBehaves(opened.Purpose))
+			opened.IsMenu |= isEmpty || !ButtonsOn(world, to).empty();
+		edit.SetComponent(to, opened);
+	}
+	return Json::MakeObject({{"Index", static_cast<int64_t>(index)}});
+}
+
+Result<Json> Unlink(EditContext& edit, const UnlinkArguments& arguments)
+{
+	const Result<Entity> from = FindCanvas(edit, arguments.From);
+	if (!from)
+		return from.GetError();
+	Canvas canvas = *edit.Scene().TryGet<Canvas>(*from);
+	if (static_cast<size_t>(arguments.Index) >= canvas.Links.size())
+		return NoLink(edit.Scene(), *from, arguments.Index);
+	canvas.Links.erase(canvas.Links.begin() + arguments.Index);
+	edit.SetComponent(*from, canvas);
+	return Json::MakeObject();
+}
+
+Result<Json> Use(EditContext& edit, const UseArguments& arguments)
+{
+	const World& world = edit.Scene();
+	std::vector<Entity> named;
+	for (const EntityId id : arguments.Canvases)
+	{
+		const Result<Entity> canvas = FindCanvas(edit, id);
+		if (!canvas)
+			return canvas.GetError();
+		named.push_back(*canvas);
+	}
+	if (named.empty())
+		return Error{"Canvases is empty"};
+	const std::vector<Entity> all = CanvasesOf(world);
+	const auto isStart = [&](Entity one) { return world.TryGet<Canvas>(one)->Purpose == CanvasPurpose::StartScreen; };
+	const bool isUsual = SaysHowItBehaves(arguments.For), hadStart = std::ranges::any_of(all, isStart);
+	const CanvasUse use = UsualFor(arguments.For);
+	for (const Entity one : named)
+	{
+		Canvas canvas = *world.TryGet<Canvas>(one);
+		canvas.Purpose = arguments.For;
+		if (isUsual)
+		{
+			canvas.IsMenu = use.IsMenu;
+			canvas.Layer = use.Layer;
+		}
+		edit.SetComponent(one, canvas);
+	}
+	// Whether a Canvas is there when the game begins depends on what the others are for: a Main Menu comes after a
+	// Start Screen, and what a link opens after where that is.
+	const bool hasStart = std::ranges::any_of(all, isStart);
+	const auto isOpenedByThese = [&](Entity one)
+	{
+		return std::ranges::any_of(named,
+			[&](Entity from)
+			{
+				const std::vector<CanvasLink>& links = world.TryGet<Canvas>(from)->Links;
+				return std::ranges::find(links, world.IdOf(one), &CanvasLink::To) != links.end();
+			});
+	};
+	Json changed = Json::MakeArray();
+	for (const Entity one : all)
+	{
+		Canvas canvas = *world.TryGet<Canvas>(one);
+		const bool isNamed = std::ranges::find(named, one) != named.end(), wasShown = canvas.IsShown,
+				   isMain = canvas.Purpose == CanvasPurpose::MainMenu;
+		if (isUsual && SaysHowItBehaves(canvas.Purpose) &&
+			(isNamed || (isMain && (hadStart || hasStart)) || isOpenedByThese(one)))
+			canvas.IsShown =
+				UsualFor(canvas.Purpose).IsShown && !(isMain && hasStart) && (wasShown || !WaitsForLink(world, one));
+		if (canvas.IsShown != wasShown)
+			edit.SetComponent(one, canvas);
+		else if (!isNamed)
+			continue;
+		changed.Append(Json::MakeObject(
+			{{"Entity", world.IdOf(one).ToText()}, {"Name", world.NameOf(one)}, {"Purpose", ToJson(canvas.Purpose)},
+				{"IsShown", canvas.IsShown}, {"IsMenu", canvas.IsMenu}, {"Layer", canvas.Layer}}));
+	}
+	return Json::MakeObject({{"Canvases", std::move(changed)}});
+}
+
 // --- reading ---
 
 Json RectangleOf(const BoxPlace& box)
@@ -996,6 +1198,27 @@ void AddInterfaceCommands(CommandRegistry& commands, Session& session)
 			"Folder, and returns that as Entity."},
 		[&](EditContext& edit, const WrapArguments& arguments)
 		{ return Wrap(edit, arguments, static_cast<bool>(session.OpenPrefab())); });
+	commands.AddEdit<LinkArguments>(
+		{"Interface.Link", "Link",
+			"Says that a click on something of one Canvas opens another one in the game, as from a main menu to its "
+			"options, or changes such a link. No script is needed for it, and OnClick is still called. To get back, "
+			"make a link from the other Canvas to this one; Esc and the right button of a gamepad do it as well if it "
+			"is a menu. Returns the Index of the link in the Links of From."},
+		Link);
+	commands.AddEdit<UnlinkArguments>({"Interface.Unlink", "Unlink",
+										  "Takes away such a link. Both Canvases and the button stay as they are: "
+										  "whether the other one is shown when "
+										  "the game begins is its own IsShown."},
+		Unlink);
+	commands.AddEdit<UseArguments>(
+		{"Interface.Use", "Change what a Canvas is for",
+			"Says what Canvases are for, and gives them the IsShown, IsMenu and Layer that are usual for that. A "
+			"StartScreen, a MainMenu and a HeadsUpDisplay are shown when the game begins; the others wait for a link "
+			"(Interface.Link), for a script or, a PauseMenu, for Esc. As long as there is a StartScreen, no MainMenu "
+			"is shown at the beginning: link the one to the other. One that is hidden and that a link opens stays "
+			"hidden. Custom and NotSet leave IsShown, IsMenu and Layer as they are, for Component.Set. Returns what "
+			"became of each Canvas, also of others that are shown or hidden now because of it."},
+		Use);
 	commands.AddQuery<ReadArguments>(
 		{"Interface.Read", "Read interface",
 			"Where everything of the interface lies, in the order in which it is drawn: of the scene, or of the game "

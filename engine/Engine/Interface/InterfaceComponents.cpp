@@ -44,6 +44,60 @@ BoxAnchor AnchorOf(const AnchorSides& sides)
 	return static_cast<BoxAnchor>(y * 3 + x);
 }
 
+void Describe(EnumBuilder<CanvasOpening>& type)
+{
+	type.Name("CanvasOpening");
+	type.Value("InItsPlace", CanvasOpening::InItsPlace, "The Canvas that leads there is hidden meanwhile");
+	type.Value("OnTop", CanvasOpening::OnTop, "The Canvas that leads there can still be seen behind it");
+}
+
+void Describe(StructBuilder<CanvasLink>& type)
+{
+	type.Name("CanvasLink");
+	type.Field("To", &CanvasLink::To, {.Note = "The Canvas that is opened"});
+	type.Field("By", &CanvasLink::By,
+		{.Note = "What is clicked for that: something with a Button on the Canvas that has this link. Null: nothing "
+				 "yet"});
+	type.Field("Opens", &CanvasLink::Opens);
+}
+
+void Describe(EnumBuilder<CanvasPurpose>& type)
+{
+	type.Name("CanvasPurpose");
+	type.Value("NotSet", CanvasPurpose::NotSet).Value("StartScreen", CanvasPurpose::StartScreen);
+	type.Value("MainMenu", CanvasPurpose::MainMenu);
+	type.Value("PauseMenu", CanvasPurpose::PauseMenu,
+		"Esc, or the menu button of a gamepad, opens and closes it, and the game stands still behind it");
+	type.Value("Settings", CanvasPurpose::Settings).Value("Inventory", CanvasPurpose::Inventory);
+	type.Value("Dialogue", CanvasPurpose::Dialogue).Value("HeadsUpDisplay", CanvasPurpose::HeadsUpDisplay);
+	type.Value("GameOver", CanvasPurpose::GameOver).Value("Custom", CanvasPurpose::Custom);
+}
+
+CanvasUse UsualFor(CanvasPurpose purpose)
+{
+	switch (purpose)
+	{
+	case CanvasPurpose::StartScreen:
+		return {.IsShown = true, .IsMenu = true, .Layer = 40};
+	case CanvasPurpose::MainMenu:
+		return {.IsShown = true, .IsMenu = true, .Layer = 30};
+	case CanvasPurpose::PauseMenu:
+		return {.IsShown = false, .IsMenu = true, .Layer = 20};
+	case CanvasPurpose::Settings:
+		return {.IsShown = false, .IsMenu = true, .Layer = 50};
+	case CanvasPurpose::Inventory:
+	case CanvasPurpose::Dialogue:
+		return {.IsShown = false, .IsMenu = true, .Layer = 10};
+	case CanvasPurpose::GameOver:
+		return {.IsShown = false, .IsMenu = true, .Layer = 30};
+	case CanvasPurpose::NotSet:
+	case CanvasPurpose::HeadsUpDisplay:
+	case CanvasPurpose::Custom:
+		break;
+	}
+	return {};
+}
+
 void Describe(StructBuilder<Canvas>& type)
 {
 	type.Name("Canvas").FormerName("Screen").Note(
@@ -54,6 +108,13 @@ void Describe(StructBuilder<Canvas>& type)
 				 "screen as a whole; on a screen of another shape there is more of it at two sides",
 			.Min = 16,
 			.Max = 16384});
+	type.Field("Color", &Canvas::Color,
+		{.Note = "Linear, and how much it covers. Behind everything on it, over the whole screen",
+			.Min = 0,
+			.IsColor = true});
+	type.Field("Purpose", &Canvas::Purpose,
+		{.Note = "What it is for. Interface.Use sets it together with IsShown, IsMenu and Layer as they are usual for "
+				 "it"});
 	type.Field("HasWholeSteps", &Canvas::HasWholeSteps,
 		{.Note = "For pixel art: a unit is always one, two, three or more whole pixels. Then there is more room at the "
 				 "sides"});
@@ -61,15 +122,20 @@ void Describe(StructBuilder<Canvas>& type)
 		{.Note = "Higher ones cover lower ones. In the same layer, later ones in the outliner cover earlier ones"});
 	type.Field("IsShown", &Canvas::IsShown);
 	type.Field("IsMenu", &Canvas::IsMenu,
-		{.Note = "While it is shown, the mouse and the keys that choose and press buttons (arrows, Tab, Enter, Space; "
-				 "D-pad, left stick and lower button of a gamepad) are for it alone, and not for the game or for "
-				 "Canvases below it. Other keys, such as Escape, still reach the game"});
+		{.Note =
+				"While it is shown, the mouse and the keys that choose and press buttons (arrows, Tab, Enter, Space; "
+				"D-pad, left stick and lower button of a gamepad) are for it alone, and not for the game or for "
+				"Canvases below it. Other keys still reach the game, and so does Escape unless it closes a menu that a "
+				"link has opened, or a Pause Menu"});
 	type.Field("Place", &Canvas::Place,
 		{.Note = "Where its upper left corner lies on the editor's Interface page, to the right and down, if it "
 				 "IsPlaced. The game does not care",
 			.Min = -1e7,
 			.Max = 1e7});
 	type.Field("IsPlaced", &Canvas::IsPlaced, {.Note = "Without, the page puts it to the right of the others"});
+	type.Field("Links", &Canvas::Links,
+		{.Note = "Which Canvases its buttons open. A link that leads back closes them again, and so do Esc and the "
+				 "right button of a gamepad if they are menus. Interface.Link makes one with all it takes"});
 }
 
 void Describe(StructBuilder<CanvasFolder>& type)

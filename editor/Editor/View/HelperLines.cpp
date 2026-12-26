@@ -1,5 +1,6 @@
 #include "Editor/View/HelperLines.h"
 
+#include "Editor/View/SunHandle.h"
 #include "Engine/Audio/AudioComponents.h"
 #include "Engine/World/World.h"
 
@@ -91,9 +92,10 @@ void AppendHelperLines(
 	const SoundSource* sound = world.TryGet<SoundSource>(entity);
 	if (sound && !sound->IsInSpace)
 		sound = nullptr;
-	if (!camera && !sun && !point && !spot && !sound)
+	const bool isSun = sun || world.Has<Atmosphere>(entity);
+	if (!camera && !isSun && !point && !spot && !sound)
 		return;
-	Pen pen{lines, FromMatrix(WorldMatrix(world, entity, animations)), LampColor};
+	Pen pen{lines, PlaceInView(world, entity, animations), LampColor};
 	const vec3 x(1, 0, 0), y(0, 1, 0), z(0, 0, 1);
 	if (point)
 	{
@@ -114,7 +116,7 @@ void AppendHelperLines(
 		}
 		pen.Color = LampColor;
 	}
-	if (sun)
+	if (isSun)
 	{
 		pen.AddCircle(vec3(0), x, y, 0.35f);
 		for (const vec3 from : {vec3(0), x * 0.35f, -x * 0.35f, y * 0.35f, -y * 0.35f})

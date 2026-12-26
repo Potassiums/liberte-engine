@@ -1,5 +1,6 @@
 #pragma once
 // The viewport: the scene's picture, what lies over it, and what the mouse does in it.
+#include "Editor/View/SunHandle.h"
 #include "Editor/Window/CreateMenu.h"
 #include "Editor/Window/GizmoLook.h"
 #include "Editor/Window/Modelling/Modeller.h"
@@ -41,6 +42,13 @@ private:
 		bool IsSelected, IsMain;
 	};
 
+	struct Before // Of something that is dragged.
+	{
+		EntityId Id;
+		std::optional<Transform> Place;
+		std::optional<SunSetting> Sun;
+	};
+
 	bool SeesGame(const Workspace& workspace) const; // As the game's camera does.
 	RenderCamera EyeOf(Workspace& workspace);
 	RenderOverlay OverlayOf(Workspace& workspace);
@@ -55,6 +63,7 @@ private:
 	// Where it is to stand, and what it moves then. None: it is not seen.
 	std::optional<GizmoStand> FindGizmo(Workspace& workspace, std::vector<GizmoThing>& things);
 	void PullGizmo(Workspace& workspace);
+	void PullSun(Workspace& workspace, const GizmoThing& thing, const Before& before);
 	void EndGizmo(Workspace& workspace, bool isTakenBack);
 	std::vector<GizmoThing> GizmoThings(Workspace& workspace) const; // Those that can be moved, the main one last.
 	void Click(Workspace& workspace, bool isHovered, bool isFree);
@@ -62,6 +71,7 @@ private:
 	std::optional<SurfaceHit> HitAt(Workspace& workspace, vec2 pointer);
 	ScenePlace PlaceAt(Workspace& workspace, std::optional<ImVec2> pointer);
 	const RenderScene& SceneNow(Workspace& workspace);
+	Bounds BoundsOfAll(Workspace& workspace, std::span<const Entity> entities); // Of what can be seen of them.
 
 	// What lies over the picture.
 	void DrawBars(Workspace& workspace);
@@ -97,7 +107,7 @@ private:
 	bool m_IsOnRings = false;
 	std::optional<GizmoDrag> m_Drag;
 	bool m_HasPulled = false;
-	std::vector<std::pair<EntityId, Transform>> m_BeforeDrag;
+	std::vector<Before> m_BeforeDrag;
 	bool m_PullsTool = false; // The drag is that of a tool's handle, which stood here before.
 	Placement m_ToolBefore;
 
@@ -112,6 +122,9 @@ private:
 	std::optional<ImVec2> m_NavigationAt, m_CompassAt;
 	Entity m_PreviewedCamera = Entity::None; // None: there is no preview.
 	ImVec4 m_CameraPreview;                  // As the bars.
+	std::optional<vec2> m_PreviewPull;       // Its size is dragged: how much a way across and up counts.
+	float m_ShareBefore = 0;                 // Of the viewport's width, when that began.
+	uvec2 m_PreviewPixels{0};                // Of its picture.
 	float m_ShownSpeed = -1;                 // Share of the bar.
 	float m_ShownTime = 0;
 };

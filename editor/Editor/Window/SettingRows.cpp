@@ -20,9 +20,19 @@ std::string IdOf(const char* name)
 	return std::string("###") + name;
 }
 
-// Words in one body, each as wide as it needs to be.
-bool DrawWords(int& index, std::span<const RowChoice> choices, float width, float words)
+float WidthOf(std::span<const RowChoice> choices)
 {
+	float words = 0;
+	for (const RowChoice& choice : choices)
+		words += TextWidth(choice.Name);
+	return words;
+}
+
+} // namespace
+
+bool WordChoice(int& index, std::span<const RowChoice> choices, float width)
+{
+	const float words = WidthOf(choices);
 	const float spare = std::floor((width - words) / float(choices.size()));
 	ImVec2 at = ImGui::GetCursorScreenPos();
 	const float left = at.x, height = FieldHeight();
@@ -55,8 +65,6 @@ bool DrawWords(int& index, std::span<const RowChoice> choices, float width, floa
 	}
 	return isChanged;
 }
-
-} // namespace
 
 void SettingRows::Begin(Workspace& workspace)
 {
@@ -135,6 +143,7 @@ Edit SettingRows::DrawNumber(const char* name, double& value, const RowLook& loo
 	Edit edit = NumberField(IdOf(name).c_str(), value,
 		{.Low = look.Low,
 			.High = look.High,
+			.Typed = look.Typed,
 			.Step = look.Step > 0 ? look.Step
 					: isWhole     ? 0.1
 								  : 0.05,
@@ -178,13 +187,10 @@ bool SettingRows::Switch(const char* name, bool& isOn, const RowLook& look)
 bool SettingRows::Choice(const char* name, int& index, std::span<const RowChoice> choices, const RowLook& look)
 {
 	const Frame frame = BeginRow(name, look, look.Standard && index != static_cast<int>(*look.Standard));
-	float words = 0;
-	for (const RowChoice& choice : choices)
-		words += TextWidth(choice.Name);
 	const float width = std::min(frame.Width(), Pixels(WidestField));
 	bool isChanged = false;
-	if (choices.size() <= 3 && words + Pixels(9) * float(choices.size()) <= width)
-		isChanged = DrawWords(index, choices, width, words);
+	if (choices.size() <= 3 && WidthOf(choices) + Pixels(9) * float(choices.size()) <= width)
+		isChanged = WordChoice(index, choices, width);
 	else
 	{
 		std::vector<std::string> names;
@@ -241,6 +247,20 @@ Edit SettingRows::Place(const char* name, dvec3& at, const RowLook& look)
 		at = dvec3(*look.Standard);
 		edit = {.IsChanged = true, .IsDone = true};
 	}
+	return edit;
+}
+
+Edit SettingRows::Color(const char* name, vec3& color, const RowLook& look)
+{
+	const Frame frame = BeginRow(name, look, look.Standard && color != vec3(float(*look.Standard)));
+	vec4 value(color, 1);
+	Edit edit = ColorField(IdOf(name).c_str(), value, false, std::min(frame.Width(), Pixels(WidestField)));
+	if (EndRow(frame))
+	{
+		value = vec4(vec3(float(*look.Standard)), 1);
+		edit = {.IsChanged = true, .IsDone = true};
+	}
+	color = vec3(value);
 	return edit;
 }
 

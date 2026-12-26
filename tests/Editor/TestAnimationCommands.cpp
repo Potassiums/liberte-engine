@@ -71,6 +71,8 @@ TEST_CASE_FIXTURE(FigureFixture, "A clip of a model becomes a file whose keys ar
 		failure(R"(["Head", "Rotation.X", 1.5, 1])").find("after the end of the animation at 1 s"), std::string::npos);
 	CHECK_NE(failure(R"(["Head", "Rotation.X", 0, 1, "Smooth"])").find("one of Linear"), std::string::npos);
 	CHECK_NE(failure(R"(["Head", "Scale.X", 0, 1, "Turn"])").find("only a Rotation"), std::string::npos);
+	CHECK_NE(
+		failure(R"(["Head", "Scale.X", 0, 1, "Cubic", "Slow"])").find("one of Automatic, In, Out"), std::string::npos);
 
 	CHECK_GT(Run("Animation.RemoveKeys", With(R"({"Animation": $1, "Joint": "*Thumb*"})", {walk}))
 				 .Find("Removed")
@@ -80,6 +82,61 @@ TEST_CASE_FIXTURE(FigureFixture, "A clip of a model becomes a file whose keys ar
 	const Json removed = Run("Animation.RemoveKeys",
 		With(R"({"Animation": $1, "Joint": "Head", "Curve": "Rotation.*", "From": 0.505, "To": 0.52})", {walk}));
 	CHECK_EQ(removed.Find("Removed")->AsInteger(), 3);
+}
+
+TEST_CASE_FIXTURE(FigureFixture, "A locked clip refuses every change until it is unlocked")
+{
+	const std::string walk = MakeClip("Walk.animation", Parts.at("Animation Walk")), before = Joint(walk, "Head");
+	const auto isLocked = [&]
+	{ return Run("Animation.Read", With(R"({"Animation": $1, "Most": 0})", {walk})).Find("IsLocked")->AsBool(); };
+	const auto isRefused = [&](const char* command, const char* arguments)
+	{
+		const std::string failure = FailureOf(command, With(arguments, {walk}));
+		return failure.find("Walk is locked. Asset.Set with {\"IsLocked\": false}") != std::string::npos;
+	};
+	CHECK_FALSE(isLocked());
+	Run("Asset.Set", With(R"({"Asset": $1, "Values": {"IsLocked": true}})", {walk}));
+	CHECK(isLocked());
+	CHECK(isRefused("Animation.SetKeys", R"({"Animation": $1, "Keys": [["Head", "Rotation.X", 0.5, 40]]})"));
+	CHECK(isRefused("Animation.SetCurves",
+		R"({"Animation": $1, "Curves": [{"Joint": "Head", "Curve": "Position.Y", "Keys": [[0, 1]]}]})"));
+	CHECK(isRefused("Animation.RemoveKeys", R"({"Animation": $1, "Joint": "Head"})"));
+	CHECK(isRefused("Asset.Set", R"({"Asset": $1, "Values": {"Seconds": 3}})"));
+	CHECK_EQ(Joint(walk, "Head"), before);
+
+	Run("Edit.Undo"); // As any other change.
+	CHECK_FALSE(isLocked());
+	Run("Edit.Redo");
+	CHECK(isLocked());
+	Run("Asset.Set", With(R"({"Asset": $1, "Values": {"IsLocked": false, "Seconds": 3}})", {walk}));
+	CHECK_FALSE(isLocked());
+	Run("Animation.RemoveKeys", With(R"({"Animation": $1, "Joint": "Head"})", {walk}));
+	CHECK_EQ(Joint(walk, "Head"), "none");
+}
+
+TEST_CASE_FIXTURE(FigureFixture, "A copy of a clip that was made here has the same keys, not what is played of them")
+{
+	const std::string walk = MakeClip("Walk.animation", Parts.at("Animation Walk"));
+	Run("Animation.RemoveKeys", With(R"({"Animation": $1, "Joint": "Head"})", {walk}));
+	Run("Animation.SetKeys", With(R"({"Animation": $1, "Keys": [["Head", "Rotation.X", 0, 0, "Curve"],
+		["Head", "Rotation.X", 0.5, 30, "Curve"], ["Head", "Rotation.X", 1, 0]]})",
+								 {walk}));
+	CHECK_EQ(Joint(MakeClip("Copy.animation", walk), "Head"), Joint(walk, "Head"));
+}
+
+TEST_CASE_FIXTURE(FigureFixture, "A key is eased, at the end that is asked for")
+{
+	const std::string walk = MakeClip("Walk.animation", Parts.at("Animation Walk"));
+	Run("Animation.RemoveKeys", With(R"({"Animation": $1, "Joint": "Head"})", {walk}));
+	Run("Animation.SetKeys", With(R"({"Animation": $1, "Keys": [["Head", "Rotation.X", 0, 0, "Bounce", "InOut"],
+		["Head", "Rotation.X", 1, 30, "Linear"]]})",
+								 {walk}));
+	const auto keys = [&]
+	{ return WriteJson(*ReadJson(Joint(walk, "Head"))->Find("Rotation")->Find("X"), JsonStyle::Compact); };
+	CHECK_NE(keys().find(R"("Bounce")"), std::string::npos);
+	CHECK_NE(keys().find(R"("InOut"])"), std::string::npos);
+	Run("Animation.SetKeys", With(R"({"Animation": $1, "Keys": [["Head", "Rotation.X", 0, 5]]})", {walk}));
+	CHECK_NE(keys().find(R"("InOut"])"), std::string::npos); // It goes on as it did.
 }
 
 TEST_CASE_FIXTURE(FigureFixture, "Whole curves are put in place of others, with their handles")

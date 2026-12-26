@@ -359,10 +359,15 @@ void ScriptRows::DrawProblems(Workspace& workspace, const Listed& script)
 	const Simulation* game = workspace.Edited.Game();
 	if (!game || isBroken)
 		return;
+	int number = 0; // Of several things each can have stopped at another place.
 	for (const ScriptProblem& problem : game->Scripts().Problems())
 		if (problem.Script == script.Id && problem.Entity)
+		{
+			ImGui::PushID(number++);
 			DrawScriptProblem(
 				workspace, "##script stopped", std::format("Stopped: {}", problem.What.What.Describe()), true);
+			ImGui::PopID();
+		}
 }
 
 void ScriptRows::DrawAdding(Workspace& workspace, const std::vector<Entity>& entities, PropertyRows& rows)

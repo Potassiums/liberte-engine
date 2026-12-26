@@ -22,7 +22,7 @@ one for each viewport.
 | 10 | Bloom | `Bloom.hlsl` | Smaller and smaller pictures, put together again from the smallest up |
 | 11 | Finish | `Finish.hlsl` | Tone curve, then FXAA, then noise of half a step against banding |
 | 12 | Interface | `InterfacePainter`, `InterfaceDrawing.hlsl` | What the game shows on the screen (`RenderView::Interface`), in one draw call over the finished picture and in the display's own colours (`INTERFACE.md`). `DrawInterfaces` draws several by themselves, for the editor's paper |
-| 13 | Overlay | `Overlay.hlsl` | Only for an editor (`RenderView::Overlay`): draws what is outlined into a mask, then the ground's grid, the line around it, faces (`RenderOverlay::Faces`) and any other lines (`Lines`: colliders, what a modelling tool shows) over the finished picture. Each has its own width and says how much of it is seen where something hides it (`Behind`) |
+| 13 | Overlay | `Overlay.hlsl` | Only for an editor (`RenderView::Overlay`): draws what is outlined into a mask, then the ground's grid, the line around it with a second colour that goes round (`OutlineClock`) and a glow (`GlowWidth`), faces (`RenderOverlay::Faces`) and any other lines (`Lines`: colliders, what a modelling tool shows) over the finished picture. Each has its own width and says how much of it is seen where something hides it (`Behind`) |
 
 A material with a shader made of nodes (`SHADERS.md`) goes through the same steps with pipelines of its own. In step 7
 `Graph.hlsl` takes the place of `Surface.hlsl`: both fill the `Surface` of `Surface.hlsli`, and everything after that is the

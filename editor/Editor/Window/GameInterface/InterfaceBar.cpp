@@ -1,5 +1,5 @@
-// What floats over the paper of the Interface page: at the bottom the tools and the switches, at the top how large it
-// is shown and in which shape.
+// What floats over the paper of the Interface page: at the bottom the tools and the magnet, at the top how large it is
+// shown and in which shape.
 #include "Editor/Window/GameInterface/InterfacePanel.h"
 
 #include "Editor/Window/ItemBook.h"
@@ -16,8 +16,8 @@ namespace
 {
 
 // Points. The bar: a button is as high as it is wide, and beside some there is a small one that opens what is like it.
-constexpr float s_Button = 32, s_More = 16, s_Around = 5, s_Split = 13, s_Switch = 28, s_Edge = 10;
-constexpr float s_Switches = 3; // So many there are.
+constexpr float s_Button = 32, s_More = 16, s_Around = 5, s_Edge = 10;
+constexpr float s_Steps[] = {4, 8, 10, 16, 32}; // Units, from one line of the grid to the next.
 
 struct ShapeChoice
 {
@@ -38,7 +38,7 @@ struct BarLook
 {
 	bool IsOn = false;
 	bool IsEnabled = true;
-	bool IsSwitch = false; // Quieter: it is on most of the time.
+	bool IsSwitch = false; // It is on most of the time, so only its icon is brighter then.
 	bool HasMore = false;  // Its right corners belong to the small one beside it.
 	bool IsMore = false;   // It is that small one.
 };
@@ -50,22 +50,22 @@ bool BarButton(const char* id, Icon icon, float width, float height, const BarLo
 	const bool isPressed = ImGui::InvisibleButton(id, {width, height}), isHovered = ImGui::IsItemHovered();
 	ImGui::EndDisabled();
 	NameItem(ImGui::GetItemID(), id);
-	const ImU32 body = look.IsOn && look.IsSwitch ? isHovered ? s_Colors.ButtonHot : s_Colors.Button
-					   : look.IsOn                ? isHovered ? s_Colors.AccentHot : s_Colors.Accent
-					   : isHovered                ? s_Colors.ButtonHot
-												  : 0;
+	const ImU32 body = look.IsOn && !look.IsSwitch ? isHovered ? s_Colors.AccentHot : s_Colors.Accent
+					   : isHovered                 ? s_Colors.ButtonHot
+												   : 0;
 	const ImDrawFlags corners = look.HasMore  ? ImDrawFlags_RoundLeft
 								: look.IsMore ? ImDrawFlags_RoundRight
 											  : ImDrawFlags_RoundAll;
 	ImDrawList* list = ImGui::GetWindowDrawList();
 	if (body)
 		list->AddRectFilled(low, high, body, Pixels(6), corners);
-	const float side = Pixels(look.IsMore ? 9.0f : look.IsSwitch ? 16.0f : 18.0f);
-	const ImU32 ink = !look.IsEnabled          ? Fade(s_Colors.Text, 0.35f)
-					  : look.IsOn || isHovered ? IM_COL32_WHITE
-					  : look.IsSwitch          ? s_Colors.Faint
-					  : look.IsMore            ? s_Colors.Dim
-											   : s_Colors.Text;
+	const float side = Pixels(look.IsMore ? 9.0f : 18.0f);
+	const ImU32 ink = !look.IsEnabled              ? Fade(s_Colors.Text, 0.35f)
+					  : look.IsOn && look.IsSwitch ? s_Colors.AccentHot
+					  : look.IsOn || isHovered     ? IM_COL32_WHITE
+					  : look.IsSwitch              ? s_Colors.Faint
+					  : look.IsMore                ? s_Colors.Dim
+												   : s_Colors.Text;
 	DrawIcon(list, icon, {std::floor(low.x + (width - side) / 2), std::floor(low.y + (height - side) / 2)}, side, ink);
 	Hint(hint, keys);
 	return isPressed;
@@ -75,9 +75,9 @@ bool BarButton(const char* id, Icon icon, float width, float height, const BarLo
 
 std::span<const InterfacePanel::ToolSet> InterfacePanel::ToolSets()
 {
-	static constexpr ToolSet sets[] = {{{Tool::Select}, 1}, {{Tool::Canvas}, 1},
-		{{Tool::Panel, Tool::Picture, Tool::Bar, Tool::Box}, 4}, {{Tool::Row, Tool::Column}, 2}, {{Tool::Text}, 1},
-		{{Tool::Button}, 1}};
+	static constexpr ToolSet sets[] = {{{Tool::Select}, 1}, {{Tool::Canvas}, 1}, {{Tool::Link}, 1},
+		{{Tool::Panel, Tool::Picture, Tool::Button, Tool::Bar, Tool::Box}, 5}, {{Tool::Row, Tool::Column}, 2},
+		{{Tool::Text}, 1}};
 	return sets;
 }
 
@@ -85,15 +85,13 @@ std::span<const InterfacePanel::ToolSet> InterfacePanel::ToolSets()
 InterfacePanel::BarParts InterfacePanel::PartsOfBar() const
 {
 	const float room = m_Paper.High.x - m_Paper.Low.x - 2 * Pixels(s_Edge);
-	BarParts parts{
-		.Tools = 2 * Pixels(s_Around), .Switches = s_Switches * Pixels(s_Switch) + Pixels(s_Split) + Pixels(4)};
+	BarParts parts{.Tools = 2 * Pixels(s_Around), .Magnet = 2 * Pixels(s_Around) + Pixels(s_Button) + Pixels(s_More)};
 	for (const ToolSet& set : ToolSets())
 		parts.Tools += Pixels(s_Button) + (set.Count > 1 || set.Tools[0] == Tool::Canvas ? Pixels(s_More) : 0);
-	if (parts.Tools + parts.Switches > room) // Those are in the menu View as well.
-		parts.Switches = 0;
-	if (parts.Tools > room)
+	if (parts.Tools + parts.Magnet > room)
 	{
 		parts.IsShort = true;
+		parts.Magnet = 0;
 		parts.Tools = 2 * Pixels(s_Around) + 2 * Pixels(s_Button) + Pixels(s_More);
 	}
 	parts.IsThere = parts.Tools <= room && m_Paper.High.y - m_Paper.Low.y > Pixels(120);
@@ -112,7 +110,7 @@ void InterfacePanel::DrawBar()
 	if (!parts.IsThere)
 		return;
 	const float side = Pixels(s_Button), more = Pixels(s_More), around = Pixels(s_Around);
-	const ImVec2 size(parts.Tools + parts.Switches, side + 2 * around),
+	const ImVec2 size(parts.Tools + parts.Magnet, side + 2 * around),
 		low(std::floor((m_Paper.Low.x + m_Paper.High.x - size.x) / 2), m_Paper.High.y - Pixels(s_Edge) - size.y),
 		high(low.x + size.x, low.y + size.y);
 	m_BarLow = low;
@@ -142,7 +140,7 @@ void InterfacePanel::DrawBar()
 				{.IsOn = m_Tool == one, .IsEnabled = canEdit && !problem, .HasMore = hasMore},
 				std::format("{}\n{}", text.Name, problem ? problem : text.Note),
 				text.Key == ImGuiKey_None ? "" : NameOfKeys(text.Key).c_str()))
-			m_Tool = m_Tool == one ? Tool::Select : one;
+			ChooseTool(m_Tool == one ? Tool::Select : one);
 		x += side;
 	};
 	if (parts.IsShort)
@@ -179,40 +177,21 @@ void InterfacePanel::DrawBar()
 		}
 	if (m_Tool != Tool::Select)
 		m_LastTool = m_Tool;
-	if (parts.Switches > 0)
-		DrawSwitches(low.x + parts.Tools, low.y + around);
-	DrawBarMenus();
-}
-
-void InterfacePanel::DrawSwitches(float x, float y)
-{
-	ImDrawList* list = ImGui::GetWindowDrawList();
-	const float side = Pixels(s_Button), each = Pixels(s_Switch);
-	list->AddRectFilled({x, y + Pixels(4)}, {x + 1, y + side - Pixels(4)}, s_Colors.Edge);
-	x += Pixels(s_Split) - Pixels(5);
-	list->AddRectFilled({x, y}, {x + s_Switches * each + Pixels(4), y + side}, s_Colors.Well, Pixels(7));
-	x += Pixels(2);
-	InterfaceSettings& settings = m_Workspace.Settings().Interface;
-	const auto turn = [&](const char* id, Icon icon, bool isOn, std::string_view hint, bool isPossible = true)
+	if (parts.Magnet > 0)
 	{
-		ImGui::SetCursorScreenPos({x, y + Pixels(2)});
-		x += each;
-		return BarButton(id, icon, each, side - Pixels(4),
-			{.IsOn = isOn && isPossible, .IsEnabled = isPossible, .IsSwitch = true}, hint);
-	};
-	if (turn("##snap to others", Icon::Magnet, settings.Snap,
-			settings.Snap
-				? "Items stop where they are in line with others\nHold Ctrl while dragging to move them freely"
-				: "Items move freely\nHold Ctrl while dragging to stop in line with others"))
-		settings.Snap = !settings.Snap;
-	const bool isGame = settings.Ground == PaperGround::Game;
-	if (turn("##game behind", Icon::Camera, isGame, "Show what the game's camera sees behind it"))
-		settings.Ground = isGame ? PaperGround::Dark : PaperGround::Game;
-	const char* narrow = "\nThis page is too narrow for it";
-	if (turn("##outline", Icon::Outliner, settings.Outline,
-			std::format("Everything on the screen as a list, at the left{}", m_HasRoomForOutline ? "" : narrow),
-			m_HasRoomForOutline))
-		settings.Outline = !settings.Outline;
+		x += around;
+		list->AddRectFilled({x, y + Pixels(4)}, {x + 1, y + side - Pixels(4)}, s_Colors.Edge);
+		x += around;
+		bool& isOn = m_Workspace.Settings().Interface.Snap;
+		ImGui::SetCursorScreenPos({x, y});
+		if (BarButton("##snap to others", Icon::Magnet, side, side, {.IsOn = isOn, .IsSwitch = true, .HasMore = true},
+				isOn ? "Snapping\nCtrl while dragging: off" : "Snapping\nCtrl while dragging: on"))
+			isOn = !isOn;
+		ImGui::SetCursorScreenPos({x + side, y});
+		if (BarButton("##more snap", Icon::Up, more, side, {.IsMore = true}, "What to snap to"))
+			open("snap to");
+	}
+	DrawBarMenus();
 }
 
 void InterfacePanel::DrawBarMenus()
@@ -225,7 +204,7 @@ void InterfacePanel::DrawBarMenus()
 				text.Key == ImGuiKey_None ? nullptr : NameOfKeys(text.Key).c_str()) ||
 			problem)
 			return;
-		m_Tool = one;
+		ChooseTool(one);
 		ImGui::CloseCurrentPopup();
 	};
 	if (BeginPopupMenuAbove("tool set", m_BarMenuAt))
@@ -243,6 +222,20 @@ void InterfacePanel::DrawBarMenus()
 		if (MenuItem(PickedOnPaper().empty() ? "New Folder" : "Put into a Folder", Icon::Folder, "Ctrl+G", false,
 				!WhyNoCanvas()))
 			MakeFolder();
+		ImGui::Separator();
+		if (bool& isOn = m_Workspace.Settings().Interface.Snap; MenuItem("Snapping", Icon::Magnet, nullptr, isOn))
+			isOn = !isOn;
+		if (BeginMenu("Snap To", Icon::Grid))
+		{
+			DrawSnapMenu();
+			EndMenu();
+		}
+		EndPopupMenu();
+	}
+	if (BeginPopupMenuAbove("snap to", m_BarMenuAt))
+	{
+		MenuHeading("Snap To");
+		DrawSnapMenu();
 		EndPopupMenu();
 	}
 	if (BeginPopupMenuAbove("canvas sizes", m_BarMenuAt))
@@ -250,6 +243,28 @@ void InterfacePanel::DrawBarMenus()
 		DrawNewMenu();
 		EndPopupMenu();
 	}
+}
+
+void InterfacePanel::DrawSnapMenu()
+{
+	InterfaceSettings& settings = m_Workspace.Settings().Interface;
+	ImGui::PushItemFlag(ImGuiItemFlags_AutoClosePopups, false); // One often changes several of them.
+	const auto turn = [](const char* name, Icon icon, bool& isOn)
+	{
+		if (MenuItem(name, icon, nullptr, isOn))
+			isOn = !isOn;
+	};
+	turn("Other Items", Icon::Layers, settings.SnapItems);
+	turn("Canvas Edges and Middle", Icon::Screen, settings.SnapCanvas);
+	turn("Grid", Icon::Grid, settings.SnapGrid);
+	ImGui::Separator();
+	for (const float step : s_Steps)
+		if (MenuItem(std::format("{:.0f} Units", step).c_str(), Icon::None, nullptr, settings.GridStep == step))
+		{
+			settings.GridStep = step;
+			settings.SnapGrid = true; // Whoever chooses one wants it.
+		}
+	ImGui::PopItemFlag();
 }
 
 // A Canvas of some size, or a folder for several of them.
@@ -306,8 +321,7 @@ void InterfacePanel::DrawPills()
 			"See how the Canvases look on screens of another shape. They stay as they are", [&] { DrawShapeMenu(); });
 	if (hasSizes)
 		menu("zoom", "zoom menu", Icon::None, zoom, false, sizes, "How large it is shown", [&] { DrawZoomMenu(); });
-	menu("page view", "view menu", Icon::Show, "", false, view,
-		"What is seen of the page, and what is behind the Canvases", [&] { DrawViewMenu(); });
+	menu("page view", "view menu", Icon::Show, "", false, view, "What is seen of the page", [&] { DrawViewMenu(); });
 }
 
 void InterfacePanel::DrawShapeMenu()
@@ -341,7 +355,6 @@ void InterfacePanel::DrawZoomMenu()
 
 void InterfacePanel::DrawViewMenu()
 {
-	Preferences& settings = m_Workspace.Settings();
 	if (MenuItem("Frame All", Icon::FrameAll, "Home"))
 		Frame(true);
 	if (MenuItem("Frame Selected", Icon::Target, "F", false, !m_View.Picked.empty()))
@@ -352,27 +365,10 @@ void InterfacePanel::DrawViewMenu()
 		EndMenu();
 	}
 	ImGui::Separator();
-	MenuHeading("Behind the Canvases");
-	const auto ground = [&](const char* name, Icon icon, PaperGround which)
-	{
-		if (MenuItem(name, icon, nullptr, settings.Interface.Ground == which))
-			settings.Interface.Ground = which;
-	};
-	ground("The Game", Icon::Camera, PaperGround::Game);
-	ground("Dark", Icon::Moon, PaperGround::Dark);
-	ground("Light", Icon::Sun, PaperGround::Light);
-	ImGui::Separator();
-	const auto turn = [](const char* name, Icon icon, bool& isOn, bool isPossible = true)
-	{
-		if (MenuItem(name, icon, nullptr, isOn && isPossible, isPossible))
-			isOn = !isOn;
-		if (!isPossible)
-			Hint("This page is too narrow for it");
-	};
-	turn("Snap to Others", Icon::Magnet, settings.Interface.Snap);
-	turn("Outliner", Icon::Outliner, settings.Interface.Outline, m_HasRoomForOutline);
-	turn("Grid", Icon::Grid, settings.Canvas.Grid); // These two are the same on all such pages.
-	turn("Minimap", Icon::Map, settings.Canvas.Minimap);
+	MenuHeading("Canvas Display");
+	bool& hasMinimap = m_Workspace.Settings().Canvas.Minimap; // The same on all such pages.
+	if (MenuItem("Minimap", Icon::Map, nullptr, hasMinimap))
+		hasMinimap = !hasMinimap;
 }
 
 } // namespace Engine::Editor::Ui

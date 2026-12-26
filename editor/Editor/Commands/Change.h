@@ -121,6 +121,7 @@ public:
 	void AddTouched(std::unordered_set<EntityId>& entities) const; // Those that are changed in it.
 	// What it is about, for people: "Crate", or "Crate and 2 more". The document has to be as it was after it.
 	std::string About(const Document& document) const;
+	bool IsPartlyGone(const AssetDatabase& assets) const; // Some of the assets that it has changed, and not all of it.
 	// Drops what ended as it began.
 	void RemoveUnchanged();
 	void Clear();

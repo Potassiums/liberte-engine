@@ -38,7 +38,8 @@ public:
 	};
 
 	// While the interface is made: what of it can be seen. It is there one picture later, or when it is compiled.
-	void BeginWishes(AssetId material, AssetId shader); // The material may be none.
+	// Either of them may be none; without a graph there is nothing to be seen.
+	void BeginWishes(AssetId material, AssetId shader, std::shared_ptr<const ShaderGraph> graph);
 	// `own` and what was modelled for it: for Body::Model. Either may be none.
 	void WishPreview(const MeshRenderer* own, const EditableMesh* made, const Look& look, uint32_t size);
 	void WishNode(uint32_t node) { m_Wish.Nodes.push_back(node); }
@@ -55,6 +56,7 @@ private:
 	struct Wish
 	{
 		AssetId Material, Shader;
+		std::shared_ptr<const ShaderGraph> Graph;
 		std::vector<uint32_t> Nodes;
 		uint32_t Size = 0; // Of the preview. 0: it is not seen.
 		Look On;
@@ -62,6 +64,7 @@ private:
 		Shared<EditMesh> Made; // Counts if there is no Mesh.
 		std::vector<AssetId> Materials;
 		bool operator==(const Wish&) const = default;
+		bool IsOfSame(const Wish& other) const { return Material == other.Material && Shader == other.Shader; }
 	};
 	struct NodeOnCard
 	{
@@ -74,7 +77,7 @@ private:
 
 	bool Prepare(Workspace& workspace);
 	void DrawPreview(Workspace& workspace, nvrhi::ICommandList* commands);
-	void DrawNodes(Workspace& workspace, nvrhi::ICommandList* commands);
+	void DrawNodes(nvrhi::ICommandList* commands);
 	void PutUpWall(const RenderCamera& eye, float farAway);
 
 	Wish m_Wish, m_Drawn;
@@ -103,7 +106,7 @@ private:
 	NodeShaders m_Shaders;
 	std::vector<NodeOnCard> m_Places;
 	std::shared_ptr<const ShaderGraph> m_Graph; // What was written of the nodes is of this.
-	AssetId m_GraphOf;
+	Wish m_GraphOf;
 	nvrhi::TextureHandle m_Atlas;
 	nvrhi::FramebufferHandle m_AtlasTarget;
 };

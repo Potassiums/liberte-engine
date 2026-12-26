@@ -2,6 +2,10 @@
 // What the Shader Editor works on: the material or the shader that was clicked last, and its nodes. They are a copy
 // that runs ahead of the asset while something is dragged. Whatever was done to it, Commit finds out what became
 // different and has the commands of the session do the same to the asset.
+//
+// There are always nodes to look at. A material without any is shown with those that look like it, and where nothing
+// was clicked yet there are those that a new material begins with: a draft, of which there is no file. The first thing
+// that is done to one makes the files, in the same step.
 #include "Editor/ShaderGraph/NodeShape.h"
 #include "Editor/Window/NodeCanvas.h"
 #include "Editor/Window/ShaderEditor/HeldMesh.h"
@@ -34,19 +38,18 @@ public:
 	AssetId Material() const { return m_Material; }                       // Null: the shader itself was clicked.
 	AssetId Shader() const { return m_Shader; }
 	std::string NameOf(AssetId asset) const;
-	bool HasNodes() const { return m_Loaded != nullptr; }
+	bool HasNodes() const { return m_Loaded != nullptr; } // If not, its shader is a file that cannot be read.
+	bool IsDraft() const { return m_IsDraft; }
+	std::shared_ptr<const ShaderGraph> Loaded() const { return m_Loaded; }
+	uint64_t Turns() const { return m_Turns; } // Another number for whatever else is shown.
 	// Another number whenever the nodes became others without the panel having done it.
 	uint64_t Revision() const { return m_Revision; }
 	bool IsPinned = false;
 
-	// A new shader for a material without one, with nodes that look like it. One that is part of a model's file is
-	// first copied for the entity.
-	void UseNodes();
-
 	// --- the nodes ---
 
 	ShaderGraph Graph;
-	View& Now() { return m_Views[m_Shader]; }
+	View& Now() { return m_Views[Key()]; }
 	void Raise(uint32_t node);
 	const ShaderSocket& SocketOf(const NodeEnd& end) const;
 	// Whether this can be done to anything that is picked: the Output cannot be copied, muted or taken away.
@@ -78,7 +81,13 @@ private:
 		EntityId Object;
 	};
 	Subject Clicked();
+	AssetId Key() const { return m_Shader ? m_Shader : m_Material; }
 	void Load();
+	void Draft();
+	// The files for a draft, as a part of the step that is being made. A material out of a model's file is first copied
+	// for the entity. False: it could not be done, and was said.
+	bool MakeFiles(const std::string& label);
+	bool CommitDraft(const std::string& label);
 	void Take(std::shared_ptr<const ShaderGraph> graph);
 	const ShaderNode* LeadOf(bool ShaderNode::* flag) const;
 	std::string FreePath(const std::string& folder, const std::string& name, const char* ending) const;
@@ -90,13 +99,17 @@ private:
 	AssetId m_Shader;
 	AssetId m_LastAsset; // What was clicked when it was looked the last time.
 	EntityId m_LastObject;
+	uint64_t m_Turns = 1;
 	std::shared_ptr<const ShaderGraph> m_Loaded; // The asset as Graph began, or as it was committed.
+	bool m_IsDraft = false;
+	std::shared_ptr<const Engine::Material> m_DraftOf; // Null for a new material.
 	// Only held, because all of it is asked for in every picture, and the database reads again what nobody holds.
 	HeldMesh m_ClickedMesh;
 	std::shared_ptr<const Engine::Material> m_ShownMaterial;
 	std::unordered_map<AssetId, View> m_Views;
 	uint64_t m_Revision = 1;
 	bool m_IsDragging = false; // Something was committed that is not done.
+	std::string m_Unfinished;  // What that is called, or what a draft holds back until it is done.
 };
 
 } // namespace Engine::Editor::Ui

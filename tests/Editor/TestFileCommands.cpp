@@ -83,6 +83,20 @@ TEST_CASE_FIXTURE(FileFixture, "The scene that is open and the start scene follo
 	CHECK_FALSE(IsThere("Scenes/First.scene"));
 }
 
+TEST_CASE_FIXTURE(FileFixture, "Steps that only changed a file are passed over once it is deleted")
+{
+	const std::string red = Make("Red.material");
+	Run("Asset.Set", With(R"({"Asset": $1, "Values": {"Roughness": 0.25}})", {red}));
+	const std::string crate = Create("Crate");
+	Run("File.Delete", R"({"Paths": ["Red.material"]})");
+	Run("Edit.Undo");
+	Run("Edit.Undo");
+	CHECK(Editor->Scene().Count() == 0);
+	Run("Edit.Redo");
+	Run("Edit.Redo");
+	CHECK(Editor->Scene().Find(*EntityId::Parse(crate)) != Entity::None);
+}
+
 TEST_CASE_FIXTURE(FileFixture, "A copy is an asset of its own")
 {
 	const std::string red = Make("Red.material");
@@ -127,6 +141,7 @@ TEST_CASE("What a user has set is kept, and one setting that is wrong takes no o
 	Preferences set;
 	set.FlightSpeed = 12;
 	set.Overlays.Grid = false;
+	set.Overlays.CameraPreviewWidth = 0.7f; // The most there is.
 	set.Window = {.X = -1200, .Y = 40, .Width = 1500, .Height = 900, .IsMaximized = false};
 	set.Remember(folder / "A", "First");
 	set.Remember(folder / "B", "Second").LastScene = "Scenes/Main.scene";
@@ -142,11 +157,28 @@ TEST_CASE("What a user has set is kept, and one setting that is wrong takes no o
 	read = LoadPreferences(file);
 	CHECK(read.FlightSpeed == Preferences().FlightSpeed);
 	CHECK(read.TileSize == 120);
-	// Nor those that belong together with it: this one is from an older editor.
-	REQUIRE(WriteTextFile(file, R"({"Interface": {"Side": false, "Outline": false, "Snap": false}})").IsOk());
+	// Nor those that belong together with it: these are from an older editor.
+	const char* older = R"({"Interface": {"Side": false, "Outline": false, "Ground": "Light", "Links": false,
+		"Snap": false, "GridStep": 16}, "TileSize": 120})";
+	REQUIRE(WriteTextFile(file, older).IsOk());
+	const uint64_t before = Log::LastNumber();
 	read = LoadPreferences(file);
-	CHECK_FALSE(read.Interface.Outline);
+	CHECK(Log::LastNumber() == before); // Nothing that the user has to hear of.
 	CHECK_FALSE(read.Interface.Snap);
+	CHECK(read.Interface.GridStep == 16);
+	CHECK(read.Interface.SnapItems);
+	CHECK(read.Interface.SnapCanvas);
+	CHECK_FALSE(read.Interface.SnapGrid);
+	CHECK(read.TileSize == 120);
+	// Nor in the list of projects: of one that a newer editor wrote only that is left out.
+	const char* newer = R"({"Projects": [{"Folder": "A", "Name": "First", "Future": [1], "Marks": [{"Folder": "Art",
+		"Color": "#c86432", "Later": true}]}, {"Folder": "B", "Name": 5}, {"Folder": "C", "Name": "Third"}]})";
+	REQUIRE(WriteTextFile(file, newer).IsOk());
+	read = LoadPreferences(file);
+	REQUIRE(read.Projects.size() == 2); // One of them was wrong.
+	CHECK(read.Projects[0].Name == "First");
+	CHECK(read.Projects[0].Marks.at(0).Color == "#c86432");
+	CHECK(read.Projects[1].Name == "Third");
 	REQUIRE(WriteTextFile(file, "{ half a file").IsOk());
 	CHECK(ToJson(LoadPreferences(file)) == ToJson(Preferences()));
 	CHECK(ToJson(LoadPreferences(folder / "None.json")) == ToJson(Preferences()));

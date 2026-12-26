@@ -60,7 +60,8 @@ public:
 	ScriptWorld(const ScriptParts& parts, double secondsPerStep, ScriptOptions options);
 	~ScriptWorld();
 
-	// The two halves of a step: before characters and bodies are moved, and after.
+	// The two halves of a step: before characters and bodies are moved, and after. While the game is paused `step` is
+	// that of the last one before it again and again.
 	void StepBefore(uint64_t step);
 	void StepAfter(uint64_t step);
 

@@ -1,5 +1,6 @@
 // How the paper of the Interface page looks: the picture of the Canvases, and over it what is selected and what the
 // mouse is doing.
+#include "Editor/Window/CanvasLook.h"
 #include "Editor/Window/GameInterface/InterfacePanel.h"
 
 #include "Editor/Window/ItemBook.h"
@@ -15,8 +16,6 @@ namespace Engine::Editor::Ui
 
 namespace
 {
-
-constexpr ImU32 s_LineColor = IM_COL32(255, 92, 160, 255); // Of what is in line, and how far apart things are.
 
 std::string NumberOfUnits(float value)
 {
@@ -54,14 +53,14 @@ void InterfacePanel::DrawThings()
 	{
 		InterfacePictures::Wish wish{.Size = uvec2(std::max(m_Size.x, 1.0f), std::max(m_Size.y, 1.0f)),
 			.Selected = m_Workspace.Selected(),
-			.Ground = m_Workspace.Settings().Interface.Ground,
 			.Around = s_CanvasGround,
 			.IsStill = IsBusy()};
 		for (size_t i = 0; i < m_Sheets.size(); i++)
 		{
 			const ImVec2 at = ToScreen(i, vec2(0));
 			wish.Sheets.push_back({m_Sheets[i].Id, m_Sheets[i].Room,
-				{.X = {m_Paper.Unit, 0}, .Y = {0, m_Paper.Unit}, .At = {at.x - m_Paper.Low.x, at.y - m_Paper.Low.y}}});
+				{.X = {m_Paper.Unit, 0}, .Y = {0, m_Paper.Unit}, .At = {at.x - m_Paper.Low.x, at.y - m_Paper.Low.y}},
+				m_OverGame.contains(m_Sheets[i].Id)});
 		}
 		picture = m_Pictures.Prepare(m_Workspace.Edited, std::move(wish));
 	}
@@ -85,6 +84,7 @@ void InterfacePanel::DrawThings()
 		list->AddRect({low.x - 1, low.y - 1}, {high.x + 1, high.y + 1}, s_Colors.Edge, 0, 1);
 		DrawTitle(i);
 	}
+	DrawArrows();
 
 	// What the pointer is over, and what is selected.
 	const auto outline = [&](uint32_t number, ImU32 color, float width)
@@ -127,20 +127,26 @@ void InterfacePanel::DrawThings()
 		DrawAnchor();
 		DrawHolds();
 	}
+	DrawLinkHandle();
+	DrawPulledLink();
 }
 
 void InterfacePanel::DrawOnTop()
 {
+	DrawCameras();
 	DrawPills();
 	DrawBar();
-	if (!CanEdit())
+	const bool areHidden = m_Sheets.empty() && m_Parts->Canvases() > 0;
+	if (!CanEdit() || areHidden)
 	{
-		const char* note = "The game that is played. Stop it to change something";
+		const char* note =
+			areHidden ? "Every Canvas is hidden" : "The game that is played. Stop it to change something";
 		const ImVec2 low(m_Paper.Low.x + Pixels(8), m_Paper.Low.y + Pixels(8)),
 			high(low.x + TextWidth(note) + Pixels(20), low.y + Pixels(24));
 		ImDrawList* list = ImGui::GetWindowDrawList();
 		list->AddRectFilled(low, high, s_Colors.Glass, Pixels(12));
 		TextIn(list, {low.x + Pixels(10), low.y}, high, note, s_Colors.Text);
+		NamePlace({(low.x + high.x) / 2, (low.y + high.y) / 2}, "note");
 	}
 	if (m_Written)
 		DrawTextField();
@@ -148,6 +154,7 @@ void InterfacePanel::DrawOnTop()
 
 void InterfacePanel::DrawHint()
 {
+	DrawLinkHint();
 	if (m_Pulling == Pulling::New && m_HasPulled)
 	{
 		const ImVec2 mouse = ImGui::GetIO().MousePos;
@@ -368,6 +375,7 @@ void InterfacePanel::DrawTag(ImVec2 middle, std::string_view text, ImU32 color) 
 	ImDrawList* list = ImGui::GetWindowDrawList();
 	list->AddRectFilled(low, high, color, Pixels(4));
 	TextIn(list, low, high, text, IM_COL32_WHITE, 0.5f);
+	NamePlace(middle, std::format("tag {}", text).c_str());
 }
 
 } // namespace Engine::Editor::Ui

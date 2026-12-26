@@ -20,6 +20,11 @@ bool PressesButtons(InputControl control)
 		   control == InputControl::GamepadSouth;
 }
 
+bool KeepsKeys(const Canvas& canvas) // A Pause Menu always does: there is no game that could use them.
+{
+	return canvas.IsMenu || canvas.Purpose == CanvasPurpose::PauseMenu;
+}
+
 } // namespace
 
 InterfacePlay::InterfacePlay(World& world, AssetView& assets, double secondsPerStep)
@@ -60,7 +65,7 @@ int InterfacePlay::MenuNow() const
 {
 	const InterfaceLayout& layout = Layout();
 	for (size_t i = layout.Canvases.size(); i-- > 0;)
-		if (layout.Canvases[i].Component && layout.Canvases[i].Component->IsMenu)
+		if (layout.Canvases[i].Component && KeepsKeys(*layout.Canvases[i].Component))
 			return static_cast<int>(i);
 	return -1;
 }
@@ -120,6 +125,175 @@ bool InterfacePlay::WasClicked(Entity button) const
 	return std::ranges::find(m_Clicks, button) != m_Clicks.end();
 }
 
+// --- from one Canvas to another ---
+
+Canvas* InterfacePlay::CanvasOf(Entity entity) const
+{
+	return entity != Entity::None && m_World.IsAlive(entity) ? m_World.TryGet<Canvas>(entity) : nullptr;
+}
+
+bool InterfacePlay::CanGoBack() const
+{
+	const Canvas* last = m_Opened.empty() ? nullptr : CanvasOf(m_Opened.back().To);
+	// Else the key is one of the game, whatever led there.
+	return last && last->IsShown && (KeepsKeys(*last) || HasPaused());
+}
+
+void InterfacePlay::FollowLink(Entity button)
+{
+	if (!m_World.IsAlive(button))
+		return;
+	Entity from = button;
+	while (from != Entity::None && !m_World.Has<Canvas>(from))
+		from = m_World.ParentOf(from);
+	Canvas* const here = CanvasOf(from);
+	if (!here || !here->IsShown) // Esc or another click has closed it within the same step.
+		return;
+	const auto link = std::ranges::find_if(here->Links,
+		[&](const CanvasLink& one) { return one.By == m_World.IdOf(button) && m_World.Find(one.To) != Entity::None; });
+	const Entity to = link == here->Links.end() ? Entity::None : m_World.Find(link->To);
+	Canvas* const next = CanvasOf(to);
+	if (!next || to == from)
+		return;
+	const bool isInItsPlace = link->Opens == CanvasOpening::InItsPlace;
+	const auto goBack = [&]
+	{
+		const Opened last = m_Opened.back();
+		GoBack();
+		// What was passed on the way there stays closed. A script may have shown it, and then no other entry closes it.
+		if (Canvas* const passed = CanvasOf(last.From); passed && last.HidesFrom && last.From != to)
+			passed->IsShown = false;
+	};
+	// From a Pause Menu, and from what it has opened, a link to what the game shows anyway is the way back to the game.
+	const auto pause = std::ranges::find_if(m_Opened, [&](const Opened& one) { return IsPauseMenu(one.To); });
+	if (pause != m_Opened.end() &&
+		(next->Purpose == CanvasPurpose::HeadsUpDisplay ||
+			(next->IsShown && std::ranges::find(pause, m_Opened.end(), to, &Opened::To) == m_Opened.end())))
+	{
+		for (const auto left = static_cast<size_t>(pause - m_Opened.begin()); m_Opened.size() > left + 1;)
+			goBack();
+		GoBack();                       // What the Pause Menu took the place of belongs to the game that goes on.
+		here->IsShown &= !isInItsPlace; // A script may have shown it, and then it is not among those.
+		return;
+	}
+	// Whatever leads to where one came from leads back, so that nobody goes in circles deeper and deeper.
+	const auto cameFrom = [&] { return std::ranges::find(m_Opened, to, &Opened::From) != m_Opened.end(); };
+	if (cameFrom())
+	{
+		while (cameFrom())
+			goBack();
+		next->IsShown = true;
+		here->IsShown &= !isInItsPlace;
+		return;
+	}
+	if (next->IsShown && isInItsPlace) // This one is closed and that is all: nothing was opened to come back from.
+	{
+		here->IsShown = false;
+		return;
+	}
+	if (std::ranges::find(m_Opened, to, &Opened::To) == m_Opened.end())
+		m_Opened.push_back({from, to, button, isInItsPlace, next->Layer});
+	next->IsShown = true;
+	// A menu in the place of one that lies on top of others would lie below those. A HUD belongs below what comes
+	// later.
+	if (!isInItsPlace || KeepsKeys(*next) || HasPaused())
+		PutAbove(to, from);
+	here->IsShown &= !isInItsPlace;
+}
+
+void InterfacePlay::GoBack()
+{
+	const Opened last = m_Opened.back();
+	m_Opened.pop_back();
+	if (Canvas* const closed = CanvasOf(last.To))
+	{
+		closed->IsShown = false;
+		closed->Layer = last.Layer;
+	}
+	if (Canvas* const from = CanvasOf(last.From); from && last.HidesFrom)
+		from->IsShown = true;
+	m_Returned = last.By;
+}
+
+void InterfacePlay::PutAbove(Entity canvas, Entity other)
+{
+	Canvas& upper = *CanvasOf(canvas);
+	const int layer = CanvasOf(other)->Layer;
+	const std::vector<Entity> order = m_World.InOrder();
+	if (upper.Layer < layer ||
+		(upper.Layer == layer && std::ranges::find(order, canvas) < std::ranges::find(order, other)))
+		upper.Layer = layer + 1;
+}
+
+void InterfacePlay::ForgetClosed()
+{
+	for (size_t i = m_Opened.size(); i-- > 0;)
+	{
+		Canvas* const canvas = CanvasOf(m_Opened[i].To);
+		const auto hidesIt = [&](const Opened& later) { return later.HidesFrom && later.From == m_Opened[i].To; };
+		if (canvas &&
+			(canvas->IsShown || std::any_of(m_Opened.begin() + std::ptrdiff_t(i) + 1, m_Opened.end(), hidesIt)))
+			continue;
+		if (canvas)
+			canvas->Layer = m_Opened[i].Layer;
+		m_Opened.erase(m_Opened.begin() + std::ptrdiff_t(i));
+	}
+}
+
+// --- the Pause Menu ---
+
+bool InterfacePlay::IsPauseMenu(Entity entity) const
+{
+	const Canvas* canvas = CanvasOf(entity);
+	return canvas && canvas->Purpose == CanvasPurpose::PauseMenu;
+}
+
+bool InterfacePlay::HasPaused() const
+{
+	return std::ranges::any_of(m_Opened, [&](const Opened& one) { return IsPauseMenu(one.To); });
+}
+
+bool InterfacePlay::CanPause() const
+{
+	bool isThere = false;
+	m_World.Each<Canvas>([&](Entity, const Canvas& canvas) { isThere |= canvas.Purpose == CanvasPurpose::PauseMenu; });
+	return isThere && !HasPaused() && MenuNow() < 0;
+}
+
+void InterfacePlay::Pause()
+{
+	const auto& outline = m_World.Outline();
+	const auto first = std::ranges::find_if(outline, [&](const auto& entry) { return IsPauseMenu(entry.At); });
+	if (first == outline.end())
+		return;
+	const Entity menu = first->At;
+	Canvas& canvas = *CanvasOf(menu);
+	m_Opened.push_back({.To = menu, .Layer = canvas.Layer});
+	for (const CanvasPlace& shown : Layout().Canvases)
+		if (shown.Component)
+			PutAbove(menu, shown.Source);
+	canvas.IsShown = true;
+}
+
+void InterfacePlay::FindPause()
+{
+	m_World.Each<Canvas>(
+		[&](Entity entity, const Canvas& canvas)
+		{
+			if (canvas.IsShown && canvas.Purpose == CanvasPurpose::PauseMenu &&
+				std::ranges::find(m_Opened, entity, &Opened::To) == m_Opened.end())
+				m_Opened.push_back({.To = entity, .Layer = canvas.Layer});
+		});
+}
+
+bool InterfacePlay::IsOnMenu(Entity entity) const
+{
+	for (; entity != Entity::None && m_World.IsAlive(entity); entity = m_World.ParentOf(entity))
+		if (const Canvas* canvas = CanvasOf(entity))
+			return canvas->IsShown && KeepsKeys(*canvas);
+	return false;
+}
+
 // --- the mouse ---
 
 void InterfacePlay::FindPointer(vec2 pointer)
@@ -138,7 +312,7 @@ bool InterfacePlay::Push(const InputEvent& event)
 {
 	const bool isMouse = event.Control == InputControl::Count || IsMotion(event.Control) ||
 						 (event.Control >= InputControl::MouseLeft && event.Control <= InputControl::MouseForward);
-	const bool isEmpty = !m_World.HasAny<Box>();
+	const bool isEmpty = !m_World.HasAny<Box>() && !m_World.HasAny<Canvas>();
 	if (!isMouse)
 	{
 		m_UsesKeys |= std::abs(event.Value) > Tilted;
@@ -207,6 +381,14 @@ bool InterfacePlay::PushKey(const InputEvent& event)
 		if (control == m_HeldBy)
 			LetGo(true);
 		return std::erase(m_Taken, control) > 0;
+	}
+	const bool isEscape = control == InputControl::Escape, isStart = control == InputControl::GamepadStart;
+	const bool goesBack = (isEscape || control == InputControl::GamepadEast || (isStart && m_IsPaused)) && CanGoBack();
+	if (goesBack || ((isEscape || isStart) && CanPause()))
+	{
+		(goesBack ? m_WantsBack : m_WantsPause) = true;
+		m_Taken.push_back(control);
+		return true;
 	}
 	const int axis = control == InputControl::GamepadLeftX ? 0 : 1;
 	if (isStick)
@@ -418,8 +600,21 @@ void InterfacePlay::Fade()
 void InterfacePlay::Step()
 {
 	m_Clicks = std::exchange(m_Clicked, {});
+	m_Returned = Entity::None;
+	ForgetClosed();
+	FindPause();
+	if (std::exchange(m_WantsBack, false) && CanGoBack())
+		GoBack();
+	for (const Entity button : m_Clicks)
+		FollowLink(button);
 	m_IsOld = true;
-	if (!m_World.HasAny<Box>())
+	if (std::exchange(m_WantsPause, false) && CanPause())
+	{
+		Pause();
+		m_IsOld = true;
+	}
+	m_IsPaused = HasPaused();
+	if (!m_World.HasAny<Box>() && !m_World.HasAny<Canvas>())
 	{
 		m_Chosen = m_Held = m_LastMenu = Entity::None;
 		m_Going = Way::None;
@@ -437,10 +632,13 @@ void InterfacePlay::Step()
 		if (m_UsesKeys)
 			m_Chosen = Entity::None;
 	}
-	// Whoever plays with keys finds something chosen in a menu that opens.
+	// Whoever plays with keys finds something chosen in a menu that opens, and is where they were when one closes.
 	if (menu >= 0 && m_Chosen == Entity::None && m_UsesKeys)
-		if (const BoxPlace* first = First(static_cast<uint32_t>(menu)))
+	{
+		const BoxPlace* returned = m_Returned == Entity::None ? nullptr : Layout().Find(m_Returned);
+		if (const BoxPlace* first = returned && CanPress(*returned) ? returned : First(static_cast<uint32_t>(menu)))
 			m_Chosen = first->Source;
+	}
 	if (m_Going != Way::None && menu >= 0)
 	{
 		m_GoesAgain -= m_SecondsPerStep;

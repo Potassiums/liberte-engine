@@ -18,7 +18,6 @@ public:
 		AssetId Asset;
 		EntityId Entity; // A character of the scene.
 		std::string Name;
-		bool IsOwn = false; // A file of the project that can be changed.
 	};
 	struct ClipGroup
 	{
@@ -53,24 +52,31 @@ public:
 	std::string NameOfClip() const;
 	bool HasClip() const { return m_IsLoaded; }
 	const std::string& Problem() const { return m_Problem; } // Why it has not, if there is one.
+	// Now. A clip that is a part of a model's file gets a file of its own by the first change, in the same step of the
+	// history, and the character plays that one from then on.
 	bool CanChange() const;
+	bool IsPart(AssetId clip) const; // Of a model's file or of what a plugin brings: neither is changed here.
+	bool IsLocked(AssetId clip) const;
+	void SetLocked(AssetId clip, bool isLocked);
 	const ClipDoc& Doc() const { return m_Doc; }
 	// Another number whenever the clip became another one without the Timeline having done it.
 	uint64_t Revision() const { return m_Revision; }
+	// Another number whenever another clip was opened, but not when this one got its own file or is the model's again.
+	uint64_t Opened() const { return m_Opened; }
 	const std::vector<ClipGroup>& Clips();
 	void Open(AssetId clip);
-	void Create(); // An empty one for the character, and opens it.
-	// A file of the project with what the clip has, for one that cannot be changed. It is opened, and the character
-	// plays it from now on wherever it played the other.
-	void MakeOwn();
-	void AddToCharacter(AssetId clip); // As something it can do.
-	bool IsPlayedByCharacter(AssetId clip) const;
+	void Create();                        // An empty one for the character, and opens it.
+	void Duplicate(AssetId clip);         // As a file of the project, and opens it. The character plays what it played.
+	bool Rename(const std::string& name); // The open one. False: it could not be done, and was said.
+	void AddToCharacter(AssetId clip);    // As something it can do.
+	bool IsPlayedByCharacter(AssetId clip) const; // By its graph, or by its motions if it has none.
+	bool IsMotionOfCharacter(AssetId clip) const;
 
 	void Show(ClipDoc doc) { m_Doc = std::move(doc); } // Ahead of the asset, while something is dragged.
 	void TakeBack() { m_Doc = m_Saved; }
 	// Has the commands do what was done to the clip, as one step. False: it could not be done, was said and is taken
-	// back.
-	bool Commit(const std::string& label);
+	// back. `remark` is said when it is done.
+	bool Commit(const std::string& label, const std::string& remark = {});
 	void SetLength(float seconds, float framesPerSecond);
 
 	// Where the clip has each joint of the character, in the model. `loose`: numbers in place of what the curves say,
@@ -84,6 +90,13 @@ public:
 	std::string FreePath(const std::string& name, const char* ending) const;
 
 private:
+	LockedClip LockOf(AssetId clip) const;
+	struct MadeOwn // By a step of the history: undoing that shows the model's clip again.
+	{
+		AssetId Part, Own;
+		uint64_t Step = 0; // Its History::Step::Number.
+		bool IsDone = true;
+	};
 	Entity FindCharacter(EntityId from) const; // With an Animator: itself, above it or below it.
 	AssetId ModelWith(AssetId skeleton) const;
 	bool Fits(const Animation& clip) const;
@@ -91,6 +104,12 @@ private:
 	void OpenFirst();
 	void Load();
 	void Bind();
+	uint64_t LastStep() const; // Of those that are done. 0: there is none.
+	void FollowHistory();
+	AssetId MakeOwn(const std::string& name);
+	bool PutIntoGraph(AssetId graph, AssetId clip);
+	bool Change(const std::string& label, const std::string& name, const std::function<bool(AssetId clip)>& change,
+		const std::string& remark = {});
 	bool SetMotions(const std::vector<struct Motion>& motions, const std::string& label);
 
 	Workspace& m_Workspace;
@@ -111,7 +130,10 @@ private:
 	std::shared_ptr<const Skeleton> m_ClipBones;
 	ClipDoc m_Doc, m_Saved;
 	std::vector<int> m_InClip, m_InCharacter;
-	uint64_t m_Revision = 1;
+	uint64_t m_Revision = 1, m_Opened = 0;
+	std::vector<MadeOwn> m_MadeOwn;
+	uint64_t m_LastStep = 0;                                      // When m_MadeOwn was compared with the history.
+	mutable std::map<AssetId, std::pair<uint32_t, bool>> m_Locks; // As they were read, with the version of the file.
 
 	std::vector<ClipGroup> m_Groups;
 	uint64_t m_GroupsOf = 0; // What they were gathered of.

@@ -90,40 +90,52 @@ void ScriptGame::StepAfter(uint64_t step)
 	(void)Try([this] { RunAfter(); });
 }
 
+bool ScriptGame::GoesOn(const Instance& instance) const
+{
+	return !m_Parts.Interface.IsPaused() || m_Parts.Interface.IsOnMenu(instance.Owner);
+}
+
 void ScriptGame::RunBefore()
 {
+	if (m_Parts.Interface.IsPaused())
+		BringNearer();
 	ReloadChanged();
 	Sync();
 	lua_State* L = m_State->Lua();
 	const size_t count = m_Instances.size(); // Those that are made meanwhile begin with the next step.
 	for (size_t i = 0; i < count; i++)
-		CallBack(*m_Instances[i], ScriptCallback::FixedUpdate,
-			[&]
-			{
-				lua_pushnumber(L, m_SecondsPerStep);
-				return 1;
-			});
+		if (GoesOn(*m_Instances[i]))
+			CallBack(*m_Instances[i], ScriptCallback::FixedUpdate,
+				[&]
+				{
+					lua_pushnumber(L, m_SecondsPerStep);
+					return 1;
+				});
 	DestroyGoing();
 	Sync();
 }
 
 void ScriptGame::RunAfter()
 {
-	Sync(); // Plugins may have made something.
-	SendBreaks();
-	SendTouches();
-	SendEvents();
+	Sync();                            // Plugins may have made something.
+	if (!m_Parts.Interface.IsPaused()) // Else they are still those of the last step before it.
+	{
+		SendBreaks();
+		SendTouches();
+		SendEvents();
+	}
 	SendClicks();
 	RunTimers();
 	lua_State* L = m_State->Lua();
 	const size_t count = m_Instances.size();
 	for (size_t i = 0; i < count; i++)
-		CallBack(*m_Instances[i], ScriptCallback::Update,
-			[&]
-			{
-				lua_pushnumber(L, m_SecondsPerStep);
-				return 1;
-			});
+		if (GoesOn(*m_Instances[i]))
+			CallBack(*m_Instances[i], ScriptCallback::Update,
+				[&]
+				{
+					lua_pushnumber(L, m_SecondsPerStep);
+					return 1;
+				});
 	DestroyGoing();
 	Sync();
 	if (m_Next.Content)
@@ -812,6 +824,21 @@ void ScriptGame::StopTimer(LuaTimer timer)
 		return;
 	m_Timers.erase({found->second, timer.Number});
 	m_TimerSteps.erase(found);
+}
+
+// While the game's own time stands still that of an open menu does not: what waits there is due a step earlier.
+void ScriptGame::BringNearer()
+{
+	for (auto at = m_Timers.begin(); at != m_Timers.end();)
+	{
+		const auto timer = at++;
+		if (!GoesOn(*timer->second.Owner))
+			continue;
+		auto node = m_Timers.extract(timer);
+		m_TimerSteps[node.key().second] = --node.key().first;
+		node.mapped().At -= m_SecondsPerStep;
+		m_Timers.insert(std::move(node));
+	}
 }
 
 void ScriptGame::RunTimers()

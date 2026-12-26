@@ -1,6 +1,6 @@
 #pragma once
 // What is seen on the paper of the Interface page: the Canvases as the game draws them, at the size at which one looks
-// at them, and behind them what the game's camera sees. One picture as large as the paper.
+// at them, and behind those for which it is wanted what the game's camera sees. One picture as large as the paper.
 #include "Editor/Window/ViewportPicture.h"
 #include "Engine/Interface/InterfaceLayout.h"
 
@@ -19,18 +19,18 @@ class InterfacePictures
 public:
 	struct Sheet
 	{
-		EntityId Top;      // The Canvas, or the Box it begins with.
-		vec2 Room{0.0f};   // In its units.
-		FlatPlace OnPaper; // From them to pixels.
+		EntityId Top;           // The Canvas, or the Box it begins with.
+		vec2 Room{0.0f};        // In its units.
+		FlatPlace OnPaper;      // From them to pixels.
+		bool ShowsGame = false; // Behind it one sees what the game's camera does. Else it is dark there.
 	};
 	struct Wish
 	{
 		uvec2 Size{0};
 		std::vector<Sheet> Sheets;
 		std::vector<EntityId> Selected; // Shown even if they are not in the game.
-		PaperGround Ground = PaperGround::Dark;
-		ImU32 Around = 0;     // Beside the Canvases.
-		bool IsStill = false; // Nothing but interfaces changes just now.
+		ImU32 Around = 0;               // Beside the Canvases.
+		bool IsStill = false;           // Nothing but interfaces changes just now.
 	};
 	// ImTextureID_Invalid: there is no graphics card, or it has no memory left.
 	ImTextureID Prepare(Session& session, Wish wish);

@@ -141,6 +141,24 @@ std::string FreePath(const Session& session, const std::string& folder, const st
 	return path;
 }
 
+std::string FileNameFrom(std::string name, const char* otherwise)
+{
+	for (char& letter : name)
+		if (static_cast<unsigned char>(letter) < 32 ||
+			std::string_view("<>:\"/\\|?*").find(letter) != std::string::npos)
+			letter = '-';
+	const size_t first = name.find_first_not_of(" ."), last = name.find_last_not_of(" .");
+	return first == std::string::npos ? otherwise : name.substr(first, last - first + 1);
+}
+
+bool IsFileName(Workspace& workspace, const std::string& name)
+{
+	if (name.find_first_of("/\\:*?\"<>|") == std::string::npos)
+		return true;
+	workspace.Say("A name cannot have any of these in it: / \\ : * ? \" < > |", LogLevel::Warning);
+	return false;
+}
+
 std::string WordsOf(std::string_view name)
 {
 	// "IsOrthographic", but not "Island".

@@ -331,6 +331,17 @@ TEST_CASE("A box that is put somewhere holds on to it as before")
 	}
 }
 
+TEST_CASE("A Canvas with nothing on it is there all the same, for its colour")
+{
+	Drawn stage;
+	const InterfaceLayout layout = stage.LayOut({1500, 500});
+	REQUIRE_EQ(layout.Canvases.size(), 1u);
+	CHECK_EQ(layout.Canvases[0].Count, 0u);
+	CheckNear(layout.Canvases[0].Place(layout.Canvases[0].Room), {1500, 500});
+	stage.Content.TryGet<Canvas>(stage.Top)->IsShown = false;
+	CHECK(stage.LayOut().Canvases.empty());
+}
+
 TEST_CASE("Only what is on the paper")
 {
 	Drawn stage;

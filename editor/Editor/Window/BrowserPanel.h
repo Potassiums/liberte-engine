@@ -6,6 +6,11 @@
 namespace Engine::Editor::Ui
 {
 
+// The question before files and folders go to the Recycle Bin, while it is open under this name. `remark`: what else
+// there is to say of them. True: they went there just now.
+bool DrawDeleteFiles(
+	Workspace& workspace, const char* id, const std::vector<std::string>& paths, const std::string& remark);
+
 class BrowserPanel final : public Panel
 {
 public:

@@ -89,6 +89,20 @@ Commands CommandsBetween(const ShaderGraph& before, const ShaderGraph& after, As
 	return out;
 }
 
+// Nothing but where they lie and how much of them is seen: that is worth no file.
+bool IsOnlyArranged(const ShaderGraph& before, ShaderGraph after)
+{
+	for (ShaderNode& node : after.Nodes)
+		if (const ShaderNode* old = before.Find(node.Id))
+		{
+			node.Position = old->Position;
+			node.IsFolded = old->IsFolded;
+			node.OpenGroups = old->OpenGroups;
+			node.HasPicture = old->HasPicture;
+		}
+	return CommandsBetween(before, after, {}).empty();
+}
+
 const AssetId s_DefaultMaterial = PartId(s_BuiltInFile, Material::s_AssetKind, "Default");
 
 } // namespace
@@ -134,9 +148,13 @@ void ShaderDesk::Follow()
 	if ((m_Material && !assets.Find(m_Material)) || (!m_Material && m_Shader && !assets.Find(m_Shader)))
 	{
 		m_Materials.clear();
+		m_Object = {};
 		TurnTo({});
 		IsPinned = false;
 	}
+	// Esc closes the colours in the middle of a drag, and then no field says any more that it is done.
+	if (!m_Unfinished.empty() && !ImGui::IsAnyItemActive())
+		Commit(std::exchange(m_Unfinished, {}));
 	const AssetId asset = m_Workspace.IsAssetInDetails && !m_Workspace.SelectedAssets.empty()
 							  ? m_Workspace.SelectedAssets.back()
 							  : AssetId();
@@ -175,6 +193,8 @@ void ShaderDesk::TurnTo(AssetId material)
 	m_Shader = {};
 	m_Loaded = nullptr;
 	m_IsDragging = false;
+	m_Unfinished.clear();
+	m_Turns++;
 	Load();
 }
 
@@ -187,8 +207,12 @@ void ShaderDesk::Load()
 		m_ShownMaterial = material ? *material : nullptr;
 		m_Shader = m_ShownMaterial ? m_ShownMaterial->Shader : AssetId();
 	}
-	const auto graph =
-		m_Shader ? assets.Load<ShaderGraph>(m_Shader) : Result<std::shared_ptr<const ShaderGraph>>(nullptr);
+	else
+		m_ShownMaterial = nullptr;
+	if (!m_Shader || !assets.Find(m_Shader))
+		return Draft();
+	m_IsDraft = false;
+	const auto graph = assets.Load<ShaderGraph>(m_Shader);
 	if (!graph || !*graph)
 	{
 		if (m_Loaded)
@@ -202,6 +226,20 @@ void ShaderDesk::Load()
 	m_Revision++;
 	m_IsDragging = false;
 	Take(*graph);
+}
+
+void ShaderDesk::Draft()
+{
+	m_Shader = {};
+	if (m_IsDraft && m_Loaded && m_DraftOf == m_ShownMaterial)
+		return;
+	m_IsDraft = true;
+	m_DraftOf = m_ShownMaterial;
+	m_IsDragging = false;
+	m_Revision++;
+	auto graph = std::make_shared<ShaderGraph>(m_DraftOf ? ShaderGraphOf(*m_DraftOf) : ShaderGraph());
+	ArrangeNodes(*graph);
+	Take(std::move(graph));
 }
 
 void ShaderDesk::Take(std::shared_ptr<const ShaderGraph> graph)
@@ -236,64 +274,90 @@ std::string ShaderDesk::FreePath(const std::string& folder, const std::string& n
 	}
 }
 
-void ShaderDesk::UseNodes()
+bool ShaderDesk::CommitDraft(const std::string& label)
+{
+	const ShaderGraph wanted = Graph;
+	const View seen = Now();
+	bool isGood = MakeFiles(label);
+	const auto begun = isGood ? m_Workspace.Edited.Assets().Load<ShaderGraph>(m_Shader)
+							  : Result<std::shared_ptr<const ShaderGraph>>(nullptr);
+	if (begun && *begun)
+		for (const auto& [command, arguments] : CommandsBetween(**begun, wanted, m_Shader))
+			isGood &=
+				m_Workspace.Run(command, arguments, {.MergeKey = m_Workspace.DragKey(), .Label = label}).has_value();
+	if (!isGood)
+	{
+		m_Loaded = nullptr; // Whatever there is now is read again.
+		Load();
+		return false;
+	}
+	m_IsDraft = false;
+	Now() = seen;
+	if (const auto now = m_Workspace.Edited.Assets().Load<ShaderGraph>(m_Shader))
+		Take(*now);
+	return true;
+}
+
+bool ShaderDesk::MakeFiles(const std::string& label)
 {
 	const AssetDatabase& assets = m_Workspace.Edited.Assets();
 	const AssetEntry* entry = assets.Find(m_Material);
-	if (!entry)
-		return;
-	const std::string name = entry->Name;
-	const bool isOwn = assets.EditableTypeOf(m_Material) != nullptr;
-	if (!isOwn && !m_Object)
+	const std::string name = entry ? entry->Name : "New Material";
+	const bool isNew = !entry, isOwn = !isNew && assets.EditableTypeOf(m_Material) != nullptr;
+	// What was clicked stays here when nothing is, and may be gone by now. Then nothing is there to get a copy.
+	const World& scene = m_Workspace.Edited.Scene();
+	if (const Entity entity = scene.Find(m_Object);
+		!isNew && !isOwn && (entity == Entity::None || !scene.Has<MeshRenderer>(entity)))
 	{
 		m_Workspace.Say(
 			std::format("{} cannot be changed, because it is no file of its own. Select an entity that has it, "
 						"and it gets a copy",
 				name),
 			LogLevel::Warning);
-		return;
+		return false;
 	}
-	const std::string path = entry->Path;
+	const std::string path = isOwn ? entry->Path : "";
 	const std::string folder = isOwn && path.find('/') != std::string::npos ? path.substr(0, path.rfind('/'))
 							   : isOwn                                      ? ""
 																			: "Materials";
-	const auto make = [&](const char* command, const char* ending) -> AssetId
+	const RunOptions asOneStep{.MergeKey = m_Workspace.DragKey(), .Label = label};
+	const auto make = [&](const char* command, const char* ending, AssetId from) -> AssetId
 	{
-		const std::optional<Json> made = m_Workspace.Run(
-			command, Json::MakeObject({{"Path", FreePath(folder, name, ending)}, {"From", m_Material.ToText()}}));
+		Json arguments = Json::MakeObject({{"Path", FreePath(folder, name, ending)}});
+		if (from)
+			arguments.Set("From", from.ToText());
+		const std::optional<Json> made = m_Workspace.Run(command, arguments, asOneStep);
 		return made ? FromJson<AssetId>(*made->Find("Asset"), "Asset").Take() : AssetId();
 	};
-	const AssetId material = isOwn ? m_Material : make("Asset.Create", ".material");
-	const AssetId shader = material ? make("Shader.Create", ".shader") : AssetId();
-	if (!shader)
-		return;
-
-	Session& session = m_Workspace.Edited;
-	session.BeginGroup("Use nodes");
-	bool isGood = m_Workspace
-					  .Run("Asset.Set", Json::MakeObject({{"Asset", material.ToText()},
-											{"Values", Json::MakeObject({{"Shader", shader.ToText()}})}}))
-					  .has_value();
-	if (isGood && !isOwn)
+	const AssetId material = isOwn ? m_Material : make("Asset.Create", ".material", m_Material);
+	const AssetId shader = material ? make("Shader.Create", ".shader", isNew ? AssetId() : m_Material) : AssetId();
+	if (!shader || !m_Workspace.Run("Asset.Set",
+					   Json::MakeObject(
+						   {{"Asset", material.ToText()}, {"Values", Json::MakeObject({{"Shader", shader.ToText()}})}}),
+					   asOneStep))
+		return false;
+	if (isNew)
 	{
-		const World& world = session.Scene();
+		m_Workspace.Say(std::format("{} was made in {}", m_Workspace.Edited.Assets().Find(material)->Name, folder));
+		m_Materials = {material};
+	}
+	else if (!isOwn)
+	{
+		const World& world = m_Workspace.Edited.Scene();
 		std::vector<AssetId> slots = world.TryGet<MeshRenderer>(world.Find(m_Object))->Materials;
 		const size_t slot = static_cast<size_t>(std::ranges::find(m_Materials, m_Material) - m_Materials.begin());
 		slots.resize(std::max(slots.size(), slot + 1));
 		slots[slot] = material;
-		isGood = m_Workspace
-					 .Run("Component.Set", Json::MakeObject({{"Entities", Json::MakeArray({m_Object.ToText()})},
-											   {"Component", "MeshRenderer"},
-											   {"Values", Json::MakeObject({{"Materials", ToJson(slots)}})}}))
-					 .has_value();
-	}
-	static_cast<void>(isGood ? session.EndGroup() : session.CancelGroup());
-	if (isGood && !isOwn)
-	{
+		if (!m_Workspace.Run("Component.Set",
+				Json::MakeObject({{"Entities", Json::MakeArray({m_Object.ToText()})}, {"Component", "MeshRenderer"},
+					{"Values", Json::MakeObject({{"Materials", ToJson(slots)}})}}),
+				asOneStep))
+			return false;
 		std::ranges::replace(m_Materials, m_Material, material);
-		TurnTo(material);
 	}
-	Load();
+	m_Material = material;
+	m_Shader = shader;
+	return true;
 }
 
 // --- which nodes are meant ---
@@ -315,7 +379,7 @@ const ShaderSocket& ShaderDesk::SocketOf(const NodeEnd& end) const
 
 bool ShaderDesk::CanPickedBeCopied() const
 {
-	const auto view = m_Views.find(m_Shader);
+	const auto view = m_Views.find(Key());
 	return view != m_Views.end() && std::ranges::any_of(view->second.Picked,
 										[&](uint32_t id)
 										{
@@ -326,7 +390,7 @@ bool ShaderDesk::CanPickedBeCopied() const
 
 const ShaderNode* ShaderDesk::LeadOf(bool ShaderNode::* flag) const
 {
-	const auto view = m_Views.find(m_Shader);
+	const auto view = m_Views.find(Key());
 	if (view == m_Views.end())
 		return nullptr;
 	// The Output can only be folded.
@@ -421,7 +485,7 @@ void ShaderDesk::CopyPicked() const
 {
 	ShaderGraph copied; // With the Output, which is not pasted: so it is a whole shader, that can be checked.
 	copied.Nodes = {Graph.Output()};
-	const View& view = m_Views.at(m_Shader);
+	const View& view = m_Views.at(Key());
 	for (const uint32_t id : view.Picked)
 		if (const ShaderNode* node = Graph.Find(id); node && node->Kind != ShaderNodeKind::Output)
 			copied.Nodes.push_back(*node);
@@ -524,7 +588,25 @@ bool ShaderDesk::Commit(const std::string& label, bool isDone)
 {
 	if (!m_Loaded)
 		return false;
+	m_Unfinished = isDone ? std::string() : label;
 	Session& session = m_Workspace.Edited;
+	if (m_IsDraft)
+	{
+		if (IsOnlyArranged(*m_Loaded, Graph))
+		{
+			// So it goes on from there, and the first real step has it in it.
+			std::vector<uint32_t>& order = Now().Order;
+			order.clear();
+			for (const ShaderNode& node : Graph.Nodes)
+				order.push_back(node.Id);
+			return true;
+		}
+		if (!isDone)
+			return true; // Whoever takes the drag back leaves no files behind.
+		const bool isGood = CommitDraft(label);
+		m_Workspace.EndDrag();
+		return isGood;
+	}
 	const Commands commands = CommandsBetween(*m_Loaded, Graph, m_Shader);
 	const bool isDrag = !isDone || m_IsDragging;
 	m_IsDragging = !isDone;

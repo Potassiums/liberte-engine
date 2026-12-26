@@ -29,8 +29,8 @@ void History::Add(std::string label, ChangeList changes, const std::string& merg
 		m_Steps.erase(m_Steps.begin());
 		m_Position--;
 	}
-	m_Steps.push_back(
-		{std::move(label), std::move(about), std::move(changes), mergeKey, state, std::move(selected), {}});
+	m_Steps.push_back({std::move(label), std::move(about), std::move(changes), mergeKey, state, ++m_LastNumber,
+		std::move(selected), {}});
 	m_Position++;
 }
 

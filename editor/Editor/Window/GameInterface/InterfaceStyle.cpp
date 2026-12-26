@@ -14,8 +14,6 @@ namespace Engine::Editor::Ui
 namespace
 {
 
-constexpr Edit s_Click{.IsChanged = true, .IsDone = true};
-
 std::string HexOf(vec4 color)
 {
 	const vec3 screen = glm::round(ToSrgb(vec3(color) / std::max({color.r, color.g, color.b, 1.0f})) * 255.0f);
@@ -89,16 +87,19 @@ void InterfaceDetails::DrawPaint(Rows& rows, const Paint& paint)
 	const auto isOther = [&](const auto& differs)
 	{ return std::ranges::any_of(paint.Ids, [&](EntityId id) { return differs(paint.Of(id)); }); };
 	const bool isMixed = isOther([&](vec4 color) { return vec3(color) != vec3(now); });
+	const auto opacityWith = [&](float opacity) { return paint.ComesWithColor && opacity <= 0 ? 1.0f : opacity; };
 	const float gap = Pixels(4), swatch = Pixels(30), share = Pixels(66);
 
 	ImGui::SetCursorScreenPos({rows.Left, rows.Y});
 	vec4 color = now;
 	const Edit picked = ColorField(std::format("##{}", paint.Name).c_str(), color, true, swatch, false);
+	if (now.a <= 0 && vec3(color) != vec3(now)) // And not while it is made to be seen through.
+		color.a = opacityWith(color.a);
 	Hold(picked, [&] { Set(paint.Ids, paint.Component, paint.Field, ToJson(color)); });
 	Hint("Click to choose a colour");
 
 	ImGui::SetCursorScreenPos({rows.Left + swatch + gap, rows.Y});
-	std::string hex = HexOf(now);
+	std::string hex = paint.ComesWithColor && now.a <= 0 ? "" : HexOf(now); // There is none yet, not even black.
 	const Edit typed =
 		TextField(std::format("##{} hex", paint.Name).c_str(), hex, rows.Width - swatch - share - 2 * gap, isMixed);
 	if (typed.IsDone)
@@ -108,7 +109,7 @@ void InterfaceDetails::DrawPaint(Rows& rows, const Paint& paint)
 				[&]
 				{
 					for (const EntityId id : paint.Ids) // How much of it is seen stays.
-						Set({&id, 1}, paint.Component, paint.Field, ToJson(vec4(*read, paint.Of(id).a)));
+						Set({&id, 1}, paint.Component, paint.Field, ToJson(vec4(*read, opacityWith(paint.Of(id).a))));
 				});
 		else
 			m_Workspace.Say(
@@ -232,6 +233,14 @@ void InterfaceDetails::DrawFill(Rows& rows)
 	if (rows.Heading(name, "##remove fill", Icon::Minus, "Its middle is seen through. The colour is kept"))
 		return Hold(s_Click, [&] { Set(filled, "Picture", "IsFilled", false); });
 	DrawPictureFill(rows, filled);
+}
+
+void InterfaceDetails::DrawGround(Rows& rows)
+{
+	rows.Heading("Fill");
+	Paint paint = PaintOf<Engine::Canvas>("fill", "Canvas", "Color", &Engine::Canvas::Color, m_Ids);
+	paint.ComesWithColor = true;
+	DrawPaint(rows, paint);
 }
 
 void InterfaceDetails::DrawPictureFill(Rows& rows, std::span<const EntityId> ids)

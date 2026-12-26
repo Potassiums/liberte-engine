@@ -125,6 +125,21 @@ TEST_CASE("Edges and middles are what one stops at")
 	CHECK_EQ(lines[0].To, 220);
 }
 
+TEST_CASE("Where nothing is near one stops on the grid")
+{
+	BoxGuides guides;
+	guides.Add({{100, 100}, {60, 40}});
+	guides.SetGrid(8);
+	CHECK_EQ(guides.Snap({{97, 200}, {20, 20}}, {}, 5), vec2(3, 0));     // The edge at 100 comes first.
+	CHECK_EQ(guides.Snap({{51, 205}, {10, 20}}, {}, 5), vec2(-3, 3));    // The upper left corner goes to its lines,
+	CHECK_EQ(guides.Snap({{51, 205}, {10, 20}}, {1, 0}, 5), vec2(3, 0)); // or the edge that is pulled.
+	CHECK_EQ(guides.Snap({{51, 205}, {10, 20}}, {-1, 1}, 5), vec2(-3, -1));
+	CHECK_EQ(guides.Snap({{-13, -11}, {4, 4}}, {}, 5), vec2(-3, 3));
+	CHECK(guides.Touched({{48, 208}, {10, 20}}, {}).empty()); // It is everywhere, so no line is drawn for it.
+	guides.Clear();
+	CHECK_EQ(guides.Snap({{51, 205}, {10, 20}}, {}, 5), vec2(0));
+}
+
 TEST_CASE_FIXTURE(ToolFixture, "What a click takes")
 {
 	const Entity veil = Area(Top, "Veil", {0, 0}, {400, 300}, false), frame = Area(veil, "Frame", {20, 20}, {200, 200}),

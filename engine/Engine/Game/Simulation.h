@@ -14,6 +14,7 @@
 #include "Engine/World/World.h"
 
 #include <functional>
+#include <map>
 #include <memory>
 
 namespace Engine
@@ -29,7 +30,7 @@ struct StepContext
 	AudioWorld& Audio;
 	ScriptWorld& Scripts;
 	float Seconds = 0; // How long the step is.
-	uint64_t Step = 0; // From 1.
+	uint64_t Step = 0; // From 1. Those in which the game stands still do not count.
 };
 
 // Does something in every step: moves bodies, calls scripts.
@@ -38,6 +39,7 @@ struct System
 	std::string Name;
 	std::string Owner; // The plugin's id; empty for the engine's own.
 	std::function<void(StepContext&)> Run;
+	bool GoesOnInPause = false; // Also while the game stands still behind a Pause Menu.
 };
 
 class Simulation
@@ -48,11 +50,7 @@ public:
 		std::vector<System> systems, ScriptOptions scripts = {});
 
 	// What is for the interface does not reach the game's actions.
-	void Push(const InputEvent& event)
-	{
-		if (!m_Interface.Push(event))
-			m_Input.Push(event);
-	}
+	void Push(const InputEvent& event);
 	void Step();
 	// Takes the steps that fit into the time that has passed since the last call; what is left counts for the next.
 	void Advance(double seconds);
@@ -70,8 +68,9 @@ public:
 	const ScriptWorld& Scripts() const { return m_Scripts; }
 	ScriptWorld& Scripts() { return m_Scripts; }
 	bool WantsToQuit() const { return m_Scripts.WantsToQuit(); }
-	uint64_t StepCount() const { return m_StepCount; }
-	double Seconds() const { return static_cast<double>(m_StepCount) * m_StepSeconds; } // Of the game's own time.
+	uint64_t StepCount() const { return m_StepCount; } // All that were taken.
+	// Of the game's own time, which stands still behind a Pause Menu.
+	double Seconds() const { return static_cast<double>(m_WorldStep) * m_StepSeconds; }
 
 private:
 	// After a longer pause (a breakpoint, a computer that slept) the rest is let go, not made up for in one go.
@@ -89,6 +88,8 @@ private:
 	double m_StepSeconds = 0;
 	double m_Left = 0;
 	uint64_t m_StepCount = 0;
+	uint64_t m_WorldStep = 0;                   // Without those in which the game stood still.
+	std::map<InputControl, float> m_HeldBefore; // When the game came to stand still, and how it is by now.
 };
 
 } // namespace Engine

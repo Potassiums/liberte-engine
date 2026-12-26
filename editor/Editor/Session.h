@@ -27,6 +27,7 @@ namespace Engine::Editor
 struct RunOptions
 {
 	std::string MergeKey = {}; // See History::Step.
+	std::string Label = {};    // What the step is called. Empty: as the command.
 };
 
 class Session

@@ -1,11 +1,13 @@
 #include "Editor/Window/Animation/AnimationDesk.h"
 
+#include "Engine/Animation/AnimationGraph.h"
 #include "Engine/Animation/Animator.h"
 #include "Engine/Assets/Model.h"
 #include "Engine/Core/File.h"
 #include "Engine/Reflect/Value.h"
 
 #include <algorithm>
+#include <cmath>
 #include <format>
 
 namespace Engine::Editor::Ui
@@ -62,6 +64,7 @@ void AnimationDesk::Follow()
 		m_Model = {};
 	if (m_BonesId && !assets.Find(m_BonesId))
 		TakeBones({});
+	FollowHistory();
 	if (m_Clip && !assets.Find(m_Clip))
 		Open({});
 
@@ -208,7 +211,64 @@ std::string AnimationDesk::NameOfClip() const
 
 bool AnimationDesk::CanChange() const
 {
-	return m_IsLoaded && m_Workspace.IsEditing() && m_Workspace.Edited.Assets().EditableTypeOf(m_Clip) != nullptr;
+	return m_IsLoaded && m_Workspace.IsEditing() && !IsLocked(m_Clip);
+}
+
+bool AnimationDesk::IsPart(AssetId clip) const
+{
+	return m_Workspace.Edited.Assets().EditableTypeOf(clip) == nullptr;
+}
+
+LockedClip AnimationDesk::LockOf(AssetId clip) const
+{
+	return {PathToUtf8(m_Workspace.Edited.ProjectFolder()), clip};
+}
+
+bool AnimationDesk::IsLocked(AssetId clip) const
+{
+	const AssetDatabase& assets = m_Workspace.Edited.Assets();
+	const AssetEntry* entry = assets.Find(clip);
+	if (!entry)
+		return false;
+	if (IsPart(clip))
+	{
+		const std::vector<LockedClip>& locked = m_Workspace.Settings().LockedClips;
+		return std::ranges::find(locked, LockOf(clip)) != locked.end();
+	}
+	if (clip == m_Clip && entry->Version == m_Version)
+		return m_Saved.Curves().IsLocked;
+	auto& [version, isLocked] = m_Locks[clip];
+	if (version != entry->Version)
+	{
+		version = entry->Version;
+		const Result<AnyValue> values = assets.ReadValues(clip);
+		isLocked = values && static_cast<const AnimationCurves*>(values->Data())->IsLocked;
+	}
+	return isLocked;
+}
+
+void AnimationDesk::SetLocked(AssetId clip, bool isLocked)
+{
+	const AssetEntry* entry = m_Workspace.Edited.Assets().Find(clip);
+	if (!entry)
+		return;
+	if (IsPart(clip)) // Its file is the model's, and nothing is written into that.
+	{
+		std::vector<LockedClip>& locked = m_Workspace.Settings().LockedClips;
+		std::erase(locked, LockOf(clip));
+		if (isLocked)
+			locked.push_back(LockOf(clip));
+		return;
+	}
+	m_IsOwnChange =
+		m_Workspace
+			.Run("Asset.Set",
+				Json::MakeObject({{"Asset", clip.ToText()}, {"Values", Json::MakeObject({{"IsLocked", isLocked}})}}),
+				{.Label = std::format("{} {}", isLocked ? "Lock" : "Unlock", entry->Name)})
+			.has_value() &&
+		clip == m_Clip;
+	Load();
+	m_IsOwnChange = false;
 }
 
 const std::vector<AnimationDesk::ClipGroup>& AnimationDesk::Clips()
@@ -232,8 +292,7 @@ const std::vector<AnimationDesk::ClipGroup>& AnimationDesk::Clips()
 		if (std::ranges::find(taken, entry.Id) != taken.end())
 			return;
 		taken.push_back(entry.Id);
-		m_Groups[group].Clips.push_back(
-			{.Asset = entry.Id, .Name = entry.Name, .IsOwn = assets.EditableTypeOf(entry.Id) != nullptr});
+		m_Groups[group].Clips.push_back({.Asset = entry.Id, .Name = entry.Name});
 	};
 	if (animator)
 		for (const Motion& motion : animator->Motions)
@@ -249,6 +308,16 @@ const std::vector<AnimationDesk::ClipGroup>& AnimationDesk::Clips()
 		if (entry->Kind == Animation::s_AssetKind)
 			put(entry->Whole ? 2 : 1, *entry);
 	std::erase_if(m_Groups, [](const ClipGroup& group) { return group.Clips.empty(); });
+	// One that got its own file has the name of the model's, and so may clips of several models: those say whose they
+	// are.
+	std::map<std::string, int> names;
+	for (const ClipGroup& group : m_Groups)
+		for (const Listed& clip : group.Clips)
+			names[clip.Name]++;
+	for (ClipGroup& group : m_Groups)
+		for (Listed& clip : group.Clips)
+			if (const AssetEntry* model = assets.Find(assets.Find(clip.Asset)->Whole); model && names[clip.Name] > 1)
+				clip.Name += std::format(" ({})", model->Name);
 	return m_Groups;
 }
 
@@ -257,6 +326,7 @@ void AnimationDesk::Open(AssetId clip)
 	if (clip == m_Clip)
 		return;
 	m_Clip = clip;
+	m_Opened++;
 	m_Version = 0;
 	m_IsLoaded = false;
 	m_IsOwnChange = false;
@@ -322,14 +392,7 @@ void AnimationDesk::Load()
 
 std::string AnimationDesk::FreePath(const std::string& name, const char* ending) const
 {
-	for (int number = 1;; number++)
-	{
-		const std::string path =
-			std::format("Animations/{}{}{}", name, number > 1 ? std::format(" {}", number) : "", ending);
-		std::error_code code;
-		if (!std::filesystem::exists(m_Workspace.Edited.ProjectFolder() / PathFromUtf8(path), code))
-			return path;
-	}
+	return Ui::FreePath(m_Workspace.Edited, "Animations", FileNameFrom(name, "Clip") + ending);
 }
 
 void AnimationDesk::Create()
@@ -343,44 +406,153 @@ void AnimationDesk::Create()
 
 bool AnimationDesk::SetMotions(const std::vector<Motion>& motions, const std::string& label)
 {
-	Session& session = m_Workspace.Edited;
-	session.BeginGroup(label);
-	const bool isGood = m_Workspace
-							.Run("Component.Set", Json::MakeObject({{"Entities", Json::MakeArray({m_Object.ToText()})},
-													  {"Component", "Animator"},
-													  {"Values", Json::MakeObject({{"Motions", ToJson(motions)}})}}))
-							.has_value();
-	static_cast<void>(isGood ? session.EndGroup() : session.CancelGroup());
-	return isGood;
+	return m_Workspace
+		.Run("Component.Set",
+			Json::MakeObject({{"Entities", Json::MakeArray({m_Object.ToText()})}, {"Component", "Animator"},
+				{"Values", Json::MakeObject({{"Motions", ToJson(motions)}})}}),
+			{.Label = label})
+		.has_value();
 }
 
-void AnimationDesk::MakeOwn()
+void AnimationDesk::Duplicate(AssetId clip)
 {
-	const AssetId old = m_Clip;
-	const AssetId made = MadeBy(m_Workspace.Run(
-		"Asset.Create", Json::MakeObject({{"Path", FreePath(NameOfClip(), ".animation")}, {"From", old.ToText()}})));
+	const AssetEntry* entry = m_Workspace.Edited.Assets().Find(clip);
+	if (!entry)
+		return;
+	const std::string name = entry->Name, folder = PathToUtf8(PathFromUtf8(entry->Path).parent_path()),
+					  path = IsPart(clip) ? FreePath(name, ".animation")
+										  : Ui::FreePath(m_Workspace.Edited, folder, name + ".animation");
+	const AssetId made =
+		MadeBy(m_Workspace.Run("Asset.Create", Json::MakeObject({{"Path", path}, {"From", clip.ToText()},
+												   {"Values", Json::MakeObject({{"IsLocked", false}})}})));
 	if (!made)
 		return;
-	std::string text = std::format("{} is a file of the project now", m_Workspace.Edited.Assets().Find(made)->Path);
-	if (IsPlayedByCharacter(old))
+	Open(made);
+	m_Workspace.Say(std::format("{} is a copy of {}", m_Workspace.Edited.Assets().Find(made)->Path, name));
+}
+
+// --- changes ---
+
+uint64_t AnimationDesk::LastStep() const
+{
+	const History& history = m_Workspace.Edited.GetHistory();
+	return history.CanUndo() ? history.Steps()[history.Position() - 1].Number : 0;
+}
+
+void AnimationDesk::FollowHistory()
+{
+	if (m_LastStep == LastStep())
+		return;
+	m_LastStep = LastStep();
+	const History& history = m_Workspace.Edited.GetHistory();
+	const std::vector<History::Step>& steps = history.Steps();
+	std::erase_if(m_MadeOwn,
+		[&](MadeOwn& made)
+		{
+			const auto step = std::ranges::find(steps, made.Step, &History::Step::Number);
+			if (step == steps.end()) // Something else was done in its place, or it is too long ago.
+			{
+				// Undone before, while nobody looked here.
+				if (made.IsDone && m_Clip == made.Own && IsPlayedByCharacter(made.Part) &&
+					!IsPlayedByCharacter(made.Own))
+				{
+					m_Clip = made.Part;
+					m_Version = 0;
+				}
+				return true;
+			}
+			const bool isDone = static_cast<size_t>(step - steps.begin()) < history.Position();
+			// Not if it is undone and the file was opened anew since then.
+			if (isDone != made.IsDone && m_Clip == (isDone ? made.Part : made.Own))
+			{
+				m_Clip = isDone ? made.Own : made.Part;
+				m_Version = 0;
+			}
+			made.IsDone = isDone;
+			return false;
+		});
+}
+
+// A file of the project with what the open clip has, which the character plays from now on wherever it played that one.
+AssetId AnimationDesk::MakeOwn(const std::string& name)
+{
+	const AssetId made = MadeBy(m_Workspace.Run(
+		"Asset.Create", Json::MakeObject({{"Path", FreePath(name, ".animation")}, {"From", m_Clip.ToText()}})));
+	const Animator* animator = made ? AnimatorNow() : nullptr;
+	if (!animator)
+		return made;
+	const AssetId graph = animator->Graph;
+	bool isGood = true;
+	if (IsMotionOfCharacter(m_Clip))
 	{
-		const World& world = m_Workspace.Edited.Scene();
-		std::vector<Motion> motions = AnimatorOf(world, m_Object)->Motions;
+		std::vector<Motion> motions = animator->Motions;
 		for (Motion& motion : motions)
 			for (MotionClip& clip : motion.Clips)
-				if (clip.Clip == old)
+				if (clip.Clip == m_Clip)
 					clip.Clip = made;
-		if (SetMotions(motions, "Play its own clip"))
-			text += std::format(", and {} plays it", NameOfCharacter());
+		isGood = SetMotions(motions, {});
 	}
-	Open(made);
-	m_Workspace.Say(std::move(text));
+	return isGood && PutIntoGraph(graph, made) ? made : AssetId();
+}
+
+// In the place of the open one, wherever that is in it.
+bool AnimationDesk::PutIntoGraph(AssetId graph, AssetId clip)
+{
+	const auto now = graph ? m_Workspace.Edited.Assets().Load<AnimationGraph>(graph)
+						   : Result<std::shared_ptr<const AnimationGraph>>(nullptr);
+	Json parts = Json::MakeArray();
+	if (now && *now)
+		for (const GraphNode& node : (*now)->Nodes)
+			if (node.Clip == m_Clip)
+				parts.Append(Json::MakeObject({{"Id", static_cast<int64_t>(node.Id)}, {"Clip", clip.ToText()}}));
+	return parts.AsArray().empty() ||
+		   m_Workspace
+			   .Run("AnimationGraph.Set", Json::MakeObject({{"Graph", graph.ToText()}, {"Parts", std::move(parts)}}))
+			   .has_value();
+}
+
+// All of it is one step of the history. `name`: of the file, for a clip that has none of its own yet.
+bool AnimationDesk::Change(const std::string& label, const std::string& name,
+	const std::function<bool(AssetId clip)>& change, const std::string& remark)
+{
+	Session& session = m_Workspace.Edited;
+	const uint64_t before = LastStep();
+	session.BeginGroup(label);
+	const AssetId clip = IsPart(m_Clip) ? MakeOwn(name) : m_Clip;
+	const bool isGood = clip && change(clip);
+	static_cast<void>(isGood ? session.EndGroup() : session.CancelGroup());
+	std::string text = remark;
+	if (isGood && clip != m_Clip)
+	{
+		if (LastStep() != before)
+			m_MadeOwn.push_back({m_Clip, clip, LastStep()});
+		m_LastStep = LastStep();
+		m_Clip = clip;
+		m_Version = 0;
+		text += std::format("{}{} is a file of the project now{}", text.empty() ? "" : ". ",
+			session.Assets().Find(clip)->Path,
+			IsPlayedByCharacter(clip) ? std::format(", and {} plays it", NameOfCharacter()) : "");
+	}
+	m_IsOwnChange = isGood;
+	Load();
+	m_IsOwnChange = false;
+	if (isGood && !text.empty())
+		m_Workspace.Say(std::move(text));
+	return isGood;
 }
 
 bool AnimationDesk::IsPlayedByCharacter(AssetId clip) const
 {
-	const World& world = m_Workspace.Edited.Shown();
-	const Animator* animator = AnimatorOf(world, m_Object);
+	const Animator* animator = AnimatorNow();
+	if (!animator || !animator->Graph)
+		return IsMotionOfCharacter(clip);
+	const auto graph = m_Workspace.Edited.Assets().Load<AnimationGraph>(animator->Graph);
+	return graph && *graph && std::ranges::find((*graph)->Nodes, clip, &GraphNode::Clip) != (*graph)->Nodes.end();
+}
+
+bool AnimationDesk::IsMotionOfCharacter(AssetId clip) const
+{
+	const Animator* animator = AnimatorNow();
 	return animator && std::ranges::any_of(animator->Motions, [&](const Motion& motion)
 						   { return std::ranges::find(motion.Clips, clip, &MotionClip::Clip) != motion.Clips.end(); });
 }
@@ -401,38 +573,56 @@ void AnimationDesk::AddToCharacter(AssetId clip)
 		m_Workspace.Say(std::format("{} can do {} now: Playing of its Animator says when", NameOfCharacter(), name));
 }
 
-bool AnimationDesk::Commit(const std::string& label)
+bool AnimationDesk::Commit(const std::string& label, const std::string& remark)
 {
 	const Json curves = CurvesBetween(m_Saved, m_Doc);
 	if (curves.AsArray().empty())
 		return true;
-	Session& session = m_Workspace.Edited;
-	session.BeginGroup(label);
-	bool isGood = true;
-	if (!m_Doc.Curves().Skeleton && m_BonesId) // New joints are asked for there.
-		isGood = m_Workspace
-					 .Run("Asset.Set", Json::MakeObject({{"Asset", m_Clip.ToText()},
-										   {"Values", Json::MakeObject({{"Skeleton", m_BonesId.ToText()}})}}))
-					 .has_value();
-	isGood =
-		isGood &&
-		m_Workspace.Run("Animation.SetCurves", Json::MakeObject({{"Animation", m_Clip.ToText()}, {"Curves", curves}}))
-			.has_value();
-	static_cast<void>(isGood ? session.EndGroup() : session.CancelGroup());
-	m_IsOwnChange = isGood;
+	const bool needsSkeleton = !m_Doc.Curves().Skeleton && m_BonesId; // New joints are asked for there.
+	const bool isGood = Change(
+		label, NameOfClip(),
+		[&](AssetId clip)
+		{
+			const auto run = [&](const char* command, Json arguments)
+			{ return m_Workspace.Run(command, arguments).has_value(); };
+			return (!needsSkeleton ||
+					   run("Asset.Set", Json::MakeObject({{"Asset", clip.ToText()},
+											{"Values", Json::MakeObject({{"Skeleton", m_BonesId.ToText()}})}}))) &&
+				   run("Animation.SetCurves", Json::MakeObject({{"Animation", clip.ToText()}, {"Curves", curves}}));
+		},
+		remark);
 	if (!isGood)
 		TakeBack();
-	Load();
-	m_IsOwnChange = false;
 	return isGood;
 }
 
 void AnimationDesk::SetLength(float seconds, float framesPerSecond)
 {
-	m_Workspace.Run(
-		"Asset.Set", Json::MakeObject({{"Asset", m_Clip.ToText()},
-						 {"Values", Json::MakeObject({{"Seconds", seconds}, {"FramesPerSecond", framesPerSecond}})}}));
-	Load();
+	const AnimationCurves& now = m_Saved.Curves();
+	if (std::abs(seconds - now.Seconds) < 1e-4f && framesPerSecond == now.FramesPerSecond)
+		return;
+	const Json values = Json::MakeObject({{"Seconds", seconds}, {"FramesPerSecond", framesPerSecond}});
+	if (Change(std::format("Length of {}", NameOfClip()), NameOfClip(),
+			[&](AssetId clip)
+			{
+				return m_Workspace.Run("Asset.Set", Json::MakeObject({{"Asset", clip.ToText()}, {"Values", values}}))
+					.has_value();
+			}))
+		m_Revision++; // Frames and what is seen of them are others now.
+}
+
+bool AnimationDesk::Rename(const std::string& name)
+{
+	const std::string now = NameOfClip();
+	if (name == now || name.find_first_not_of(" .") == std::string::npos)
+		return true;
+	if (!IsFileName(m_Workspace, name))
+		return false;
+	if (IsPart(m_Clip))
+		return Change(std::format("Rename {} to {}", now, name), name, [](AssetId) { return true; });
+	const std::string path = m_Workspace.Edited.Assets().Find(m_Clip)->Path,
+					  to = PathToUtf8(PathFromUtf8(path).replace_filename(PathFromUtf8(name + ".animation")));
+	return m_Workspace.Run("File.Move", Json::MakeObject({{"Path", path}, {"To", to}})).has_value();
 }
 
 // --- the pose ---

@@ -196,6 +196,11 @@ vec2 BoxGuides::Snap(const BoxSpot& box, ivec2 side, float reach) const
 						by[axis] = to;
 					}
 		}
+		if (m_Grid > 0 && closest >= reach) // Nothing else is near.
+		{
+			const float at = box.Low[axis] + (side[axis] > 0 ? box.Size[axis] : 0);
+			by[axis] = std::round(at / m_Grid) * m_Grid - at;
+		}
 	}
 	return by;
 }

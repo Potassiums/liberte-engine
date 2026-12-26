@@ -89,8 +89,15 @@ void InterfacePainter::Gather(std::span<const InterfaceLayout> layouts, RenderAs
 	{
 		m_ClipOf.assign(layout.Boxes.size(), -1);
 		m_Runs.push_back({Items(), 0, {layout.CutLow, layout.CutHigh}});
+		size_t canvas = 0;
+		const auto addGrounds = [&](size_t end) // Of the Canvases whose boxes begin before that one.
+		{
+			for (; canvas < layout.Canvases.size() && layout.Canvases[canvas].First < end; canvas++)
+				AddGround(layout.Canvases[canvas], assets);
+		};
 		for (size_t i = 0; i < layout.Boxes.size(); i++)
 		{
+			addGrounds(i + 1);
 			const BoxPlace& box = layout.Boxes[i];
 			if (!box.IsShown || box.Tint.a <= 0)
 				continue;
@@ -101,6 +108,7 @@ void InterfacePainter::Gather(std::span<const InterfaceLayout> layouts, RenderAs
 			if (box.Text)
 				AddLabel(box);
 		}
+		addGrounds(layout.Boxes.size() + 1); // Those with nothing on them.
 		Run& run = m_Runs.back();
 		run.Count = Items() - run.First;
 		if (run.Count == 0)
@@ -112,6 +120,14 @@ const InterfacePainter::Area& InterfacePainter::SeenOf(const BoxPlace& box) cons
 {
 	const int clip = box.Clip >= 0 ? m_ClipOf[static_cast<size_t>(box.Clip)] : -1;
 	return clip >= 0 ? m_Areas[static_cast<size_t>(clip)] : m_Runs.back().Cut;
+}
+
+void InterfacePainter::AddGround(const CanvasPlace& canvas, RenderAssets& assets)
+{
+	if (!canvas.Component || canvas.Component->Color.a <= 0)
+		return;
+	const Picture ground{.Color = canvas.Component->Color};
+	AddPicture({.Size = canvas.Room, .Fill = &ground}, OnWholePixels(canvas.Place, canvas.Room), assets);
 }
 
 void InterfacePainter::AddClip(const InterfaceLayout& layout, size_t number)

@@ -135,6 +135,8 @@ struct SkyMoment // The sky at a time of a day.
 	float SkyOnThings; // How much more light falls from it on things than is drawn.
 	float Unused0;
 	float Unused1;
+	float3 MoonLitFrom; // Where the light on the moon's face comes from.
+	float Unused2;
 };
 
 struct JointMatrix // Leads from a mesh as it was bound to its joints to where the joint takes it.
@@ -364,9 +366,14 @@ struct OverlayPush // Colours in the screen's numbers.
 	float3 AxisZ;
 	float OutlineWidth; // Pixels. 0: nothing is outlined.
 	uint IsTargetSrgb;
-	uint Unused0;
-	uint Unused1;
-	uint Unused2;
+	float OutlineTurn; // How far OutlineRun has gone around, 0 to 1.
+	float GlowWidth;   // Pixels beyond the line. 0: it does not glow.
+	float Glow;        // How strongly, 0 to 1.
+	float3 OutlineRun; // Goes around the main line.
+	float Unused0;
+	float2 OutlineMiddle; // Around this pixel.
+	float Unused1;
+	float Unused2;
 };
 
 struct OverlayLine

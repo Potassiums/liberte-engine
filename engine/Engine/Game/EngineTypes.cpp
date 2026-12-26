@@ -77,6 +77,8 @@ std::vector<System> MakeEngineSystems()
 		"Particles", "", [](StepContext& context) { StepParticles(context.Content, context.Assets, context.Seconds); }};
 	// The last: everything is where it is heard from now.
 	System sound{"Sound", "", [](StepContext& context) { context.Audio.Step(); }};
+	// Behind a Pause Menu the scripts of that menu are still called, and what is heard already plays on.
+	fixedUpdate.GoesOnInPause = update.GoesOnInPause = sound.GoesOnInPause = true;
 	return {clock, fixedUpdate, animation, sprites, physics, update, particles, sound};
 }
 

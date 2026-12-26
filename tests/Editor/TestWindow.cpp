@@ -1,6 +1,7 @@
 // The editor's window as somebody uses it with a mouse and a keyboard. Nothing is drawn: that is in tests/Render.
 #include "Editor/WindowFixture.h"
 #include "Engine/Assets/BuiltIn.h"
+#include "Engine/Interface/InterfaceComponents.h"
 #include "Engine/Render/Components.h"
 
 #include <doctest/doctest.h>
@@ -512,6 +513,74 @@ TEST_CASE_FIXTURE(UseFixture, "What the selected camera sees is shown in a corne
 	CHECK(!Has(preview));
 }
 
+TEST_CASE_FIXTURE(UseFixture, "The picture of what the selected camera sees is as large as one pulls it")
+{
+	MakeProject();
+	const Json made = Run("Entity.Create", R"({"Name": "Eye", "Components": {"Transform": {}, "Camera": {}}})");
+	Run("Selection.Set", WriteJson(Json::MakeObject({{"Entities", Json::MakeArray({*made.Find("Entity")})}})));
+	Rest();
+	const char *preview = "Viewport/camera preview", *corner = "Viewport/camera preview corner";
+	const float& chosen = Shared().Settings().Overlays.CameraPreviewWidth;
+	const ImRect picture = Item("Viewport/picture").Place, usual = Item(preview).Place;
+	const float shape = picture.GetWidth() / picture.GetHeight();
+	const size_t steps = Editor->GetHistory().Steps().size();
+	const vec3 stood = Editor->View().Position;
+	// Its lower left corner stays, and it keeps its shape.
+	const auto widthNow = [&]
+	{
+		const ImRect place = Item(preview).Place;
+		CHECK(place.Min.x == usual.Min.x);
+		CHECK(place.Max.y == usual.Max.y);
+		CHECK(place.GetWidth() / place.GetHeight() == doctest::Approx(shape).epsilon(0.03));
+		return place.GetWidth();
+	};
+	const auto pull = [&](const char* hold, ImVec2 way)
+	{
+		const ImVec2 at = PlaceOf(hold);
+		Drag(at, {at.x + way.x, at.y + way.y});
+	};
+
+	MoveTo(PlaceOf(corner));
+	CHECK(ImGui::GetMouseCursor() == ImGuiMouseCursor_ResizeNESW);
+	pull(corner, {80, -80 / shape});
+	float width = usual.GetWidth() + 80;
+	CHECK(widthNow() == doctest::Approx(width).epsilon(0.01));
+	pull("Viewport/camera preview right edge", {60, 0});
+	width += 60;
+	CHECK(widthNow() == doctest::Approx(width).epsilon(0.01));
+	pull("Viewport/camera preview upper edge", {0, 30});
+	width -= 30 * shape;
+	CHECK(widthNow() == doctest::Approx(width).epsilon(0.01));
+
+	// It is kept from one day to the next.
+	CHECK(chosen == doctest::Approx(width / picture.GetWidth()).epsilon(0.01));
+	REQUIRE(SavePreferences(Folder / "Editor.json", Shared().Settings()).IsOk());
+	CHECK(LoadPreferences(Folder / "Editor.json").Overlays.CameraPreviewWidth == chosen);
+
+	// Never over the tools, and never so small that nothing is seen.
+	const ImVec2 at = PlaceOf(corner);
+	Drag(at, {picture.Max.x - 5, picture.Min.y + 5});
+	CHECK(widthNow() > width);
+	CHECK(widthNow() <= picture.GetWidth() * 0.7f);
+	CHECK(Item(preview).Place.Min.y > Item("Viewport/Scale").Place.Max.y);
+	Drag(PlaceOf(corner), {usual.Min.x, usual.Max.y});
+	CHECK(widthNow() == doctest::Approx(140).epsilon(0.01));
+
+	const float before = chosen;
+	ClickAt(PlaceOf(corner)); // Without a way it was no pull.
+	CHECK(chosen == before);
+	DoubleClick(preview);
+	CHECK(chosen == 0);
+	CHECK(widthNow() == usual.GetWidth());
+	ClickAt(PlaceOf(corner));
+	CHECK(chosen == 0);
+
+	// All of that was about the window, not about the scene.
+	CHECK(SelectedNames() == "Eye");
+	CHECK(Editor->GetHistory().Steps().size() == steps);
+	CHECK(Editor->View().Position == stood);
+}
+
 TEST_CASE_FIXTURE(UseFixture, "The right button looks around, and with it the keys fly")
 {
 	Run("View.Set", R"({"From": [0, 1, 6], "At": [0, 1, 0]})");
@@ -613,6 +682,73 @@ TEST_CASE_FIXTURE(UseFixture, "The game has the keys until Esc, and Esc again en
 	Rest();
 	CHECK_FALSE(Shared().IsPlaying());
 	CHECK(PositionOf("Player") == vec3(0));
+}
+
+TEST_CASE_FIXTURE(UseFixture, "Esc closes a menu that a button has opened before it gives back the keys")
+{
+	MakeProject();
+	const auto make = [&](const std::string& arguments)
+	{ return Run("Interface.Create", arguments).Find("Entity")->AsString(); };
+	const std::string menu = make(R"({"Kind": "Canvas", "Name": "Main"})"),
+					  options = make(R"({"Kind": "Canvas", "Name": "Options"})"),
+					  button = make(std::format(R"({{"Kind": "Button", "Parent": "{}"}})", menu));
+	Run("Interface.Link", std::format(R"({{"From": "{}", "To": "{}", "By": "{}"}})", menu, options, button));
+	Rest();
+	Press(ImGuiMod_Alt | ImGuiKey_P);
+	Rest();
+	REQUIRE(Shared().HasGameInput);
+	Run("Play.Click", std::format(R"({{"Entity": "{}"}})", button));
+	Editor->Advance(0.1);
+	const auto isShown = [&](const std::string& id)
+	{ return Editor->Shown().TryGet<Canvas>(Editor->Shown().Find(*EntityId::Parse(id)))->IsShown; };
+	CHECK(isShown(options));
+	CHECK_FALSE(isShown(menu));
+	const std::vector<InputEvent> key = {{InputControl::Escape, 1}, {InputControl::Escape, 0}};
+	Window->SendToGame(key, vec2(1));
+	Editor->Advance(0.1); // As in the program: the game has taken its step when the window hears of the key.
+	Press(ImGuiKey_Escape);
+	CHECK(Shared().HasGameInput);
+	CHECK(isShown(menu));
+	CHECK_FALSE(isShown(options));
+	Press(ImGuiKey_Escape);
+	CHECK_FALSE(Shared().HasGameInput);
+}
+
+TEST_CASE_FIXTURE(UseFixture, "Esc is for the game's Pause Menu, where the pointer is free for it and for Stop")
+{
+	MakeProject();
+	Run("Project.Set",
+		R"({"Values": {"Input": {"Actions": [{"Name": "Look", "Kind": "Vector", "Bindings": [{"Control": "MouseX"}]}]}}})");
+	const std::string menu =
+		Run("Interface.Create", R"({"Kind": "Canvas", "Name": "Pause"})").Find("Entity")->AsString();
+	Run("Interface.Use", std::format(R"({{"Canvases": ["{}"], "For": "PauseMenu"}})", menu));
+	Rest();
+	Press(ImGuiMod_Alt | ImGuiKey_P);
+	Rest();
+	REQUIRE(Shared().HasGameInput);
+	CHECK(Shared().Frame.WantsPointer);
+	const std::vector<InputEvent> key = {{InputControl::Escape, 1}, {InputControl::Escape, 0}};
+	const auto escape = [&]
+	{
+		Window->SendToGame(key, vec2(1));
+		Press(ImGuiKey_Escape);
+		Editor->Advance(0.1);
+		Rest();
+	};
+	for (const bool isOpen : {true, false, true})
+	{
+		escape();
+		CHECK(Shared().HasGameInput);
+		CHECK(Editor->Game()->Interface().IsPaused() == isOpen);
+		CHECK(Shared().Frame.WantsPointer != isOpen);
+	}
+	Run("Play.Pause"); // By the editor: nothing reaches the game's menu now.
+	Rest();
+	Press(ImGuiKey_Escape);
+	CHECK_FALSE(Shared().HasGameInput);
+	Press(ImGuiKey_Escape);
+	Rest();
+	CHECK_FALSE(Shared().IsPlaying());
 }
 
 TEST_CASE_FIXTURE(UseFixture, "A game that turns with the mouse holds the pointer, another one shows it")
@@ -756,6 +892,46 @@ TEST_CASE_FIXTURE(UseFixture, "The history goes back to where one clicks, and sa
 	Rest();
 	CHECK(Editor->GetHistory().Position() == 4);
 	CHECK(Tree() == "Wall");
+}
+
+TEST_CASE("A mistake in how the window is put together goes to the log, once, and never over what somebody does")
+{
+	Ui::Interface interface;
+	interface.MakeCurrent();
+	ImGui::GetIO().DisplaySize = {400, 300};
+	ImGui::GetIO().ConfigErrorRecoveryEnableAssert = false; // Where a debugger could be this stops the program.
+	const uint64_t before = Log::LastNumber();
+	for (int i = 0; i < 5; i++)
+	{
+		ImGui::GetIO().DeltaTime = 1.0f / 60;
+		interface.Begin(1);
+		ImGui::Begin("Broken");
+		ImGui::SetCursorPosY(500);
+		ImGui::End();
+		interface.End();
+		CHECK_FALSE(ImGui::FindWindowByName("##Tooltip_Error"));
+	}
+	const std::vector<LogEntry> said = Log::ReadAfter(before);
+	REQUIRE_EQ(said.size(), 1);
+	CHECK_EQ(said[0].Level, LogLevel::Warning);
+	CHECK_NE(said[0].Message.find("'Broken'"), std::string::npos);
+
+	// Two things that look the same to Dear ImGui.
+	for (int i = 0; i < 5; i++)
+	{
+		ImGui::GetIO().DeltaTime = 1.0f / 60;
+		ImGui::GetIO().AddMousePosEvent(20, 40);
+		interface.Begin(1);
+		ImGui::SetNextWindowPos({0, 0});
+		ImGui::Begin("Doubled");
+		ImGui::Button("Same##1", {200, 60});
+		ImGui::SameLine();
+		ImGui::Button("Same##1", {200, 60});
+		ImGui::End();
+		interface.End();
+	}
+	CHECK_EQ(Log::ReadAfter(said[0].Number).size(), 1);
+	CHECK_EQ(interface.Mistakes().size(), 2);
 }
 
 TEST_CASE_FIXTURE(UseFixture, "What goes wrong is said, and stands in the Output Log")

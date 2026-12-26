@@ -15,7 +15,8 @@ namespace Engine::Editor::Ui
 {
 
 inline constexpr ImU32 s_AutoKeyRed = IM_COL32(224, 58, 50, 255);
-inline constexpr ImU32 s_LooseColor = IM_COL32(236, 160, 52, 255); // Of a value that no key holds.
+inline constexpr ImU32 s_HandleColor = IM_COL32(222, 176, 92, 255); // Of a key's handles, unlike any of the curves.
+inline constexpr ImU32 s_LooseColor = IM_COL32(236, 160, 52, 255);  // Of a value that no key holds.
 
 class TimelinePanel : public Panel
 {
@@ -62,10 +63,16 @@ private:
 		SetKey,
 		Keys,
 		Way,
+		Ease,
 		Handles,
+		Mirror,
+		Snap,
+		SnapTo, // What the magnet does.
 		Thin,
 		Clip,
 		Length,
+		Edit,
+		Delete,
 	};
 	enum class Insert : uint8_t // What gets a key.
 	{
@@ -79,10 +86,12 @@ private:
 
 	// --- TimelinePanel.cpp ---
 	void FollowClip();
+	void TakeChanges();
 	void DrawHeader();
 	void DrawClipName(float left, float right, float y);
 	void DrawClips(ImVec2 size);
 	void DrawClipRow(const AnimationDesk::Listed& clip);
+	void OpenMenuOf(AssetId clip); // Where the mouse is.
 	void DrawEmpty(ImVec2 size);
 	void Play();
 	void Start(bool isForward);
@@ -114,6 +123,8 @@ private:
 	void DrawCanvas(ImVec2 at, ImVec2 size);
 	void DrawLines(ImDrawList* list);
 	void DrawPoints(ImDrawList* list);
+	void DrawInLine(ImDrawList* list); // What a dragged key stands in line with.
+	std::optional<ImVec2> EndOfHandle(const Curve& curve, size_t key, bool isOut) const; // If one is shown there.
 	void FindUnderMouse();
 	void FitValues(); // To the curves that are seen, over the frames that are.
 	void FrameAll();
@@ -127,6 +138,7 @@ private:
 	void EndPress();
 	void Pan();
 	void ChangeKeys();
+	KeySet MoveKeys(ClipDoc& doc, float bySeconds, float byValue, bool hasFrames, bool hasValues, bool isTyped);
 	void Finish(bool isKept);
 	void TurnWheel(bool hasValues); // Nearer and farther. Ctrl: sideways, Shift: up and down.
 	void Zoom(float frames, float values, float aboutFrame, float aboutValue);
@@ -137,18 +149,33 @@ private:
 	void DrawSetKeyMenu();
 	void DrawKeysMenu();
 	void DrawWays();
+	void DrawEases();
 	void DrawHandles();
+	void DrawMirrors();
+	void DrawSnaps();
+	void DrawSnapTo();
 	void DrawThinMenu();
-	void DrawLengthMenu();
+	void DrawLengthRows();
+	void DrawEditMenu();
+	void DrawClipMenu();
 	void Open(Menu menu, ImVec2 at);
-	bool CanEdit(); // Says why not.
-	void Commit(ClipDoc doc, const std::string& label);
+	void AskToDelete(AssetId clip);
+	std::string WhyItStays(AssetId clip) const; // Why it cannot be deleted. Empty: it can.
+	// Both say why not.
+	bool CanEdit(AssetId clip);
+	bool CanEdit() { return CanEdit(m_Desk.Clip()); }
+	void AnswerClick(); // On the last item, in case it is off because the clip cannot be changed.
+	void Commit(ClipDoc doc, const std::string& label, const std::string& remark = {});
 	void SetKeys(Insert what);
 	void RemoveKeysHere(std::optional<JointPart> part);
 	void RemoveChosen();
 	void Copy();
-	void Paste();
+	void Paste(bool isFlipped = false);
+	void Duplicate(bool isInRows);
+	void Mirror(bool isAlongFrames, bool isAboutMiddle);
+	void SnapChosen(const std::string& label, const std::function<float(float seconds)>& to);
 	void SetWay(KeyWay way);
+	void SetEase(KeyEase ease);
 	void SetHandles(HandleKind kind);
 	void ChooseAll();
 	void ChooseJoint(int joint, bool isMore);
@@ -169,7 +196,8 @@ private:
 	vec3 NumbersOf(int joint, JointPart part) const; // Now, with what is loose.
 	void ForgetLoose();
 	ImU32 ColorOfHead() const { return m_Loose.empty() ? s_Colors.AccentHot : s_LooseColor; }
-	float Snapped(float frame) const; // Or not, as Ctrl and the magnet have it.
+	bool Snaps(bool what) const; // To one of the things in the magnet's menu, as Ctrl and the magnet have it.
+	float Snapped(float frame) const;
 
 	float ToX(float frame) const { return m_Left + (frame - m_From) / (m_To - m_From) * (m_Right - m_Left); }
 	float ToFrame(float x) const { return m_From + (x - m_Left) / (m_Right - m_Left) * (m_To - m_From); }
@@ -185,7 +213,7 @@ private:
 	Workspace& m_Workspace;
 	AnimationDesk& m_Desk;
 	CharacterView m_View;
-	uint64_t m_Revision = 0; // Of the desk.
+	uint64_t m_Revision = 0, m_Opened = 0; // Of the desk.
 	AssetId m_Clip;
 	float m_LengthSeen = 0, m_RateSeen = 0; // Of the clip, to notice that it became another.
 
@@ -243,7 +271,8 @@ private:
 	std::optional<KeyRef> m_Over;
 	bool m_IsOverHandle = false, m_IsOutHandle = false;
 	std::vector<KeyRef> m_Hit;
-	ClipDoc m_Before; // What it all is worked out from anew, as long as it lasts.
+	std::vector<std::array<vec2, 2>> m_InLine; // From key to key, in seconds and values.
+	ClipDoc m_Before;                          // What it all is worked out from anew, as long as it lasts.
 	KeySet m_ChosenBefore;
 	std::string m_Number;
 	enum class RangePart : uint8_t
@@ -268,6 +297,8 @@ private:
 	double m_ThinDegrees = 1, m_ThinCentimetres = 0.5;
 	bool m_ThinsAll = false;
 	double m_NewLength = 0, m_NewRate = 0;
+	std::string m_NewName;
+	bool m_AsksForName = false;
 };
 
 // What the parts share.
@@ -281,6 +312,10 @@ void DrawKeyMark(ImDrawList* list, ImVec2 middle, float radius, KeyMark mark, Im
 std::string FrameText(float frame);                                     // "12", or "12.25" between two.
 std::string CountText(size_t count, const char* one, const char* many); // "1 key", "3 keys"
 const char* NameOf(KeyWay way);
+const char* NameOf(KeyEase ease);
 const char* NameOf(HandleKind kind);
+Icon IconOf(KeyWay way);
+Icon IconOf(KeyEase ease);
+Icon IconOf(HandleKind kind);
 
 } // namespace Engine::Editor::Ui

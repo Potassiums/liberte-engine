@@ -14,8 +14,9 @@ All of it is in `editor/Editor/Window`, namespace `Engine::Editor::Ui`.
 | `Shell` | The frame: title, menus, toolbar, status bar, where the panels are, the questions in front (`ShellQuestions.cpp`) |
 | `Workspace` | What the panels share: the session, the actions, what one wants of another |
 | `Actions` | Everything with a name, an icon and a key. Menus, buttons and the list of keys are made from it |
-| `ViewportPanel` | The scene: picture, camera, picking, gizmo (`GizmoLook`), pills (`ViewportBars`), navigation gizmo, compass, and what the selected camera sees |
+| `ViewportPanel` | The scene: picture, camera, picking, gizmo (`GizmoLook`), pills (`ViewportBars`), navigation gizmo, compass, and what the selected camera sees. That is pulled larger and smaller at its upper and right edge and the corner between them (`Overlays.CameraPreviewWidth`), and a double click brings its usual size back |
 | `OutlinerPanel`, `DetailsPanel`, `LightingPanel` | The tree, the values of what is selected, sun and sky |
+| `SimpleLighting` | What the Lighting shows at first: the few settings that matter most. Advanced shows every value |
 | `InterfaceDetails` | What Details shows of something on a game's screen, in place of most of its rows (`INTERFACE.md`) |
 | `SoundPlayer` | The row in Details with which a sound is listened to (`AUDIO.md`) |
 | `Modelling` | The Modelling Mode: its panel and its tools (`MODELLING.md`) |
@@ -85,7 +86,9 @@ A new page: a `WindowPage` (`Preferences.h`), a line in `s_Pages`, its panels in
 
 Not all the time: at rest it takes about 1 % of one core. After the last thing that happened (a key, the mouse, somebody's
 command) it draws on for a second, because hints appear and names fade; then twice a second, for what nobody announces. While a
-game is played or the view flies it draws every picture. Whoever draws something that moves calls `Workspace::StayAwake`.
+game is played or the view flies it draws every picture. Whoever draws something that moves calls `Workspace::StayAwake`, or
+`DrawAgainIn` where fewer pictures do: the colour that travels around what is selected needs thirty a second, and only while
+the window is the one in use (`Frame.IsWatched`). In tests it stands still.
 
 A panel that shows an asset in every picture has to hold it (`std::shared_ptr`). The database forgets what nobody holds and
 reads the file again for whoever asks next. `CountedAssets` in the tests counts that.
@@ -101,6 +104,13 @@ not sRGB ones: see-through greys look as they were meant only if they are mixed 
 
 On a canvas that is zoomed, `Zoomed` makes all of that larger while it lives, so the same widgets are used there. What opens
 above it, like menus and hints, is `Unzoomed`.
+
+## The sun in the viewport
+
+An `Atmosphere` has an icon there, also without a `Transform`: then it stands three metres above the origin. `SunHandle` says
+what the gizmo does with it. Moving moves the icon and nothing else. Turning turns the sun (`WithSunAt`: the time of day and
+north change), and scaling is the sun's size. The icon stays as it is. A `DirectionalLight` turns as everything does, and its
+scale is how soft its shadows are.
 
 ## Binding a control by pressing it
 

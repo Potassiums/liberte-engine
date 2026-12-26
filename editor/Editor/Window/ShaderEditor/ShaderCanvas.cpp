@@ -164,6 +164,7 @@ void ShaderPanel::DrawOnTop()
 		x += glyph + Pixels(5);
 		const float width = std::min(TextWidth(text), end - Pixels(20) - x);
 		TextIn(list, {x, y}, {x + width + 1, y + line}, text, isLast ? s_Colors.Text : s_Colors.Dim);
+		NamePlace({x + width / 2, y + line / 2}, ("path " + std::string(text)).c_str());
 		x += width + Pixels(7);
 		if (isLast)
 			return;
@@ -173,9 +174,14 @@ void ShaderPanel::DrawOnTop()
 	const World& world = m_Workspace.Edited.Shown();
 	if (const Entity entity = world.Find(m_Desk.Object()); entity != Entity::None)
 		draw(Icon::Cube, world.NameOf(entity), false);
-	if (m_Desk.Material())
-		draw(Icon::Sphere, m_Desk.NameOf(m_Desk.Material()), false);
-	draw(Icon::Nodes, m_Desk.NameOf(m_Desk.Shader()), true);
+	if (m_Desk.IsDraft())
+		draw(Icon::Sphere, m_Desk.Material() ? m_Desk.NameOf(m_Desk.Material()) : "New Material", true);
+	else
+	{
+		if (m_Desk.Material())
+			draw(Icon::Sphere, m_Desk.NameOf(m_Desk.Material()), false);
+		draw(Icon::Nodes, m_Desk.NameOf(m_Desk.Shader()), true);
+	}
 
 	// How far it is. Most are there before anybody could read that they are being made.
 	const bool isMaking = m_Report.Is == CompiledShaders::State::Making, isWrong = !m_Report.Problems.empty();

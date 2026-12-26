@@ -1,5 +1,6 @@
 // What the Timeline does to keys, without a window.
 #include "Editor/Animation/ClipDoc.h"
+#include "Editor/Animation/KeyMagnet.h"
 #include "Engine/Animation/Skeleton.h"
 #include "Engine/Reflect/Value.h"
 
@@ -145,6 +146,153 @@ TEST_CASE("Keys are scaled with their handles, and mirrored")
 	doc.Scale(Chosen(doc, KneeX, {0, 1, 2}), 0.5f, 100, 0, 1);
 	REQUIRE_EQ(doc.CurveOf(KneeX).size(), 3);
 	CHECK_EQ(doc.CurveOf(KneeX)[2].Seconds, doctest::Approx(1));
+}
+
+TEST_CASE("Keys after the end of a clip that was made shorter stay where they are, whatever is done to the others")
+{
+	ClipDoc doc = Bend({{.Seconds = 0, .Value = 1}, {.Seconds = 0.5f, .Value = 10}, {.Seconds = 1, .Value = 3},
+		{.Seconds = 1.5f, .Value = 4}, {.Seconds = 2, .Value = 5}});
+	const KeySet all = Chosen(doc, KneeX, {0, 1, 2, 3, 4});
+	const std::vector<float> times = {0, 0.5f, 1, 1.5f, 2};
+	REQUIRE(doc.Mirror(all, {}, 0.0f));
+	CHECK_EQ(TimesOf(doc, KneeX), times);
+	CHECK_EQ(doc.CurveOf(KneeX)[4].Value, -5);
+	doc.Scale(all, 0, 1, 0, 2);
+	CHECK_EQ(TimesOf(doc, KneeX), times);
+	doc.Move(all, [](const KeyRef&, float&, float& value) { value += 1; }, false);
+	CHECK_EQ(TimesOf(doc, KneeX), times);
+	doc.Move(all, [](const KeyRef&, float& seconds, float&) { seconds += 0.25f; }, false);
+	CHECK_EQ(TimesOf(doc, KneeX), std::vector<float>{0.25f, 0.75f, 1, 1.5f, 2}); // None goes farther beyond it.
+}
+
+TEST_CASE("Turned round in time, keys go the same way back")
+{
+	ClipDoc doc = Bend({{.Seconds = 0.1f, .Value = 0, .Way = KeyWay::Cubic, .Ease = KeyEase::Out},
+		{.Seconds = 0.4f, .Value = 10, .Way = KeyWay::Bounce}, {.Seconds = 0.5f, .Value = 20, .Way = KeyWay::Linear},
+		{.Seconds = 0.8f, .Value = 5, .Way = KeyWay::Constant}});
+	const ClipDoc before = doc;
+	const KeySet all = Chosen(doc, KneeX, {0, 1, 2, 3});
+	const auto turned = doc.Mirror(all, 0.45f, {});
+	REQUIRE(turned);
+	CHECK_EQ(turned->Count(), 4);
+	for (const float at : {0.12f, 0.2f, 0.3f, 0.39f, 0.42f, 0.47f, 0.6f, 0.75f})
+		CHECK_EQ(doc.ValuesOf(Knee, JointPart::Rotation, 0.9f - at).x,
+			doctest::Approx(before.ValuesOf(Knee, JointPart::Rotation, at).x).epsilon(0.001));
+
+	// Over a value, and nothing at all where there is no room.
+	const auto low = doc.Mirror(*turned, {}, 0.0f);
+	REQUIRE(low);
+	CHECK_EQ(doc.CurveOf(KneeX)[0].Value, -5);
+	CHECK_EQ(doc.CurveOf(KneeX)[0].Way, KeyWay::Linear);
+	const Curve kept = doc.CurveOf(KneeX);
+	CHECK_FALSE(doc.Mirror(*low, 0.2f, {}));
+	CHECK_FALSE(doc.Mirror(*low, 0.9f, {}));
+	CHECK_EQ(doc.CurveOf(KneeX), kept);
+}
+
+TEST_CASE("Easing is set for the chosen keys alone")
+{
+	ClipDoc doc = Bend({{.Seconds = 0, .Value = 0, .Way = KeyWay::Quartic}, {.Seconds = 0.5f, .Value = 10}});
+	doc.SetEase(Chosen(doc, KneeX, {0}), KeyEase::Out);
+	CHECK_EQ(doc.CurveOf(KneeX)[0].Ease, KeyEase::Out);
+	CHECK_EQ(doc.CurveOf(KneeX)[1].Ease, KeyEase::Automatic);
+	CHECK_GT(doc.ValuesOf(Knee, JointPart::Rotation, 0.1f).x, 5);
+}
+
+TEST_CASE("Handles of a key do not change the eased way of the one before it")
+{
+	ClipDoc doc = Bend({{.Seconds = 0, .Value = 0, .Way = KeyWay::Bounce}, {.Seconds = 0.5f, .Value = 10},
+		{.Seconds = 1, .Value = 0}});
+	doc.SetHandles(Chosen(doc, KneeX, {1}), HandleKind::Vector);
+	CHECK_EQ(doc.CurveOf(KneeX)[0].Way, KeyWay::Bounce);
+	CHECK_EQ(doc.CurveOf(KneeX)[1].Way, KeyWay::Curve);
+	doc.SetHandles(Chosen(doc, KneeX, {0}), HandleKind::Vector); // Its own, whoever asks for that.
+	CHECK_EQ(doc.CurveOf(KneeX)[0].Way, KeyWay::Curve);
+}
+
+TEST_CASE("A straight way has handles as well, and becomes a curve when one is pulled")
+{
+	const Curve keys = {{.Seconds = 0, .Value = 0}, {.Seconds = 0.3f, .Value = 30, .Way = KeyWay::Constant},
+		{.Seconds = 0.6f, .Value = 0, .Way = KeyWay::Elastic}, {.Seconds = 0.9f, .Value = 0}};
+	CHECK_FALSE(HandleOf(keys, 0, false));
+	CHECK_FALSE(HandleOf(keys, 3, true));
+	for (const size_t key : {1, 2}) // From one that stays, and from one that goes its own way.
+	{
+		CHECK_FALSE(HandleOf(keys, key, true));
+		CHECK_FALSE(HandleOf(keys, key + 1, false));
+	}
+	const auto out = HandleOf(keys, 0, true), in = HandleOf(keys, 1, false);
+	REQUIRE((out && in));
+	CHECK(out->IsStraight);
+	CHECK_EQ(out->To.x, doctest::Approx(0.1f));
+	CHECK_EQ(out->To.y, doctest::Approx(10));
+	CHECK_EQ(in->To.y, doctest::Approx(-10));
+
+	ClipDoc doc = Bend(keys);
+	doc.MoveHandle({Knee, RotationX, 0.3f}, false, vec2(-0.1f, 5), 1);
+	const Curve& curve = doc.CurveOf(KneeX);
+	CHECK_EQ(curve[0].Way, KeyWay::Curve);
+	CHECK_EQ(curve[0].Out, HandleKind::Vector);
+	CHECK_EQ(curve[1].In, HandleKind::Free);
+	CHECK_EQ(curve[1].InValue, 5);
+	CHECK_EQ(curve[1].Way, KeyWay::Constant);
+	CHECK_FALSE(HandleOf(curve, 1, false)->IsStraight);
+}
+
+TEST_CASE("What is dragged stops at other keys")
+{
+	ClipDoc doc = Bend({{.Seconds = 0.1f, .Value = 0}, {.Seconds = 0.5f, .Value = 10}, {.Seconds = 0.9f, .Value = 3}});
+	doc.SetKey(Hip, JointPart::Rotation, 0.52f, vec3(7, 0, 0));
+	doc.SetKey(Hip, JointPart::Rotation, 0.8f, vec3(20, 0, 0));
+	const ChannelRef hipX{Hip, RotationX};
+	const ChannelRef seen[] = {KneeX, hipX};
+	const KeySet dragged = Chosen(doc, KneeX, {1});
+	const KeyMagnet magnet(doc, dragged, seen, false);
+
+	// Along the frames: over the key of the other curve, never onto one of its own.
+	const auto near8 = magnet.AlongTime(0.29f, 0.02f);
+	REQUIRE(near8);
+	CHECK_EQ(near8->By, doctest::Approx(0.01f));
+	CHECK_EQ(near8->At, KeyRef{Hip, RotationX, 0.8f});
+	CHECK_FALSE(magnet.AlongTime(0.29f, 0.005f));
+	CHECK_FALSE(magnet.AlongTime(0.39f, 0.02f));
+	CHECK_EQ(magnet.StandingAt(0.52f).size(), 1);
+	CHECK(magnet.StandingAt(0.5f).empty()); // That is the one that goes.
+
+	// Upwards: as high as its neighbours, and as what stands at the same time.
+	const auto at = [](float by) { return [by](float seconds) { return seconds + by; }; };
+	const auto high = magnet.AlongValues(at(0), -6.5f, 1);
+	REQUIRE(high);
+	CHECK_EQ(high->By, doctest::Approx(-0.5f));
+	CHECK_EQ(high->At, KeyRef{Knee, RotationX, 0.9f});
+	CHECK_FALSE(magnet.AlongValues(at(0), -3.2f, 1));            // The hip's 7 is not at this time,
+	const auto beside = magnet.AlongValues(at(0.02f), -3.2f, 1); // but at that.
+	REQUIRE(beside);
+	CHECK_EQ(beside->At, KeyRef{Hip, RotationX, 0.52f});
+
+	// A copy stops at what it was copied from: beside it, not on it.
+	const KeyMagnet copies(doc, dragged, seen, true);
+	CHECK_EQ(copies.StandingAt(0.5f).size(), 1);
+	CHECK(copies.AlongValues(at(0.2f), 0.3f, 1));
+}
+
+TEST_CASE("A key is never pulled onto one of its own curve, whatever else stands there")
+{
+	ClipDoc doc = Bend({{.Seconds = 0.5f, .Value = 10}, {.Seconds = 0.7f, .Value = 3}});
+	doc.SetKey(Hip, JointPart::Rotation, 0.5f, vec3(7, 0, 0));
+	doc.SetKey(Hip, JointPart::Rotation, 0.7f, vec3(20, 0, 0));
+	doc.SetKey(Foot, JointPart::Rotation, 0.5f, vec3(1, 0, 0));
+	const ChannelRef hipX{Hip, RotationX}, footX{Foot, RotationX};
+	const ChannelRef seen[] = {KneeX, hipX, footX};
+	// Both have one there, as the three axes of a rotation always do.
+	KeySet both = Chosen(doc, KneeX, {0});
+	both.Add({Hip, RotationX, 0.5f});
+	CHECK_FALSE(KeyMagnet(doc, both, seen, false).AlongTime(0.19f, 0.02f));
+	// The foot has none there, but would take the knee's onto that one.
+	both.Add({Foot, RotationX, 0.5f});
+	CHECK_FALSE(KeyMagnet(doc, both, seen, false).AlongTime(0.19f, 0.02f));
+	const KeySet foot = Chosen(doc, footX, {0});
+	CHECK(KeyMagnet(doc, foot, seen, false).AlongTime(0.19f, 0.02f)); // Alone it may stand under them.
 }
 
 TEST_CASE("A handle takes the other one along, unless each is for itself")

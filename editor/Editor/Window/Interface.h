@@ -5,6 +5,11 @@
 
 #include <imgui.h>
 
+#include <set>
+#include <string>
+
+struct ImGuiWindow;
+
 namespace Engine::Editor::Ui
 {
 
@@ -27,10 +32,17 @@ public:
 
 	ItemBook& NameItems(); // From here on; for tests.
 	const ItemBook& Items() const { return m_Items; }
+	// What was found wrong with how the window is put together. Dear ImGui would say so in a red box over what somebody
+	// is doing; here it goes to the log, once and not in every picture.
+	const std::set<std::string>& Mistakes() const { return m_Mistakes; }
 
 private:
+	static void Tell(ImGuiContext* context, void* self, const char* what);
+	void Tell(const ImGuiWindow* window, const std::string& what);
+
 	ImGuiContext* m_Context;
 	ItemBook m_Items;
+	std::set<std::string> m_Mistakes;
 	float m_Scale = 0;
 };
 

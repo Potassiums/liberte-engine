@@ -268,6 +268,21 @@ TEST_CASE("What the selected camera sees, in the corner of the viewport")
 	CHECK_EQ(stage.Complaints(), "");
 }
 
+TEST_CASE("The lighting in its few settings, and the sun as something to grab")
+{
+	WindowStage stage;
+	stage.MakeProject();
+	FillScene(stage);
+	for (const World::OutlineEntry& entry : stage.Editor->Scene().Outline())
+		if (stage.Editor->Scene().Has<Atmosphere>(entry.At))
+			stage.Shared().Select({stage.Editor->Scene().IdOf(entry.At)});
+	stage.Shared().Settings().Tool = GizmoTool::Rotate;
+	stage.Shared().Show(Ui::PanelId::Lighting);
+	stage.Rest();
+	CHECK(Tests::CheckAgainstReference("WindowLighting", stage.Picture()) == "");
+	CHECK_EQ(stage.Complaints(), "");
+}
+
 TEST_CASE("The settings of the project: what the keys, the mouse and a gamepad mean")
 {
 	WindowStage stage;
@@ -529,8 +544,33 @@ TEST_CASE("The Interface page: the Canvases of a game with one thing selected")
 	stage.Run("Selection.Set", R"({"Entities": [")" + made.Slots + "\"]}");
 	stage.Shared().Show(Ui::PanelId::GameInterface);
 	stage.Rest();
+	stage.Click("Interface/##camera Play"); // Behind this one the game is seen, and behind the others it is dark.
+	stage.MoveTo({400, 300});
+	stage.Rest();
 	const Image image = stage.Picture();
 	CHECK(Tests::CheckAgainstReference("InterfacePage", image) == "");
+	CHECK_EQ(stage.Complaints(), "");
+}
+
+TEST_CASE("The Interface page: a Canvas is filled with its colour, and nothing beside it is")
+{
+	WindowStage stage;
+	stage.MakeProject();
+	stage.HalveBelowViewport();
+	const std::string canvas =
+		stage.Run("Interface.Create", R"({"Kind": "Canvas", "Size": [480, 270]})").Find("Entity")->AsString();
+	stage.Run("Component.Set",
+		R"({"Entities": [")" + canvas + R"("], "Component": "Canvas", "Values": {"Color": [1, 0, 0, 1]}})");
+	stage.Shared().Show(Ui::PanelId::GameInterface);
+	const Image image = stage.Picture();
+	const ImVec2 title = stage.PlaceOf("Interface/sheet Canvas"); // Its corner is below that, a little to the left.
+	const auto isRed = [&](float x, float y)
+	{
+		const uint8_t* pixel = image.At(uint32_t(title.x - 34 + x), uint32_t(title.y + 12 + y));
+		return pixel[0] > 250 && pixel[1] < 5 && pixel[2] < 5;
+	};
+	CHECK(isRed(20, 20));
+	CHECK_FALSE(isRed(-20, 20));
 	CHECK_EQ(stage.Complaints(), "");
 }
 
@@ -618,7 +658,6 @@ TEST_CASE("The Interface page on an upright screen, while a text is typed")
 	FillScene(stage);
 	const GameInterface made(stage);
 	stage.Shared().Show(Ui::PanelId::GameInterface);
-	stage.Shared().Settings().Interface.Ground = PaperGround::Dark;
 	stage.Rest();
 	stage.Click("Interface/shape");
 	stage.Rest();
@@ -642,6 +681,11 @@ TEST_CASE("The Interface page on an upright screen, while a text is typed")
 	CHECK(Tests::CheckAgainstReference("InterfacePageText", stage.Picture()) == "");
 	CHECK_EQ(stage.Complaints(), "");
 }
+
+TEST_SUITE_END();
+
+// The pages with a work of their own. Apart, so that they are drawn at the same time as the others.
+TEST_SUITE_BEGIN("Workspaces");
 
 TEST_CASE("The Shader Editor")
 {
@@ -712,6 +756,33 @@ TEST_CASE("The Timeline: the keys of a clip, its curves and the character in tha
 	stage.Rest();
 	const Image image = stage.Picture();
 	CHECK(Tests::CheckAgainstReference("Timeline", image) == "");
+
+	// Its menu, on the way to one of the ways to the next key; and a key that is dragged over another one.
+	stage.Run("Animation.SetKeys", R"({"Animation": ")" + own + R"(", "Keys": [
+		["Head", "Rotation.X", 0, 0, "Back"], ["Head", "Rotation.X", 0.5, 24, "Bounce"],
+		["Head", "Rotation.Y", 0, -30, "Elastic"], ["Head", "Rotation.Y", 0.25, 30, "Cubic"]]})");
+	stage.Rest();
+	stage.Click("key Rotation X 15", 1);
+	stage.Rest();
+	stage.Click("Interpolation Mode");
+	stage.Rest();
+	stage.MoveTo(stage.PlaceOf("Quintic"));
+	stage.Rest();
+	CHECK(Tests::CheckAgainstReference("TimelineMenu", stage.Picture()) == "");
+	stage.Press(ImGuiKey_Escape);
+	stage.Press(ImGuiKey_Escape);
+	stage.Rest();
+	stage.Click("key Rotation X 15");
+	stage.Rest();
+	const ImVec2 key = stage.PlaceOf("key Rotation X 15"), other = stage.PlaceOf("key Rotation Y 7.50");
+	stage.MoveTo(key);
+	stage.Button(true);
+	stage.MoveTo({other.x + 40, key.y + 20});
+	stage.MoveTo({other.x + 3, key.y + 30});
+	stage.Rest();
+	CHECK(Tests::CheckAgainstReference("TimelineInLine", stage.Picture()) == "");
+	stage.Press(ImGuiKey_Escape);
+	stage.Button(false);
 	CHECK_EQ(stage.Complaints(), "");
 }
 
@@ -968,7 +1039,6 @@ TEST_CASE("A mesh is not read again for every picture of its preview")
 	stage.Run("Selection.Set", R"({"Entities": [")" + cube + "\"]}");
 	stage.Shared().Show(Ui::PanelId::ShaderEditor);
 	stage.Rest();
-	stage.Click("Use Nodes");
 	stage.Click("##on model");
 	stage.FinishShaders();
 	const int before = counted->Reads;
@@ -1057,10 +1127,10 @@ TEST_CASE("The Modelling Mode with a house in the making")
 TEST_CASE("What the panels are made of looks as it was accepted")
 {
 	Tests::Stage stage;
-	const Image image = DrawInterface(*stage.Card, {800, 460}, 1, ShowWidgets);
+	const Image image = DrawInterface(*stage.Card, {800, 490}, 1, ShowWidgets);
 	CHECK(Tests::CheckAgainstReference("Widgets", image) == "");
 	// On a finer screen all of it is larger, and just as sharp.
-	const Image large = DrawInterface(*stage.Card, {1200, 690}, 1.5f, ShowWidgets);
+	const Image large = DrawInterface(*stage.Card, {1200, 735}, 1.5f, ShowWidgets);
 	CHECK(Tests::CheckAgainstReference("WidgetsLarge", large) == "");
 	CHECK(stage.Errors() == 0);
 }

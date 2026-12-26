@@ -169,4 +169,34 @@ TEST_CASE_FIXTURE(MovingWorld, "Time is made of whole steps, whatever the frames
 	CHECK_LE(Game->StepCount() - before, 16);
 }
 
+TEST_CASE_FIXTURE(MovingWorld, "Systems wait behind a Pause Menu, unless they say otherwise")
+{
+	auto world = std::make_unique<World>(Registry);
+	world->Add(world->Create("Pause"), Canvas{.Purpose = CanvasPurpose::PauseMenu});
+	int waits = 0, goesOn = 0;
+	uint64_t last = 9;
+	const std::vector<System> systems = {
+		{"Waits", "test", [&](StepContext&) { waits++; }}, {"GoesOn", "test",
+															   [&](StepContext& context)
+															   {
+																   goesOn++;
+																   last = context.Step;
+															   },
+															   true}};
+	Game = std::make_unique<Simulation>(std::move(world), Assets, Settings, systems);
+	for (int i = 0; i < 3; i++)
+		Game->Step();
+	CHECK_EQ(waits, 0);
+	CHECK_EQ(goesOn, 3);
+	CHECK_EQ(last, 0);
+	CHECK_EQ(Game->StepCount(), 3);
+	CHECK_EQ(Game->Seconds(), 0);
+	Game->Push({InputControl::Escape, 1});
+	Game->Step();
+	CHECK_EQ(waits, 1);
+	CHECK_EQ(goesOn, 4);
+	CHECK_EQ(last, 1);
+	CHECK_EQ(Game->StepCount(), 4);
+}
+
 TEST_SUITE_END();

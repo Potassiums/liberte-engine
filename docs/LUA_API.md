@@ -126,6 +126,7 @@ The game as a whole.
 | `Game.Seconds(): number` | How long it has been played, in its own time. |
 | `Game.Step(): integer` | Which step this is, from 1. |
 | `Game.StepSeconds(): number` | How long a step is. It is always the same. |
+| `Game.IsPaused(): boolean` | Whether it stands still because a Canvas with the Purpose PauseMenu is open. Until that is closed only the scripts on the open menu go on, and all others hear of nothing but clicks. |
 | `Game.Quit()` | Ends the game after this step. |
 
 ## Log
@@ -402,8 +403,9 @@ A sky from a place, a date and a time: sun, moon, stars, thin clouds and haze, a
 | `SunSize` | number, 0.1 to 50 | Against its real one |
 | `MoonIntensity` | number, 0 to 100 | Of moonlight, against how strong it is by the moon's phase |
 | `MoonSize` | number, 0.1 to 50 | Against its real one |
-| `MoonFollowsDate` | boolean | The moon stands where it really does on that date. If not, MoonPhase says where |
-| `MoonPhase` | number, 0 to 1 | Only without MoonFollowsDate. 0: new, up by day; 0.25: half, up in the evening; 0.5: full, up all night; 0.75: half, up in the morning |
+| `MoonFollowsDate` | boolean | The moon stands where it really does on that date, lit as it is then. If not, MoonPhase and MoonBehind say it |
+| `MoonPhase` | number, 0 to 1 | How much of its face lies in shadow. 0: all, 0.12: all but a crescent, 0.25: one half, 0.5: nothing, 0.75: the other half, 1: all again |
+| `MoonBehind` | number, 0 to 360 degrees | How far the moon is behind the sun on its way. 0: beside it, up by day; 90: up in the evening; 180: opposite, up all night; 270: up in the morning |
 | `Stars` | number, 0 to 20 | How bright they are. 0: none |
 | `MilkyWay` | number, 0 to 20 | How bright it is. 0: none |
 | `Clouds` | number, 0 to 1 | Thin ones, high up: how much of the sky they cover. They move with the time |
@@ -509,12 +511,15 @@ What lies below this entity is seen on the screen and not in the world: a menu, 
 | Field | Type | |
 |---|---|---|
 | `Size` | Vec2, 16 to 16384 | In its own units, in which everything below it is measured. A room of this size always fits onto the screen as a whole; on a screen of another shape there is more of it at two sides |
+| `Color` | Vec4, at least 0 | Linear, and how much it covers. Behind everything on it, over the whole screen |
+| `Purpose` | "NotSet", "StartScreen", "MainMenu", "PauseMenu", "Settings", "Inventory", "Dialogue", "HeadsUpDisplay", "GameOver" or "Custom" | What it is for. Interface.Use sets it together with IsShown, IsMenu and Layer as they are usual for it |
 | `HasWholeSteps` | boolean | For pixel art: a unit is always one, two, three or more whole pixels. Then there is more room at the sides |
 | `Layer` | integer | Higher ones cover lower ones. In the same layer, later ones in the outliner cover earlier ones |
 | `IsShown` | boolean |  |
-| `IsMenu` | boolean | While it is shown, the mouse and the keys that choose and press buttons (arrows, Tab, Enter, Space; D-pad, left stick and lower button of a gamepad) are for it alone, and not for the game or for Canvases below it. Other keys, such as Escape, still reach the game |
+| `IsMenu` | boolean | While it is shown, the mouse and the keys that choose and press buttons (arrows, Tab, Enter, Space; D-pad, left stick and lower button of a gamepad) are for it alone, and not for the game or for Canvases below it. Other keys still reach the game, and so does Escape unless it closes a menu that a link has opened, or a Pause Menu |
 | `Place` | Vec2, -10000000 to 10000000 | Where its upper left corner lies on the editor's Interface page, to the right and down, if it IsPlaced. The game does not care |
 | `IsPlaced` | boolean | Without, the page puts it to the right of the others |
+| `Links` | list of CanvasLink | Which Canvases its buttons open. A link that leads back closes them again, and so do Esc and the right button of a gamepad if they are menus. Interface.Link makes one with all it takes |
 
 ### CanvasFolder
 
@@ -935,6 +940,14 @@ As in ["Speed", 1.4], of a Vec3 ["LookAtTarget", 0, 1.6, 2], or of a Quat its x,
 | `Y` | number | Of a Vec3 or a Quat |
 | `Z` | number | Of a Vec3 or a Quat |
 | `W` | number | Of a Quat |
+
+### CanvasLink
+
+| Field | Type | |
+|---|---|---|
+| `To` | Entity | The Canvas that is opened |
+| `By` | Entity | What is clicked for that: something with a Button on the Canvas that has this link. Null: nothing yet |
+| `Opens` | "InItsPlace" or "OnTop" |  |
 
 ### ParticleParameterValue
 

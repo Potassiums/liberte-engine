@@ -62,8 +62,9 @@ void ShaderPanel::Draw(Workspace&)
 		m_Revision = m_Desk.Revision();
 		Reset();
 	}
-	m_Pictures.BeginWishes(m_Desk.Material(), m_Desk.HasNodes() ? m_Desk.Shader() : AssetId());
-	m_Report = m_Desk.HasNodes() ? m_Workspace.Edited.Shaders().Of(m_Desk.Shader()) : ShaderMaker::Report();
+	m_Pictures.BeginWishes(m_Desk.Material(), m_Desk.Shader(), m_Desk.Loaded());
+	m_Report = m_Desk.HasNodes() && !m_Desk.IsDraft() ? m_Workspace.Edited.Shaders().Of(m_Desk.Shader())
+													  : ShaderMaker::Report();
 
 	const CanvasSettings& settings = m_Workspace.Settings().Canvas;
 	ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0, 0));
@@ -78,9 +79,9 @@ void ShaderPanel::Draw(Workspace&)
 							   : 0,
 					canvas = room.x - side - code;
 		if (m_Desk.HasNodes())
-			DrawNodes({canvas, room.y}, m_Desk.Shader().ToText()); // Nodes of two shaders have the same numbers.
+			DrawNodes({canvas, room.y}, std::to_string(m_Desk.Turns())); // Nodes of two shaders have the same numbers.
 		else
-			DrawNoNodes(room);
+			DrawUnreadable(room);
 		if (code > 0 && m_Desk.HasNodes())
 		{
 			ImGui::SetCursorScreenPos({at.x + canvas, at.y});
@@ -98,33 +99,14 @@ void ShaderPanel::Draw(Workspace&)
 		m_Workspace.StayAwake();
 }
 
-void ShaderPanel::DrawNoNodes(ImVec2 size)
+void ShaderPanel::DrawUnreadable(ImVec2 size)
 {
 	Reset();
 	ImGui::PushStyleColor(ImGuiCol_ChildBg, s_CanvasGround);
 	ImGui::BeginChild("nodes", size);
 	ImGui::PopStyleColor();
-	if (!m_Desk.Material())
-	{
-		EmptyNote(Icon::Nodes, "No material is selected",
-			"Click something in the viewport, or a material or a shader in the Content Browser");
-		ImGui::EndChild();
-		return;
-	}
-	const ImVec2 at = ImGui::GetWindowPos();
-	const float width = Pixels(140), y = std::floor(at.y + size.y / 2);
-	ImDrawList* list = ImGui::GetWindowDrawList();
-	const std::string name = std::format("{} has no nodes", m_Desk.NameOf(m_Desk.Material()));
-	DrawIcon(
-		list, Icon::Nodes, {std::floor(at.x + size.x / 2 - Pixels(16)), y - Pixels(88)}, Pixels(32), s_Colors.Faint);
-	TextIn(list, {at.x + Pixels(8), y - Pixels(50)}, {at.x + size.x - Pixels(8), y - Pixels(28)}, name, s_Colors.Text,
-		0.5f);
-	TextIn(list, {at.x + Pixels(8), y - Pixels(28)}, {at.x + size.x - Pixels(8), y - Pixels(8)},
-		"They begin as it looks now", s_Colors.Dim, 0.5f);
-	ImGui::SetCursorScreenPos({std::floor(at.x + (size.x - width) / 2), y + Pixels(4)});
-	if (Button("Use Nodes", Icon::Nodes, {.IsEnabled = m_Workspace.IsEditing(), .IsFlat = false, .Width = width},
-			"Makes a shader for this material, in a file beside it"))
-		m_Desk.UseNodes();
+	EmptyNote(Icon::Error, std::format("{} cannot be read", m_Desk.NameOf(m_Desk.Shader())).c_str(),
+		"The log says what is wrong with the file");
 	ImGui::EndChild();
 }
 
@@ -201,7 +183,7 @@ void ShaderPanel::DrawSubject(float left, float right, float y)
 	const std::vector<AssetId>& materials = m_Desk.Materials();
 	const AssetId shown = m_Desk.Material() ? m_Desk.Material() : m_Desk.Shader();
 	const float room = right - left, each = Pixels(28);
-	if (!shown || room < Pixels(110))
+	if (room < Pixels(110))
 		return;
 	const bool hasSlots = materials.size() > 1;
 	const float slots = hasSlots ? Pixels(84) + Pixels(4) : 0,
@@ -241,8 +223,10 @@ void ShaderPanel::DrawSubject(float left, float right, float y)
 		x += slots;
 	}
 	ImGui::SetCursorScreenPos({x, y});
-	if (Button(std::format("{}###shown", m_Desk.NameOf(shown)).c_str(), m_Desk.Material() ? Icon::Sphere : Icon::Nodes,
-			{.IsFlat = false, .Width = name}, "Show it in the Content Browser"))
+	if (Button(std::format("{}###shown", shown ? m_Desk.NameOf(shown) : "New Material").c_str(),
+			m_Desk.Material() || !shown ? Icon::Sphere : Icon::Nodes, {.IsFlat = false, .Width = name},
+			shown ? "Show it in the Content Browser" : "With the first node it becomes a file, in Materials") &&
+		shown)
 		m_Workspace.ShowAsset(shown);
 	ImGui::SetCursorScreenPos({x + name + Pixels(4), y});
 	if (Button("##pin shader", Icon::Pin, {.IsOn = m_Desk.IsPinned, .Width = each - Pixels(2)},

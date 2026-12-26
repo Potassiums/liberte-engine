@@ -18,6 +18,7 @@ struct ViewportOverlays // What lies over the picture of the scene.
 	bool NavigationGizmo = true;
 	bool Compass = true;
 	bool CameraPreview = true;
+	float CameraPreviewWidth = 0; // The share of the viewport's width that somebody dragged it to. 0: nobody did.
 	bool FrameTime = false;
 };
 void Describe(StructBuilder<ViewportOverlays>& type);
@@ -68,19 +69,13 @@ struct CanvasSettings // Of every canvas with nodes or states on it.
 };
 void Describe(StructBuilder<CanvasSettings>& type);
 
-enum class PaperGround : uint8_t // Behind the Canvases of a game on their page.
+struct InterfaceSettings // Of the page on which a game's interface is made.
 {
-	Game,
-	Dark,
-	Light,
-};
-void Describe(EnumBuilder<PaperGround>& type);
-
-struct InterfaceSettings
-{
-	PaperGround Ground = PaperGround::Game;
-	bool Snap = true;
-	bool Outline = true;
+	bool Snap = true;       // What is moved, pulled or drawn stops at these:
+	bool SnapItems = true;  // the edges and middles of what lies there,
+	bool SnapCanvas = true; // those of the Canvases,
+	bool SnapGrid = false;  // and lines that are so many units apart.
+	float GridStep = 8;
 };
 void Describe(StructBuilder<InterfaceSettings>& type);
 
@@ -95,6 +90,9 @@ struct TimelineSettings
 	bool Clips = true; // The list of them at the left.
 	bool Side = true;  // The character and the numbers of the joint at the right.
 	bool Snap = true;
+	bool SnapFrames = true;
+	bool SnapKeys = true;
+	bool SnapValues = true;
 	float Keys = 150; // How high the keys above the curves are, in points.
 };
 void Describe(StructBuilder<TimelineSettings>& type);
@@ -137,6 +135,16 @@ struct KnownProject
 };
 void Describe(StructBuilder<KnownProject>& type);
 
+// A clip in a model's file, which has no place to say so as an .animation has.
+struct LockedClip
+{
+	std::string Folder; // Of its project. Copies of a project have the same clips.
+	AssetId Clip;
+
+	bool operator==(const LockedClip&) const = default;
+};
+void Describe(StructBuilder<LockedClip>& type);
+
 struct Preferences
 {
 	static constexpr float SlowestFlight = 0.2f, FastestFlight = 500;
@@ -157,7 +165,8 @@ struct Preferences
 	float TileSize = 96;
 	bool HasTiles = true; // In the Content Browser; else a list.
 	float FoldersWidth = 220;
-	float NamesWidth = 0.4f; // The share that the names of properties take of their panel.
+	bool AllLighting = false; // In the panel Lighting; else the few settings that matter most.
+	float NamesWidth = 0.4f;  // The share that the names of properties take of their panel.
 	WindowPage Page = WindowPage::General;
 	CanvasSettings Canvas;
 	InterfaceSettings Interface;
@@ -167,6 +176,7 @@ struct Preferences
 	WindowPlace Window;
 	std::string Layout;                 // Where the panels are, as Dear ImGui writes it. Empty: as they come.
 	std::vector<KnownProject> Projects; // The one that was open last first.
+	std::vector<LockedClip> LockedClips;
 
 	// The one in this folder, which is opened now and becomes the first. It is added if it is not there.
 	KnownProject& Remember(const std::filesystem::path& folder, const std::string& name);

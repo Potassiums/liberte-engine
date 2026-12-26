@@ -46,8 +46,14 @@ struct RenderOverlay
 	std::vector<RenderLine> Lines;    // and these over them.
 	float LineWidth = 1.5f;           // Pixels.
 	// Colours are in the screen's numbers, 0 to 1.
-	vec4 OutlineColor{0.45f, 0.67f, 0.95f, 0.8f};
-	vec4 MainOutlineColor{0.38f, 0.67f, 1.0f, 1.0f};
+	vec4 OutlineColor{0.31f, 0.73f, 0.91f, 0.7f};
+	vec4 MainOutlineColor{0.31f, 0.73f, 0.91f, 1.0f};
+	// The main line passes into another colour that goes around it, about this place in the world, and it can glow a
+	// little. Where the one is and how strong the other follow from the clock, in seconds.
+	vec3 OutlineRun{0.38f, 0.67f, 1.0f};
+	vec3 OutlineMiddle{0.0f};
+	double OutlineClock = 0;
+	float GlowWidth = 0; // Pixels beyond the line.
 	vec4 GridColor{0.55f, 0.57f, 0.6f, 0.45f};
 	vec3 AxisX{0.88f, 0.31f, 0.30f};
 	vec3 AxisZ{0.31f, 0.73f, 0.91f};

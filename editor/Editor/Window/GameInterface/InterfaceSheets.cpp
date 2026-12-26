@@ -203,11 +203,73 @@ void InterfacePanel::DrawFolders()
 	}
 }
 
+// The button at the upper left of a Canvas, before its name. Nothing: the Canvas is seen too small for it, or another
+// one lies over it.
+std::optional<ImVec4> InterfacePanel::CameraAt(size_t index) const
+{
+	const ImVec2 corner = ToScreen(index, vec2(0));
+	if (ToScreen(index, m_Sheets[index].Room).x - corner.x < Pixels(100))
+		return {};
+	const ImVec2 low(corner.x, corner.y - Pixels(s_TitlePoints - 2)), high(low.x + Pixels(20), low.y + Pixels(19));
+	const ImVec2 middle((low.x + high.x) / 2, (low.y + high.y) / 2);
+	for (size_t i = index + 1; i < m_Sheets.size(); i++)
+		if (IsInside(middle, ToScreen(i, vec2(0)), ToScreen(i, m_Sheets[i].Room)))
+			return {};
+	return ImVec4(low.x, low.y, high.x, high.y);
+}
+
+// Over everything else on the paper, because they take the click before what lies there.
+void InterfacePanel::DrawCameras()
+{
+	ImDrawList* list = ImGui::GetWindowDrawList();
+	for (size_t i = 0; i < m_Sheets.size(); i++)
+	{
+		const std::optional<ImVec4> place = CameraAt(i);
+		if (!place)
+			continue;
+		const ImVec2 low(place->x, place->y), high(place->z, place->w);
+		const ImVec2 middle((low.x + high.x) / 2, (low.y + high.y) / 2);
+		if (std::ranges::any_of(m_OnTop, // Such as the small map.
+				[&](const ImVec4& other) { return IsInside(middle, {other.x, other.y}, {other.z, other.w}); }))
+			continue;
+		const EntityId id = m_Sheets[i].Id;
+		const std::string& name = Scene().NameOf(Scene().Find(id));
+		bool isHovered = false;
+		// Not in the middle of a drag, nor half beyond the edge of the page, where an item would make that scroll.
+		if (!IsBusy() && low.x >= m_Paper.Low.x && low.y >= m_Paper.Low.y && high.x <= m_Paper.High.x &&
+			high.y <= m_Paper.High.y)
+		{
+			const float end = high.y - Pixels(3); // What is below belongs to the handle at the corner.
+			m_OnTop.push_back({low.x, low.y, high.x, end});
+			ImGui::PushID(int(NumberOf(id)));
+			ImGui::SetCursorScreenPos(low);
+			ImGui::SetNextItemAllowOverlap(); // The tools that float there come first.
+			if (ImGui::InvisibleButton("camera", {high.x - low.x, end - low.y}) && !m_OverGame.erase(id))
+				m_OverGame.insert(id);
+			isHovered = ImGui::IsItemHovered();
+			NameItem(ImGui::GetItemID(), ("##camera " + name).c_str());
+			Hint(FindCamera(Scene()) == Entity::None ? "There is no camera in this scene"
+													 : "Show what the game's camera sees");
+			ImGui::PopID();
+		}
+		const bool isOn = m_OverGame.contains(id);
+		if (isHovered)
+			list->AddRectFilled(low, high, s_Colors.ButtonHot, Pixels(4));
+		DrawIconIn(list, Icon::Camera, low, high, Pixels(15),
+			isOn        ? s_Colors.AccentHot
+			: isHovered ? s_Colors.Bright
+						: s_Colors.Faint);
+		if (isOn)
+			NamePlace(middle, ("game behind " + name).c_str());
+	}
+}
+
 void InterfacePanel::DrawTitle(size_t index)
 {
 	const PlacedSheet& sheet = m_Sheets[index];
 	const ImVec2 low = ToScreen(index, vec2(0)), high = ToScreen(index, sheet.Room);
-	const float top = low.y - Pixels(s_TitlePoints), wide = std::max(high.x - low.x, Pixels(40));
+	const float top = low.y - Pixels(s_TitlePoints), wide = std::max(high.x - low.x, Pixels(40)),
+				from = low.x + (CameraAt(index) ? Pixels(24) : 0);
 	const Entity entity = Scene().Find(sheet.Id);
 	const Engine::Canvas* canvas = Scene().TryGet<Engine::Canvas>(entity);
 	const uint32_t number = NumberOf(sheet.Id);
@@ -218,13 +280,13 @@ void InterfacePanel::DrawTitle(size_t index)
 	const std::string size = std::format("{:.0f} x {:.0f}", sheet.Room.x, sheet.Room.y);
 	const float beside = TextWidth(size) + Pixels(10);
 	const std::string& name = Scene().NameOf(entity);
-	const bool hasSize = wide > beside + TextWidth(name) + Pixels(30);
+	const bool hasSize = low.x + wide > from + beside + TextWidth(name) + Pixels(30);
 	const Icon icon = canvas && !canvas->IsShown ? Icon::EyeOff : canvas ? Icon::Screen : Icon::Frame;
-	DrawIcon(list, icon, {low.x, top + Pixels(4)}, Pixels(15), color);
-	TextIn(list, {low.x + Pixels(20), top}, {low.x + wide - (hasSize ? beside : 0), top + Pixels(23)}, name, color);
+	DrawIcon(list, icon, {from, top + Pixels(4)}, Pixels(15), color);
+	TextIn(list, {from + Pixels(20), top}, {low.x + wide - (hasSize ? beside : 0), top + Pixels(23)}, name, color);
 	if (hasSize)
 		TextIn(list, {high.x - beside, top}, {high.x, top + Pixels(23)}, size, s_Colors.Faint, 1);
-	NamePlace({low.x + Pixels(10), top + Pixels(12)}, ("sheet " + name).c_str());
+	NamePlace({from + Pixels(10), top + Pixels(12)}, ("sheet " + name).c_str());
 	for (const BoxPlace& box : m_Map->Sheets()[index].Layout.Boxes)
 		if (box.IsShown)
 			NamePlace(ToScreen(index, box.Place(box.Size / 2.0f)), ("box " + Scene().NameOf(box.Source)).c_str());
@@ -259,10 +321,18 @@ void InterfacePanel::BeginSheets()
 			if (const size_t at = size_t(std::ranges::find(copies, moved.Id) - copies.begin()); at < corners.size())
 				moved.Corner = corners[at];
 	}
+	GatherSheetGuides();
+}
+
+// Those Canvases that stay where they are, and the grid.
+void InterfacePanel::GatherSheetGuides()
+{
+	const InterfaceSettings& settings = m_Workspace.Settings().Interface;
 	m_Guides.Clear();
 	m_LinesOn = s_OnPaper;
+	m_Guides.SetGrid(settings.SnapGrid ? settings.GridStep : 0);
 	for (const PlacedSheet& sheet : m_Sheets)
-		if (std::ranges::find(m_MovedSheets, sheet.Id, &PlacedSheet::Id) == m_MovedSheets.end())
+		if (settings.SnapCanvas && std::ranges::find(m_MovedSheets, sheet.Id, &PlacedSheet::Id) == m_MovedSheets.end())
 			m_Guides.Add({sheet.Corner, sheet.Room});
 }
 
@@ -415,7 +485,7 @@ bool InterfacePanel::IsClear(vec2 low, vec2 size) const
 		});
 }
 
-void InterfacePanel::MakeCanvas(vec2 size, bool hasWholeSteps, std::optional<vec2> low)
+EntityId InterfacePanel::PutCanvas(vec2 size, bool hasWholeSteps, std::optional<vec2> low)
 {
 	Json arguments = Json::MakeObject({{"Kind", "Canvas"}, {"Size", ToJson(size)}});
 	if (const Entity active = EntityOf(m_View.Active); active != Entity::None) // Into the folder that is in use.
@@ -427,14 +497,28 @@ void InterfacePanel::MakeCanvas(vec2 size, bool hasWholeSteps, std::optional<vec
 	const std::optional<Json> made = Do("Interface.Create", std::move(arguments), true);
 	m_Tool = Tool::Select;
 	if (!made)
-		return m_Workspace.EndDrag();
+		return {};
 	const EntityId id = EntityId::Parse(made->Find("Entity")->AsString()).value_or(EntityId());
 	if (hasWholeSteps)
 		Do("Component.Set",
 			Json::MakeObject({{"Entities", Json::MakeArray({id.ToText()})}, {"Component", "Canvas"},
 				{"Values", Json::MakeObject({{"HasWholeSteps", true}})}}),
 			true);
+	return id;
+}
+
+void InterfacePanel::MakeUsualCanvas(vec2 low)
+{
+	const vec2 size = Engine::Canvas::UsualSize;
+	MakeCanvas(size, false, IsClear(low, size) ? std::optional(low) : std::nullopt);
+}
+
+void InterfacePanel::MakeCanvas(vec2 size, bool hasWholeSteps, std::optional<vec2> low)
+{
+	const EntityId id = PutCanvas(size, hasWholeSteps, low);
 	m_Workspace.EndDrag();
+	if (!id)
+		return;
 	Choose({id});
 	const size_t sheet = SheetOf(id);
 	// Where somebody drew it they see it, and the first one is brought to the middle anyway.
@@ -454,8 +538,6 @@ void InterfacePanel::MakeFolder()
 	if (!made)
 		return;
 	Choose({EntityId::Parse(made->Find("Entity")->AsString()).value_or(EntityId())});
-	if (picked.empty()) // On the paper it can be seen once there is something in it.
-		m_Workspace.Settings().Interface.Outline = true;
 	OpenRename();
 }
 
@@ -551,6 +633,11 @@ void InterfacePanel::DrawSheetMenu()
 		Do("Component.Set", Json::MakeObject({{"Entities", Json::MakeArray({id.ToText()})}, {"Component", "Canvas"},
 								{"Values", Json::MakeObject({{"IsShown", !isShown}})}}));
 	Hint("Whether it is seen when the game begins. Scripts can change it");
+	if (BeginMenu("Link To", Icon::Link, canEdit))
+	{
+		DrawLinkTargets(id, {});
+		EndMenu();
+	}
 	if (BeginMenu("Folder", Icon::Folder, canEdit && !m_Workspace.Edited.OpenPrefab()))
 	{
 		DrawFolderChoices();

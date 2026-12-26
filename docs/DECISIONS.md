@@ -217,7 +217,9 @@ material five times the numbers. A file that uses that gets the first place for 
 **34. Asset edits are written to the disk at once and can be undone.** A material has no window that could be closed without
 saving, and other programs see the same file. Undo writes the state before; if another program has changed the file since, it
 is left alone and the log says so. The scene does not count as changed by it. Files that are added, moved or imported are no
-steps of the history: undoing would have to delete files.
+steps of the history: undoing would have to delete files. So whoever has undone a step that made a file and changed the
+scene or another file, and then deletes that file, cannot do the step again and is told why. A step that only changed the
+deleted file is passed over.
 
 **35. A reference to something missing is refused when it is made and kept when it was there.** So a typing error is found at
 once, and a scene whose texture was lost can still be edited and saved without losing the reference.
@@ -911,8 +913,8 @@ lines where things are in line, `Shift` and `Alt` while dragging) and nothing of
 
 **182. The Interface is a page of its own** beside General, the Shader Editor and Animation, not a mode of the viewport. What is
 seen on the screen has no place in the world, so a viewport that shows both shows each of them badly. All Screens of a scene lie
-side by side on one paper, because a menu is judged beside what it covers. Behind them is what the game's camera sees: whether a text
-can be read depends on that. The viewport itself shows the interface only while a game is played.
+side by side on one paper, because a menu is judged beside what it covers. Behind each of them one can have what the
+game's camera sees: whether a text can be read depends on that. The viewport itself shows the interface only while a game is played.
 
 **183. Where a Screen lies on the paper is not stored** (no longer so: 190). They stand in the order of the Outliner, a row at a time. To lay them out
 by hand would need a place that means nothing in the game, in every scene file.
@@ -965,3 +967,55 @@ pictures; none of its code is in here.
 showed the same values in two ways, next to each other. The one that is made for designing took the place of the rows, the paper got
 the room, and only what the design does not have is still listed below it. Searching shows all values as rows, because then somebody
 knows a name, perhaps from a script. When a number is finished the keys go back to the page, as if the fields were still on it.
+
+**196. An empty page is ready to be worked on** (the user, 26 December 2026). Nobody has to press a button first to be allowed to
+begin: the Interface page is empty paper with a menu under the right mouse button, and the Shader Editor shows the nodes of any
+material that is clicked. A material whose nodes nobody has touched has none in its file: they are made from its values each time
+it is looked at, and only the first change writes them, in the step of that change. So looking at a material never changes it.
+
+**197. A Canvas says itself where its buttons lead** (`Canvas::Links`: what is clicked, what opens, and whether in its place or on
+top). The arrows on the paper are those links and nothing beside them, so games, agents and copies have what is seen there. A link
+names the button instead of the button naming the Canvas, because arrows are looked for from Canvas to Canvas, and an arrow is
+drawn before anybody knows what is clicked for it. `Esc` closes only what a link has opened and what is a menu; whatever else is
+the script's.
+
+**198. What a Canvas is for is asked, how it behaves follows** (the user, 26 December 2026). *Shown at the beginning*, *a menu*
+and *layer* had to be right together, and what they mean one only knows afterwards. The menu *Used For* sets all three; whoever
+wants to do so by hand says *Custom*. It is a command that sets them, not the game that guesses them while it runs, so what is in
+the scene is what happens. One thing the game does by itself: a **Pause Menu** opens with `Esc` or the gamepad's menu button and
+the game stands still behind it, because every game would otherwise need the same script for it.
+
+**199. While a game is paused its own time stands still**, instead of being told that no time passes: physics, characters,
+particles, timers, the systems of plugins and all scripts wait, except for the scripts on the menu that is shown. So a game that
+was paused is the same afterwards, to the last bit, as one that was not. Sounds that are heard already play on, music above all.
+
+**200. The moon's shadow and its place are two values.** The brief wants a moon with its phase, and in the sky the two are one: a
+full moon is opposite the sun. Whoever makes a night for a game wants the full moon where it looks good (the user, 26 December
+2026). So `MoonPhase` is how much of it is lit and `MoonBehind` how far behind the sun it goes; *Follow the Date* sets both, as
+before.
+
+**201. The simple lighting shows other rows, not other values.** *Simple* has what one turns for the look of a scene, each row the
+same field as in *Advanced*. Which of the two is open belongs to the user, not to the scene.
+
+**202. The sun is taken hold of at its icon, and the icon is not the sun** (the user, 26 December 2026). It stands somewhere in
+the scene, wherever it is handy, and moving it does nothing to the light. Turning it turns the sun: up and down is the time of
+day, round is the north. Scaling it makes the sun in the sky larger, and the icon stays as it is. No value was added for that: the
+entity's own place is where the icon stands.
+
+**203. What moves in the window moves only while somebody looks.** The brightness that goes round the outline of what is selected
+would keep a computer busy that is doing nothing else. So it is drawn thirty times a second at most, and not at all while the
+window is in the background or covered.
+
+**204. Animations are open for changes, and a lock closes them** (the user, 26 December 2026). Nobody has to ask first to be allowed
+to begin. A model's file still never changes: with the first change its clip becomes a file of its own, in the step of that
+change, as the nodes of a material do. Changes are written at once and can be undone (34), so a clip needs no button to save it.
+
+**205. The menu of the graph editor has Blender's entries, and none of its code** (the user, 26 December 2026). Who animates knows
+the names, their order and their keys by heart. Blender is under the GPL, and a copied line of it would put the engine and every
+game made with it under the same licence. So only what its menus say was taken; the easing follows from the formulas everybody
+uses, and what the entries do was written here. A way to the next key that is eased is worked out when a clip is baked, so games
+know nothing of it.
+
+**206. A dragged key stops at other keys before it stops at whole frames.** Clips from files have their keys between two frames,
+and there one wants to be exactly over them. A line from the one to the other says at which it stopped. On its own curve a key
+never stops at another one: that one would be lost under it.

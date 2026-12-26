@@ -1,5 +1,6 @@
 #pragma once
-// The interface of a game that is played: what the mouse is over, which button is chosen, held down or was clicked.
+// The interface of a game that is played: what the mouse is over, which button is chosen, held down or was clicked, and
+// which Canvases that opened.
 //
 // It sees every event before the game's actions do and keeps those that are for it. Which button the mouse is over is
 // decided by where they lay in the last step, because that is what the player saw.
@@ -32,9 +33,17 @@ public:
 	Entity Chosen() const { return m_Chosen; }             // None: no button is.
 	Entity Held() const { return m_Held; }                 // Pressed and not let go yet.
 	bool IsPointerOver() const { return m_IsPointerOver; } // Something that keeps the mouse from the game.
+	bool IsMenuOpen() const { return MenuNow() >= 0; }     // The mouse is for that, and has to be seen.
 	bool Choose(Entity button);                            // None: none. False: that is no button that can be seen.
 	// As if somebody had clicked it. An error if nobody could.
 	Result<void> Click(Entity button);
+	// A link has opened a menu (CanvasLink), or a Pause Menu is open. Esc, or the right button of a gamepad, closes the
+	// last one.
+	bool CanGoBack() const;
+	bool TakesEscape() const { return CanGoBack() || CanPause(); } // It would close a menu or open the Pause Menu.
+	// A Pause Menu is open, or in its place a menu that it has opened: the game stands still. As of the last step.
+	bool IsPaused() const { return m_IsPaused; }
+	bool IsOnMenu(Entity entity) const; // On one that is shown. Its scripts go on while the game stands still.
 
 	// Where everything lies now, or would on a picture of another size.
 	const InterfaceLayout& Layout() const;
@@ -52,6 +61,15 @@ private:
 		Previous,
 	};
 
+	struct Opened // By a link or, if it is a Pause Menu, by whatever else, and not closed yet.
+	{
+		Entity From = Entity::None; // None: from the game itself.
+		Entity To = Entity::None;
+		Entity By = Entity::None;
+		bool HidesFrom = false;
+		int Layer = 0; // It had before.
+	};
+
 	bool CanPress(const BoxPlace& box) const;
 	int MenuNow() const; // The Canvas on top that is a menu, by its place in the layout. -1: there is none.
 	void FindPointer(vec2 pointer);
@@ -61,6 +79,16 @@ private:
 	void Forget(); // What is gone or cannot be pressed any more.
 	void Fade();
 	const BoxPlace* First(uint32_t canvas) const;
+	Canvas* CanvasOf(Entity entity) const; // Null: it has none, or is gone.
+	void FollowLink(Entity button);
+	void GoBack();
+	void ForgetClosed(); // What somebody else has hidden is not open any more.
+	void PutAbove(Entity canvas, Entity other);
+	bool IsPauseMenu(Entity entity) const;
+	bool HasPaused() const; // One is open, also if a menu that it has opened is shown in its place.
+	bool CanPause() const;  // There is one, and no menu is open.
+	void Pause();
+	void FindPause(); // One that somebody else has shown is open as well.
 
 	World& m_World;
 	TextBook& m_Texts;
@@ -86,6 +114,11 @@ private:
 	bool m_IsShiftHeld = false;
 	std::unordered_map<Entity, ButtonLook> m_Looks;
 	std::vector<Entity> m_Clicked, m_Clicks;
+	std::vector<Opened> m_Opened; // The last one at the end.
+	bool m_WantsBack = false;
+	bool m_WantsPause = false;
+	bool m_IsPaused = false;
+	Entity m_Returned = Entity::None;  // What had opened the Canvas that was closed just now.
 	std::vector<InputControl> m_Taken; // Keys that went down for the interface: that they come up is for it as well.
 };
 

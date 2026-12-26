@@ -84,6 +84,7 @@ void InterfacePanel::Measure()
 	m_View.Corner = {std::round(m_View.Corner.x * unit) / unit, std::round(m_View.Corner.y * unit) / unit};
 	Follow();
 	PlaceFolders();
+	PlaceArrows();
 }
 
 void InterfacePanel::Frame(bool isAll)
@@ -109,6 +110,8 @@ void InterfacePanel::Frame(bool isAll)
 			const vec2 corner = m_Sheets[SheetOf(id)].Corner;
 			add(corner + bounds.Low, corner + bounds.Low + bounds.Size);
 		}
+	if (m_Sheets.empty()) // There is room for the first one.
+		add(vec2(0), Engine::Canvas::UsualSize);
 	FrameBox(low, high, {});
 }
 
@@ -253,15 +256,19 @@ InterfacePanel::Target InterfacePanel::TargetAt(size_t sheet, vec2 point, std::s
 	return target;
 }
 
-// The edges and the middle of the Canvas, of what they lie in and of what lies beside them.
+// The edges and the middle of the Canvas, of what they lie in and of what lies beside them, and the grid: as much of
+// that as is wanted.
 void InterfacePanel::GatherGuides(size_t sheet, EntityId parent, std::span<const Entity> moved)
 {
 	const World& world = Scene();
+	const InterfaceSettings& settings = m_Workspace.Settings().Interface;
 	m_Guides.Clear();
 	m_LinesOn = sheet;
-	m_Guides.Add({vec2(0), m_Sheets[sheet].Room});
+	m_Guides.SetGrid(settings.SnapGrid ? settings.GridStep : 0);
+	if (settings.SnapCanvas)
+		m_Guides.Add({vec2(0), m_Sheets[sheet].Room});
 	const Entity around = world.Find(parent);
-	if (around == Entity::None)
+	if (around == Entity::None || !settings.SnapItems)
 		return;
 	if (const BoxPlace* box = m_Map->Find(around))
 		m_Guides.Add(BoundsOf(box->Place, box->Size));
@@ -277,11 +284,15 @@ void InterfacePanel::Aim(bool isFree)
 {
 	m_Hot = 0;
 	m_HotHold = {};
+	m_HotArrow.reset();
+	m_IsHandleHot = false;
 	if (!isFree)
 		return;
 	const ImVec2 mouse = ImGui::GetIO().MousePos;
 	const vec2 paper = ToVec(m_Paper.ToPaper(mouse));
 	const std::optional<size_t> sheet = SheetAt(paper);
+	if (AimForLinks(mouse, paper))
+		return ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
 	if (m_Tool != Tool::Select)
 	{
 		ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
@@ -295,6 +306,9 @@ void InterfacePanel::Aim(bool isFree)
 		ImGui::SetMouseCursor(m_HotHold.Turns ? ImGuiMouseCursor_Hand : CursorOf(m_HotHold.Side));
 		return;
 	}
+	m_HotArrow = CanEdit() ? ArrowAt(mouse) : std::nullopt;
+	if (m_HotArrow)
+		return ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
 	m_Hot = HotAt(mouse);
 }
 
@@ -327,6 +341,8 @@ Canvas::Act InterfacePanel::Press(ImVec2 at)
 	m_IsMore = io.KeyShift; // Ctrl goes through to what is on top, however deep it lies.
 	m_HasPulled = false;
 	m_Lines.clear();
+	if (const std::optional<Act> begun = PressLinks())
+		return *begun;
 	if (m_Tool != Tool::Select)
 	{
 		const std::optional<size_t> sheet = SheetAt(paper);
@@ -346,6 +362,8 @@ Canvas::Act InterfacePanel::Press(ImVec2 at)
 									 : TargetAt(*sheet, OnSheet(*sheet, paper), {});
 			GatherGuides(*sheet, m_NewTarget.Parent, {});
 		}
+		else
+			GatherSheetGuides();
 		return Act::Own;
 	}
 	if (m_HotHold)
@@ -434,6 +452,10 @@ void InterfacePanel::Pull(ImVec2 at, bool isOver, bool isTakenBack)
 		PullSize(ToVec(at), isOver, isTakenBack);
 	else if (m_Pulling == Pulling::Turn)
 		PullTurn(ToVec(at), isOver, isTakenBack);
+	else if (m_Pulling == Pulling::Link)
+		PullLink(ToVec(at), isOver, isTakenBack);
+	else if (m_Pulling == Pulling::Arrow && isOver && !isTakenBack)
+		Open(Menu::Link, ImGui::GetIO().MousePos);
 	if (isOver)
 	{
 		m_Pulling = Pulling::Nothing;
@@ -453,7 +475,7 @@ void InterfacePanel::PullNew(vec2 at, bool isOver, bool isTakenBack)
 	}
 	const bool isCanvas = tool == Tool::Canvas;
 	const vec2 corner = isCanvas ? vec2(0) : m_Sheets[m_NewSheet].Corner;
-	const bool snaps = !isCanvas && m_Workspace.Settings().Interface.Snap != io.KeyCtrl;
+	const bool snaps = m_Workspace.Settings().Interface.Snap != io.KeyCtrl;
 	const auto onLines = [&](vec2 point)
 	{
 		const vec2 by = snaps ? m_Guides.Snap({point, vec2(0)}, {}, Reach(s_SnapPoints)) : vec2(0);
@@ -825,6 +847,8 @@ void InterfacePanel::DropOnNothing()
 // Something out of the Content Browser.
 void InterfacePanel::AcceptDrop()
 {
+	if (m_Sheets.empty())
+		return DropOnNothing();
 	const ImGuiPayload* dragged = ImGui::GetDragDropPayload();
 	if (!CanEdit() || !dragged || !dragged->IsDataType(s_AssetPayload))
 		return;
@@ -1008,6 +1032,8 @@ void InterfacePanel::PutAside(std::span<const EntityId> ids)
 
 void InterfacePanel::Remove(bool isCut)
 {
+	if (m_PickedArrow)
+		return RemoveLink(*m_PickedArrow);
 	if (isCut)
 		return Cut();
 	const std::vector<EntityId> ids = PickedIds();
@@ -1123,6 +1149,11 @@ void InterfacePanel::PasteInto(const Target& target, std::optional<vec2> middle)
 
 void InterfacePanel::OpenMenuFor(ImVec2 at)
 {
+	if (const std::optional<size_t> arrow = !HoldAt(at) && CanEdit() ? ArrowAt(at) : std::nullopt)
+	{
+		PickArrow(m_Arrows[*arrow].Of);
+		return Open(Menu::Link, at);
+	}
 	m_HotHold = {};
 	m_Hot = HotAt(at); // What lies there, and not the handle of something beside it,
 	if (const Hold hold = HoldAt(at); !m_Hot && hold && !hold.Turns)
@@ -1140,6 +1171,15 @@ void InterfacePanel::OpenMenuFor(ImVec2 at)
 void InterfacePanel::OpenRename()
 {
 	m_Workspace.WantsToRename = CanEdit(); // Not with the action, which would bring this page to the front once more.
+}
+
+bool InterfacePanel::PutToolAway()
+{
+	const bool wasUsed = m_Tool != Tool::Select || m_LinkToFill || m_PickedArrow;
+	m_Tool = Tool::Select;
+	m_LinkToFill.reset();
+	m_PickedArrow.reset();
+	return wasUsed;
 }
 
 void InterfacePanel::PickParent()
@@ -1208,7 +1248,7 @@ void InterfacePanel::UseOwnKeys()
 			if (const char* problem = Tool(i) == Tool::Canvas ? WhyNoCanvas() : nullptr)
 				m_Workspace.Say(problem, LogLevel::Warning);
 			else
-				m_Tool = Tool(i);
+				ChooseTool(Tool(i));
 		}
 	if (isPressed(ImGuiMod_Ctrl | ImGuiKey_G) && m_View.Active)
 	{

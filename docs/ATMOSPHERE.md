@@ -22,6 +22,10 @@ a `Sky`; while there is one, those of the scene are not used.
 - `Speed` moves the clock while a game runs, in its steps. After midnight comes the next day, and with it another moon.
   Everything follows from the clock alone, also where the clouds are, so the same moment always looks the same. Only the
   twinkling of the stars goes by how long a view has been drawn; a single picture shows them still.
+- Without `MoonFollowsDate` the moon's shadow and its place are two things: `MoonPhase` says how it is lit, whatever the sun
+  does, and `MoonBehind` how far it is behind the sun on its way.
+- `WithSunAt` is the way back, for whoever turns the sun by hand: the clock goes to when the sun is so high, on the same side of
+  noon, and north turns. The latitude only moves as far as it must.
 - Formulas: the short ones of the Astronomical Almanac, good to a hundredth of a degree for the sun and a third of one for
   the moon. Air does not bend the light here, so the sun sets some minutes earlier than in an almanac.
 - `Atmosphere.SetSun` finds the time for a height of the sun, `Atmosphere.Read` tells where everything stands.

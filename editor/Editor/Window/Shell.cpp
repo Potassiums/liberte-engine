@@ -79,14 +79,16 @@ namespace
 {
 
 // All that are open, down to a question if they were opened in one: that has its own answer to Esc.
-void CloseMenus()
+bool CloseMenus() // Whether there was one.
 {
 	const ImVector<ImGuiPopupData>& open = ImGui::GetCurrentContext()->OpenPopupStack;
 	int level = open.Size;
 	while (level > 0 && !(open[level - 1].Window && (open[level - 1].Window->Flags & ImGuiWindowFlags_Modal)))
 		level--;
-	if (level < open.Size)
-		ImGui::ClosePopupToLevel(level, true);
+	if (level == open.Size)
+		return false;
+	ImGui::ClosePopupToLevel(level, true);
+	return true;
 }
 
 // Whether the game asks how far the mouse moves, as one does in which it turns the view. Then the pointer must not come
@@ -165,6 +167,9 @@ void Shell::SendToGame(const std::vector<InputEvent>& events, vec2 pixelsPerPoin
 	m_ProjectSettings.Hear(events);
 	if (!m_Workspace.HasGameInput || !m_Workspace.IsPlaying() || m_Workspace.Edited.IsPaused() || events.empty())
 		return;
+	m_IsEscapeForGame |= m_Workspace.Edited.Game()->Interface().TakesEscape() &&
+						 std::ranges::any_of(events, [](const InputEvent& event)
+							 { return event.Control == InputControl::Escape && event.Value != 0; });
 	const vec2 corner = m_Viewport->Corner() * pixelsPerPoint;
 	std::vector<InputEvent> moved = events;
 	for (InputEvent& event : moved)
@@ -581,16 +586,19 @@ void Shell::UpdateActions()
 		shared.HasGameInput = false;
 	if (shared.HasGameInput)
 	{
-		// The way out of the game is all that is left to the editor.
-		if (ImGui::IsKeyPressed(ImGuiKey_Escape, false) || ImGui::IsKeyChordPressed(ImGuiMod_Shift | ImGuiKey_F1))
+		// The way out of the game is all that is left to the editor. The game's own menus come first.
+		if ((ImGui::IsKeyPressed(ImGuiKey_Escape, false) && !std::exchange(m_IsEscapeForGame, false)) ||
+			ImGui::IsKeyChordPressed(ImGuiMod_Shift | ImGuiKey_F1))
 			shared.HasGameInput = false;
 		else if (ImGui::IsKeyChordPressed(ImGuiMod_Alt | ImGuiKey_P))
 			shared.Run("Play.Stop");
 		return;
 	}
+	m_IsEscapeForGame = false;
 	const bool isPopupOpen = ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel);
-	if (isPopupOpen && !io.WantTextInput && ImGui::IsKeyPressed(ImGuiKey_Escape, false))
-		CloseMenus();
+	// The key is used up then, or the panel below would also let go of what is selected there.
+	if (isPopupOpen && !io.WantTextInput && ImGui::IsKeyPressed(ImGuiKey_Escape, false) && CloseMenus())
+		ImGui::SetKeyOwner(ImGuiKey_Escape, ImGui::GetID("menus"), ImGuiInputFlags_LockThisFrame);
 	// While something is dragged Esc ends that, and nothing else.
 	if (io.WantTextInput || shared.IsFlying || isPopupOpen || ImGui::GetDragDropPayload())
 		return;
@@ -614,6 +622,7 @@ void Shell::Draw()
 {
 	Workspace& shared = m_Workspace;
 	shared.IsAwake = false;
+	shared.LongestRest = std::numeric_limits<double>::infinity();
 	shared.Frame.WantsPointer = false;
 	if (!m_IsLayoutLoaded)
 	{
@@ -626,7 +635,8 @@ void Shell::Draw()
 		shared.Actions.Run(ActionId::Exit);
 	shared.ModelTools().Update();
 	UpdateActions();
-	if (shared.HasGameInput && !shared.Edited.IsPaused() && TurnsWithMouse(shared.Edited.Project()))
+	if (shared.HasGameInput && !shared.Edited.IsPaused() && TurnsWithMouse(shared.Edited.Project()) &&
+		!shared.Edited.Game()->Interface().IsMenuOpen())
 		shared.Frame.WantsPointer = true;
 	for (const auto& panel : m_Panels)
 		panel->Update(shared);

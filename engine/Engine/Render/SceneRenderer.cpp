@@ -20,6 +20,7 @@
 #include <cmath>
 #include <format>
 #include <map>
+#include <numbers>
 #include <tuple>
 #include <unordered_map>
 
@@ -72,7 +73,7 @@ static_assert(Shaders::ClusterColumns == LightGrid::Columns && Shaders::ClusterR
 static_assert(sizeof(Shaders::FrameConstants) == 336 && sizeof(Shaders::Instance) == 64 &&
 			  sizeof(Shaders::MaterialData) == 96 && sizeof(Shaders::LightData) == 64 &&
 			  sizeof(Shaders::ShadowView) == 80 && sizeof(Shaders::JointMatrix) == 48 &&
-			  sizeof(Shaders::SkyMoment) == 256);
+			  sizeof(Shaders::SkyMoment) == 272);
 
 static constexpr uint32_t s_SunShadowSize = 2048, s_LampShadowSize = 1024;
 static constexpr uint32_t s_MostLampShadows = 24; // Four megabytes each.
@@ -80,6 +81,7 @@ static constexpr uint32_t s_OcclusionMips = 5;
 static constexpr uint32_t s_MostBloomMips = 8;
 static constexpr float s_BloomSpread = 0.7f;
 static constexpr uint32_t s_BrightnessSteps = 256;
+static constexpr double s_OutlineTurn = 4, s_GlowPulse = 3; // Seconds.
 
 void Describe(EnumBuilder<RenderShow>& type)
 {
@@ -189,6 +191,11 @@ public:
 
 namespace
 {
+
+float ShareOf(double clock, double length) // How far it is through something that happens again and again, 0 to 1.
+{
+	return static_cast<float>(clock / length - std::floor(clock / length));
+}
 
 struct DrawItem // A part of a mesh somewhere in the scene.
 {
@@ -1594,6 +1601,14 @@ void SceneRenderer::Render(nvrhi::ICommandList* commands, nvrhi::IFramebuffer* t
 	push.AxisZ = overlay.AxisZ;
 	push.OutlineWidth = hasOutlines ? overlay.OutlineWidth : 0;
 	push.IsTargetSrgb = finish.IsTargetSrgb;
+	push.OutlineRun = overlay.OutlineRun;
+	push.OutlineTurn = ShareOf(overlay.OutlineClock, s_OutlineTurn);
+	push.GlowWidth = overlay.GlowWidth;
+	push.Glow = 0.12f + 0.06f * std::cos(2 * std::numbers::pi_v<float> * ShareOf(overlay.OutlineClock, s_GlowPulse));
+	const vec4 middle = frame.ClipFromWorld * vec4(overlay.OutlineMiddle, 1);
+	push.OutlineMiddle = vec2(size) * 0.5f;
+	if (middle.w > 1e-4f) // Behind the eye it would be anywhere.
+		push.OutlineMiddle *= vec2(1 + middle.x / middle.w, 1 - middle.y / middle.w);
 	const auto overlayFrame = BindingSetItem::ConstantBuffer(0, parts.Frame);
 	const auto overlayPushed = BindingSetItem::PushConstants(1, sizeof(push));
 	if ((overlay.HasGrid || hasOutlines) && buffers.MakeMask(device))

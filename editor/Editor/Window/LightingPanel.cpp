@@ -29,14 +29,27 @@ void LightingPanel::Draw(Workspace& workspace)
 	const float left = window->InnerRect.Min.x, right = window->InnerRect.Max.x;
 	const float y = ImGui::GetCursorScreenPos().y + Pixels(6);
 	ImGui::SetCursorScreenPos({left + Pixels(8), y});
-	SearchField("search lighting", "Search...", m_Filter.Words, right - left - Pixels(16));
-	ImGui::SetCursorScreenPos({left, y + FieldHeight() + Pixels(6)});
+	bool& hasAll = workspace.Settings().AllLighting;
+	constexpr RowChoice modes[] = {{"Simple"}, {"Advanced"}};
+	int mode = hasAll ? 1 : 0;
+	if (WordChoice(mode, modes, right - left - Pixels(16)))
+		hasAll = mode == 1;
+	float below = y + FieldHeight() + Pixels(6);
+	if (hasAll)
+	{
+		ImGui::SetCursorScreenPos({left + Pixels(8), below});
+		SearchField("search lighting", "Search...", m_Filter.Words, right - left - Pixels(16));
+		below += FieldHeight() + Pixels(6);
+	}
+	ImGui::SetCursorScreenPos({left, below});
 
 	ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0, 0));
 	ImGui::BeginChild("rows", {0, 0}, 0, ImGuiWindowFlags_NoNavInputs);
 	std::vector<const Part*> missing;
 	size_t shown = 0;
 	ImGui::BeginDisabled(!workspace.IsEditing());
+	if (!hasAll)
+		m_Simple.Draw(workspace);
 	for (const Part& part : parts)
 	{
 		const ComponentType* type = world.Registry().Find(part.Component);
@@ -48,6 +61,8 @@ void LightingPanel::Draw(Workspace& workspace)
 				having.push_back(entry.At);
 		if (having.empty())
 			missing.push_back(&part);
+		if (!hasAll)
+			continue;
 		for (const Entity entity : having)
 		{
 			ImGui::PushID(static_cast<int>(entity));
@@ -59,7 +74,7 @@ void LightingPanel::Draw(Workspace& workspace)
 			ImGui::PopID();
 		}
 	}
-	if (m_Filter.Words.empty())
+	if (m_Filter.Words.empty() || !hasAll)
 	{
 		ImGui::Dummy({1, Pixels(8)});
 		for (const Part* part : missing)
@@ -91,6 +106,7 @@ void LightingPanel::Draw(Workspace& workspace)
 	ImGui::EndChild();
 	ImGui::PopStyleVar();
 	m_Sections.CarryOut();
+	m_Simple.CarryOut();
 }
 
 } // namespace Engine::Editor::Ui

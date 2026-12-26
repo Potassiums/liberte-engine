@@ -1,6 +1,7 @@
 #include "Engine/Game/Simulation.h"
 
 #include <algorithm>
+#include <cmath>
 
 namespace Engine
 {
@@ -22,14 +23,40 @@ Simulation::Simulation(std::unique_ptr<World> content, AssetDatabase& assets, co
 	m_Input.SetMap(settings.Input);
 }
 
+void Simulation::Push(const InputEvent& event)
+{
+	if (m_Interface.Push(event))
+		return;
+	if (const auto held = m_HeldBefore.find(event.Control); held != m_HeldBefore.end())
+		held->second = event.Value;
+	else
+		m_Input.Push(event);
+}
+
 void Simulation::Step()
 {
-	m_Input.Step();
+	const bool wasPaused = m_Interface.IsPaused();
 	m_Interface.Step();
+	const bool isPaused = m_Interface.IsPaused();
+	// That a key was let go meanwhile is told when the game goes on: nobody would hear of it before, and a script that
+	// waits for it would wait forever.
+	if (wasPaused && !isPaused)
+		for (const auto& [control, value] : std::exchange(m_HeldBefore, {}))
+			m_Input.Push({control, value});
+	m_Input.Step();
+	if (isPaused && !wasPaused)
+		for (size_t i = 0; i < static_cast<size_t>(InputControl::MouseX); i++)
+			if (const auto control = static_cast<InputControl>(i); std::abs(m_Input.ValueOf(control)) >= 0.5f)
+				m_HeldBefore[control] = m_Input.ValueOf(control);
+
+	m_StepCount++;
+	if (!isPaused)
+		m_WorldStep++;
 	StepContext context{*m_Content, m_Assets, m_Input, m_Interface, m_Physics, m_Audio, m_Scripts,
-		static_cast<float>(m_StepSeconds), ++m_StepCount};
+		static_cast<float>(m_StepSeconds), m_WorldStep};
 	for (const System& system : m_Systems)
-		system.Run(context);
+		if (!isPaused || system.GoesOnInPause)
+			system.Run(context);
 }
 
 void Simulation::Advance(double seconds)

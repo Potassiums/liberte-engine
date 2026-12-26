@@ -436,6 +436,28 @@ TEST_CASE_FIXTURE(ScriptWindow, "The user chooses the program that scripts are o
 	CHECK_EQ(Opened.size(), 2); // Choosing it there opens nothing.
 }
 
+TEST_CASE_FIXTURE(ScriptWindow, "Things that stopped for different reasons have a line for each")
+{
+	Make("Scripts/Fragile.lua", R"(local Fragile = { Values = { {"Word", "wood"} } }
+function Fragile:Update()
+	error(self.Word)
+end
+return Fragile
+)");
+	PutThing("Chair", "Scripts/Fragile.lua");
+	const std::string glass = PutThing("Glass", "Scripts/Fragile.lua");
+	Run("Script.SetValues",
+		With(R"({"Entities": [$1], "Script": "Scripts/Fragile.lua", "Values": {"Word": "glass"}})", {glass}));
+	Run("Selection.Set", With(R"({"Entities": [$1]})", {glass}));
+	Run("Play.Start", R"({"Paused": true})");
+	Run("Play.Step");
+	Rest();
+	REQUIRE_EQ(Editor->Game()->Scripts().Problems().size(), 2);
+	MoveTo(PlaceOf("Details/##script stopped"));
+	Rest(); // The fixture sees to it that they are not one.
+	Run("Play.Stop");
+}
+
 TEST_CASE_FIXTURE(ScriptWindow, "A mistake leads to its line, from Details and from the Output Log")
 {
 	const std::string tree = PutThing("Tree", "Scripts/Walker.lua");

@@ -60,14 +60,6 @@ std::string Joined(const std::string& folder, const std::string& name)
 	return folder.empty() ? name : folder + "/" + name;
 }
 
-bool IsFileName(Workspace& workspace, const std::string& name)
-{
-	if (name.find_first_of("/\\:*?\"<>|") == std::string::npos)
-		return true;
-	workspace.Say("A name cannot have any of these in it: / \\ : * ? \" < > |", LogLevel::Warning);
-	return false;
-}
-
 } // namespace
 
 // --- selecting and opening ---
@@ -594,11 +586,36 @@ void BrowserPanel::DrawEmptyMenu(Workspace& workspace)
 	EndPopupMenu();
 }
 
+bool DrawDeleteFiles(
+	Workspace& workspace, const char* id, const std::vector<std::string>& paths, const std::string& remark)
+{
+	if (!BeginQuestion(id, "Delete?"))
+		return false;
+	const std::string what = paths.size() == 1 ? paths[0] : std::format("{} files and folders", paths.size());
+	ImGui::TextUnformatted(std::format("{} {} to the Recycle Bin.", what, paths.size() == 1 ? "goes" : "go").c_str());
+	if (!remark.empty())
+		ImGui::TextDisabled("%s", remark.c_str());
+	ImGui::TextDisabled("What uses it will not find it any more.");
+	constexpr const char* answers[] = {"Delete", "Cancel"};
+	const int answer = Answers(answers);
+	if (answer >= 0)
+		ImGui::CloseCurrentPopup();
+	EndQuestion();
+	if (answer != 0 || paths.empty())
+		return false;
+	Json list = Json::MakeArray();
+	for (const std::string& path : paths)
+		list.Append(path);
+	if (workspace.Run("File.Delete", Json::MakeObject({{"Paths", std::move(list)}})))
+		workspace.Say("Moved to the Recycle Bin");
+	return true;
+}
+
 void BrowserPanel::DrawDeleteQuestion(Workspace& workspace)
 {
 	if (std::exchange(m_AsksToDelete, false))
 		ImGui::OpenPopup("delete files");
-	if (!BeginQuestion("delete files", "Delete?"))
+	if (!ImGui::IsPopupOpen("delete files"))
 		return;
 	std::vector<std::string> paths;
 	size_t files = 0;
@@ -608,24 +625,8 @@ void BrowserPanel::DrawDeleteQuestion(Workspace& workspace)
 			paths.push_back(PathOf(entry));
 			files += entry.IsFolder ? m_Folders[static_cast<size_t>(entry.Index)].Total : 1;
 		}
-	const std::string what = paths.size() == 1 ? paths[0] : std::format("{} files and folders", paths.size());
-	ImGui::TextUnformatted(std::format("{} {} to the Recycle Bin.", what, paths.size() == 1 ? "goes" : "go").c_str());
-	if (files > 1)
-		ImGui::TextDisabled("%s", std::format("{} files in all.", files).c_str());
-	ImGui::TextDisabled("What uses it will not find it any more.");
-	constexpr const char* answers[] = {"Delete", "Cancel"};
-	const int answer = Answers(answers);
-	const bool isYes = answer == 0;
-	if (answer >= 0)
-		ImGui::CloseCurrentPopup();
-	EndQuestion();
-	if (!isYes || paths.empty())
+	if (!DrawDeleteFiles(workspace, "delete files", paths, files > 1 ? std::format("{} files in all.", files) : ""))
 		return;
-	Json list = Json::MakeArray();
-	for (const std::string& path : paths)
-		list.Append(path);
-	if (workspace.Run("File.Delete", Json::MakeObject({{"Paths", std::move(list)}})))
-		workspace.Say("Moved to the Recycle Bin");
 	m_ToDelete.clear();
 	Gather(workspace);
 	SelectKeys(workspace, m_Selected);

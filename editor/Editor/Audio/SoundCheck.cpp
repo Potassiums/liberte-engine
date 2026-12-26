@@ -121,9 +121,10 @@ struct Played // One sound from its beginning to its end.
 class Check
 {
 public:
-	Check(Session& session, int steps)
+	Check(Session& session, int steps, int stepsPerSecond)
 		: m_Session(session),
-		  m_Steps(static_cast<uint64_t>(steps))
+		  m_Steps(static_cast<uint64_t>(steps)),
+		  m_StepSeconds(1.0 / stepsPerSecond)
 	{
 	}
 
@@ -132,7 +133,8 @@ public:
 	{
 		const AudioWorld& audio = game.Audio();
 		const World& world = game.Content();
-		const double before = game.Seconds() - game.Seconds() / static_cast<double>(game.StepCount());
+		// What is heard goes on behind a Pause Menu, where the game's own clock stands still.
+		const double now = static_cast<double>(game.StepCount()) * m_StepSeconds, before = now - m_StepSeconds;
 		for (const SoundEvent& event : audio.Events())
 		{
 			if (event.Kind == SoundEventKind::Begins)
@@ -147,7 +149,7 @@ public:
 				}
 			}
 			else if (event.Kind == SoundEventKind::Ends)
-				m_Played[event.Handle.Number].Ends = game.Seconds();
+				m_Played[event.Handle.Number].Ends = now;
 			else if (event.Kind == SoundEventKind::LeftOut)
 				m_Played[event.Handle.Number].WasLeftOut = true;
 		}
@@ -172,12 +174,12 @@ public:
 		}
 		m_MostHeard = std::max(m_MostHeard, heard);
 
-		if (game.Seconds() >= m_NextLevels || game.StepCount() == m_Steps)
+		if (now >= m_NextLevels || game.StepCount() == m_Steps)
 		{
 			for (const LevelWindow& level : audio.Mixer()->Levels())
 				if (m_Levels.empty() || level.Number > m_Levels.back().Number)
 					m_Levels.push_back(level);
-			m_NextLevels = game.Seconds() + 10; // It keeps the last minute.
+			m_NextLevels = now + 10; // It keeps the last minute.
 		}
 		if (game.StepCount() == m_Steps)
 		{
@@ -309,6 +311,7 @@ private:
 
 	Session& m_Session;
 	uint64_t m_Steps;
+	double m_StepSeconds;
 	std::vector<float> m_Heard;
 	std::deque<LevelWindow> m_Levels;
 	double m_NextLevels = 0;
@@ -327,7 +330,7 @@ Result<Json> CheckSound(Session& session, const SoundCheck& how)
 {
 	const int stepsPerSecond = session.Project() ? session.Project()->StepsPerSecond : ProjectSettings().StepsPerSecond;
 	const int steps = std::max(static_cast<int>(std::lround(how.Seconds * stepsPerSecond)), 1);
-	Check check(session, steps);
+	Check check(session, steps, stepsPerSecond);
 	const Result<void> played = session.PlayAside(
 		steps, [&](Simulation& game) { check.Begin(game); }, [&](const Simulation& game) { check.After(game); });
 	if (!played)

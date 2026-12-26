@@ -38,6 +38,7 @@ struct KeyToSet
 	float Seconds = 0;
 	float Value = 0;
 	std::string Way;
+	std::string Ease;
 };
 void Describe(StructBuilder<KeyToSet>& type)
 {
@@ -50,8 +51,13 @@ void Describe(StructBuilder<KeyToSet>& type)
 	type.Field("Seconds", &KeyToSet::Seconds, {.Unit = "s", .Min = 0, .IsRequired = true});
 	type.Field("Value", &KeyToSet::Value, {.IsRequired = true});
 	type.Field("Way", &KeyToSet::Way,
-		{.Note = "How it goes on to the next key: Linear, Constant, Curve (smooth) or Turn (all of a Rotation the "
-				 "shortest way round). Empty: as the key that is there, or else as the one before it"});
+		{.Note =
+				"How it goes on to the next key: Linear, Constant, Curve (smooth), Turn (all of a Rotation the "
+				"shortest way round), or eased: Sinusoidal, Quadratic, Cubic, Quartic, Quintic, Exponential, Circular, "
+				"Back, Bounce, Elastic. Empty: as the key that is there, or else as the one before it"});
+	type.Field("Ease", &KeyToSet::Ease,
+		{.Note = "Of an eased Way: Automatic, In (slow at this key), Out (slow at the next one) or InOut. Empty: as "
+				 "Way"});
 }
 
 struct SetKeysArguments
@@ -79,7 +85,8 @@ void Describe(StructBuilder<CurveToSet>& type)
 	type.Field("Curve", &CurveToSet::Curve, {.Note = "As for Animation.SetKeys: Rotation.X", .IsRequired = true});
 	type.Field("Keys", &CurveToSet::Keys,
 		{.Note = "All it is to have, by time. A row is [Seconds, Value, Way, In, Out, InSeconds, InValue, OutSeconds, "
-				 "OutValue], of which only the first two are needed. None: the joint is not moved this way any more. "
+				 "OutValue, Ease], of which only the first two are needed. None: the joint is not moved this way any "
+				 "more. "
 				 "Those after the end are kept but not played",
 			.IsRequired = true});
 }
@@ -155,7 +162,7 @@ Result<Json> ReadAnimation(AssetDatabase& assets, const ReadArguments& arguments
 	for (const AnimationEvent& event : curves.Events)
 		events.Append(ToJson(event));
 	assets.CloseFiles();
-	return Json::MakeObject({{"CanBeChanged", canBeChanged}, {"Seconds", curves.Seconds},
+	return Json::MakeObject({{"CanBeChanged", canBeChanged}, {"IsLocked", curves.IsLocked}, {"Seconds", curves.Seconds},
 		{"FramesPerSecond", curves.FramesPerSecond}, {"Skeleton", ToJson(curves.Skeleton)},
 		{"Events", std::move(events)}, {"Joints", std::move(joints)}, {"Count", count}});
 }
@@ -209,12 +216,20 @@ Result<void> SetOne(AnimationCurves& curves, const KeyToSet& key, AssetDatabase&
 	if (!channel)
 		return channel.GetError();
 	std::optional<KeyWay> way;
+	std::optional<KeyEase> ease;
 	if (!key.Way.empty())
 	{
 		const Result<KeyWay> read = FromJson<KeyWay>(Json(key.Way), "Way");
 		if (!read)
 			return read.GetError();
 		way = *read;
+	}
+	if (!key.Ease.empty())
+	{
+		const Result<KeyEase> read = FromJson<KeyEase>(Json(key.Ease), "Ease");
+		if (!read)
+			return read.GetError();
+		ease = *read;
 	}
 	if (const Result<void> good = CheckWay(*channel, way); !good)
 		return good;
@@ -225,7 +240,7 @@ Result<void> SetOne(AnimationCurves& curves, const KeyToSet& key, AssetDatabase&
 	const Result<JointCurves*> joint = CurvesOf(curves, key.Joint, assets);
 	if (!joint)
 		return joint.GetError();
-	SetKey(PartOf(**joint, PartOf(*channel)), *channel % 3, key.Seconds, key.Value, way);
+	SetKey(PartOf(**joint, PartOf(*channel)), *channel % 3, key.Seconds, key.Value, way, ease);
 	return {};
 }
 
@@ -420,9 +435,11 @@ void AddAnimationCommands(CommandRegistry& commands, Session& session)
 	commands.AddQuery<ReadArguments>(
 		{"Animation.Read", "Read animation",
 			"The keys of an animation, joint by joint, also of one that is a part of a model's file. A key is a row: "
-			"[Seconds, Value, Way], where Way says how it goes on to the next one and is left out if it is Linear. "
+			"[Seconds, Value, Way], where Way says how it goes on to the next one and is left out if it is Linear; the "
+			"rest of the row is as Animation.SetCurves says. "
 			"Count says how many joints there are. Only a file of its own can be changed (CanBeChanged): Asset.Create "
-			"makes one, Walk.animation, From the part."},
+			"makes one, Walk.animation, From the part. One that IsLocked refuses every change until Asset.Set sets "
+			"that to false: somebody wants it to stay as it is."},
 		[&](const ReadArguments& arguments) { return ReadAnimation(session.Assets(), arguments); });
 	commands.AddEdit<SetKeysArguments>(
 		{"Animation.SetKeys", "Set keys",

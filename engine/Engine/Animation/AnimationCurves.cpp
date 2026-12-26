@@ -7,6 +7,7 @@
 #include <cassert>
 #include <cmath>
 #include <format>
+#include <numbers>
 #include <set>
 
 namespace Engine
@@ -23,6 +24,92 @@ void Describe(EnumBuilder<KeyWay>& type)
 	type.Value("Curve", KeyWay::Curve, "along the handles of both keys");
 	type.Value("Turn", KeyWay::Turn,
 		"of Rotation only, when X, Y and Z have their keys at the same times: the shortest way round, evenly");
+	type.Value("Sinusoidal", KeyWay::Sinusoidal, "eased a little; Ease says at which end it is slow");
+	type.Value("Quadratic", KeyWay::Quadratic, "eased, the more so from here down to Exponential");
+	type.Value("Cubic", KeyWay::Cubic);
+	type.Value("Quartic", KeyWay::Quartic);
+	type.Value("Quintic", KeyWay::Quintic);
+	type.Value("Exponential", KeyWay::Exponential);
+	type.Value("Circular", KeyWay::Circular, "eased, with a sudden start or end");
+	type.Value("Back", KeyWay::Back, "goes a little too far and comes back");
+	type.Value("Bounce", KeyWay::Bounce, "bounces like a ball that is dropped");
+	type.Value("Elastic", KeyWay::Elastic, "swings like a spring that is let go");
+}
+
+void Describe(EnumBuilder<KeyEase>& type)
+{
+	type.Name("KeyEase");
+	type.Value("Automatic", KeyEase::Automatic, "Out for Back, Bounce and Elastic, In for the others");
+	type.Value("In", KeyEase::In, "slow at this key, or bounces there");
+	type.Value("Out", KeyEase::Out, "slow at the next key");
+	type.Value("InOut", KeyEase::InOut, "slow at both");
+}
+
+float Eased(KeyWay way, KeyEase ease, float share)
+{
+	const float t = std::clamp(share, 0.0f, 1.0f);
+	if (way == KeyWay::Constant)
+		return t < 1 ? 0.0f : 1.0f;
+	if (way == KeyWay::Curve)
+		return t * t * (3 - 2 * t);
+	if (!IsEased(way) || t == 0 || t == 1)
+		return t;
+	const auto in = [way](float x) -> float // Slow at the start.
+	{
+		constexpr float pi = std::numbers::pi_v<float>;
+		// Doubles ten times over, from exactly 0.
+		const auto growth = [](float at) { return (std::exp2(10 * at) - 1) / 1023; };
+		switch (way)
+		{
+		case KeyWay::Sinusoidal:
+			return 1 - std::cos(x * pi / 2);
+		case KeyWay::Quadratic:
+			return x * x;
+		case KeyWay::Cubic:
+			return x * x * x;
+		case KeyWay::Quartic:
+			return x * x * x * x;
+		case KeyWay::Quintic:
+			return x * x * x * x * x;
+		case KeyWay::Exponential:
+			return growth(x);
+		case KeyWay::Circular:
+			return 1 - std::sqrt(1 - x * x);
+		case KeyWay::Back:
+		{
+			constexpr float swing = 1.70158f; // A tenth too far.
+			return x * x * ((swing + 1) * x - swing);
+		}
+		case KeyWay::Bounce:
+		{
+			// Seen from its end: a fall that takes 1 of 2.75 parts of the time, then arcs of 2, 1 and a half of them,
+			// each a quarter as high as the one before.
+			constexpr float whole = 2.75f;
+			const float at = (1 - x) * whole;
+			float middle = 0, half = 1;
+			for (const auto& [to, wide] : {std::pair{1.0f, 1.0f}, {2.0f, 0.5f}, {2.5f, 0.25f}, {2.75f, 0.125f}})
+				if (at <= to)
+				{
+					middle = to - (to > 1 ? wide : to);
+					half = wide;
+					break;
+				}
+			const float off = at - middle;
+			return half * half - off * off;
+		}
+		default: // Elastic: three and a third swings, each smaller than the next.
+			return -growth(x) * std::sin((x - 1.075f) * 2 * pi / 0.3f);
+		}
+	};
+	switch (EaseOf(way, ease))
+	{
+	case KeyEase::Out:
+		return 1 - in(1 - t);
+	case KeyEase::InOut:
+		return t < 0.5f ? in(2 * t) / 2 : 1 - in(2 - 2 * t) / 2;
+	default:
+		return in(t);
+	}
 }
 
 void Describe(EnumBuilder<HandleKind>& type)
@@ -49,6 +136,7 @@ void Describe(StructBuilder<CurveKey>& type)
 	type.Field("InValue", &CurveKey::InValue);
 	type.Field("OutSeconds", &CurveKey::OutSeconds, {.Unit = "s", .Min = 0});
 	type.Field("OutValue", &CurveKey::OutValue);
+	type.Field("Ease", &CurveKey::Ease, {.Note = "Matters where Way is one of the eased ones, Sinusoidal to Elastic"});
 }
 
 void Describe(StructBuilder<CurvesXyz>& type)
@@ -103,6 +191,8 @@ void Describe(StructBuilder<AnimationCurves>& type)
 	type.Field("Seconds", &AnimationCurves::Seconds, {.Note = "How long it is", .Unit = "s", .Min = 0});
 	type.Field("FramesPerSecond", &AnimationCurves::FramesPerSecond,
 		{.Note = "Only for the editor, where keys snap to frames", .Min = 1, .Max = 1000});
+	type.Field("IsLocked", &AnimationCurves::IsLocked,
+		{.Note = "While it is, nothing else of the clip can be changed in the editor"});
 	type.Field("Joints", &AnimationCurves::Joints);
 	type.Field("Events", &AnimationCurves::Events);
 	type.Check(
@@ -205,7 +295,7 @@ float ValueFrom(const Curve& curve, int key, float seconds)
 	if (seconds >= b.Seconds)
 		return b.Value;
 	if (a.Way != KeyWay::Curve)
-		return glm::mix(a.Value, b.Value, (seconds - a.Seconds) / (b.Seconds - a.Seconds));
+		return glm::mix(a.Value, b.Value, Eased(a.Way, a.Ease, (seconds - a.Seconds) / (b.Seconds - a.Seconds)));
 	const Arc arc = ArcFrom(curve, from);
 	return static_cast<float>(Along(arc, 1, ShareAt(arc, seconds)));
 }
@@ -244,6 +334,18 @@ quat Turned(quat rest, vec3 degrees)
 	return glm::normalize(rest * FromEulerDegrees(degrees));
 }
 
+// How long a straight piece of the way from a key to the next may be. What swings has to have some for each swing,
+// however little time it takes.
+template <class T>
+float PieceOf(const Curve& curve, size_t key)
+{
+	const KeyWay way = curve[key].Way;
+	if (way == KeyWay::Constant || (std::is_same_v<T, vec3> && way != KeyWay::Curve && !IsEased(way)))
+		return 1e9f;
+	const float whole = curve[key + 1].Seconds - curve[key].Seconds;
+	return !IsEased(way) ? s_PieceSeconds : std::min(s_PieceSeconds, whole / (way >= KeyWay::Back ? 160.0f : 24.0f));
+}
+
 // `convert` makes the value of the channel out of the three numbers.
 template <class T, class Convert>
 AnimationChannel<T> BakePart(const CurvesXyz& curves, vec3 otherwise, Convert&& convert)
@@ -272,22 +374,17 @@ AnimationChannel<T> BakePart(const CurvesXyz& curves, vec3 otherwise, Convert&& 
 		const float from = times[i], to = times[i + 1];
 		const std::array<int, 3> keys = KeysBefore(curves, (from + to) / 2);
 		const auto value = [&](float seconds) { return convert(ValuesFrom(curves, keys, seconds, otherwise)); };
-		bool needsPieces = false;
+		float longest = 1e9f; // Of the pieces it takes here. All of it: one.
 		for (int axis = 0; axis < 3; axis++)
-			if (const int key = keys[static_cast<size_t>(axis)]; key >= 0)
-			{
-				const Curve& curve = curves[axis];
-				const KeyWay way = curve[static_cast<size_t>(key)].Way;
-				const bool isStraight = std::is_same_v<T, vec3> && way != KeyWay::Curve;
-				needsPieces = needsPieces ||
-							  (static_cast<size_t>(key) + 1 < curve.size() && way != KeyWay::Constant && !isStraight);
-			}
+			if (const int key = keys[static_cast<size_t>(axis)];
+				key >= 0 && static_cast<size_t>(key) + 1 < curves[axis].size())
+				longest = std::min(longest, PieceOf<T>(curves[axis], static_cast<size_t>(key)));
 		if constexpr (std::is_same_v<T, quat>)
 		{
 			if (IsTurn(curves, keys, from, to))
-				needsPieces = false;
+				longest = 1e9f;
 		}
-		const int pieces = needsPieces ? std::max(static_cast<int>(std::ceil((to - from) / s_PieceSeconds)), 1) : 1;
+		const int pieces = std::max(static_cast<int>(std::ceil((to - from) / longest)), 1);
 		for (int piece = 0; piece < pieces; piece++)
 		{
 			const float seconds = glm::mix(from, to, static_cast<float>(piece) / static_cast<float>(pieces));
@@ -374,7 +471,10 @@ CurveKey& SetKey(Curve& curve, float seconds, float value)
 	const size_t next = static_cast<size_t>(KeyBefore(curve, seconds) + 1);
 	CurveKey key{.Seconds = seconds, .Value = value};
 	if (!curve.empty())
+	{
 		key.Way = curve[next > 0 ? next - 1 : 0].Way;
+		key.Ease = curve[next > 0 ? next - 1 : 0].Ease;
+	}
 	if (next > 0 && next < curve.size() && key.Way == KeyWay::Curve &&
 		(IsByHand(curve[next - 1].Out) || IsByHand(curve[next].In)))
 	{
@@ -403,7 +503,8 @@ CurveKey& SetKey(Curve& curve, float seconds, float value)
 	return *curve.insert(curve.begin() + static_cast<std::ptrdiff_t>(next), key);
 }
 
-void SetKey(CurvesXyz& curves, int axis, float seconds, float value, std::optional<KeyWay> way)
+void SetKey(
+	CurvesXyz& curves, int axis, float seconds, float value, std::optional<KeyWay> way, std::optional<KeyEase> ease)
 {
 	bool together = way == KeyWay::Turn;
 	for (int one = 0; one < 3; one++)
@@ -417,6 +518,7 @@ void SetKey(CurvesXyz& curves, int axis, float seconds, float value, std::option
 		{
 			CurveKey& key = SetKey(curves[one], seconds, one == axis ? value : values[one]);
 			key.Way = way.value_or(together ? KeyWay::Turn : key.Way);
+			key.Ease = ease.value_or(key.Ease);
 		}
 }
 

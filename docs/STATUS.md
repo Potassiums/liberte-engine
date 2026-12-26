@@ -24,7 +24,8 @@ out for want of a graphics card.
   reading.
 
 **Core**
-- JSON whose errors name line and column, and which writes every float so that it reads back as the same one (all 2^32 were tried).
+- JSON whose errors name line and column, and which writes every float so that it reads back as the same one (all 2^32 were
+  tried).
 - Types described once (fields, limits, units, versions with upgrades). Wrong values are refused with what would be valid.
 - Worlds: entities in a tree, components of any described type, among them types that are known only while running.
 - Scene files that save and reload identically. Components that cannot be read are kept and written back byte for byte.
@@ -35,7 +36,7 @@ out for want of a graphics card.
 **Automation**
 - The editor runs without a window: `--headless` for JSON-RPC, `--mcp` as an MCP server, `--mcp --attach` for one that is running
   (`README.md` says how).
-- 156 commands: projects and their settings, plugins, scenes, entities, components, assets, files, sheets, tile maps,
+- 159 commands: projects and their settings, plugins, scenes, entities, components, assets, files, sheets, tile maps,
   particles, colliders, meshes, animations, shaders, scripts, prefabs, a game's interface, the atmosphere, history, playing,
   physics, sounds, screenshots, log. Each tells its arguments as a JSON Schema. The parity test asks for every one of them over
   the wire.
@@ -67,16 +68,21 @@ Measured in release: 50,000 entities are saved in 0.3 s and loaded in 0.6 s; one
 - Motions loop, fade into each other, follow each other, and are blended by a number (walking to running). Clips tell events
   at their time. Things hang on joints: lamps, cameras, other models.
 - Clips are assets. One from a model can be made into a file of its own, whose keys can be read, set and removed, by an agent
-  as by the Timeline.
+  as by the Timeline, which makes the file with the first change. A clip can be locked.
 - The Timeline, the first panel of the page Animation: playing, keys, curves with handles, auto key, moving a joint by its
   numbers, copying to other joints, few keys out of many, and the character in that pose beside it. Everything is a step of the
-  history, a drag as a whole. 10 tests click and type through it, and one new reference picture was looked at before it was
-  accepted. **Nobody has used it with a real mouse yet.**
+  history, a drag as a whole.
+- Its curves have the menu one knows from Blender's Graph Editor: types of handles, ten eased ways to the next key, from
+  Sinusoidal to Elastic, mirroring, snapping, and pasting for the other side of the body. A chosen key has handles to
+  pull wherever a curve or a straight way reaches or leaves it, and a key that is dragged stops exactly over or under another
+  one, with a line between them.
+- 26 tests click and type through the Timeline, 24 more try what it does to keys without a window, and its reference pictures
+  were looked at before they were accepted. **The user has begun to use it with a real mouse**; what they found is put right.
 - Animation Graphs: an asset with nodes, blends by one number or two, and states with transitions and conditions, that any
   number of characters play in a game and in the viewport. A game sets its parameters. Characters without one are as before.
 - The Animation Graph and the State Machine, the other two panels of the page, on the canvas the Shader Editor has too: the
   graph is built with the mouse while a character plays it at the side, with parameters to try it out and what is played
-  shown at nodes, states and arrows. 20 tests build graphs and machines in them; three new reference pictures were looked at
+  shown at nodes, states and arrows. 26 tests build graphs and machines in them; three new reference pictures were looked at
   before they were accepted. **Nobody has used them with a real mouse yet.**
 - A parameter can be a Vec3, and the node Look At turns a joint towards one: a head that follows somebody. Tried by tests, and
   one new reference picture was looked at. **Nobody has used it with a real mouse yet.**
@@ -110,10 +116,14 @@ Measured in release: 50,000 entities are saved in 0.3 s and loaded in 0.6 s; one
 **The editor's window**
 - `editor` without an option opens it. It asks for a project or makes one, and other programs can use it at the same time.
 - The viewport: flying, turning, sliding, looking through cameras; picking by a click; the gizmo to move, turn and scale, with
-  steps; a gizmo that turns the view, a compass, icons for lamps and cameras, lines for what they reach. A small picture shows what the selected camera sees. The mouse is asked
+  steps; a gizmo that turns the view, a compass, icons for lamps and cameras, lines for what they reach. The mouse is asked
   as late as possible, so that the view does not lag behind it (`RENDERER.md`, "How old a picture is").
+- What is selected has an outline in the blue of the Z axis. A brighter blue goes round it with a faint glow, as long as the
+  window is looked at. A small picture shows what the selected camera sees, and is pulled larger at its edges.
+- The sun has an icon in the scene that can be put anywhere. Turned it turns the sun, scaled it makes the sun in the sky larger.
 - The Outliner with a search, an eye for each row, dragging, and blue dots for what is not saved. Details for every described
-  type, several entities at once, and materials. Lighting for the sun and the sky.
+  type, several entities at once, and materials. Lighting for the sun and the sky, *Simple* with what one mostly turns, among
+  it the moon's shadow from new to full, and *Advanced* with everything.
 - The Content Browser makes, renames, moves, copies and deletes files and folders, which go to the Recycle Bin; folders can have
   an icon and a colour. Output Log with counts and a search. History, where a click goes back to a step.
 - Playing in the viewport, simulating, pause, single steps. Esc gives back the keys and the mouse, and a second time stops.
@@ -122,22 +132,23 @@ Measured in release: 50,000 entities are saved in 0.3 s and loaded in 0.6 s; one
   audio and plugins. A key, a button or a stick is pressed to be bound, or chosen from a list. 9 tests click through it; one new
   reference picture was looked at. **It was tried with made-up events only, not with a real gamepad.**
 - What the user sets for themself, and where the panels and the window were, is kept in `Editor.json` in their own folder.
-- 19 tests click and type their way through it without a window or a card; 8 more make the real one, never shown. Three new
+- 39 tests click and type their way through it without a window or a card; 8 more make the real one, never shown. Three new
   reference pictures were looked at before they were accepted.
 - By hand, on a desktop that is not shown: maximised it leaves the taskbar free, comes back where it was, answers other programs
   while it is minimised, and takes about 1 % of one core at rest. **Nobody has used it with a real mouse yet.**
 
 **The start** (`WINDOW.md`, "The start", says how it works)
-- A splash screen is there at once. Its wireframe grows out of the eye as far as the editor has come, with the real steps and counts
-  below it, and the eye lights up when all is ready. Half a second later it falls apart in small squares, from the right
-  to the left. It is seen only when the program starts. The projects menu shows by itself how far the opening of a project is.
+- A splash screen is there at once. Its wireframe grows out of the eye as far as the editor has come, with the real steps and
+  counts below it, and the eye lights up when all is ready. Half a second later it falls apart in small squares, from the
+  right to the left. It is seen only when the program starts. The projects menu shows by itself how far the opening of a
+  project is.
 - The projects menu, in a window of its own or in front of the editor: the projects that were open here with a picture of how each
   looked last, when that was, version, start scene, plugins and size. It works with the mouse and with the keyboard.
 - A new project begins as a flat scene or as a play area with stairs, ramps, boxes, gaps, a tunnel, a doorway, balls and three
   figures, all of it solid.
 - Other programs can use the editor while the menu is open.
-- 29 tests, most of them with a made-up mouse; 7 more draw both screens with the card and start the real program, never shown. Four
-  new reference pictures were looked at before they were accepted. **Nobody has seen either on a real desktop yet.**
+- 29 tests, most of them with a made-up mouse; 7 more draw both screens with the card and start the real program, never shown.
+  Four new reference pictures were looked at before they were accepted. **Nobody has seen either on a real desktop yet.**
 
 **The Modelling Mode** (`MODELLING.md` says how it works and what its limits are)
 - All 18 tools: ten forms by their measures, CubeGrid, outlines and paths that are pulled up, outlines and lines that are turned
@@ -159,12 +170,13 @@ Measured in release: 50,000 entities are saved in 0.3 s and loaded in 0.6 s; one
   there.
 - Numbers, colours and textures show at once. An error is told at its node; until it is gone the last shader that worked
   stays.
+- The nodes of a material are there as soon as anything is clicked that has one; the first change writes them into its file.
 - The page: canvas with search, wires, copy and paste, muting, folding, cutting, minimap; pictures of nodes; the material on
   a ball, a cube, a plane or its own mesh, imported or modelled; the parameters as a list; the HLSL. All of it can be
   undone, and works while an agent does the same.
 - Nine commands, tried through MCP with the real editor: made, broken, told what is wrong, mended, drawn and played.
 - The nodes that are made of the showcase's materials give the same picture as those. Every node is compiled by the tests
-  with everything that can be chosen in it. 25 tests click and type through the page; four new reference pictures were looked
+  with everything that can be chosen in it. 34 tests click and type through the page; four new reference pictures were looked
   at before they were accepted. **Nobody has used it with a real mouse yet.**
 
 **What the editor's window stands on** (none of it needs the window)
@@ -232,16 +244,17 @@ Measured in release: 50,000 entities are saved in 0.3 s and loaded in 0.6 s; one
 - A saved file is taken over while the game runs, without beginning again. A mistake stops one script of one entity and is told
   with file, line and how it came there, mostly with what was probably meant. What does not end is stopped.
 - The same scene, seed and keys give the same game to the last bit, random numbers and all.
-- A script is opened in the user's own text editor, which they can choose (Visual Studio Code, Visual Studio, Rider or another), at the line of the mistake if there is one, and the project gets a file with
-  which editors complete and explain names. **Only the arguments were tried: no text editor has been opened by it yet.**
+- A script is opened in the user's own text editor, which they can choose (Visual Studio Code, Visual Studio, Rider or
+  another), at the line of the mistake if there is one, and the project gets a file with which editors complete and explain
+  names. **Only the arguments were tried: no text editor has been opened by it yet.**
 - Fourteen commands. An agent made a small game, was told of its mistake, mended it while it ran and played it to the end; that
   is a test.
 - `tests/Projects/Lanterns`, a small game of scripts alone, is played, lost and begun again. `tests/Projects/Features` uses every
   component and every function; its test names whatever is not reached.
 - 1000 things that a script moves take 0.5 ms a step. A game without scripts pays nothing.
-- 96 tests; four new reference pictures were looked at before they were accepted. 15 of them play scripts that mean harm: endless
-  loops inside Lua's own functions, all memory taken, tables that refuse to be read. The program goes on after each of them. **Nobody has written one by hand in the window
-  yet.**
+- 96 tests; four new reference pictures were looked at before they were accepted. 15 of them play scripts that mean harm:
+  endless loops inside Lua's own functions, all memory taken, tables that refuse to be read. The program goes on after each of
+  them. **Nobody has written one by hand in the window yet.**
 
 **Particles** (`PARTICLES.md` says how they work, what their limits are and how fast they are; milestone 5A)
 - Effects are assets made of emitters, and emitters of twenty kinds of modules: where particles begin, how fast, how large, what
@@ -277,20 +290,25 @@ Measured in release: 50,000 entities are saved in 0.3 s and loaded in 0.6 s; one
 - Panels with round corners, gradients, strokes inside, across or outside the edge, shadows, glow and inner shadows. Text in Inter
   or in the project's own TrueType fonts, sharp at every size and angle. A damaged font gives a message.
 - Buttons work with the mouse, the keys and a gamepad. Who clicks one does not shoot, and a menu keeps the mouse for itself.
+- A Canvas can be linked to others: a click on a button opens one, `Esc` leads back. It can say what it is for, such as a Main
+  Menu or a Heads-Up Display, and behaves accordingly. A Pause Menu opens with `Esc` or the gamepad's menu button and the game
+  stands still behind it. None of that needs a script.
 - Scripts change all of it, hear of clicks, and find where something in the world is on the screen, for a name over a head.
-- **The Interface page**, the fourth at the bottom of the window: all Canvases on endless paper, as the game draws them, over what
-  its camera sees. Draw, drag, pull, turn, align, copy, put into rows, type onto a button, drop pictures and prefabs, and see it in
-  the shape of a phone or a wide display. Lines show where things are in line, and each drag is one step of the history.
-- After what the user said on 25 December: the page has an outliner of its own at the left, and the main one leaves those items
-  out; Canvases are moved and pulled larger on the paper and are kept in folders with a colour; the tools are in a bar in the lower
-  middle; X, Y, W and H have colours; and fill, stroke, effects, text and auto layout are changed in Details, which shows what lies
-  on the screen in the order in which one designs.
-- Seven commands do the same for an agent, and one of them says where everything lies on a display of any size.
+- **The Interface page**, the fourth at the bottom of the window: all Canvases on endless paper, as the game draws them, and,
+  for each that wants it, over what its camera sees. It begins as empty paper. Arrows show which Canvas opens another, are
+  pulled from one to the other and ask with a click what the player clicks for it. Draw, drag, pull, turn, align, copy, put
+  into rows, type onto a button, drop pictures and prefabs, and see it in the shape of a phone or a wide display. Lines show
+  where things are in line, and each drag is one step of the history.
+- After what the user said on 25 December: the page has an outliner of its own at the left, and the main one leaves those
+  items out; Canvases are moved and pulled larger on the paper and are kept in folders with a colour; the tools are in a bar
+  in the lower middle; X, Y, W and H have colours; and fill, stroke, effects, text and auto layout are changed in Details,
+  which shows what lies on the screen in the order in which one designs.
+- Nine commands do the same for an agent, and one of them says where everything lies on a display of any size.
 - Ten panels with texts cost 0.02 ms on the card and up to 0.05 ms on the processor; 510 of them 0.35 and 0.33 ms.
 - The page was gone through a second time on 25 December: some forty things were put right, among them texts that lay over each
   other on an empty page, `Ctrl+G` on a Box at the top, which stopped the editor, and tools that a narrow page had no room for.
-- 152 tests without a card, 82 of them about the page with a made-up mouse; 17 draw, and their new reference pictures were looked
-  at before they were accepted. **Nobody has used the page with a real mouse yet**, and no real gamepad was tried.
+- 201 tests without a card, 110 of them about the page with a made-up mouse; 17 draw, and their new reference pictures were looked
+  at before they were accepted. **The user has begun to use the page with a real mouse**; no real gamepad was tried.
 
 ## What is missing from milestones 0 to 3B
 
@@ -310,16 +328,16 @@ Of the brief's list for the automation interface, export comes with what it is a
   run.
 - **The tests that start the editor as a program** run on Windows only: `Tests::ChildProcess` is not written for other
   systems.
-- **Of animation**: layers for a part of the body, clips that are added on top, inverse kinematics of more than two bones, morph targets. The brief
-  asks for none of them; `ANIMATION.md` lists them as limits.
+- **Of animation**: layers for a part of the body, clips that are added on top, inverse kinematics of more than two bones,
+  morph targets. The brief asks for none of them; `ANIMATION.md` lists them as limits.
 - **Of the atmosphere**: thick clouds, shafts of light, fog in hollows. The brief asks for none of them; `ATMOSPHERE.md` lists
   them as limits. Its place in exported games comes with those (6).
 - **Of 2D**: brushes and the cutting of sheets by hand in the window (4), the two proof games (7).
   Normal maps on sprites and shadows from them are limits, not plans.
 - **Pictures between two steps of a game.** Things are drawn where the last step of 1/60 s left them. Moving them on smoothly
   for faster screens comes with the editor's viewport (4), where it can be seen.
-- **Of a game's interface**: lists that scroll, fields to type into, sliders ready made, words of another colour in a text, writing
-  from right to left (`INTERFACE.md`). The brief asks for none of them.
+- **Of a game's interface**: lists that scroll, fields to type into, sliders ready made, words of another colour in a text,
+  writing from right to left (`INTERFACE.md`). The brief asks for none of them.
 - **Of particles**: ribbons, particles that are lamps, emitters that follow others, modules of the user's own (`PARTICLES.md`).
   The brief asks for none of them.
 - **Of sound**: OGG files, for which the user would have to agree to one more library; echo, muffling, groups inside groups

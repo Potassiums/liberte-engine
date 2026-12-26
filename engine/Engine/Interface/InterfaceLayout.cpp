@@ -391,9 +391,9 @@ InterfaceLayout LayOut(const World& world, TextBook& texts, vec2 pixels, const L
 	const FlatPlace paper = options.Paper.value_or(FlatPlace());
 	layout.CutLow = paper(vec2(0));
 	layout.CutHigh = paper(pixels);
-	if (!world.HasAny<Box>() && !(options.Only != Entity::None))
+	if (!world.HasAny<Box>() && !world.HasAny<Canvas>() && options.Only == Entity::None)
 		return layout;
-	static constexpr Canvas Usual;
+	static const Canvas Usual;
 	std::vector<Top> tops;
 	if (options.Only != Entity::None)
 		tops.push_back({options.Only, world.TryGet<Canvas>(options.Only)});

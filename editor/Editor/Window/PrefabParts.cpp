@@ -16,17 +16,6 @@ namespace Engine::Editor::Ui
 namespace
 {
 
-// Without what the name of a file cannot have, on Windows at least.
-std::string FileNameFrom(std::string name)
-{
-	for (char& letter : name)
-		if (static_cast<unsigned char>(letter) < 32 ||
-			std::string_view("<>:\"/\\|?*").find(letter) != std::string::npos)
-			letter = '-';
-	const size_t first = name.find_first_not_of(" ."), last = name.find_last_not_of(" .");
-	return first == std::string::npos ? "Prefab" : name.substr(first, last - first + 1);
-}
-
 std::string TextOf(const Json& value)
 {
 	if (value.IsNull())
@@ -112,7 +101,7 @@ void MakePrefab(Workspace& workspace, EntityId entity, const std::string& folder
 	if (at == Entity::None)
 		return;
 	const std::string name = world.NameOf(at),
-					  path = FreePath(workspace.Edited, folder, FileNameFrom(name) + ".prefab");
+					  path = FreePath(workspace.Edited, folder, FileNameFrom(name, "Prefab") + ".prefab");
 	const std::optional<Json> made =
 		workspace.Run("Prefab.Create", Json::MakeObject({{"Entity", entity.ToText()}, {"Path", path}}));
 	if (!made)

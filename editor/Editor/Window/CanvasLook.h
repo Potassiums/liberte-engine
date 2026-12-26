@@ -9,7 +9,8 @@ namespace Engine::Editor::Ui
 {
 
 inline constexpr ImU32 s_CanvasGround = IM_COL32(20, 21, 22, 255), s_NodeBody = IM_COL32(40, 42, 45, 255);
-inline constexpr float s_NodePadding = 12, s_NodeRounding = 5; // Points at 100 %.
+inline constexpr ImU32 s_LineColor = IM_COL32(255, 92, 160, 255); // Of what is in line, and how far apart things are.
+inline constexpr float s_NodePadding = 12, s_NodeRounding = 5;    // Points at 100 %.
 
 // Places on the paper are in points at 100 %, those on the screen in pixels.
 struct Paper

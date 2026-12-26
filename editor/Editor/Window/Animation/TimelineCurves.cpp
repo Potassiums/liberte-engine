@@ -234,8 +234,9 @@ void TimelinePanel::DrawCurveBar(ImVec2 at, float width)
 
 	TimelineSettings& settings = m_Workspace.Settings().Timeline;
 	float x = m_Left + Pixels(8);
-	const int buttons = std::clamp(static_cast<int>((end - Pixels(6) - x) / each), 0, 4); // The menu has them as well.
-	const float right = end - Pixels(6) - float(buttons) * each - Pixels(8);
+	const float more = Pixels(15); // The arrow beside the magnet.
+	const int buttons = std::clamp(static_cast<int>((end - Pixels(6) - more - x) / each), 0, 4);
+	const float right = end - Pixels(6) - more - float(buttons) * each - Pixels(8);
 
 	// What is chosen: its frame, its value, and how it goes on from there.
 	const ClipDoc& doc = m_Desk.Doc();
@@ -244,7 +245,8 @@ void TimelinePanel::DrawCurveBar(ImVec2 at, float width)
 	{
 		const CurveKey first = *doc.KeyOf(keys.front());
 		const KeyWay firstWay = doc.WayOf(keys.front());
-		bool isOneFrame = true, isOneValue = true, isOneWay = true, isOneKind = true, sharesCurve = false;
+		bool isOneFrame = true, isOneValue = true, isOneWay = true, isOneKind = true, isOneEase = true, areEased = true,
+			 sharesCurve = false;
 		std::set<ChannelRef> channels;
 		for (const KeyRef& ref : keys)
 		{
@@ -253,10 +255,38 @@ void TimelinePanel::DrawCurveBar(ImVec2 at, float width)
 			isOneValue &= key.Value == first.Value;
 			isOneWay &= doc.WayOf(ref) == firstWay;
 			isOneKind &= key.In == first.In && key.Out == first.In;
+			isOneEase &= key.Ease == first.Ease;
+			areEased &= IsEased(key.Way);
 			sharesCurve |= !channels.insert(ref.On()).second;
 		}
 		const bool canChange = m_Desk.CanChange();
-		const float field = std::floor(std::clamp((right - x) * 0.2f, Pixels(66), Pixels(120)));
+		struct Opener
+		{
+			const char* Text;
+			Icon Look;
+			const char* Id;
+			const char* Hint;
+			const char* Keys;
+			Menu Opens;
+		};
+		const auto opener = [](bool isOne, auto kind, const char* id, const char* hint, const char* shortcut, Menu menu)
+		{
+			return Opener{
+				isOne ? Ui::NameOf(kind) : "Several", isOne ? IconOf(kind) : Icon::None, id, hint, shortcut, menu};
+		};
+		const Opener openers[] = {
+			opener(isOneWay, firstWay, "key way", "Interpolation Mode: how it goes on to the next key", "T", Menu::Way),
+			areEased ? opener(isOneEase, first.Ease, "key easing", "Easing Type: at which end it is slow", "Ctrl+E",
+						   Menu::Ease)
+					 : opener(isOneKind, first.In, "key handles", "Handle Type: how the key's handles lie", "V",
+						   Menu::Handles)};
+		const auto widthOf = [](const Opener& one, bool hasIcon)
+		{ return TextWidth(one.Text) + Pixels(hasIcon && one.Look != Icon::None ? 58.0f : 36.0f); };
+		// What is left beside them is for the two numbers: with their names, or at least so wide that they can be read.
+		const auto roomFor = [&](bool hasIcon)
+		{ return right - x - widthOf(openers[0], hasIcon) - widthOf(openers[1], hasIcon) - Pixels(19); };
+		const bool hasIcons = roomFor(true) > 2 * Pixels(76);
+		const float field = std::floor(std::clamp(roomFor(hasIcons) / 2, Pixels(66), Pixels(120)));
 		const bool hasWords = field >= Pixels(100);
 		// From how they were when it began, each time: else a key that is dragged past others would take them away.
 		const auto change = [&](bool isFrame, float to, const Edit& edit)
@@ -290,6 +320,7 @@ void TimelinePanel::DrawCurveBar(ImVec2 at, float width)
 			const Edit edit = NumberField(id, value, look, field - name);
 			ImGui::EndDisabled();
 			Hint(hint);
+			AnswerClick();
 			if (edit)
 				change(isFrame, float(value), edit);
 			x += field + Pixels(5);
@@ -306,21 +337,19 @@ void TimelinePanel::DrawCurveBar(ImVec2 at, float width)
 				"The value of the chosen key");
 			x += Pixels(3);
 		}
-		const auto choice = [&](const char* text, const char* id, const char* hint, const char* key, Menu menu)
+		for (const Opener& one : openers)
 		{
-			const float wide = TextWidth(text) + Pixels(36);
+			const float wide = widthOf(one, hasIcons);
 			if (x + wide > right)
-				return;
+				continue;
 			ImGui::SetCursorScreenPos({x, y});
-			if (Button(std::format("{}###{}", text, id).c_str(), Icon::None,
-					{.IsEnabled = canChange, .IsFlat = false, .Opens = true, .Width = wide}, hint, key))
-				Open(menu, {x, y + FieldHeight() + Pixels(2)});
+			if (Button(std::format("{}###{}", one.Text, one.Id).c_str(), hasIcons ? one.Look : Icon::None,
+					{.IsEnabled = m_Workspace.IsEditing(), .IsFlat = false, .Opens = true, .Width = wide}, one.Hint,
+					one.Keys) &&
+				CanEdit())
+				Open(one.Opens, {x, y + FieldHeight() + Pixels(2)});
 			x += wide + Pixels(3);
-		};
-		choice(
-			isOneWay ? Ui::NameOf(firstWay) : "Several", "key way", "How it goes on to the next key", "T", Menu::Way);
-		choice(isOneKind ? Ui::NameOf(first.In) : "Several", "key handles", "How the key's handles lie", "V",
-			Menu::Handles);
+		}
 		if (const std::string text = CountText(keys.size(), "key", "keys"); x + Pixels(6) + TextWidth(text) < right)
 			TextIn(list, {x + Pixels(6), at.y}, {right, at.y + high}, text, s_Colors.Dim);
 	}
@@ -334,11 +363,17 @@ void TimelinePanel::DrawCurveBar(ImVec2 at, float width)
 		x += each;
 		return Button(id, icon, {.IsOn = isOn, .Width = each - Pixels(1)}, hint, key);
 	};
-	if (buttons > 0 && button("##keys snap", Icon::Magnet,
-						   settings.Snap ? "Keys snap to whole frames\nHold Ctrl while dragging to move them freely"
-										 : "Keys move freely\nHold Ctrl while dragging to snap to whole frames",
-						   nullptr, settings.Snap))
-		settings.Snap = !settings.Snap;
+	if (buttons > 0)
+	{
+		if (button("##keys snap", Icon::Magnet,
+				settings.Snap ? "Snapping\nCtrl while dragging: off" : "Snapping\nCtrl while dragging: on", nullptr,
+				settings.Snap))
+			settings.Snap = !settings.Snap;
+		ImGui::SetCursorScreenPos({x - Pixels(1), y});
+		if (Button("##keys snap to", Icon::Down, {.Width = more, .IconSize = 11}, "What to snap to"))
+			Open(Menu::SnapTo, {x - each, y + FieldHeight() + Pixels(2)});
+		x += more;
+	}
 	if (buttons > 1 && button("##fewer keys", Icon::Minus, "Fewer keys, as near to the curves as you say", nullptr))
 		Open(Menu::Thin, {x - each - Pixels(150), y + FieldHeight() + Pixels(2)});
 	if (buttons > 2 && button("##show all keys", Icon::Expand, "Show all", "Home"))
@@ -501,6 +536,19 @@ void TimelinePanel::DrawJointRow(int joint, std::optional<int> channel, float wi
 
 // --- the curves ---
 
+std::optional<ImVec2> TimelinePanel::EndOfHandle(const Curve& curve, size_t key, bool isOut) const
+{
+	const std::optional<SeenHandle> handle = HandleOf(curve, key, isOut);
+	if (!handle)
+		return {};
+	const ImVec2 at(ToX(FrameOf(curve[key].Seconds)), ToY(curve[key].Value)),
+		end(ToX(FrameOf(curve[key].Seconds + handle->To.x)), ToY(curve[key].Value + handle->To.y));
+	// Where keys lie close together, that of a straight way would be in front of what is to be dragged: the key.
+	if (handle->IsStraight && DistanceOf(at, end) < Pixels(14))
+		return {};
+	return end;
+}
+
 void TimelinePanel::FindUnderMouse()
 {
 	m_Over.reset();
@@ -512,22 +560,15 @@ void TimelinePanel::FindUnderMouse()
 	{
 		const Curve& curve = doc.CurveOf(ref.On());
 		const size_t at = static_cast<size_t>(doc.KeyOf(ref) - curve.data());
-		const KeyHandles handles = HandlesOf(curve, at);
-		const auto see = [&](bool isOut, vec2 handle)
-		{
-			const float off =
-				DistanceOf(mouse, {ToX(FrameOf(curve[at].Seconds + handle.x)), ToY(curve[at].Value + handle.y)});
-			if (off >= closest)
-				return;
-			closest = off;
-			m_Over = ref;
-			m_IsOverHandle = true;
-			m_IsOutHandle = isOut;
-		};
-		if (curve[at].Way == KeyWay::Curve && at + 1 < curve.size())
-			see(true, handles.Out);
-		if (at > 0 && curve[at - 1].Way == KeyWay::Curve)
-			see(false, handles.In);
+		for (const bool isOut : {true, false})
+			if (const std::optional<ImVec2> end = EndOfHandle(curve, at, isOut);
+				end && DistanceOf(mouse, *end) < closest)
+			{
+				closest = DistanceOf(mouse, *end);
+				m_Over = ref;
+				m_IsOverHandle = true;
+				m_IsOutHandle = isOut;
+			}
 	}
 	const float reach = SecondsOf(ToFrame(mouse.x + closest) - ToFrame(mouse.x)), seconds = SecondsOf(ToFrame(mouse.x));
 	for (const ChannelRef& channel : m_Shown)
@@ -605,6 +646,7 @@ void TimelinePanel::DrawCanvas(ImVec2 at, ImVec2 size)
 			FindUnderMouse();
 	}
 	DrawLines(list);
+	DrawInLine(list);
 	DrawPoints(list);
 
 	PushFace(Face::Plain, 13.5f); // The numbers of the values, over all that.
@@ -734,6 +776,19 @@ void TimelinePanel::DrawLines(ImDrawList* list)
 		}
 }
 
+void TimelinePanel::DrawInLine(ImDrawList* list)
+{
+	for (const auto& [from, to] : m_InLine)
+	{
+		const auto place = [&](vec2 at)
+		{ return ImVec2(std::floor(ToX(FrameOf(at.x))) + 0.5f, std::floor(ToY(at.y)) + 0.5f); };
+		const ImVec2 a = place(from), b = place(to);
+		list->AddLine(a, b, s_LineColor, Pixels(1.4f));
+		list->AddCircle(b, Pixels(6.5f), s_LineColor, 0, Pixels(1.4f));
+		NamePlace(b, "in line");
+	}
+}
+
 void TimelinePanel::DrawPoints(ImDrawList* list)
 {
 	const ClipDoc& doc = m_Desk.Doc();
@@ -755,36 +810,31 @@ void TimelinePanel::DrawPoints(ImDrawList* list)
 				if ((isChosen || isHot) != isOnTop)
 					continue;
 				const ImVec2 at(ToX(frame), ToY(key.Value));
-				if (isChosen)
-				{
-					const KeyHandles handles = HandlesOf(curve, i);
-					const auto handle = [&](bool isOut, vec2 to)
+				for (const bool isOut : {true, false})
+					if (const std::optional<ImVec2> found = isChosen ? EndOfHandle(curve, i, isOut) : std::nullopt)
 					{
-						const ImVec2 end(ToX(FrameOf(key.Seconds + to.x)), ToY(key.Value + to.y));
-						const HandleKind kind = isOut ? key.Out : key.In;
+						const ImVec2 end = *found;
+						const HandleKind kind = HandleOf(curve, i, isOut)->IsStraight ? HandleKind::Vector
+												: isOut                               ? key.Out
+																					  : key.In;
 						const ImU32 color =
-							m_Over == ref && m_IsOverHandle && m_IsOutHandle == isOut ? s_Colors.Bright : s_Colors.Dim;
-						list->AddLine(at, end, Fade(color, 0.8f), Pixels(1.2f));
+							m_Over == ref && m_IsOverHandle && m_IsOutHandle == isOut ? s_Colors.Bright : s_HandleColor;
+						list->AddLine(at, end, Fade(color, 0.8f), Pixels(1.4f));
 						// Round: in one line with the other side. Square: each for itself.
 						if (kind == HandleKind::Free || kind == HandleKind::Vector)
 						{
-							const float half = Pixels(3.2f);
+							const float half = Pixels(3.6f);
 							const ImVec2 low(end.x - half, end.y - half), high(end.x + half, end.y + half);
 							list->AddRectFilled(low, high, s_CanvasGround);
 							list->AddRect(low, high, color, 0, Pixels(1.5f));
 						}
 						else
 						{
-							list->AddCircleFilled(end, Pixels(3.6f), s_CanvasGround);
-							list->AddCircle(end, Pixels(3.6f), color, 0, Pixels(1.5f));
+							list->AddCircleFilled(end, Pixels(4), s_CanvasGround);
+							list->AddCircle(end, Pixels(4), color, 0, Pixels(1.5f));
 						}
 						NamePlace(end, std::format("handle {} {}", isOut ? "out" : "in", FrameText(frame)).c_str());
-					};
-					if (key.Way == KeyWay::Curve && i + 1 < curve.size())
-						handle(true, handles.Out);
-					if (i > 0 && curve[i - 1].Way == KeyWay::Curve)
-						handle(false, handles.In);
-				}
+					}
 				if (at.x < m_Left - Pixels(6) || at.x > m_Right + Pixels(6))
 					continue;
 				const float radius = isOnTop ? Pixels(4.2f) : std::clamp(each * 0.3f, Pixels(1.6f), Pixels(3.4f));

@@ -518,7 +518,8 @@ bool ReadNumber(std::string_view text, const NumberLook& look, double& value)
 				 : sign == '*' ? number * other
 							   : number / other;
 	}
-	value = std::clamp(look.IsWhole ? std::round(number) : number, look.Low, look.High);
+	const auto [low, high] = look.Typed.value_or(std::pair(look.Low, look.High));
+	value = std::clamp(look.IsWhole ? std::round(number) : number, low, high);
 	return true;
 }
 
@@ -1061,12 +1062,13 @@ bool MenuItem(const char* label, Icon icon, const char* keys, bool isOn, bool is
 	return isPicked;
 }
 
-bool BeginMenu(const char* label, Icon icon, bool isEnabled)
+bool BeginMenu(const char* label, Icon icon, bool isEnabled, const char* keys)
 {
 	ImGuiWindow* around = ImGui::GetCurrentWindow();
 	const ImVec2 at = around->DC.CursorPos;
 	const float line = ImGui::GetTextLineHeight();
 	const bool isInBar = around->DC.LayoutType == ImGuiLayoutType_Horizontal;
+	const float spare = std::max(0.0f, ImGui::GetContentRegionAvail().x - float(around->DC.MenuColumns.TotalWidth));
 	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(Pixels(6), Pixels(8)));
 	ImGui::PushStyleVar(ImGuiStyleVar_ChildBorderSize, 1.0f); // A menu in a menu is a child of it, with the same edge.
 	// In the title row a name lights up without a blue plate.
@@ -1078,6 +1080,10 @@ bool BeginMenu(const char* label, Icon icon, bool isEnabled)
 	if (icon != Icon::None)
 		DrawIcon(around->DrawList, icon, {at.x + Pixels(1), Middle(at.y, at.y + line, Pixels(16))}, Pixels(16),
 			Fade(s_Colors.Text, isEnabled ? 1.0f : 0.4f));
+	// Dear ImGui has none here. They stand where those of the other entries do, which make the room.
+	if (keys && !isInBar)
+		around->DrawList->AddText({at.x + float(around->DC.MenuColumns.OffsetShortcut) + spare, at.y},
+			Fade(s_Colors.Dim, isEnabled ? 1.0f : 0.4f), keys);
 	if (isOpen)
 		PushMenuSpacing();
 	return isOpen;

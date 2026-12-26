@@ -4,7 +4,8 @@
 // What is not in there follows below as rows, like everything of other components. docs/INTERFACE.md tells how it is
 // used.
 //
-// InterfaceDetails.cpp has what is changed and where things lie, InterfaceStyle.cpp how they look.
+// InterfaceDetails.cpp has what is changed and where things lie, InterfaceStyle.cpp how they look, and
+// InterfaceDetailsLinks.cpp what opens which Canvas.
 #include "Editor/GameInterface/CanvasPaper.h"
 #include "Editor/GameInterface/InterfaceMap.h"
 #include "Editor/Window/AssetField.h"
@@ -29,7 +30,7 @@ public:
 
 	// Notes whose keys it takes while something is typed or pulled here. In every picture.
 	void Update();
-	// Whether these are Boxes of an interface, or one Canvas or one folder. Of anything else there is no design.
+	// Whether these are Boxes of an interface, or Canvases, or one folder. Of anything else there is no design.
 	bool Knows(const std::vector<EntityId>& selected);
 	void Draw(float width); // Of those.
 	// The keys and the mouse on the Interface page, while nothing is selected there.
@@ -61,6 +62,7 @@ private:
 		const char* Field;
 		std::vector<EntityId> Ids;
 		std::function<vec4(EntityId)> Of;
+		bool ComesWithColor = false; // Nothing of it is seen until somebody chooses a colour, and then all of it.
 	};
 	struct Looks // Of one thing, before a number or a colour was pulled.
 	{
@@ -81,6 +83,7 @@ private:
 
 	void DrawBoxes(Rows& rows);
 	void DrawCanvas(Rows& rows);
+	void DrawUse(Rows& rows); // What a Canvas is for.
 	void DrawFolder(Rows& rows);
 	void DrawAlign(Rows& rows);
 	void DrawPlace(Rows& rows, bool isSize);
@@ -99,6 +102,12 @@ private:
 	template <class T>
 	void CheckOf(Rows& rows, std::span<const EntityId> ids, const FieldText& text, bool T::* member, const char* words);
 
+	// --- InterfaceDetailsLinks.cpp ---
+	void DrawLinks(Rows& rows); // Of a Canvas,
+	void DrawOpens(Rows& rows); // and of something on one.
+	void ChangeLink(EntityId from, size_t index, const char* name, Json value);
+	void RemoveLink(EntityId from, size_t index);
+
 	// --- InterfaceStyle.cpp ---
 	template <class T>
 	Paint PaintOf(
@@ -106,6 +115,7 @@ private:
 	void DrawStack(Rows& rows);
 	void DrawAppearance(Rows& rows);
 	void DrawFill(Rows& rows);
+	void DrawGround(Rows& rows); // The fill of a Canvas.
 	void DrawStroke(Rows& rows);
 	void DrawEffects(Rows& rows);
 	void DrawEffectsMenu();

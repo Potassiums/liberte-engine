@@ -39,6 +39,13 @@ struct InterfaceFixture : SessionFixture
 				}
 		return "nowhere";
 	}
+	// "PauseMenu, a menu, layer 20": what a Canvas is for, and what goes with it.
+	std::string Tell(const std::string& id)
+	{
+		const Canvas& canvas = Get<Canvas>(id);
+		return std::format("{}{}{}, layer {}", ToJson(canvas.Purpose).AsString(), canvas.IsShown ? ", shown" : "",
+			canvas.IsMenu ? ", a menu" : "", canvas.Layer);
+	}
 	std::string AnchorNow(const std::string& id) { return ToJson(Get<Box>(id).Anchor).AsString(); }
 };
 
@@ -185,6 +192,140 @@ TEST_CASE_FIXTURE(InterfaceFixture, "Folders keep Canvases together")
 		std::string::npos);
 	CHECK_EQ(Editor->Scene().Has<CanvasFolder>(Find(folder)), true);
 	CHECK_NE(Where(panel), "nowhere"); // To the game it is as if there were no folder.
+}
+
+TEST_CASE_FIXTURE(InterfaceFixture, "A Canvas is linked to another one with all that takes, in one step")
+{
+	const auto canvas = [&](const char* name)
+	{ return Make(R"({"Kind": "Canvas", "Name": ")" + std::string(name) + "\"}"); };
+	const std::string main = canvas("Main"), options = canvas("Options"), hud = canvas("Hud");
+	const std::string play = Make(R"({"Kind": "Picture", "Name": "Play", "Parent": $1})", {main}),
+					  more = Make(R"({"Kind": "Button", "Name": "More", "Parent": $1})", {main}),
+					  back = Make(R"({"Kind": "Button", "Name": "Back", "Parent": $1})", {options});
+	Make(R"({"Kind": "Bar", "Parent": $1})", {hud});
+	const auto links = [&](const std::string& from)
+	{
+		std::string out;
+		for (const CanvasLink& link : Get<Canvas>(from).Links)
+			out += std::format("{}{}{} {}", out.empty() ? "" : ", ",
+				link.By ? Editor->Scene().NameOf(Editor->Scene().Find(link.By)) + ": " : "",
+				Editor->Scene().NameOf(Editor->Scene().Find(link.To)), ToJson(link.Opens).AsString());
+		return out;
+	};
+	const size_t steps = Run("Edit.History").Find("Done")->AsArray().size();
+	const Json made = Run("Interface.Link", With(R"({"From": $1, "To": $2})", {main, options}));
+	CHECK_EQ(made.Find("Index")->AsInteger(), 0);
+	CHECK_EQ(links(main), "Options InItsPlace");
+	CHECK_FALSE(Get<Canvas>(options).IsShown); // It is opened now, and has a button.
+	CHECK(Get<Canvas>(options).IsMenu);
+	CHECK_EQ(Run("Edit.History").Find("Done")->AsArray().size(), steps + 1);
+
+	Do("Interface.Link", R"({"From": $1, "Index": 0, "By": $2, "Opens": "OnTop"})", {main, more});
+	CHECK_EQ(links(main), "More: Options OnTop");
+	Do("Interface.Link", R"({"From": $1, "To": $2, "By": $3})", {main, hud, play});
+	CHECK_EQ(links(main), "More: Options OnTop, Play: Hud InItsPlace");
+	CHECK(Editor->Scene().Has<Button>(Find(play))); // Or nobody could click it.
+	CHECK_FALSE(Get<Canvas>(hud).IsShown);
+	CHECK_FALSE(Get<Canvas>(hud).IsMenu); // There is something on it, but nothing to press.
+
+	Do("Interface.Link", R"({"From": $1, "To": $2, "By": $3})", {options, main, back});
+	CHECK(Get<Canvas>(main).IsShown); // That one leads back.
+	CHECK_FALSE(Get<Canvas>(main).IsMenu);
+
+	const auto failure = [&](const char* arguments, const std::vector<std::string>& ids)
+	{ return FailureOf("Interface.Link", With(arguments, ids)); };
+	CHECK_EQ(failure(R"({"From": $1, "To": $1})", {main}), "a Canvas cannot open itself");
+	CHECK_EQ(failure(R"({"From": $1, "To": $2})", {main, play}), "\"Play\" has no Canvas");
+	CHECK_EQ(failure(R"({"From": $1, "To": $2, "By": $3})", {main, hud, back}), "\"Back\" does not lie on \"Main\"");
+	CHECK_EQ(failure(R"({"From": $1, "Index": 0, "By": $2})", {main, play}),
+		"\"Play\" opens \"Hud\" already, and one item opens one Canvas");
+	CHECK_EQ(failure(R"({"From": $1, "Index": 2})", {main}), "\"Main\" has no link with the Index 2: its Canvas has 2");
+	Do("Interface.Unlink", R"({"From": $1, "Index": 0})", {main});
+	CHECK_EQ(links(main), "Play: Hud InItsPlace");
+	CHECK_EQ(FailureOf("Interface.Unlink", With(R"({"From": $1, "Index": 1})", {main})),
+		"\"Main\" has no link with the Index 1: its Canvas has 1");
+
+	// A copy of a Canvas has buttons of its own, which lead to the same place.
+	const std::string copy =
+		Run("Entity.Duplicate", With(R"({"Entities": [$1]})", {main})).Find("Entities")->AsArray().at(0).AsString();
+	CHECK_EQ(links(copy), "Play: Hud InItsPlace");
+	CHECK_NE(Get<Canvas>(copy).Links[0].By, Get<Canvas>(main).Links[0].By);
+}
+
+TEST_CASE_FIXTURE(InterfaceFixture, "What a Canvas is for says how it behaves, and a Start Screen comes first")
+{
+	const auto canvas = [&](const char* name)
+	{ return Make(R"({"Kind": "Canvas", "Name": ")" + std::string(name) + "\"}"); };
+	const std::string main = canvas("Main"), title = canvas("Title"), hud = canvas("Hud");
+	Do("Interface.Use", R"({"Canvases": [$1], "For": "MainMenu"})", {main});
+	CHECK_EQ(Tell(main), "MainMenu, shown, a menu, layer 30");
+
+	const std::string before = Text();
+	const size_t steps = Run("Edit.History").Find("Done")->AsArray().size();
+	const Json made = Run("Interface.Use", With(R"({"Canvases": [$1], "For": "StartScreen"})", {title}));
+	CHECK_EQ(Tell(title), "StartScreen, shown, a menu, layer 40");
+	CHECK_EQ(Tell(main), "MainMenu, a menu, layer 30");
+	CHECK_EQ(Tell(hud), "NotSet, shown, layer 0");
+	CHECK_EQ(Run("Edit.History").Find("Done")->AsArray().size(), steps + 1);
+	const std::vector<Json>& told = made.Find("Canvases")->AsArray(); // In the scene's order, and those only.
+	REQUIRE_EQ(told.size(), 2);
+	CHECK_EQ(told[0].Find("Entity")->AsString(), main);
+	CHECK_FALSE(told[0].Find("IsShown")->AsBool());
+	CHECK_EQ(told[1].Find("Purpose")->AsString(), "StartScreen");
+	Run("Edit.Undo");
+	CHECK_EQ(Text(), before);
+	Run("Edit.Redo");
+
+	Do("Interface.Use", R"({"Canvases": [$1], "For": "MainMenu"})", {hud}); // There is a Start Screen already.
+	CHECK_EQ(Tell(hud), "MainMenu, a menu, layer 30");
+	Do("Interface.Use", R"({"Canvases": [$1], "For": "PauseMenu"})", {hud});
+	CHECK_EQ(Tell(hud), "PauseMenu, a menu, layer 20");
+	CHECK_EQ(Tell(main), "MainMenu, a menu, layer 30");
+	Do("Interface.Use", R"({"Canvases": [$1, $2], "For": "HeadsUpDisplay"})", {title, hud});
+	CHECK_EQ(Tell(title), "HeadsUpDisplay, shown, layer 0");
+	CHECK_EQ(Tell(hud), "HeadsUpDisplay, shown, layer 0");
+	CHECK_EQ(Tell(main), "MainMenu, shown, a menu, layer 30"); // Nothing comes before it any more.
+
+	Do("Component.Set", R"({"Entities": [$1], "Component": "Canvas", "Values": {"Layer": 7, "IsMenu": true}})", {hud});
+	for (const char* purpose : {"Custom", "NotSet"})
+	{
+		Do("Interface.Use", std::format(R"({{"Canvases": [$1], "For": "{}"}})", purpose), {hud});
+		CHECK_EQ(Tell(hud), std::string(purpose) + ", shown, a menu, layer 7");
+	}
+
+	const std::string play = Make(R"({"Kind": "Button", "Name": "Play", "Parent": $1})", {main});
+	CHECK_EQ(FailureOf("Interface.Use", With(R"({"Canvases": [$1, $2], "For": "Custom"})", {main, play})),
+		"\"Play\" has no Canvas");
+	CHECK_EQ(FailureOf("Interface.Use", R"({"Canvases": [], "For": "Custom"})"), "Canvases is empty");
+	CHECK_NE(FailureOf("Interface.Use", With(R"({"Canvases": [$1], "For": "Pause"})", {main})).find("PauseMenu"),
+		std::string::npos);
+}
+
+TEST_CASE_FIXTURE(InterfaceFixture, "What a link opens is not there at the beginning, unless it comes before")
+{
+	const auto canvas = [&](const char* name)
+	{ return Make(R"({"Kind": "Canvas", "Name": ")" + std::string(name) + "\"}"); };
+	const std::string main = canvas("Main"), pause = canvas("Pause"), hud = canvas("Hud");
+	const std::string play = Make(R"({"Kind": "Button", "Parent": $1})", {main}),
+					  leave = Make(R"({"Kind": "Button", "Parent": $1})", {pause});
+	Do("Interface.Link", R"({"From": $1, "To": $2, "By": $3})", {main, hud, play});
+	Do("Interface.Link", R"({"From": $1, "To": $2, "By": $3})", {pause, main, leave});
+	Do("Interface.Use", R"({"Canvases": [$1], "For": "HeadsUpDisplay"})", {hud});
+	CHECK_EQ(Tell(hud), "HeadsUpDisplay, layer 0"); // It waits for the button.
+	Do("Interface.Use", R"({"Canvases": [$1], "For": "MainMenu"})", {main});
+	CHECK_EQ(Tell(main), "MainMenu, a menu, layer 30"); // Nobody has said what leads there.
+	CHECK_EQ(Tell(hud), "HeadsUpDisplay, layer 0");
+	Do("Interface.Use", R"({"Canvases": [$1], "For": "PauseMenu"})", {pause});
+	CHECK_EQ(Tell(main), "MainMenu, shown, a menu, layer 30"); // That one leads back.
+
+	// And in the other order.
+	const std::string over = canvas("Over"), last = canvas("Last");
+	Do("Interface.Use", R"({"Canvases": [$1], "For": "GameOver"})", {over});
+	Do("Interface.Link", R"({"From": $1, "To": $2})", {over, main});
+	CHECK_EQ(Tell(main), "MainMenu, shown, a menu, layer 30");
+	Do("Interface.Use", R"({"Canvases": [$1], "For": "HeadsUpDisplay"})", {last});
+	Do("Interface.Link", R"({"From": $1, "To": $2})", {main, last});
+	CHECK_EQ(Tell(last), "HeadsUpDisplay, layer 0"); // No menu, although there is nothing on it yet.
 }
 
 TEST_CASE_FIXTURE(InterfaceFixture, "Boxes are moved in units of the Canvas, whatever they hold on to")

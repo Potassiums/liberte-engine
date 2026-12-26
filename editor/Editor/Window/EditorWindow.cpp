@@ -190,7 +190,7 @@ void EditorWindow::Round()
 	if (std::exchange(m_IsStirred, false))
 		m_DrawUntil = now + s_DrawOn;
 	m_HasDrawn = false;
-	if (now < m_DrawUntil || m_Shell.IsAwake() || now >= m_LastDrawn + s_DrawAnyway)
+	if (now < m_DrawUntil || m_Shell.IsAwake() || now >= m_LastDrawn + std::min(s_DrawAnyway, m_Shell.LongestRest()))
 	{
 		m_LastDrawn = now;
 		Draw();
@@ -229,6 +229,7 @@ void EditorWindow::TakeInput()
 				   isActive != frame.IsActive || isMaximized != frame.IsMaximized;
 	// A window that is never shown never becomes the active one, and still has to do all that one does.
 	frame.IsActive = isActive || !m_IsVisible;
+	frame.IsWatched = isActive && m_IsVisible;
 	frame.IsMaximized = isMaximized;
 	if (m_Window->ShouldClose())
 	{

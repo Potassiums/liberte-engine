@@ -46,9 +46,9 @@ void ShaderPanel::DrawSide(ImVec2 size)
 	ImGui::SetCursorScreenPos({at.x + padding, top});
 	SearchField("filter parameters", "Search parameters...", m_Filter, size.x - 2 * padding);
 	top += FieldHeight() + Pixels(6);
-	ImGui::SetCursorScreenPos({at.x + 1, top});
 	if (const float rest = at.y + size.y - top; rest > Pixels(24))
 	{
+		ImGui::SetCursorScreenPos({at.x + 1, top});
 		if (ImGui::BeginChild("parameters", {size.x - 1, rest}))
 			DrawParameters();
 		ImGui::EndChild();
@@ -244,12 +244,9 @@ void ShaderPanel::DrawParameter(ShaderNode& node, float width)
 
 void ShaderPanel::DrawShaderCode(ImVec2 size)
 {
-	const AssetEntry* entry = m_Workspace.Edited.Assets().Find(m_Desk.Shader());
-	if (const uint32_t version = entry ? entry->Version : 0;
-		m_WrittenFor != m_Desk.Shader() || m_WrittenVersion != version)
+	if (m_WrittenFor != m_Desk.Loaded())
 	{
-		m_WrittenFor = m_Desk.Shader();
-		m_WrittenVersion = version;
+		m_WrittenFor = m_Desk.Loaded();
 		m_Written = WriteShader(m_Desk.Graph);
 		m_Code.Set(m_Written.Code);
 	}

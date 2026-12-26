@@ -16,7 +16,7 @@ namespace
 {
 
 constexpr float s_OutlineWidth = 204;
-constexpr float s_LeastPaper = 300; // So wide the paper stays, or the list beside it goes.
+constexpr float s_LeastPaper = 340; // So wide the paper stays, with room for all tools, or the list beside it goes.
 
 struct SizeChoice
 {
@@ -63,6 +63,7 @@ const InterfacePanel::ToolText& InterfacePanel::TextOfTool(Tool tool)
 		{"Select", Icon::Select, ImGuiKey_V, "Click on something, or drag around it"},
 		{"Canvas", Icon::Screen, ImGuiKey_S,
 			"A menu, or what is seen while one plays: a click asks for its size, a drag gives it one"},
+		{"Link", Icon::Link, ImGuiKey_L, "Drag from a button, or from a Canvas, to the Canvas that it opens"},
 		{"Panel", Icon::Panel, ImGuiKey_R, "An area with round corners"},
 		{"Picture", Icon::Picture, ImGuiKey_P, "Shows a texture. They can also be dragged out of the Content Browser"},
 		{"Text", Icon::Letters, ImGuiKey_T, "Click where it is to begin, or drag for one that is broken into lines"},
@@ -107,7 +108,7 @@ void InterfacePanel::Refresh()
 	// Another scene: one looks at it from the beginning.
 	const auto isKept = [&](const PlacedSheet& sheet)
 	{ return std::ranges::find(before, sheet.Id, &PlacedSheet::Id) != before.end(); };
-	if (std::ranges::none_of(m_Sheets, isKept))
+	if (m_Sheets.empty() ? !before.empty() : std::ranges::none_of(m_Sheets, isKept))
 		m_View.IsFramed = false;
 }
 
@@ -193,12 +194,12 @@ void InterfacePanel::Draw(Workspace&)
 	}
 	if (!CanEdit())
 	{
+		m_LinkToFill.reset();
 		m_Tool = Tool::Select;
 		m_Written = {};
 	}
 	const ImVec2 at = ImGui::GetCursorScreenPos(), room = ImGui::GetContentRegionAvail();
-	m_HasRoomForOutline = room.x > Pixels(s_OutlineWidth + s_LeastPaper);
-	m_HasOutline = m_Workspace.Settings().Interface.Outline && m_HasRoomForOutline && !m_Parts->Tops().empty();
+	m_HasOutline = room.x > Pixels(s_OutlineWidth + s_LeastPaper);
 	const float outline = m_HasOutline ? Pixels(s_OutlineWidth) : 0;
 	if (room.y > Pixels(20) && room.x > Pixels(40))
 	{
@@ -235,15 +236,6 @@ void InterfacePanel::Draw(Workspace&)
 
 void InterfacePanel::DrawPaper(ImVec2 size)
 {
-	if (m_Sheets.empty())
-	{
-		Reset();
-		m_Changed.clear();
-		m_MovedSheets.clear();
-		m_Pulling = Pulling::Nothing;
-		m_BarLow = m_BarHigh = {};
-		return DrawNothing();
-	}
 	const std::vector<uint32_t> picked = m_View.Picked;
 	const uint32_t active = m_View.Active;
 	const std::vector<EntityId> selected = m_Workspace.Selected();
@@ -272,34 +264,6 @@ std::optional<Json> InterfacePanel::Do(const char* command, Json arguments, bool
 	return answer;
 }
 
-void InterfacePanel::DrawNothing()
-{
-	ImGui::PushStyleColor(ImGuiCol_ChildBg, s_CanvasGround);
-	ImGui::BeginChild("nothing", ImGui::GetContentRegionAvail());
-	ImGui::PopStyleColor();
-	const float width = Pixels(150);
-	const char* problem = WhyNoCanvas();
-	if (m_Parts->Canvases() > 0)
-		EmptyNote(Icon::EyeOff, "Every Canvas is hidden", "The eyes in the list at the left show them again");
-	else
-	{
-		EmptyNote(Icon::Screen,
-			m_Workspace.Edited.OpenPrefab() ? "Nothing of this prefab is seen on the screen"
-											: "This scene shows nothing on the screen yet",
-			"Menus, health bars and texts lie on a Canvas, over what the camera sees", width);
-		if (Button("New Canvas", Icon::Plus, {.IsEnabled = !problem, .IsFlat = false, .Opens = true, .Width = width},
-				problem ? problem : "The sheet that everything else is put on"))
-			Open(Menu::NewCanvas, {ImGui::GetItemRectMin().x, ImGui::GetItemRectMax().y + Pixels(2)});
-	}
-	const ImVec2 low = ImGui::GetWindowPos(), size = ImGui::GetWindowSize();
-	if (ImGui::BeginDragDropTargetCustom({low, {low.x + size.x, low.y + size.y}}, ImGui::GetID("drop")))
-	{
-		DropOnNothing();
-		ImGui::EndDragDropTarget();
-	}
-	ImGui::EndChild();
-}
-
 // --- the menus ---
 
 void InterfacePanel::Open(Menu menu, ImVec2 at)
@@ -311,7 +275,8 @@ void InterfacePanel::Open(Menu menu, ImVec2 at)
 
 void InterfacePanel::DrawPopups()
 {
-	constexpr std::array ids = {"", "add to canvas", "boxes", "canvas menu", "new canvas", "folder menu", "rename"};
+	constexpr std::array ids = {
+		"", "add to canvas", "boxes", "canvas menu", "new canvas", "folder menu", "rename", "link menu", "link to"};
 	if (const Menu menu = std::exchange(m_ToOpen, Menu::None); menu != Menu::None)
 		ImGui::OpenPopup(ids[size_t(menu)]);
 	const auto draw = [&](Menu menu, bool isThere, const auto& fill)
@@ -329,6 +294,8 @@ void InterfacePanel::DrawPopups()
 	draw(Menu::Canvas, m_View.Active != 0, [&] { DrawSheetMenu(); });
 	draw(Menu::NewCanvas, CanEdit(), [&] { DrawNewMenu(); });
 	draw(Menu::Folder, m_View.Active != 0, [&] { DrawFolderMenu(); });
+	draw(Menu::Link, CanEdit() && m_PickedArrow && LinkOf(*m_PickedArrow), [&] { DrawLinkMenu(); });
+	draw(Menu::LinkTo, CanEdit(), [&] { DrawLinkTargets(m_LinkFrom, m_LinkBy); });
 	draw(Menu::Rename, CanEdit() && Scene().Find(m_Renamed) != Entity::None,
 		[&]
 		{
@@ -377,19 +344,25 @@ void InterfacePanel::DrawNewCanvases()
 void InterfacePanel::DrawAddMenu()
 {
 	const bool isOnSheet = SheetAt(m_PutAt).has_value();
-	for (int i = int(Tool::Panel); i < int(Tool::Count); i++)
+	const char* problem = WhyNoCanvas();
+	if (!isOnSheet) // Everything else needs one below it.
+	{
+		if (MenuItem("New Canvas", Icon::Screen, nullptr, false, !problem))
+			MakeUsualCanvas(m_PutAt);
+		if (problem)
+			Hint(problem);
+	}
+	for (int i = int(Tool::Panel); isOnSheet && i < int(Tool::Count); i++)
 	{
 		const ToolText& text = TextOfTool(Tool(i));
 		if (Tool(i) == Tool::Row)
 			ImGui::Separator();
-		if (MenuItem(text.Name, text.Look, nullptr, false, isOnSheet))
+		if (MenuItem(text.Name, text.Look))
 			MakeAt(Tool(i), m_PutAt);
-		if (!isOnSheet)
-			Hint("Click on a Canvas with the right button: only what lies there is seen in the game");
 	}
-	ImGui::Separator();
-	const char* problem = WhyNoCanvas();
-	if (BeginMenu("New Canvas", Icon::Screen, !problem))
+	if (isOnSheet)
+		ImGui::Separator();
+	if (BeginMenu(isOnSheet ? "New Canvas" : "Canvas of Another Size", Icon::Screen, !problem))
 	{
 		m_NewCanvasAt = m_PutAt;
 		DrawNewCanvases();
@@ -453,6 +426,12 @@ void InterfacePanel::DrawBoxesMenu()
 	}
 	if (MenuItem("Select What It Lies In", Icon::Parent, "Shift+Enter"))
 		PickParent();
+	const Entity canvas = CanvasAround(Scene(), entity);
+	if (isOne && canvas != Entity::None && BeginMenu("Link To", Icon::Link, canEdit))
+	{
+		DrawLinkTargets(Scene().IdOf(canvas), Scene().IdOf(ClickedAt(Scene(), entity)));
+		EndMenu();
+	}
 	if (std::function<void()> chosen = PrefabMenu(m_Workspace))
 		m_Later = std::move(chosen);
 	ImGui::Separator();

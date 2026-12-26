@@ -1,6 +1,7 @@
 // The player's input, the game's time, the log, assets, and what every script has.
 #include "Engine/Core/Log.h"
 #include "Engine/Core/Text.h"
+#include "Engine/Interface/InterfacePlay.h"
 #include "Engine/Script/ScriptBind.h"
 #include "Engine/Script/ScriptEvents.h"
 
@@ -71,6 +72,10 @@ void AddGameApi(ApiBuilder& api)
 	api.Function("Step", {}, "Which step this is, from 1.", [](ScriptCall& call) { return call.Game().StepNumber(); });
 	api.Function("StepSeconds", {}, "How long a step is. It is always the same.",
 		[](ScriptCall& call) { return call.Game().SecondsPerStep(); });
+	api.Function("IsPaused", {},
+		"Whether it stands still because a Canvas with the Purpose PauseMenu is open. Until that is closed only the "
+		"scripts on the open menu go on, and all others hear of nothing but clicks.",
+		[](ScriptCall& call) { return call.Game().Interface().IsPaused(); });
 	api.Function("Quit", {}, "Ends the game after this step.", [](ScriptCall& call) { call.Game().Quit(); });
 
 	api.Table("Log", "Lines for the Output Log. print(...) writes there too");

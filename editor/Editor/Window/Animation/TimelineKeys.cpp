@@ -60,7 +60,7 @@ void TimelinePanel::DrawKeys(ImVec2 at, ImVec2 size)
 	const float width = TextWidth(rate) + Pixels(8), left = m_Left - Pixels(6) - width;
 	ImGui::SetCursorScreenPos({left, at.y});
 	const bool canChange = m_Desk.CanChange();
-	if (ImGui::InvisibleButton("clip length", {width, ruler}) && canChange)
+	if (ImGui::InvisibleButton("clip length", {width, ruler}) && CanEdit())
 		Open(Menu::Length, {left, at.y + ruler + Pixels(2)});
 	const bool isHot = ImGui::IsItemHovered() && canChange;
 	Hint(canChange ? "How many frames it has, and how many go by in a second.\nClick: change them"
@@ -321,6 +321,13 @@ void TimelinePanel::DrawRows(ImVec2 at, ImVec2 size)
 	}
 	if (m_Act == Act::Box && m_IsInRows)
 		DrawBox(list, m_Pressed, ImGui::GetIO().MousePos);
+	for (const auto& [from, to] : m_InLine)
+		if (std::abs(from.x - to.x) < SameKeySeconds) // Over or under each other.
+		{
+			const float x = std::floor(ToX(FrameOf(to.x))) + 0.5f;
+			list->AddLine({x, at.y}, {x, m_RowsHigh.y}, s_LineColor, Pixels(1.4f));
+			break;
+		}
 	list->PopClipRect();
 	if (m_Rows.empty())
 		TextIn(list, {m_Left + Pixels(12), at.y}, {m_RowsHigh.x, std::min(m_RowsHigh.y, at.y + Pixels(28))},

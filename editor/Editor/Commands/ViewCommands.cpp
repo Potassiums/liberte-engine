@@ -3,6 +3,7 @@
 #include "Editor/Commands/Answers.h"
 #include "Editor/Session.h"
 #include "Editor/View/SplineLines.h"
+#include "Editor/View/SunHandle.h"
 
 #include <algorithm>
 #include <format>
@@ -201,7 +202,7 @@ Result<Json> FrameEntities(Session& session, const FrameArguments& arguments)
 	if (bounds.IsEmpty()) // Lamps, cameras and what only holds others together: as if they were a metre large.
 		for (const Entity entity : *entities)
 		{
-			const vec3 place(WorldMatrix(world, entity, session.Animations())[3]);
+			const vec3 place = PlaceInView(world, entity, session.Animations()).Position;
 			bounds.Add(Bounds{place - 0.5f, place + 0.5f});
 		}
 	session.Assets().CloseFiles();

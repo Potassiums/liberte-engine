@@ -1,5 +1,7 @@
 #include "Editor/Commands/EditContext.h"
 
+#include "Engine/Animation/Animation.h"
+#include "Engine/Animation/AnimationCurves.h"
 #include "Engine/Assets/Material.h"
 #include "Engine/Core/Log.h"
 #include "Engine/Core/Text.h"
@@ -455,6 +457,10 @@ Result<void> EditContext::ChangeAsset(
 		return good;
 	if (AreEqual(*type, before->Data(), after.Data()))
 		return {};
+	const auto isLocked = [](const AnyValue& clip)
+	{ return static_cast<const AnimationCurves*>(clip.Data())->IsLocked; };
+	if (entry->Kind == Animation::s_AssetKind && isLocked(*before) && isLocked(after))
+		return Error{std::format("{} is locked. Asset.Set with {{\"IsLocked\": false}} unlocks it", entry->Name)};
 	if (const Result<void> good = CheckReferences(*type, before->Data(), after.Data(), entry->Kind); !good)
 		return good;
 	if (const Result<void> good = m_Assets.WriteValues(id, after); !good)

@@ -88,6 +88,8 @@ struct NumberLook
 {
 	double Low = -std::numeric_limits<double>::infinity();
 	double High = std::numeric_limits<double>::infinity();
+	std::optional<std::pair<double, double>> Typed; // What may be typed, if that is more than a drag reaches.
+
 	double Step = 0;    // Of a drag, for each point. 0: what fits the range or, without one, how large it is.
 	bool HasBar = true; // How far it is along its range, if it has one, and a drag across it goes from end to end.
 	const char* Unit = "";
@@ -134,7 +136,7 @@ void DrawSelectedRow(ImDrawList* list, ImVec2 low, ImVec2 high, bool isPanelInUs
 
 bool MenuItem(
 	const char* label, Icon icon = Icon::None, const char* keys = nullptr, bool isOn = false, bool isEnabled = true);
-bool BeginMenu(const char* label, Icon icon = Icon::None, bool isEnabled = true);
+bool BeginMenu(const char* label, Icon icon = Icon::None, bool isEnabled = true, const char* keys = nullptr);
 void EndMenu();
 void MenuHeading(const char* text);
 // One of several to choose from in a menu. `width`: 0 for all there is.

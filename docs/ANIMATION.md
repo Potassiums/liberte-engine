@@ -126,28 +126,48 @@ node with a joint to choose has a `JointTitle` in the table.
 
 ## Editing
 
-A clip that is part of a model's file cannot be changed. `Asset.Create` with `From` makes an `.animation` out of it, which
-can. `Animation.Read`, `Animation.SetKeys` and `Animation.RemoveKeys` work on keys, `Animation.SetCurves` on whole curves,
-`Asset.Set` on everything else in the file; each is a step that can be undone.
+A model's file never changes. For the commands `Asset.Create` with `From` makes an `.animation` out of a clip that is part of
+one; the Timeline does that by itself. `Animation.Read`, `Animation.SetKeys` and `Animation.RemoveKeys` work on keys,
+`Animation.SetCurves` on whole curves, `Asset.Set` on everything else in the file; each is a step that can be undone.
 
+- With `IsLocked` in its file a clip refuses all of these, until `Asset.Set` takes that away again. Whoever moves, copies or
+  deletes the file is not asked. A clip in a model's file has no place for it, so those that are locked in the Timeline are in
+  the user's own `Preferences`, as `LockedClips`, each with its project: a copy of that has the same clips.
 - Positions are in metres from the joint above. Rotations are in degrees from how the joint rests, in its own axes, in the
   engine's order (Z, then X, then Y).
 - `Way` says how a curve goes on from a key: `Linear`, `Constant`, `Curve` (Bézier with the handles) or `Turn`, which takes
   all three angles together the shortest way round. Clips from glTF come as `Turn`, so that they look exactly as before.
-- Curves are baked at 60 places a second, straight pieces and jumps at their keys.
+- Seven more are eased, the weakest first: `Sinusoidal`, `Quadratic`, `Cubic`, `Quartic`, `Quintic`, `Exponential` and
+  `Circular`; and `Back`, `Bounce` and `Elastic` go too far, bounce or swing. `Ease` says at which end they are slow, or do
+  that: `In` at this key, `Out` at the next one, `InOut` at both. `Automatic` is `Out` for the last three and `In` for the
+  others.
+- Curves are baked at 60 places a second, eased pieces at 24 places at least and those of the last three at 160, straight
+  pieces and jumps at their keys.
 
 ## The Timeline
 
 A panel of the page Animation (the buttons at the lower left of the window, or Shift+F12). It shows the character that is
 selected, or a model from the project, and one clip: those the character plays, then all others that fit it.
 
-- A clip with a lock belongs to its model's file. It can be played and looked at; `Make Editable` makes a file of the project
-  out of it, and the character plays that one from then on.
+- Every clip can be changed at once. With the first change one that is part of a model's file gets a file of its own in the
+  folder Animations, and the character plays that one from then on, in its motions and in its graph: all of it is one step.
+  Undoing it shows the model's clip again. The file stays, as every file does that a step has made; the next change makes
+  another one.
+- Beside the clip's name are the lock, `Duplicate`, `Edit` (its name and its length) and `Delete`, which asks first. In a narrow
+  panel they go one after the other, the lock last. A right click on a clip has them all. A locked clip can be played and
+  looked at only. In the list the lock is seen at locked clips, and at the one under the mouse.
 - At the top: the frame, the range that is played, loop, speed, and the red button for auto key. Without auto key, a number
   or a joint that is changed is orange and held by no key until `I` sets one; Ctrl+Z lets go of it.
 - The rows below have the keys of the chosen joints, the curves below that the same with their values. Keys are chosen by a
   click, with Shift for more, or by a box. They are dragged, or moved with `G` and scaled with `S` until a click, and a
   number can be typed meanwhile. X and Y, or Shift with the mouse, keep to the frames or to the values.
+- A chosen key shows its handles, in amber, also where the way is straight: pulling one makes a curve of it, and the other end
+  stays as straight as it was. On eased ways there are none.
+- While keys are dragged, the magnet stops them on whole frames, over or under the keys of other curves (a line leads from one
+  to the other), and as high as the keys beside them. The arrow at it says at which of these; Ctrl turns it round.
+- A right click on a key has all that can be done to the chosen ones, in the order one knows from Blender: copy and paste,
+  the type of the handles, the interpolation and its easing, insert, duplicate and delete, mirror and snap. `Paste Flipped`
+  gives the keys to the joints of the other side, by their names (`LeftArm`, `arm.L`), as in a mirror.
 - At the right the character in this pose. A click on a joint chooses it. Below are its numbers, each with a mark: full where
   a key is, hollow where the curve only passes.
 
@@ -157,16 +177,18 @@ selected, or a model from the project, and one clip: those the character plays, 
 | Up, Down | The next key, the one before |
 | I, K | A key for what moves already; a menu of what gets one |
 | G, S, Shift+D | Move, scale, copy the chosen keys |
-| T, V | How it goes on from a key; the handles |
-| A, Alt+A, Del, Ctrl+C, Ctrl+V | All, none, delete, copy, paste |
+| T, Ctrl+E, V | How it goes on from a key; at which end that is slow; the handles |
+| Ctrl+M, Shift+S | Mirror; put on a frame, a second, an event |
+| A, Alt+A, Del, Ctrl+C, Ctrl+V, Ctrl+Shift+V | All, none, delete, copy, paste, paste flipped |
 | Home, F | Everything into view; the chosen keys |
 | Wheel, with Ctrl, with Shift, middle button | Nearer, sideways, up and down, both |
 
 `Thin Out` makes few keys out of the many that a recorded clip has, as close to it as one says.
 
 In the code, `ClipDoc` (`Editor/Animation`) is a clip while it is edited, without a window: choosing, moving, copying, handles
-and thinning. `AnimationDesk` holds one that runs ahead of the asset while something is dragged; when the mouse is let go, the
-curves that became others go through `Animation.SetCurves` in one step.
+and thinning. `KeyMagnet` finds what a dragged key stops at, `ClipFlip` the keys for the other side. `AnimationDesk` holds one
+that runs ahead of the asset while something is dragged; when the mouse is let go, the curves that became others go through
+`Animation.SetCurves` in one step.
 
 ## The Animation Graph and the State Machine
 

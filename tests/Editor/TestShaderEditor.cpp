@@ -10,6 +10,7 @@
 #include "Engine/ShaderGraph/ShaderNodes.h"
 
 #include <doctest/doctest.h>
+#include <imgui_internal.h>
 
 #include <algorithm>
 
@@ -108,6 +109,15 @@ struct NodesFixture : PageFixture
 		return {canvas.GetCenter().x, canvas.Min.y + 26};
 	}
 	void OnCanvas() { ClickAt(Empty()); } // So that it is in use, with nothing picked.
+	void AddValue()
+	{
+		OnCanvas();
+		Press(ImGuiMod_Shift | ImGuiKey_A);
+		Rest();
+		Type("value");
+		Press(ImGuiKey_Enter);
+		Rest();
+	}
 };
 
 } // namespace
@@ -533,15 +543,190 @@ TEST_CASE_FIXTURE(NodesFixture, "The canvas is moved and zoomed without changing
 	CHECK(LastStep() == last);
 }
 
-TEST_CASE_FIXTURE(NodesFixture, "A material gets nodes that look as it did")
+TEST_CASE_FIXTURE(PageFixture, "The page is ready for nodes before anything was selected")
+{
+	Click("Shader Editor");
+	Rest();
+	CHECK(Has("node Material Output"));
+	const size_t steps = Editor->GetHistory().Position();
+	const ImRect canvas = Item("canvas").Place;
+	ClickAt({canvas.Min.x + 60, canvas.Min.y + 40}, 1); // Off the node.
+	Rest();
+	Type("checker");
+	Press(ImGuiKey_Enter);
+	Rest();
+	CHECK(Has("node Checker Texture"));
+	const auto made = [&](const char* kind)
+	{ return Run("Asset.List", std::format(R"({{"Kind": "{}"}})", kind)).Find("Assets")->AsArray().size(); };
+	const size_t materials = made("Material"), shaders = made("Shader");
+	CHECK(Editor->Assets().FindFile("Materials/New Material.material"));
+	CHECK(Editor->Assets().FindFile("Materials/New Material.shader"));
+	CHECK(Editor->GetHistory().Position() == steps + 1);
+	CHECK(LastStep() == "Add Checker Texture");
+
+	// What is done next goes to the same two files. They stay when it is all undone, as every file does, but the page
+	// is empty again.
+	Click("node Checker Texture");
+	Press(ImGuiKey_Delete);
+	Rest();
+	CHECK_FALSE(Has("node Checker Texture"));
+	CHECK(made("Material") == materials);
+	CHECK(made("Shader") == shaders);
+	REQUIRE(Editor->Undo().IsOk());
+	REQUIRE(Editor->Undo().IsOk());
+	Rest();
+	CHECK(made("Material") == materials);
+	CHECK(made("Shader") == shaders);
+	CHECK(Has("node Material Output"));
+	CHECK_FALSE(Has("node Checker Texture"));
+}
+
+TEST_CASE_FIXTURE(NodesFixture, "Nodes of a material without a shader become files with the first change")
+{
+	const AssetId plain =
+		Asset("Asset.Create", R"({"Path": "Things/Red.material", "Values": {"Color": [1, 0, 0, 1]}})");
+	Select(Put("Red box", {plain}));
+	const size_t steps = Editor->GetHistory().Position();
+	const auto shader = [&] { return (*Editor->Assets().Load<Material>(plain))->Shader; };
+
+	// Only moved: nothing was made of it, and it stays there.
+	const ImVec2 from = PlaceOf("node Material Output");
+	Drag(from, {from.x + 60, from.y + 30});
+	Rest();
+	CHECK(PlaceOf("node Material Output").x == doctest::Approx(from.x + 60).epsilon(0.01));
+	CHECK_FALSE(shader());
+	CHECK(Editor->GetHistory().Position() == steps);
+
+	// A number that is dragged is one step, the files and all.
+	const ImVec2 at = PlaceOf("##Material Output.Roughness");
+	Drag(at, {at.x + 40, at.y});
+	Rest();
+	REQUIRE(shader());
+	CHECK(Editor->GetHistory().Position() == steps + 1);
+	CHECK(PlaceOf("node Material Output").x == doctest::Approx(from.x + 60).epsilon(0.01));
+	Shader = shader();
+	CHECK(InputOf(1, "Roughness").x > 0.5f);
+	CHECK(InputOf(1, "BaseColor") == vec3(1, 0, 0));
+	Undo();
+	CHECK_FALSE(shader());
+	CHECK(Has("node Material Output"));
+}
+
+TEST_CASE_FIXTURE(NodesFixture, "A colour that Esc leaves in the middle of a drag is that of the material")
+{
+	const AssetId plain =
+		Asset("Asset.Create", R"({"Path": "Things/Red.material", "Values": {"Color": [1, 0, 0, 1]}})");
+	Select(Put("Red box", {plain}));
+	const size_t steps = Editor->GetHistory().Position();
+	const auto shader = [&] { return (*Editor->Assets().Load<Material>(plain))->Shader; };
+	for (const bool isFirst : {true, false}) // The first time there are no files yet.
+	{
+		Click("##Material Output.BaseColor");
+		Rest();
+		const ImVec2 at = PlaceOf("hsv");
+		MoveTo(at);
+		Button(true);
+		MoveTo({at.x + 10, at.y + 10});
+		MoveTo({at.x + (isFirst ? 20 : -20), at.y + 10});
+		Press(ImGuiKey_Escape); // It closes the colours, and nobody says any more that the drag is over.
+		Rest();
+		CHECK_FALSE(Has("hsv"));
+		Button(false);
+		Rest();
+		REQUIRE(shader());
+		Shader = shader();
+		CHECK(InputOf(1, "BaseColor") != vec3(1, 0, 0));
+		CHECK(Editor->GetHistory().Position() == steps + (isFirst ? 1 : 2)); // The next one is a step of its own.
+	}
+	Undo();
+	Undo();
+	CHECK_FALSE(shader());
+	CHECK(Editor->GetHistory().Position() == steps);
+}
+
+TEST_CASE_FIXTURE(NodesFixture, "A first drag that is taken back leaves the material as it was")
+{
+	const AssetId plain = Asset("Asset.Create", R"({"Path": "Things/Red.material"})");
+	Select(Put("Red box", {plain}));
+	const size_t steps = Editor->GetHistory().Position();
+	const auto shader = [&] { return (*Editor->Assets().Load<Material>(plain))->Shader; };
+	const ImVec2 node = PlaceOf("node Material Output");
+	Drag(node, {node.x + 60, node.y + 30});
+	Rest();
+	const ImVec2 at = PlaceOf("##Material Output.Roughness");
+	for (const bool withEsc : {true, false}) // Or by hand.
+	{
+		MoveTo(at);
+		Button(true);
+		MoveTo({at.x + 20, at.y});
+		MoveTo({at.x + 40, at.y});
+		Rest();
+		if (withEsc)
+			Press(ImGuiKey_Escape);
+		else
+			MoveTo(at);
+		Button(false);
+		Rest();
+		CHECK_FALSE(shader());
+		CHECK(Editor->GetHistory().Position() == steps);
+		CHECK_FALSE(Editor->GetHistory().CanRedo());
+		CHECK_FALSE(std::filesystem::exists(Folder / "Courtyard/Things/Red.shader"));
+		CHECK(PlaceOf("node Material Output").x == doctest::Approx(node.x + 60).epsilon(0.01)); // Where it was put.
+	}
+	Drag(at, {at.x + 40, at.y}); // And it can be changed as before.
+	Rest();
+	CHECK(shader());
+	CHECK(Editor->GetHistory().Position() == steps + 1);
+	CHECK(std::filesystem::exists(Folder / "Courtyard/Things/Red.shader"));
+}
+
+TEST_CASE_FIXTURE(NodesFixture, "Nodes that belong to nothing any more are not changed, and it is said once")
+{
+	const std::string box = Put("White box", {}); // It has the material that the engine brings.
+	Select(box);
+	REQUIRE(Has("node Material Output"));
+	Run("Entity.Delete", R"({"Entities": [")" + box + R"("]})");
+	Rest();
+	REQUIRE(Has("node Material Output"));
+	const size_t steps = Editor->GetHistory().Position();
+	const uint64_t said = Log::LastNumber();
+	const ImVec2 at = PlaceOf("##Material Output.Roughness");
+	MoveTo(at);
+	Button(true);
+	for (int i = 1; i < 12; i++)
+		MoveTo({at.x + float(i) * 5, at.y});
+	Button(false);
+	Rest();
+	CHECK(Shared().LastRemark.Text.find("cannot be changed") != std::string::npos);
+	CHECK(Log::LastNumber() == said + 1);
+	CHECK(Editor->GetHistory().Position() == steps);
+	CHECK_FALSE(std::filesystem::exists(Folder / "Courtyard/Materials"));
+	AddValue();
+	CHECK(Editor->GetHistory().Position() == steps);
+}
+
+TEST_CASE_FIXTURE(NodesFixture, "A material that is gone takes the name of what had it along")
+{
+	const AssetId plain = Asset("Asset.Create", R"({"Path": "Things/Red.material"})");
+	Select(Put("Crate", {plain}));
+	CHECK(Has("path Crate"));
+	Run("Selection.Set", R"({"Entities": []})");
+	Rest();
+	Run("File.Delete", R"({"Paths": ["Things/Red.material"]})");
+	Rest();
+	CHECK_FALSE(Has("path Crate"));
+	CHECK(Has("node Material Output"));
+}
+
+TEST_CASE_FIXTURE(NodesFixture, "A material has nodes that look as it does")
 {
 	const AssetId plain = Asset(
 		"Asset.Create", R"({"Path": "Things/Red.material", "Values": {"Color": [1, 0, 0, 1], "Roughness": 0.25}})");
 	const std::string entity = Put("Red box", {plain});
 	Select(entity);
-	REQUIRE(Has("Use Nodes"));
-	Click("Use Nodes");
-	Rest();
+	CHECK(Has("node Material Output"));
+	CHECK_FALSE((*Editor->Assets().Load<Material>(plain))->Shader);
+	AddValue();
 	const std::shared_ptr<const Material> material = *Editor->Assets().Load<Material>(plain);
 	REQUIRE(material->Shader);
 	CHECK(Editor->Assets().Find(material->Shader)->Path == "Things/Red.shader"); // Beside it.
@@ -551,7 +736,8 @@ TEST_CASE_FIXTURE(NodesFixture, "A material gets nodes that look as it did")
 	CHECK(InputOf(1, "Roughness").x == 0.25f);
 	Undo();
 	CHECK_FALSE((*Editor->Assets().Load<Material>(plain))->Shader);
-	CHECK(Has("Use Nodes"));
+	CHECK(Has("node Material Output"));
+	CHECK_FALSE(Has("node Value"));
 }
 
 TEST_CASE_FIXTURE(NodesFixture, "What is shown follows the selection unless it is pinned")
@@ -559,7 +745,8 @@ TEST_CASE_FIXTURE(NodesFixture, "What is shown follows the selection unless it i
 	const AssetId plain = Asset("Asset.Create", R"({"Path": "Plain.material"})");
 	const std::string other = Put("Other", {plain});
 	Select(other);
-	CHECK(Has("Use Nodes"));
+	CHECK(Has("node Material Output"));
+	CHECK_FALSE(Has("node Noise Texture"));
 	Select(Box);
 	CHECK(Has("node Noise Texture"));
 	Click("##pin shader");
@@ -567,7 +754,7 @@ TEST_CASE_FIXTURE(NodesFixture, "What is shown follows the selection unless it i
 	CHECK(Has("node Noise Texture"));
 	Click("##pin shader");
 	Rest();
-	CHECK(Has("Use Nodes"));
+	CHECK_FALSE(Has("node Noise Texture"));
 
 	// Nothing: what was shown stays.
 	Select(Box);
@@ -591,13 +778,12 @@ TEST_CASE_FIXTURE(
 								   .Find("Entity")
 								   ->AsString();
 	Select(entity);
-	CHECK(Has("Use Nodes"));
+	CHECK(Has("node Material Output"));
 	Click("slot");
 	Rest();
 	Click("slot 2");
 	Rest();
-	Click("Use Nodes");
-	Rest();
+	AddValue();
 	CHECK(Has("node Material Output"));
 	// The file stays as it was; the entity has a copy of the material, in the second place.
 	const World& world = Editor->Shown();
@@ -626,6 +812,22 @@ TEST_CASE_FIXTURE(NodesFixture, "An error stands at the canvas and leads to its 
 	Editor->Shaders().Finish();
 	Rest();
 	CHECK_FALSE(Has("shader error"));
+}
+
+TEST_CASE_FIXTURE(NodesFixture, "The page works at every height")
+{
+	ImGuiWindow* window = ImGui::FindWindowByName(Ui::PanelName("Shader Editor").c_str());
+	REQUIRE(window);
+	ImGui::DockContextQueueUndockWindow(ImGui::GetCurrentContext(), window);
+	Rest();
+	const float before = window->Size.y;
+	for (float high = 460; high > 60; high -= 12)
+	{
+		ImGui::SetWindowSize(window, {1100, high}); // The fixture sees to it that nothing is wrong with it.
+		Step();
+		Step();
+	}
+	CHECK(window->Size.y < before);
 }
 
 TEST_CASE_FIXTURE(NodesFixture, "The code that is made of the nodes can be read beside them")
@@ -675,7 +877,7 @@ TEST_CASE_FIXTURE(NodesFixture, "What is shown is not read again for every pictu
 								 .Find("Entity")
 								 ->AsString();
 	Select(cube);
-	CHECK(Has("Use Nodes"));
+	CHECK(Has("node Material Output"));
 	const int before = counted->Reads;
 	CHECK(before > 0);
 	for (int i = 0; i < 20; i++)
@@ -688,8 +890,7 @@ TEST_CASE_FIXTURE(NodesFixture, "What was made in the Modelling Mode has materia
 	const std::string box = Run("Mesh.MakeForm", R"({"Form": "Box"})").Find("Entity")->AsString();
 	Select(box);
 	CHECK_FALSE(Has("slot")); // One material.
-	Click("Use Nodes");
-	Rest();
+	AddValue();
 	const World& world = Editor->Scene();
 	const std::vector<AssetId> materials = world.TryGet<MeshRenderer>(world.Find(*EntityId::Parse(box)))->Materials;
 	REQUIRE(materials.size() == 1); // It had the engine's own before: that is copied for it.

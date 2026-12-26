@@ -85,7 +85,8 @@ void InterfacePictures::PrepareGames(Session& session, nvrhi::ICommandList* comm
 		std::iter_swap(m_Games.begin() + std::ptrdiff_t(i), game);
 		DrawGame(session, commands, *m_Games[i], sizes[i]);
 	}
-	if (!sizes.empty()) // The others only take memory. With none in sight, they are soon wanted again.
+	// The others only take memory. With none in sight, they are soon wanted again, unless nobody asks for the game.
+	if (!sizes.empty() || std::ranges::none_of(m_Wish.Sheets, &Sheet::ShowsGame))
 		m_Games.resize(sizes.size());
 }
 
@@ -128,7 +129,7 @@ void InterfacePictures::Draw(Session& session, nvrhi::ICommandList* commands)
 	};
 	std::vector<const Sheet*> plain, overGame;
 	std::vector<uvec2> sizes;
-	const bool hasGame = m_Wish.Ground == PaperGround::Game && FindCamera(world) != Entity::None;
+	const bool hasCamera = FindCamera(world) != Entity::None;
 	for (const Sheet& sheet : m_Wish.Sheets)
 	{
 		if (!isSeen(sheet))
@@ -143,7 +144,8 @@ void InterfacePictures::Draw(Session& session, nvrhi::ICommandList* commands)
 		const bool isOnAnother =
 			std::ranges::any_of(std::span(static_cast<const Sheet*>(m_Wish.Sheets.data()), &sheet), isBelow);
 		const bool isKnown = std::ranges::find(sizes, size) != sizes.end();
-		if (!hasGame || isOnAnother || !HasRoomForGame(size) || (!isKnown && sizes.size() == s_MostGames))
+		if (!sheet.ShowsGame || !hasCamera || isOnAnother || !HasRoomForGame(size) ||
+			(!isKnown && sizes.size() == s_MostGames))
 		{
 			plain.push_back(&sheet);
 			continue;
@@ -161,8 +163,7 @@ void InterfacePictures::Draw(Session& session, nvrhi::ICommandList* commands)
 			plain.push_back(sheet);
 
 	static const Box s_Whole;
-	const Picture ground{
-		.Color = vec4(m_Wish.Ground == PaperGround::Light ? vec3(0.62f) : vec3(0.027f, 0.030f, 0.034f), 1)};
+	static const Picture s_Ground{.Color = vec4(0.027f, 0.030f, 0.034f, 1)};
 	std::vector<InterfaceLayout> layouts;
 	std::vector<Entity> selected;
 	for (const EntityId id : m_Wish.Selected)
@@ -176,7 +177,7 @@ void InterfacePictures::Draw(Session& session, nvrhi::ICommandList* commands)
 		{
 			layouts.push_back({.Pixels = vec2(m_Size), .CutHigh = vec2(m_Size)});
 			layouts.back().Boxes.push_back(
-				{.Size = sheet.Room, .Place = sheet.OnPaper, .Component = &s_Whole, .Fill = &ground});
+				{.Size = sheet.Room, .Place = sheet.OnPaper, .Component = &s_Whole, .Fill = &s_Ground});
 		}
 		layouts.push_back(LayOut(world, session.Assets().Kept<TextBook>(), sheet.Room,
 			{.Only = world.Find(sheet.Top), .Paper = sheet.OnPaper}));

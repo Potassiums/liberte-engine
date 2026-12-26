@@ -3,6 +3,8 @@
 #include "Editor/View/ColliderLines.h"
 #include "Editor/View/HelperLines.h"
 #include "Editor/View/SplineLines.h"
+#include "Editor/View/SunHandle.h"
+#include "Editor/Window/ItemBook.h"
 #include "Editor/Window/Widgets.h"
 #include "Engine/Audio/AudioComponents.h"
 #include "Engine/Math/Color.h"
@@ -24,11 +26,18 @@ constexpr float MarkerSize = 26, MarkerPlate = 0.62f; // Points; the share of it
 constexpr float GizmoLength = 108;
 constexpr float RingsLength = GizmoLength * 1.28f; // Of rings that have arrows within them.
 constexpr float DegreesPerPixel = 0.143f;          // Of the mouse.
-constexpr vec4 FreeSpline(0.82f, 0.86f, 0.92f, 0.85f), SelectedSpline(0.38f, 0.67f, 1.0f, 1.0f);
+constexpr double OutlineStep = 1.0 / 30;           // Seconds from one picture to the next while a line shimmers.
+constexpr vec4 FreeSpline(0.82f, 0.86f, 0.92f, 0.85f), SelectedSpline(0.31f, 0.73f, 0.91f, 1.0f);
 
 float DistanceOf(ImVec2 a, ImVec2 b)
 {
 	return std::hypot(a.x - b.x, a.y - b.y);
+}
+
+vec3 InPicture(ImU32 color)
+{
+	const ImVec4 parts = ImGui::ColorConvertU32ToFloat4(color);
+	return {parts.x, parts.y, parts.z};
 }
 
 ImU32 ColorOfLamp(vec3 color)
@@ -164,6 +173,8 @@ RenderOverlay ViewportPanel::OverlayOf(Workspace& workspace)
 			AppendSplineLines(world, entry.At, isSelected ? SelectedSpline : FreeSpline,
 				(isSelected ? 2.6f : 1.8f) * ThemeScale(), overlay.Lines);
 		}
+	overlay.OutlineColor = vec4(InPicture(s_Colors.AxisZ), 0.7f);
+	overlay.MainOutlineColor = vec4(InPicture(s_Colors.AxisZ), 1);
 	for (size_t i = 0; i < selected.size(); i++)
 	{
 		if (preview && preview->Hidden == selected[i])
@@ -174,7 +185,33 @@ RenderOverlay ViewportPanel::OverlayOf(Workspace& workspace)
 		outlined.insert(outlined.end(), below.begin(), below.end());
 		AppendHelperLines(world, entity, session.Animations(), m_Seen.Size.x / m_Seen.Size.y, overlay.Lines);
 	}
+	if (const Bounds bounds = BoundsOfAll(workspace, overlay.MainOutlined); !bounds.IsEmpty())
+	{
+		overlay.OutlineMiddle = bounds.Center();
+		overlay.GlowWidth = 9 * ThemeScale();
+		if (workspace.Frame.IsWatched)
+		{
+			overlay.OutlineClock = ImGui::GetTime();
+			workspace.DrawAgainIn(OutlineStep);
+		}
+	}
 	return overlay;
+}
+
+Bounds ViewportPanel::BoundsOfAll(Workspace& workspace, std::span<const Entity> entities)
+{
+	Bounds bounds;
+	if (entities.empty())
+		return bounds;
+	const RenderScene& scene = SceneNow(workspace);
+	const std::unordered_set<Entity> wanted(entities.begin(), entities.end());
+	for (const RenderThing& thing : scene.Things)
+		if (wanted.contains(thing.Source))
+			bounds.Add(workspace.Edited.Shapes().BoundsOf(scene, thing));
+	for (const RenderFlat& flat : scene.Flats)
+		if (wanted.contains(flat.Source))
+			bounds.Add(workspace.Edited.Shapes().BoundsOf(flat));
+	return bounds;
 }
 
 void ViewportPanel::FindMarkers(Workspace& workspace)
@@ -188,12 +225,13 @@ void ViewportPanel::FindMarkers(Workspace& workspace)
 	for (const World::OutlineEntry& entry : world.Outline())
 	{
 		const Entity entity = entry.At;
-		if (!world.Has<Transform>(entity))
+		if (!HasPlaceInView(world, entity))
 			continue;
 		const DirectionalLight* sun = world.TryGet<DirectionalLight>(entity);
 		const PointLight* point = world.TryGet<PointLight>(entity);
 		const SpotLight* spot = world.TryGet<SpotLight>(entity);
-		const bool isLamp = sun || point || spot, isCamera = world.Has<Camera>(entity);
+		const bool isSky = world.Has<Atmosphere>(entity), isLamp = isSky || sun || point || spot,
+				   isCamera = world.Has<Camera>(entity);
 		const bool isSound = world.Has<SoundSource>(entity) || world.Has<SoundListener>(entity);
 		const bool isEffect = world.Has<ParticleSource>(entity);
 		// Also what is nothing but a place: there is no other way to see it.
@@ -201,15 +239,16 @@ void ViewportPanel::FindMarkers(Workspace& workspace)
 							 world.ChildrenOf(entity).empty();
 		if ((!isLamp && !isCamera && !isSound && !isEffect && !isPlace) || session.IsHidden(entity))
 			continue;
-		const std::optional<vec2> at = m_Seen.PointOf(vec3(WorldMatrix(world, entity, session.Animations())[3]));
+		const std::optional<vec2> at = m_Seen.PointOf(PlaceInView(world, entity, session.Animations()).Position);
 		if (!at || at->x < -Pixels(MarkerSize) || at->y < -Pixels(MarkerSize) ||
 			at->x > m_Seen.Size.x + Pixels(MarkerSize) || at->y > m_Seen.Size.y + Pixels(MarkerSize))
 			continue;
 		const EntityId id = world.IdOf(entity);
 		Marker marker{.Id = id,
-			.Look = IconOfEntity(world, entity),
+			.Look = isSky ? Icon::Sun : IconOfEntity(world, entity),
 			.At = {at->x, at->y},
-			.Color = isLamp ? ColorOfLamp(sun     ? sun->Color
+			.Color = isLamp ? ColorOfLamp(isSky   ? vec3(1, 0.62f, 0.18f)
+										  : sun   ? sun->Color
 										  : point ? point->Color
 												  : spot->Color)
 							: s_Colors.Bright,
@@ -250,6 +289,7 @@ void ViewportPanel::DrawMarkers(ImDrawList* list) const
 		list->AddCircleFilled(middle, radius, plate);
 		if (marker.IsSelected)
 			list->AddCircle(middle, radius, marker.IsMain ? s_Colors.AccentHot : s_Colors.Accent, 0, Pixels(1.5f));
+		NamePlace(middle, std::format("icon {}", marker.Id.ToText()).c_str());
 		DrawIcon(list, marker.Look, {middle.x - size * 0.36f, middle.y - size * 0.36f}, size * 0.72f, marker.Color);
 	}
 }
@@ -367,14 +407,14 @@ std::vector<GizmoThing> ViewportPanel::GizmoThings(Workspace& workspace) const
 			if (std::ranges::find(selected, world.IdOf(above)) != selected.end())
 				top = above;
 		std::erase(movable, top);
-		if (world.Has<Transform>(top))
+		if (HasPlaceInView(world, top))
 			movable.push_back(top);
 	}
 	std::vector<GizmoThing> things;
 	for (const Entity entity : movable)
 	{
 		const Entity parent = world.ParentOf(entity);
-		things.push_back({world.IdOf(entity), FromMatrix(WorldMatrix(world, entity, session.Animations())),
+		things.push_back({world.IdOf(entity), PlaceInView(world, entity, session.Animations()),
 			parent == Entity::None ? quat(1, 0, 0, 0)
 								   : FromMatrix(WorldMatrix(world, parent, session.Animations())).Rotation});
 	}
@@ -423,7 +463,11 @@ bool ViewportPanel::UseGizmo(Workspace& workspace, bool isHovered)
 		for (const GizmoThing& thing : things)
 		{
 			const World& world = workspace.Edited.Scene();
-			m_BeforeDrag.emplace_back(thing.Id, *world.TryGet<Transform>(world.Find(thing.Id)));
+			const Entity entity = world.Find(thing.Id);
+			const Transform* place = world.TryGet<Transform>(entity);
+			m_BeforeDrag.push_back({.Id = thing.Id,
+				.Place = place ? std::optional(*place) : std::nullopt,
+				.Sun = SunSetting::Of(world, entity)});
 		}
 	m_Drag = GizmoDrag::Begin(m_IsOnRings ? *m_Rings : *m_Stand, m_Hot, m_Seen, pointer, std::move(things));
 	m_HasPulled = false;
@@ -462,18 +506,10 @@ std::optional<GizmoStand> ViewportPanel::FindGizmo(Workspace& workspace, std::ve
 	if (settings.Pivot == GizmoPivot::Bounds)
 	{
 		const World& world = workspace.Edited.Scene();
-		const RenderScene& scene = SceneNow(workspace);
-		const auto isIn = [&](Entity entity)
-		{
-			return std::ranges::any_of(
-				things, [&](const GizmoThing& thing) { return world.IsInside(entity, world.Find(thing.Id)); });
-		};
-		for (const RenderThing& thing : scene.Things)
-			if (isIn(thing.Source))
-				bounds.Add(workspace.Edited.Shapes().BoundsOf(scene, thing));
-		for (const RenderFlat& flat : scene.Flats)
-			if (isIn(flat.Source))
-				bounds.Add(workspace.Edited.Shapes().BoundsOf(flat));
+		std::vector<Entity> all;
+		for (const GizmoThing& thing : things)
+			std::ranges::copy(world.InOrder(world.Find(thing.Id)), std::back_inserter(all));
+		bounds = BoundsOfAll(workspace, all);
 	}
 	return GizmoStand::Of(settings.Tool,
 		PlaceGizmo(things, bounds, settings.Tool, settings.Axes, settings.Pivot, {}, m_Seen.Eye.Rotation), m_Seen,
@@ -500,10 +536,18 @@ void ViewportPanel::PullGizmo(Workspace& workspace)
 		handle.IsHeld = true;
 		return;
 	}
-	Json entities = Json::MakeArray();
+	const std::vector<GizmoThing> things = m_Drag->Things();
 	const GizmoTool tool = m_Drag->Began().Tool;
-	for (const GizmoThing& thing : m_Drag->Things())
+	Json entities = Json::MakeArray();
+	for (size_t i = 0; i < things.size(); i++)
 	{
+		const GizmoThing& thing = things[i];
+		const Before& before = m_BeforeDrag[i];
+		if (before.Sun && (before.Sun->Sky || tool == GizmoTool::Scale))
+		{
+			PullSun(workspace, thing, before);
+			continue;
+		}
 		Json place = Json::MakeObject({{"Entity", thing.Id.ToText()}, {"Position", ToJson(thing.Place.Position)}});
 		if (tool == GizmoTool::Rotate)
 			place.Set("Rotation", ToJson(thing.Place.Rotation));
@@ -511,9 +555,44 @@ void ViewportPanel::PullGizmo(Workspace& workspace)
 			place.Set("Scale", ToJson(thing.Place.Scale));
 		entities.Append(std::move(place));
 	}
-	workspace.Run(
-		"Entity.Place", Json::MakeObject({{"Entities", std::move(entities)}}), {.MergeKey = workspace.DragKey()});
+	if (!entities.AsArray().empty())
+		workspace.Run(
+			"Entity.Place", Json::MakeObject({{"Entities", std::move(entities)}}), {.MergeKey = workspace.DragKey()});
 	m_IsSceneOld = true;
+}
+
+// Its icon only moves. To turn it or to make it larger is about the sun.
+void ViewportPanel::PullSun(Workspace& workspace, const GizmoThing& thing, const Before& before)
+{
+	const SunSetting& sun = *before.Sun;
+	const GizmoTool tool = m_Drag->Began().Tool;
+	const World& world = workspace.Edited.Scene();
+	const Entity entity = world.Find(thing.Id);
+	const auto run = [&](const char* command, Json arguments, const char* label)
+	{ workspace.Run(command, arguments, {.MergeKey = workspace.DragKey(), .Label = label}); };
+	const Json entities = Json::MakeArray({thing.Id.ToText()});
+	if (tool == GizmoTool::Rotate)
+		run("Component.Set",
+			Json::MakeObject(
+				{{"Entities", entities}, {"Component", sun.Component}, {"Values", sun.Turned(thing.Place.Rotation)}}),
+			"Turn the sun");
+	if (tool == GizmoTool::Scale)
+	{
+		const vec3 by = m_Drag->Change().Scale; // Along one axis, or all of them alike.
+		const float times = by.x != 1 ? by.x : by.y != 1 ? by.y : by.z;
+		run("Component.Set",
+			Json::MakeObject({{"Entities", entities}, {"Component", sun.Component}, {"Values", sun.Scaled(times)}}),
+			"Size of the sun");
+	}
+	// With several others it also goes around something.
+	if (glm::distance(thing.Place.Position, PlaceInView(world, entity, workspace.Edited.Animations()).Position) < 1e-5f)
+		return;
+	if (!world.Has<Transform>(entity))
+		run("Component.Add", Json::MakeObject({{"Entities", entities}, {"Component", "Transform"}}), "Place");
+	run("Entity.Place",
+		Json::MakeObject({{"Entities", Json::MakeArray({Json::MakeObject({{"Entity", thing.Id.ToText()},
+										   {"Position", ToJson(thing.Place.Position)}})})}}),
+		"Place");
 }
 
 void ViewportPanel::EndGizmo(Workspace& workspace, bool isTakenBack)
@@ -529,11 +608,27 @@ void ViewportPanel::EndGizmo(Workspace& workspace, bool isTakenBack)
 	}
 	else if (isTakenBack && m_HasPulled)
 		// To the very numbers it had, so that nothing is left of it, not even a step in the history.
-		for (const auto& [id, before] : m_BeforeDrag)
-			workspace.Run("Component.Set",
-				Json::MakeObject({{"Entities", Json::MakeArray({id.ToText()})}, {"Component", "Transform"},
-					{"Values", ToJson(before)}}),
-				{.MergeKey = workspace.DragKey()});
+		for (const Before& before : m_BeforeDrag)
+		{
+			const auto run = [&](const char* command, const std::string& component, const Json* values)
+			{
+				Json arguments =
+					Json::MakeObject({{"Entities", Json::MakeArray({before.Id.ToText()})}, {"Component", component}});
+				if (values)
+					arguments.Set("Values", *values);
+				workspace.Run(command, arguments, {.MergeKey = workspace.DragKey()});
+			};
+			const World& world = workspace.Edited.Scene();
+			if (before.Place)
+			{
+				const Json place = ToJson(*before.Place);
+				run("Component.Set", "Transform", &place);
+			}
+			else if (world.Has<Transform>(world.Find(before.Id)))
+				run("Component.Remove", "Transform", nullptr);
+			if (before.Sun)
+				run("Component.Set", before.Sun->Component, &before.Sun->Before);
+		}
 	workspace.EndDrag();
 	m_Drag.reset();
 	m_PullsTool = false;

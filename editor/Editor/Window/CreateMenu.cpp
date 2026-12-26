@@ -56,7 +56,7 @@ const Creation s_Creations[] = {
 	{"Spot Light", Icon::SpotLight, "Lights", "Shines in a cone, like a torch", "torch lamp", 3, true,
 		[] { return Only("SpotLight"); }, vec3(-90, 0, 0)},
 	{"Atmosphere", Icon::Cloud, "Lights", "A sky with sun, moon and clouds by the time of day, and its light",
-		"sky sun weather day night", 0, false, [] { return Only("Atmosphere"); }},
+		"sky sun weather day night", 3, true, [] { return Only("Atmosphere"); }},
 	{"Plain Sky", Icon::Sky, "Lights", "One colour or a picture all around, and its light", "background ambient hdri",
 		0, false, [] { return Only("Sky"); }},
 	{"Camera", Icon::Camera, "Cameras", "What a game sees", "view", 1.6f, true, [] { return Only("Camera"); }},

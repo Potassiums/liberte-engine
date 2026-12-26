@@ -34,8 +34,7 @@ void DetailsPanel::Draw(Workspace& workspace)
 								  : nullptr;
 	if (asset)
 		DrawAsset(workspace, *asset);
-	else if (workspace.Selected().empty() && workspace.InUse != PanelId::Viewport && IsSeen(PanelId::GameInterface) &&
-			 workspace.Edited.Shown().HasAny<Engine::Canvas>())
+	else if (workspace.Selected().empty() && workspace.InUse != PanelId::Viewport && IsSeen(PanelId::GameInterface))
 	{
 		const float edge = Pixels(10);
 		ImGui::SetCursorPos({edge, ImGui::GetCursorPosY() + Pixels(6)});

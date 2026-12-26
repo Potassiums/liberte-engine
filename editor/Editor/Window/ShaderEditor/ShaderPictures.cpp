@@ -22,10 +22,10 @@ constexpr float s_FieldOfView = 28;
 
 // --- while the interface is made ---
 
-void ShaderPictures::BeginWishes(AssetId material, AssetId shader)
+void ShaderPictures::BeginWishes(AssetId material, AssetId shader, std::shared_ptr<const ShaderGraph> graph)
 {
-	m_Wish = {.Material = material, .Shader = shader};
-	m_IsWanted = static_cast<bool>(shader);
+	m_IsWanted = graph != nullptr;
+	m_Wish = {.Material = material, .Shader = shader, .Graph = std::move(graph)};
 }
 
 void ShaderPictures::WishPreview(const MeshRenderer* own, const EditableMesh* made, const Look& look, uint32_t size)
@@ -42,13 +42,13 @@ void ShaderPictures::WishPreview(const MeshRenderer* own, const EditableMesh* ma
 
 ImTextureID ShaderPictures::Preview() const
 {
-	return m_Preview && m_Drawn.Shader == m_Wish.Shader ? IdOf(m_Preview) : ImTextureID_Invalid;
+	return m_Preview && m_Drawn.IsOfSame(m_Wish) ? IdOf(m_Preview) : ImTextureID_Invalid;
 }
 
 std::optional<ShaderPictures::Cut> ShaderPictures::OfNode(uint32_t node) const
 {
 	const auto place = std::ranges::find(m_Places, node, &NodeOnCard::Node);
-	if (m_GraphOf != m_Wish.Shader || place == m_Places.end() || !place->IsDrawn)
+	if (!m_GraphOf.IsOfSame(m_Wish) || place == m_Places.end() || !place->IsDrawn)
 		return {};
 	const uint32_t index = static_cast<uint32_t>(place - m_Places.begin());
 	constexpr float all = s_PlacesAcross;
@@ -128,7 +128,7 @@ void ShaderPictures::Draw(Workspace& workspace, nvrhi::ICommandList* commands)
 	else if (isOther || m_PreviewMoves)
 		DrawPreview(workspace, commands);
 	if (isOther || isMaking || movesNodes)
-		DrawNodes(workspace, commands);
+		DrawNodes(commands);
 	m_Drawn = m_Wish;
 	m_IsBusy = isOther || m_Shaders.IsBusy() || m_HasNewNodes || movesNodes || m_PreviewMoves;
 }
@@ -236,13 +236,11 @@ void ShaderPictures::DrawPreview(Workspace& workspace, nvrhi::ICommandList* comm
 	m_PreviewMoves = m_Renderer->Statistics().HasMotion;
 }
 
-void ShaderPictures::DrawNodes(Workspace& workspace, nvrhi::ICommandList* commands)
+void ShaderPictures::DrawNodes(nvrhi::ICommandList* commands)
 {
-	const Result<std::shared_ptr<const ShaderGraph>> graph = workspace.Edited.Assets().Load<ShaderGraph>(m_Wish.Shader);
-	const bool isOtherGraph = m_GraphOf != m_Wish.Shader || !graph || *graph != m_Graph;
-	const bool isOtherShader = m_GraphOf != m_Wish.Shader;
-	m_GraphOf = m_Wish.Shader;
-	m_Graph = graph ? *graph : nullptr;
+	const bool isOtherShader = !m_GraphOf.IsOfSame(m_Wish), isOtherGraph = isOtherShader || m_Wish.Graph != m_Graph;
+	m_GraphOf = m_Wish;
+	m_Graph = m_Wish.Graph;
 
 	// Each keeps its place for as long as it is seen: the interface may show the last picture once more.
 	for (NodeOnCard& place : m_Places)

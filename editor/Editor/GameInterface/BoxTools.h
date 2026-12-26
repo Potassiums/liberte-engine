@@ -74,16 +74,19 @@ struct BoxGuide // Two or more lie on it.
 class BoxGuides
 {
 public:
-	void Clear() { m_Boxes.clear(); }
+	void Clear() { m_Boxes.clear(), m_Grid = 0; }
 	void Add(const BoxSpot& box) { m_Boxes.push_back(box); } // Something whose edges and middle count.
+	void SetGrid(float step) { m_Grid = step; }              // Lines so far apart, from 0 on. 0: there is none.
 
 	// How much further something has to go to be in line with one of them, in each direction for itself; 0 where none
-	// is closer than `reach`. `side`: the handle it is pulled by. None: all of it is moved.
+	// is closer than `reach`. There it goes on to the nearest line of the grid, however far that is: with its upper
+	// left corner, or with the edge that is pulled. `side`: the handle it is pulled by. None: all of it is moved.
 	vec2 Snap(const BoxSpot& box, ivec2 side, float reach) const;
-	std::vector<BoxGuide> Touched(const BoxSpot& box, ivec2 side) const; // Those on which it lies now.
+	std::vector<BoxGuide> Touched(const BoxSpot& box, ivec2 side) const; // Those on which it lies now. Not the grid's.
 
 private:
 	std::vector<BoxSpot> m_Boxes;
+	float m_Grid = 0;
 };
 
 // --- rows and columns ---

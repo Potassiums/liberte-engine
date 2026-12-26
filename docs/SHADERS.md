@@ -38,8 +38,10 @@ clock runs as long as something in it moves. `Render.Screenshot` shows them at 0
 ## The page
 
 "Shader Editor" at the left end of the status bar, or Shift+F3. It shows the material of what is selected, or the material or
-shader that was clicked last in the Content Browser; the pin keeps it. **Use Nodes** makes a shader for a material without
-one, with nodes that look like it. A material out of a model's file cannot be changed: then the entity gets a copy.
+shader that was clicked last in the Content Browser; the pin keeps it. A material without a shader is shown as nodes that look
+like it, and with nothing to show the page has a `Material Output` and waits for nodes. Both are drafts: the first change makes
+the files, in the same step of the history, and a drag does so when it is let go. That is the `.shader` beside its material, a copy of the material for the entity if it
+came out of a model's file, or `Materials/New Material` for the empty page. Moving nodes about is no change.
 
 | | |
 |---|---|

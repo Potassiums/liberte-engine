@@ -108,9 +108,11 @@ TEST_CASE("The hours of a day look as they were accepted")
 	check("SkyDusk");
 	atmosphere.Time = 23.5;
 	atmosphere.MoonPhase = 0.42f;
+	atmosphere.MoonBehind = 360 * 0.42f;
 	check("SkyMoonlight");
 	atmosphere.Month = 8;
 	atmosphere.MoonPhase = 0;
+	atmosphere.MoonBehind = 0;
 	stage.Eye.Rotation = FromEulerDegrees({40, 20, 0});
 	stage.Eye.Lens.FieldOfView = 80;
 	check("SkyStars");
@@ -191,9 +193,20 @@ TEST_CASE("Sun and moon stand where they are, as large as they are, and lit from
 	// Growing, it is lit from where the sun went down: from the right, as seen from the north.
 	atmosphere.Time = 20.7;
 	atmosphere.MoonPhase = 0.25f;
+	atmosphere.MoonBehind = 90;
 	const auto [half, halfMiddle] = bright(HeavensOf(atmosphere).ToMoon, 0.3f);
 	CHECK_EQ(half, doctest::Approx(disc / 2).epsilon(0.15));
 	CHECK_GT(halfMiddle.x, 12);
+	// The other half, and a crescent, at the same place.
+	atmosphere.MoonPhase = 0.75f;
+	const auto [other, otherMiddle] = bright(HeavensOf(atmosphere).ToMoon, 0.3f);
+	CHECK_EQ(other, doctest::Approx(half).epsilon(0.05));
+	CHECK_LT(otherMiddle.x, -12);
+	atmosphere.MoonPhase = 0.12f;
+	const auto [crescent, crescentMiddle] = bright(HeavensOf(atmosphere).ToMoon, 0.1f);
+	CHECK_GT(crescent, 0.03f * disc);
+	CHECK_LT(crescent, 0.2f * disc);
+	CHECK_GT(crescentMiddle.x, halfMiddle.x);
 	CHECK_EQ(stage.Errors(), 0);
 }
 
@@ -245,7 +258,8 @@ TEST_CASE("While the clock runs no picture jumps")
 {
 	Stage stage;
 	SetLandscape(stage);
-	Atmosphere atmosphere{.Speed = 60, .North = -90, .MoonFollowsDate = false, .MoonPhase = 0.45f, .Clouds = 0.6f};
+	Atmosphere atmosphere{
+		.Speed = 60, .North = -90, .MoonFollowsDate = false, .MoonPhase = 0.45f, .MoonBehind = 162, .Clouds = 0.6f};
 	struct Part
 	{
 		const char* Name;

@@ -301,7 +301,7 @@ Edit FormulaField::Draw(
 			ImGui::TextDisabled("There are none yet");
 		for (const GraphParameter& parameter : graph.Parameters)
 			if (!IsThreeNumbers(SortOf(parameter.Kind)) && // Formulas can do nothing with those.
-				MenuItem(parameter.Name.c_str(), Icon::None,
+				MenuItem((parameter.Name + "###use " + parameter.Name).c_str(), Icon::None,
 					parameter.Kind == ParameterKind::Number   ? "number"
 					: parameter.Kind == ParameterKind::Switch ? "switch"
 															  : "trigger"))

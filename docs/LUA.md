@@ -94,8 +94,8 @@ Some things for which people look elsewhere:
 | Another one of something | `World.Spawn(self.Shot, place, rotation)`, where `Shot` is a value of the kind `Prefab` (`PREFABS.md`) |
 | Another level | `World.Load("Scenes/Level2.scene")` |
 | Points and health on the screen | `self.Words.Label.Text = "3 of 5"`, `self.Bar.Picture.Part = 0.6` (`INTERFACE.md`) |
-| A menu that comes with Esc | `self.Menu.Canvas.IsShown = not self.Menu.Canvas.IsShown`, and `OnClick` in a script on it |
-| A name over somebody's head | `Interface.FromWorld`; `tests/Projects/Features/Scripts/Canvases.lua` |
+| A menu that comes with Esc | A Canvas with the `Purpose` `PauseMenu` (`INTERFACE.md`), and `OnClick` in a script on it |
+| A name over somebody's head | `Interface.FromWorld`; `tests/Projects/Features/Scripts/Screens.lua` |
 
 ## A step
 
@@ -119,6 +119,10 @@ callbacks come once in each step; what differs is what lies between them.
   while the game runs gets its `Create` at once, and its first `FixedUpdate` or `Update` with the next half of a step.
 - **Destroying** takes effect at the end of the half: until then the entity is there for all others, but `IsAlive` says false.
 - Systems of plugins come where they say (`After = "FixedUpdate"`).
+- **While a Pause Menu is open** clicks come to all scripts, and everything else, timers as well, only to those on the menu that
+  is shown. For the others no time passes: `Game.Seconds` and `Game.Step` stand still, a timer has to wait as long afterwards as
+  it had before, and that a key was let go meanwhile is told then. 1 and 3 are left out, and so are the systems of plugins.
+  `Game.IsPaused()` asks.
 
 ## When something is wrong
 
@@ -200,7 +204,7 @@ On 24 December 2026, Release, Ryzen 7 7800X3D, nothing else running; `UnitTests 
 - Memory that the engine holds for what scripts made, entities and their components, is not in the 512 MB.
 - One Lua serves the whole game, on one thread. Heavy arithmetic over many things is a system of a plugin, not a script.
 - `Content` of an `EditableMesh` can be read and replaced as a whole only.
-- A game cannot be paused as a whole by a script: what is to stand still while a menu is shown has to ask.
+- A script pauses a game only by showing a Pause Menu, and what it wants to do meanwhile belongs into a script on that menu.
 - `Game.Quit` ends a game in the editor. A game on its own closes with it once games are exported (6).
 
 ## Tests

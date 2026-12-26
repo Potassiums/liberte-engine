@@ -78,6 +78,42 @@ TEST_CASE_FIXTURE(LookFixture, "The fill is changed by its number, taken away an
 	CHECK(Near(Get<Picture>(life).Color, vec4(1, 0.2159f, 0, 0.5f)));
 }
 
+TEST_CASE_FIXTURE(LookFixture, "The fill of a Canvas is seen once it is given a colour")
+{
+	Pick(Top);
+	const auto now = [&] { return Get<Canvas>(Top).Color; };
+	CHECK_EQ(now().a, 0);
+	size_t steps = Steps();
+	Write("Details/##fill hex", "000000"); // Black is a colour as well.
+	CHECK_EQ(now(), vec4(0, 0, 0, 1));
+	CHECK_EQ(Steps(), steps + 1);
+	Press(ImGuiMod_Ctrl | ImGuiKey_Z);
+	Rest();
+	steps = Steps();
+	Write("Details/##fill hex", "#FF8000");
+	CHECK(Near(now(), vec4(1, 0.2159f, 0, 1)));
+	CHECK_EQ(Steps(), steps + 1);
+	Write("Details/##fill opacity", "50");
+	Write("Details/##fill hex", "#0080FF");
+	CHECK(Near(now(), vec4(0, 0.2159f, 1, 0.5f))); // As much of it is seen as before.
+	Write("Details/##fill opacity", "0");
+	CHECK_EQ(now().a, 0);
+
+	const vec4 before = now();
+	steps = Steps();
+	ClickIn("Details/##fill");
+	REQUIRE(Has("##r"));
+	Drag(PlaceOf("##r"), {PlaceOf("##r").x + 20, PlaceOf("##r").y});
+	Rest();
+	CHECK(now().r > before.r);
+	CHECK_EQ(now().a, 1);
+	CHECK_EQ(Steps(), steps + 1); // The whole drag.
+	Press(ImGuiKey_Escape);
+	Rest();
+	Run("Edit.Undo");
+	CHECK_EQ(now(), before);
+}
+
 TEST_CASE_FIXTURE(LookFixture, "The colours to choose from stay open until somebody clicks beside them")
 {
 	const std::string life = Put("Panel", "Life", {20, 30}, {100, 60});
@@ -367,6 +403,9 @@ TEST_CASE_FIXTURE(LookFixture, "Words, how many are in a line, and the layer are
 	Write("Details/##per line", "4");
 	CHECK_EQ(Get<Stack>(row).PerLine, 4);
 	Pick(Top);
+	ClickIn("Details/##used for"); // Of any other Canvas what it is for says that.
+	Click("Custom");
+	Rest();
 	Write("Details/##layer", "2");
 	CHECK_EQ(Get<Canvas>(Top).Layer, 2);
 }
@@ -423,10 +462,35 @@ TEST_CASE_FIXTURE(LookFixture, "Tools that are alike share a button, which shows
 	Press(ImGuiKey_Escape);
 }
 
+TEST_CASE_FIXTURE(LookFixture, "The Button is one of the tools that share theirs with the Panel")
+{
+	CHECK_FALSE(Has("Interface/##tool Button"));
+	Press(ImGuiKey_B);
+	CHECK(Has("Interface/##tool Button"));
+	CHECK_FALSE(Has("Interface/##tool Panel"));
+	Press(ImGuiKey_R);
+	CHECK(Has("Interface/##tool Panel"));
+	CHECK_FALSE(Has("Interface/##tool Button"));
+	Press(ImGuiKey_Escape);
+	Rest();
+
+	Click("Interface/##more Panel");
+	Rest();
+	for (const char* name : {"Panel", "Picture", "Button", "Bar", "Box"})
+	{
+		CAPTURE(name);
+		CHECK(IsInMenu(name));
+	}
+	Choose("Button");
+	Drag(At(20, 30), At(140, 70));
+	Rest();
+	CHECK_EQ(Tree(), "Canvas(Button(Label))");
+}
+
 TEST_CASE_FIXTURE(LookFixture, "The bar lies in the lower middle of the paper, and framing keeps clear of it")
 {
 	const ImRect paper = Item("Interface/canvas").Place, select = Item("Interface/##tool Select").Place,
-				 last = Item("Interface/##outline").Place;
+				 last = Item("Interface/##more snap").Place;
 	CHECK((select.Min.x + last.Max.x) / 2 == doctest::Approx((paper.Min.x + paper.Max.x) / 2).epsilon(0.02));
 	CHECK(select.Max.y < paper.Max.y);
 	CHECK(select.Min.y > paper.Max.y - 80);
@@ -437,14 +501,24 @@ TEST_CASE_FIXTURE(LookFixture, "The bar lies in the lower middle of the paper, a
 	CHECK(PlaceOf("Interface/sheet Canvas").y > paper.Min.y);
 }
 
-TEST_CASE_FIXTURE(LookFixture, "A switch in the bar takes the list away, and the paper gets its room")
+TEST_CASE_FIXTURE(LookFixture, "The list at the left is there as long as the page has room for it")
 {
-	const float wide = Item("Interface/canvas").Place.GetWidth();
-	Click("Interface/##outline");
+	Put("Panel", "Life", {20, 30}, {100, 60});
+	REQUIRE(Has("Interface/Life"));
+	const float before = Size.x, wide = Item("Interface/canvas").Place.GetWidth();
+	float last = wide;
+	while (Has("Interface/Life"))
+	{
+		last = Item("Interface/canvas").Place.GetWidth();
+		Size.x -= 100;
+		Rest();
+		REQUIRE(Size.x > 400);
+	}
+	CHECK(Item("Interface/canvas").Place.GetWidth() > last); // The paper has its room.
+	CHECK(Has("Interface/##more snap"));                     // And all tools are still there.
+	Size.x = before;
 	Rest();
-	CHECK(Item("Interface/canvas").Place.GetWidth() > wide + 100);
-	Click("Interface/##outline");
-	Rest();
+	CHECK(Has("Interface/Life"));
 	CHECK_EQ(Item("Interface/canvas").Place.GetWidth(), wide);
 }
 

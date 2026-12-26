@@ -15,7 +15,8 @@ struct RowLook
 {
 	double Low = -std::numeric_limits<double>::infinity();
 	double High = std::numeric_limits<double>::infinity();
-	double Step = 0; // Of a drag, for each point. 0: 0.05, or 1 of whole ones.
+	std::optional<std::pair<double, double>> Typed = {}; // What may be typed, if that is more than a drag reaches.
+	double Step = 0;                                     // Of a drag, for each point. 0: 0.05, or 1 of whole ones.
 	bool HasBar = false;
 	const char* Unit = "";
 	const char* Note = "";
@@ -39,6 +40,9 @@ struct RowButton
 	bool IsEnabled = true;
 };
 
+// Words side by side in one body, each as wide as it needs to be. True: another one was chosen.
+bool WordChoice(int& index, std::span<const RowChoice> choices, float width);
+
 class SettingRows
 {
 public:
@@ -60,6 +64,7 @@ public:
 		return isChanged;
 	}
 	Edit Place(const char* name, dvec3& at, const RowLook& look = {});
+	Edit Color(const char* name, vec3& color, const RowLook& look = {}); // Linear. The standard is a grey.
 	// `none`: what it is called when there is none.
 	bool Asset(const char* name, AssetId& asset, std::string_view kind, const char* none, const RowLook& look = {});
 	void Reading(const char* name, std::string_view text, const RowLook& look = {});

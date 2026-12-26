@@ -19,7 +19,8 @@ public:
 		// Steps with the same key that follow each other directly become one: all that is changed while the mouse
 		// button stays down. Empty: never.
 		std::string MergeKey;
-		uint64_t State = 0; // Names what the scene is after it.
+		uint64_t State = 0;  // Names what the scene is after it.
+		uint64_t Number = 0; // Of this step only, for whoever wants to know whether it is done or undone.
 		// What was selected when it was made and when it was undone. Going back and forth selects it again, so that one
 		// sees what changes.
 		std::vector<EntityId> SelectedBefore, SelectedAfter;
@@ -48,6 +49,7 @@ private:
 	size_t m_Position = 0;
 	uint64_t m_FirstState = 0;
 	uint64_t m_LastState = 0;
+	uint64_t m_LastNumber = 0;
 };
 
 } // namespace Engine::Editor

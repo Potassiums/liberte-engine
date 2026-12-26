@@ -54,6 +54,10 @@ struct WindowFixture : SessionFixture
 		Interface.Begin(Scale);
 		Window->Draw();
 		Interface.End();
+		if (Interface.Mistakes().size() > KnownMistakes)
+			for (const std::string& mistake : Interface.Mistakes())
+				FAIL_CHECK("The window is not put together well. ", mistake);
+		KnownMistakes = Interface.Mistakes().size();
 		if (AfterPicture)
 			AfterPicture();
 	}
@@ -164,6 +168,7 @@ struct WindowFixture : SessionFixture
 	ImVec2 Size;
 	float Scale;
 	std::function<void()> AfterPicture;
+	size_t KnownMistakes = 0; // In how the window is put together: each fails its test once.
 	Ui::Interface Interface;
 	std::unique_ptr<Ui::Shell> Window;
 	Ui::ItemBook& Book;

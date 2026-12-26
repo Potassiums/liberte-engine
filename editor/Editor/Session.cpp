@@ -179,7 +179,8 @@ Result<Json> Session::RunEdit(const Command& command, const AnyValue& arguments,
 	if (m_OpenGroups > 0)
 		m_GroupChanges.Append(edit.TakeChanges());
 	else
-		AddStep(command.Label, edit.TakeChanges(), options.MergeKey, m_Selected);
+		AddStep(
+			options.Label.empty() ? command.Label : options.Label, edit.TakeChanges(), options.MergeKey, m_Selected);
 	return result;
 }
 
@@ -677,6 +678,13 @@ Result<std::string> Session::Redo()
 		return good.GetError();
 	if (!m_History.CanRedo())
 		return Error{"there is nothing to redo"};
+	// Half of it would be worse: the scene or another file would then name one that is not there. A step that only
+	// changes what is gone is passed over, and the log says so.
+	const ChangeList& next = m_History.Steps()[m_History.Position()].Changes;
+	if (next.IsPartlyGone(m_Assets))
+		return Error{std::format("'{}' cannot be done again, because a file that belongs to it was deleted since. "
+								 "Restore it from the Recycle Bin first",
+			m_History.Steps()[m_History.Position()].Label)};
 	m_History.Redo(Edited(), m_Selected);
 	return m_History.Steps()[m_History.Position() - 1].Label;
 }

@@ -41,7 +41,7 @@ private:
 	void DrawHeader();
 	float DrawTools(float right, float y, float width); // Returns where they begin.
 	void DrawSubject(float left, float right, float y);
-	void DrawNoNodes(ImVec2 size);
+	void DrawUnreadable(ImVec2 size);
 	void DrawViewMenu();
 	void DrawAddMenu(bool hasSearch);
 	void DrawNodeMenu();
@@ -132,8 +132,7 @@ private:
 	ShaderPictures::Look m_Look;
 	double m_MakingSince = 0;
 	WrittenShader m_Written; // For the code beside the nodes.
-	AssetId m_WrittenFor;
-	uint32_t m_WrittenVersion = 0;
+	std::shared_ptr<const ShaderGraph> m_WrittenFor;
 	CodeView m_Code;
 };
 

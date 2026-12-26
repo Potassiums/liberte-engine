@@ -6,7 +6,7 @@ work for it as they do for everything else.
 
 | Component | |
 |---|---|
-| `Canvas` | A sheet over the picture. Everything lies on one. It says how large it is made: 1920 by 1080 unless told otherwise |
+| `Canvas` | A sheet over the picture. Everything lies on one. It says how large it is made: 1920 by 1080 unless told otherwise, what it is for (`Purpose`), and which `Color` fills the whole picture behind what is on it |
 | `Box` | A rectangle on a Canvas or in another Box: where it lies, how large it is, whether it is shown |
 | `Picture` | Fills its Box with a texture, a frame of one, or a plain area with round corners and a gradient. Around and in it: a stroke inside, across or outside the edge, a shadow or a glow, an inner shadow. Without `IsFilled` its middle is seen through |
 | `Label` | Writes a text into its Box |
@@ -31,16 +31,21 @@ work for it as they do for everything else.
 
 ## The Interface page
 
-The tab **Interface** below the viewport (`Shift+F4`) shows every Canvas of the scene on endless paper, as the game shows them, with
-what its camera sees behind them. Drag with the right button to move the paper, turn the wheel to zoom.
+The tab **Interface** below the viewport (`Shift+F4`) shows every Canvas of the scene on endless paper, as the game shows them. Drag
+with the right button to move the paper, turn the wheel to zoom. In a scene without a Canvas it is empty paper: a click with the right
+button has **New Canvas**, and so has the bar.
 
-- **At the left** is an outliner of its own, for Canvases, folders and what lies on them. The Outliner of the world leaves those
-  out, and has a line at its end that leads here.
+- **At the left** is an outliner of its own, for Canvases, folders and what lies on them, as long as the page has room for it. The
+  Outliner of the world leaves those out, and has a line at its end that leads here.
 - **In the lower middle** is the bar with the tools. Tools that are alike share a button: the arrow beside it has the others, and it
-  shows the one that was used last. Behind them are three switches: the magnet, the game behind the Canvases, the list at the left. On
-  a narrow page some of this is behind three dots.
+  shows the one that was used last. After them comes the magnet, which turns all snapping on and off. The arrow beside it says at
+  what one stops: other items, the edges and the middle of the Canvas, a grid of 4 to 32 units. The grid counts where nothing else
+  is near. On a narrow page there is one button for all tools, and the magnet is in its menu.
+- **At the upper left of a Canvas**, before its name, is a camera. It shows behind this Canvas what the game's camera sees; without
+  it, it is dark there. The scene does not keep that. A Canvas that is seen very small has no such button.
 - **In Details**, at the right of the window, is what is selected: where it is, how large, what it holds on to and how it looks.
-- **At the upper right** are the shape in which the Canvases are shown, how large they are seen, and what else the view has.
+- **At the upper right** are the shape in which the Canvases are shown, how large they are seen, and a menu that frames them and shows
+  the small map.
 
 | | |
 |---|---|
@@ -48,8 +53,10 @@ what its camera sees behind them. Drag with the right button to move the paper, 
 | `S` | A Canvas: a click asks for its size, a drag gives it one. It lies where it is drawn |
 | A Canvas | Moved by its title, or by its ground once it is selected; pulled larger at its corners. It keeps the place it is given, also in the scene file. `Ctrl+D` or `Alt`+drag copies it with all that is on it |
 | Folders | `Ctrl+G` on Canvases puts them into one, and so do their menu and the outliner. A folder has a name and a colour, and moves all that is in it by its label. **Take Apart** leaves the Canvases where they are |
+| `L` | A link: drag from a button, or from a Canvas, to the Canvas that it opens. Without the tool, pull the dot beside what is selected. Dropped on empty paper it makes a Canvas there |
+| The arrow of a link | A click on it asks what the player clicks for that: a button there is, a new one, or anything else on the Canvas. It also says whether the other Canvas comes in its place or on top. To lead a button to another Canvas, pull a new link from it: it takes the place of the old one. `Del` removes a link |
 | `R` `P` `T` `B` | Panel, Picture, Text, Button: click where it goes, or drag to give it a size. It belongs to what it is drawn on, with `Ctrl` to the Canvas itself, and holds on to the nearest edges. In a row a line shows where it goes. Bars, rows, columns and empty Boxes have no key |
-| Drag | Moves it. It stops in line with others (the magnet, or `Ctrl` for the other way round). Dropped on another Box it belongs to that one; `Space` keeps it where it belongs |
+| Drag | Moves it. It stops at what the menu beside the magnet says (`Ctrl` turns that round). Dropped on another Box it belongs to that one; `Space` keeps it where it belongs |
 | In a row or a column | A line shows between which two it goes |
 | Handles | Its size. `Shift` keeps the shape, `Alt` pulls both sides. Beside a corner it is turned; a click there takes what lies there |
 | `Alt`+drag, `Ctrl+D` | A copy |
@@ -72,6 +79,24 @@ or a column holds on to nothing, and does not have that part. *Auto Layout* make
 with it. Of a text they colour the letters, and *Background* is the area behind them. A colour can be chosen, typed as six digits,
 and made to be seen through. What is typed or pulled goes to all that is selected. `Esc` brings back a number that is being
 pulled, with all that followed from it. After that the keys belong to the page again, so that the arrow keys move what is selected.
+
+Of a Canvas, *Fill* is the colour behind everything on it, over the whole picture on a display of any shape. A new Canvas has none;
+the first colour that is chosen is seen at once. *Used For* says what the Canvas is for, and with that when it is shown and what it
+covers:
+
+| Used For | Shown when the game begins | A menu | Layer |
+|---|---|---|---|
+| Settings Menu | | yes | 50 |
+| Start Screen | yes | yes | 40 |
+| Main Menu | yes, unless there is a Start Screen | yes | 30 |
+| Game Over | | yes | 30 |
+| Pause Menu | | yes | 20 |
+| Inventory, Dialogue | | yes | 10 |
+| Heads-Up Display | yes | | 0 |
+| Custom | the rows below say it | | |
+
+One that a link opens waits for that link, but nothing waits for what comes after it: a Pause Menu that leads back to the Main Menu
+does not hide that at the beginning.
 
 Below that are the values that the design has no place for, such as the `Pivot` of a Box and the colours of a Button, under the names
 of their components. The search and the filter "Only what was changed" list all values by their names instead, those of the design
@@ -105,8 +130,16 @@ where, for a slider or something that is dragged, and `FromWorld` for a name ove
   Button or a Box that `BlocksPointer`.
 - **A Canvas that `IsMenu`** takes the mouse and the keys that choose, for as long as it is shown. Arrows, D-pad and stick go
   from button to button by where those lie; `Enter`, `Space` and the lower button of a gamepad press. All else reaches the game,
-  or nobody could close the menu with `Esc`.
-- Show and hide a menu with `Canvas.IsShown`. The game goes on behind it: what is to stand still has to ask.
+  `Esc` too, unless it closes a menu that a link has opened or a Pause Menu.
+- **Links need no script.** `Canvas.Links` says what is clicked, which Canvas opens and whether in its place or on top. `Esc` and
+  the right button of a gamepad go back, as long as what was opened is a menu, and the button that had led there is chosen again.
+  Scripts hear of the click as well.
+- Show and hide a menu with `Canvas.IsShown`. The game goes on behind it, unless it is a Pause Menu.
+- **A Pause Menu needs no script.** `Esc` or the menu button of a gamepad opens the first Canvas with the `Purpose`
+  `PauseMenu` on top of all others, if no menu is open, and closes it again; the game's actions hear nothing of that. What it
+  has opened by a link goes back to it first, and a link to a `HeadsUpDisplay`, or to whatever else was shown, leads back to the
+  game. Until then the game stands still, and of all scripts only those on the menu that is shown go on (`LUA.md`, "A step").
+  Sounds that are heard already play on. It is the same if a script shows it, or if it is shown when the game begins.
 
 ## Commands
 
@@ -115,6 +148,8 @@ where, for a slider or something that is dragged, and `FromWorld` for a name ove
 | `Interface.Create` | A Canvas, Folder, Panel, Picture, Text, Button, Bar, Row, Column or Box with everything it needs. Without a `Parent` it goes on the Canvas there is, or on a new one |
 | `Interface.Read` | What is where on a display of any size, in pixels: the way to check a layout without a picture |
 | `Interface.Place` | Where Boxes are to be and how large, whatever they hold on to. Of a Canvas: where it lies on the paper |
+| `Interface.Use` | What a Canvas is for, with all that the table above says of it. It answers what became of each Canvas |
+| `Interface.Link`, `.Unlink` | Which Canvas opens, by what, and how: a new link, a changed one, or one less |
 | `Interface.Anchor`, `.Align`, `.Wrap` | As on the page. `Wrap` with the kind `Folder` keeps Canvases together |
 | `Play.Click` | Clicks a button of the game that is played, or says why nobody could |
 
@@ -134,13 +169,14 @@ as the font says (`kern`, `GPOS`). Not there: writing from right to left, letter
 | `InterfaceComponents` | `Engine/Interface` | The components and their descriptions |
 | `Font`, `GlyphPicture`, `TextLines` | the same | Reads TrueType, draws one letter, breaks a text into lines |
 | `InterfaceLayout` | the same | `LayOut`: where everything lies on a display of some size. It keeps nothing. Drawing, clicking, the commands and the page all ask this |
-| `InterfacePlay` | the same | Which button is chosen, held or was clicked while a game is played |
+| `InterfacePlay` | the same | Which button is chosen, held or was clicked while a game is played, which menus that opened, and the pause |
 | `InterfacePainter`, `GlyphStore` | `Engine/Render` | Draw a layout, after everything else and in the display's own colours |
 | `InterfaceMap` | `Editor/GameInterface` | All Canvases of a scene as the editor sees them, and back: which values put a Box somewhere |
 | `CanvasPaper` | the same | Which entities belong to an interface, and where its Canvases lie on the paper |
+| `CanvasLinks` | the same | What is known about links without a window: what a click on something means, what a Canvas waits for |
 | `BoxTools` | the same | What a click takes, what a handle does, lines, places in a row. No window |
-| `InterfacePanel` | `Editor/Window/GameInterface` | The page, in a file each: `…Canvas` the mouse and the keys, `…Sheets` whole Canvases and folders, `…Look` what is drawn, `…Bar` the tools |
-| `InterfaceDetails` | the same | What Details shows of it: numbers and anchors, and in `InterfaceStyle.cpp` fill, stroke, effects and text |
+| `InterfacePanel` | `Editor/Window/GameInterface` | The page, in a file each: `…Canvas` the mouse and the keys, `…Sheets` whole Canvases and folders, `…Links` the arrows, `…Look` what is drawn, `…Bar` the tools |
+| `InterfaceDetails` | the same | What Details shows of it: numbers and anchors, in `InterfaceStyle.cpp` fill, stroke, effects and text, and in `InterfaceDetailsLinks.cpp` what a click opens |
 | `OutlinerPanel` | `Editor/Window` | Both outliners: that of the world and that of the page |
 | `InterfacePictures` | the same | The picture of all Canvases on the paper |
 
@@ -154,8 +190,8 @@ glow, so half of white over black is the grey that drawing programs show (178).
 `ChoiceOf` or `DrawPaint` which field of which component it means. Several that are selected, `Esc` and the history come with those.
 A field that is in the design is also named in `InterfaceDetails::FieldsOf`; any other gets a row below it by itself.
 
-Tests: `Fonts`, `InterfaceLayout`, `InterfacePlay`, `InterfaceCommands`, `CanvasPaper`, `BoxTools`, `InterfacePage`, `InterfaceSheets`
-and `InterfaceLooks` (the page with a mouse and keys), and with a graphics card `InterfacePictures` and the page's pictures in `Interface`.
+Tests: `Fonts`, `InterfaceLayout`, `InterfacePlay`, `InterfaceCommands`, `CanvasPaper`, `BoxTools`, `InterfacePage`, `InterfaceSheets`,
+`InterfaceLinks` and `InterfaceLooks` (the page with a mouse and keys), and with a graphics card `InterfacePictures` and the page's pictures in `Interface`.
 
 ## Speed
 

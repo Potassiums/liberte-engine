@@ -1,3 +1,5 @@
+#include "Engine/Core/Json.h"
+#include "Engine/Reflect/Value.h"
 #include "Engine/Sky/Atmosphere.h"
 #include "Engine/Sky/Daylight.h"
 
@@ -101,11 +103,97 @@ TEST_CASE("The moon is new, full and in eclipse when it was")
 	Atmosphere evening = On(2026, 3, 20, 18.12);
 	evening.MoonFollowsDate = false;
 	evening.MoonPhase = 0.25f;
+	evening.MoonBehind = 90;
 	CHECK_EQ(HeavensOf(evening).MoonLit, Approx(0.5).epsilon(0.02));
 	CHECK_LT(std::abs(HeavensOf(evening).MoonBearing - 180), 10);
 	evening.MoonPhase = 0.5f;
+	evening.MoonBehind = 180;
 	CHECK_GT(HeavensOf(evening).MoonLit, 0.99f);
 	CHECK_LT(std::abs(HeavensOf(evening).MoonBearing - 90), 10); // Rising.
+}
+
+TEST_CASE("The shadow on the moon goes where one wants it, and the moon stays where it is")
+{
+	Atmosphere atmosphere = On(2026, 6, 21, 21.9);
+	const Heavens byDate = HeavensOf(atmosphere);
+	CHECK_EQ(byDate.MoonPhase, Approx(0.25).epsilon(0.1));
+	CHECK_EQ(byDate.MoonLitFrom, byDate.ToSun);
+
+	// Taken over by hand, it is as it was.
+	atmosphere.MoonFollowsDate = false;
+	atmosphere.MoonPhase = byDate.MoonPhase;
+	atmosphere.MoonBehind = byDate.MoonBehind;
+	const Heavens byHand = HeavensOf(atmosphere);
+	CHECK_LT(DegreesBetween(byHand.ToMoon, byDate.ToMoon), 1);
+	CHECK_LT(DegreesBetween(byHand.MoonLitFrom, byDate.ToSun), 6);
+	CHECK_EQ(byHand.MoonLit, Approx(byDate.MoonLit).epsilon(0.05));
+
+	for (int i = 0; i <= 16; i++)
+	{
+		atmosphere.MoonPhase = static_cast<float>(i) / 16;
+		const Heavens at = HeavensOf(atmosphere);
+		INFO("phase ", atmosphere.MoonPhase);
+		CHECK_EQ(at.ToMoon, byHand.ToMoon);
+		CHECK_EQ(glm::length(at.MoonLitFrom), Approx(1).epsilon(1e-4));
+		CHECK_LT(std::abs(at.MoonLit - 0.5f * (1 - std::cos(glm::radians(360 * atmosphere.MoonPhase)))), 1e-4f);
+		// It grows from the side of the sun that has just set, and is lost there last.
+		const float side = glm::dot(at.MoonLitFrom, byDate.ToSun - at.ToMoon * glm::dot(byDate.ToSun, at.ToMoon));
+		if (i % 8 != 0)
+			CHECK_EQ(side > 0, i < 8);
+	}
+}
+
+TEST_CASE("The moon of an older scene stays where its phase had put it")
+{
+	const auto read = [](int version, const char* fields)
+	{
+		Atmosphere atmosphere;
+		CHECK(FromVersionedJson(TypeOf<Atmosphere>(), &atmosphere, version, *ReadJson(fields), "Atmosphere").IsOk());
+		return atmosphere;
+	};
+	CHECK_EQ(read(1, R"({"MoonFollowsDate": false, "MoonPhase": 0.25})").MoonBehind, 90);
+	CHECK_EQ(read(1, "{}").MoonBehind, 180);
+	CHECK_EQ(read(2, R"({"MoonFollowsDate": false, "MoonPhase": 0.25})").MoonBehind, 180);
+}
+
+TEST_CASE("The sun can be put anywhere in the sky")
+{
+	int others = 0;
+	for (const float latitude : {0.0f, 45.0f, 68.0f, -35.0f, 90.0f})
+		for (const double time : {4.0, 10.0, 15.0, 22.0})
+		{
+			const Atmosphere before = On(2026, 6, 21, time, latitude);
+			for (const float height : {-70.0f, -20.0f, 0.0f, 30.0f, 66.0f, 85.0f})
+				for (const float bearing : {-170.0f, -60.0f, 0.0f, 100.0f})
+				{
+					INFO("latitude ", latitude, ", time ", time, ", height ", height, ", bearing ", bearing);
+					const vec3 wanted = DirectionInSky(height, bearing, 0);
+					const Atmosphere after = WithSunAt(before, wanted * 3.0f);
+					CHECK_LT(DegreesBetween(HeavensOf(after).ToSun, wanted), 0.5f);
+					CHECK_EQ(after.Time > 12.05, time > 12.05 && after.Time > 12.05); // At noon it can be either.
+					CHECK_EQ(after.Time < 12, time < 12 && after.Time < 12);
+					CHECK_EQ(after.Day, before.Day);
+					Atmosphere there = before;
+					there.Time = TimeOfSun(before, height, time > 12);
+					const bool isReached = std::abs(HeavensOf(there).SunHeight - height) < 0.05f;
+					if (isReached)
+						CHECK_EQ(after.Latitude, Approx(latitude).epsilon(1e-3));
+					else
+						others++;
+				}
+			const Atmosphere same = WithSunAt(before, HeavensOf(before).ToSun);
+			CHECK_LT(DegreesBetween(HeavensOf(same).ToSun, HeavensOf(before).ToSun), 0.5f);
+			if (latitude != 90) // There it is as high all day, so another time and another north do as well.
+			{
+				CHECK_LT(std::abs(same.North), 0.6f);
+				CHECK_LT(std::abs(same.Time - time), 0.05);
+			}
+		}
+	CHECK_GT(others, 50);
+	// Straight up: north stays where it was.
+	Atmosphere turned = On(2026, 6, 21, 10);
+	turned.North = 40;
+	CHECK_EQ(WithSunAt(turned, {0, 1, 0}).North, 40);
 }
 
 TEST_CASE("The stars turn around the pole, once in four minutes less than a day")
@@ -248,6 +336,7 @@ TEST_CASE("The light changes without a jump through whole days, also from the su
 			Atmosphere atmosphere = On(2026, month, 20, 0, latitude);
 			atmosphere.MoonFollowsDate = false;
 			atmosphere.MoonPhase = month == 6 ? 0.3f : 0.5f;
+			atmosphere.MoonBehind = 360 * atmosphere.MoonPhase;
 			const Changes coarse = throughDay(atmosphere, 60), fine = throughDay(atmosphere, 240);
 			INFO("latitude ", latitude, ", month ", month);
 			CHECK_LT(fine.Sky, 0.35f * coarse.Sky);
@@ -267,6 +356,7 @@ TEST_CASE("Days are brighter than nights, and nights with a moon than those with
 	{
 		atmosphere.Time = time;
 		atmosphere.MoonPhase = phase;
+		atmosphere.MoonBehind = 360 * phase;
 		return maker.Of(atmosphere);
 	};
 	const auto onGround = [](const Daylight& light)

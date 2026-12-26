@@ -119,7 +119,8 @@ TEST_CASE_FIXTURE(SoundFixture, "A scene is checked for what it would sound like
 	CHECK_EQ(sound("Radio").Find("Nearest"), nullptr);
 	CHECK_EQ(sound("Radio").Find("Group")->AsString(), "Music");
 	CHECK_EQ(Number(sound("Drop"), "Begins"), 0);
-	CHECK_EQ(Number(sound("Drop"), "Ends"), doctest::Approx(0.1).epsilon(0.2));
+	CHECK_GT(Number(sound("Drop"), "Ends"), 0.08);
+	CHECK_LT(Number(sound("Drop"), "Ends"), 0.15);
 
 	// The fan is at the right, so that side is louder. The music is as loud on both, and its file says how loud.
 	const Json::Array& levels = check.Find("Levels")->AsArray();
@@ -136,14 +137,32 @@ TEST_CASE_FIXTURE(SoundFixture, "A scene is checked for what it would sound like
 TEST_CASE_FIXTURE(SoundFixture, "A check can be longer than what a mixer remembers")
 {
 	Put("Radio", R"({"SoundSource": {"Sound": $1, "Loops": true, "IsInSpace": false}})", {"Hum"});
-	const Json check = Run("Sound.Check", R"({"Seconds": 72, "Window": 1})");
-	const Json::Array& levels = check.Find("Levels")->AsArray();
-	REQUIRE_EQ(levels.size(), 72);
-	for (size_t second = 0; second < levels.size(); ++second)
+	for (const bool isPaused : {false, true})
 	{
-		CHECK_EQ(Number(levels[second], "At"), second);
-		CHECK_EQ(Number(levels[second], "Left"), doctest::Approx(-9).epsilon(0.02));
+		if (isPaused)
+			Put("Pause", R"({"Canvas": {"Purpose": "PauseMenu", "IsShown": true}})");
+		const Json check = Run("Sound.Check", R"({"Seconds": 72, "Window": 1})");
+		const Json::Array& levels = check.Find("Levels")->AsArray();
+		REQUIRE_EQ(levels.size(), 72);
+		for (size_t second = 0; second < levels.size(); ++second)
+		{
+			CHECK_EQ(Number(levels[second], "At"), second);
+			CHECK_EQ(Number(levels[second], "Left"), doctest::Approx(-9).epsilon(0.02));
+		}
 	}
+}
+
+TEST_CASE_FIXTURE(
+	SoundFixture, "Behind a Pause Menu, where the game stands still, sounds have their times all the same")
+{
+	Put("Pause", R"({"Canvas": {"Purpose": "PauseMenu", "IsShown": true}})");
+	Put("Step", R"({"SoundSource": {"Sound": $1, "IsInSpace": false}})", {"Step"});
+	const Json check = Run("Sound.Check", R"({"Seconds": 2, "Window": 0.5})");
+	const Json::Array& sounds = check.Find("Sounds")->AsArray();
+	REQUIRE_EQ(sounds.size(), 1);
+	CHECK_EQ(Number(sounds[0], "Begins"), 0);
+	CHECK_GT(Number(sounds[0], "Ends"), 0.08);
+	CHECK_LT(Number(sounds[0], "Ends"), 0.15);
 }
 
 TEST_CASE_FIXTURE(SoundFixture, "The check says what is probably not as it was meant")
