@@ -13,6 +13,7 @@ namespace Engine
 using ControlValues = std::array<float, s_InputControlCount>;
 
 // Adds an event for whatever differs from `last`, and changes `last`. Null, no gamepad: everything is let go.
-void AppendGamepadEvents(const GLFWgamepadstate* state, ControlValues& last, std::vector<InputEvent>& events);
+void AppendGamepadEvents(
+	const GLFWgamepadstate* state, ControlValues& last, std::vector<InputEvent>& events, int device = FirstGamepadId);
 
 } // namespace Engine

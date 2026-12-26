@@ -1,6 +1,7 @@
 #pragma once
 // What the player can do, by the names that scripts ask for, and which keys, buttons and sticks mean it. A control is
 // pressed to be bound, or chosen from a list.
+#include "Editor/Window/PropertyRows.h"
 #include "Editor/Window/Widgets.h"
 #include "Editor/Window/Workspace.h"
 #include "Engine/Input/InputMap.h"
@@ -41,6 +42,8 @@ private:
 	std::vector<std::pair<Edit, std::function<void(Actions& all)>>> m_Changes;
 	Place m_Asked;
 	bool m_WantsToAsk = false, m_IsListening = false;
+	bool m_Advanced = false;
+	PropertyRows m_Rows;
 	std::optional<InputEvent> m_Heard;
 };
 

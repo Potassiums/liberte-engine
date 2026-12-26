@@ -7,6 +7,7 @@
 #include "Engine/Assets/AssetDatabase.h"
 #include "Engine/Audio/AudioWorld.h"
 #include "Engine/Game/Project.h"
+#include "Engine/Input/PlayerInput.h"
 #include "Engine/Interface/InterfacePlay.h"
 #include "Engine/Physics/PhysicsWorld.h"
 #include "Engine/Script/ScriptWorld.h"
@@ -24,7 +25,7 @@ struct StepContext
 {
 	World& Content;
 	AssetDatabase& Assets;
-	const InputReader& Input;
+	PlayerInput& Input;
 	InterfacePlay& Interface;
 	PhysicsWorld& Physics;
 	AudioWorld& Audio;
@@ -47,10 +48,12 @@ class Simulation
 public:
 	// The systems run in the order given. Copies of prefabs become ordinary entities.
 	Simulation(std::unique_ptr<World> content, AssetDatabase& assets, const ProjectSettings& settings,
-		std::vector<System> systems, ScriptOptions scripts = {});
+		std::vector<System> systems, ScriptOptions scripts = {}, std::filesystem::path inputPreferences = {});
 
 	// What is for the interface does not reach the game's actions.
 	void Push(const InputEvent& event);
+	void SetGamepads(std::span<const GamepadInfo> pads);
+	void ReleaseInput();
 	void Step();
 	// Takes the steps that fit into the time that has passed since the last call; what is left counts for the next.
 	void Advance(double seconds);
@@ -59,7 +62,8 @@ public:
 
 	const World& Content() const { return *m_Content; }
 	World& Content() { return *m_Content; } // What is changed between two steps, the next one sees.
-	const InputReader& Input() const { return m_Input; }
+	const PlayerInput& Input() const { return m_Input; }
+	PlayerInput& Input() { return m_Input; }
 	const InterfacePlay& Interface() const { return m_Interface; }
 	InterfacePlay& Interface() { return m_Interface; } // For whoever shows the game: to say how large the picture is.
 	const PhysicsWorld& Physics() const { return m_Physics; }
@@ -82,14 +86,13 @@ private:
 	PhysicsWorld m_Physics;
 	AudioWorld m_Audio;
 	std::vector<System> m_Systems;
-	InputReader m_Input;
+	PlayerInput m_Input;
 	InterfacePlay m_Interface;
 	ScriptWorld m_Scripts;
 	double m_StepSeconds = 0;
 	double m_Left = 0;
 	uint64_t m_StepCount = 0;
-	uint64_t m_WorldStep = 0;                   // Without those in which the game stood still.
-	std::map<InputControl, float> m_HeldBefore; // When the game came to stand still, and how it is by now.
+	uint64_t m_WorldStep = 0; // Without those in which the game stood still.
 };
 
 } // namespace Engine

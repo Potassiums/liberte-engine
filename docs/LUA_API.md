@@ -105,17 +105,35 @@ A list in a component, from 1 to #list. list[i] is the element itself and no cop
 
 ## Input
 
-What the player does, by the names of the project's actions.
+Local players from 1, default 1. Changes that return text give an empty string on success and an explanation on failure.
 
 | | |
 |---|---|
-| `Input.IsDown(action: string): boolean` | Whether it is held. |
-| `Input.WasPressed(action: string): boolean` | Whether it was pressed since the last step. |
-| `Input.WasReleased(action: string): boolean` | Whether it was let go since the last step. |
-| `Input.Value(action: string): number` | Of an action of the kind Axis: from -1 to 1. |
-| `Input.Vector(action: string): Vec2` | Of an action of the kind Vector: x to the right and y up, no longer than 1. |
-| `Input.Control(control: string): number` | A key, button or stick itself, whatever the actions say: Input.Control("Space") is 1 while it is held. |
+| `Input.IsDown(action: string, player?: integer): boolean` | Whether it is held. |
+| `Input.WasPressed(action: string, player?: integer): boolean` | Whether it was pressed since the last step. |
+| `Input.WasReleased(action: string, player?: integer): boolean` | Whether it was let go since the last step. |
+| `Input.Value(action: string, player?: integer): number` | Of an action of the kind Axis: from -1 to 1. |
+| `Input.Vector(action: string, player?: integer): Vec2` | Of an action of the kind Vector: x to the right and y up, no longer than 1. |
+| `Input.Control(control: string, player?: integer): number` | A key, button or stick itself, whatever the actions say: Input.Control("Space") is 1 while it is held. |
 | `Input.Pointer(): Vec2` | Where the mouse pointer is, in pixels from the upper left corner of the picture. |
+| `Input.Devices(): list of InputDevice` | Connected devices with Id, Name, Guid, Type and Player. Zero means shared keyboard or unassigned gamepad. |
+| `Input.AssignDevice(device: integer, player: integer): string` | Give a connected gamepad to a player, or zero to unassign. |
+| `Input.ControlDisplayName(control: string, device: integer): string` | Button label for a recognized gamepad, otherwise the control name. |
+| `Input.CanRebind(action: string, player?: integer): boolean` | Whether the action allows binding changes. |
+| `Input.DeadZone(action: string, player?: integer): number` | Stick dead zone of the action as of this step. |
+| `Input.SetDeadZone(action: string, zone: number, player?: integer): string` | Set the dead zone from 0 to 0.9 in the current profile. |
+| `Input.Bindings(action: string, player?: integer): list of InputBinding` | Slots of the selected profile. Use Id to change one. Disabled slots can be filled again. |
+| `Input.BeginRebind(options: RebindOptions): string` | Listen before menus and gameplay. Give Action, Binding (slot Id), optionally Player, Device and Timeout in seconds (default: no timeout). |
+| `Input.RebindState(): RebindResult` | Status: Idle, Listening, InvalidInput (Message explains, still listening), Conflict, Completed, Cancelled, TimedOut, Rejected or DeviceDisconnected. |
+| `Input.CancelRebind()` | Keep the previous binding and stop listening. |
+| `Input.ResolveConflict(choice: string): string` | Swap or Replace the OtherBinding of OtherAction; use CancelRebind to keep both unchanged. |
+| `Input.Bind(options: RebindOptions, control: string, direction?: string): string` | Choose a control directly. Same rules as BeginRebind; check RebindState for Conflict. Direction: Both, Positive or Negative. |
+| `Input.ClearBinding(options: RebindOptions): string` | Disable one slot if allowed. |
+| `Input.ResetBindings(player: integer, action?: string): string` | Restore the project's defaults for one action or the entire selected profile. |
+| `Input.Profiles(player: integer): list of string` | Names of this player's control profiles. |
+| `Input.Profile(player: integer): string` | Name of the selected profile. |
+| `Input.SelectProfile(player: integer, name: string): string` | Select a profile, creating it from project defaults if new. |
+| `Input.SaveBindings(): string` | Save profiles and selections for the next run. The project defaults are unchanged. |
 
 ## Game
 
@@ -309,6 +327,52 @@ Something that a clip told while it was played.
 |---|---|---|
 | `Name` | string | As the clip calls it: "Step" |
 | `Motion` | string | Which motion or clip it was |
+
+### InputDevice
+
+| Field | Type | |
+|---|---|---|
+| `Id` | integer |  |
+| `Player` | integer |  |
+| `Type` | string |  |
+| `Name` | string |  |
+| `Guid` | string |  |
+
+### InputBinding
+
+| Field | Type | |
+|---|---|---|
+| `Control` | "A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M", "N", "O", "P", "Q", "R", "S", "T", "U", "V", "W", "X", "Y", "Z", "Digit0", "Digit1", "Digit2", "Digit3", "Digit4", "Digit5", "Digit6", "Digit7", "Digit8", "Digit9", "F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10", "F11", "F12", "Escape", "Enter", "Tab", "Space", "Backspace", "Insert", "Delete", "Home", "End", "PageUp", "PageDown", "Left", "Right", "Up", "Down", "CapsLock", "ScrollLock", "NumLock", "PrintScreen", "Pause", "Menu", "LeftShift", "LeftControl", "LeftAlt", "LeftSuper", "RightShift", "RightControl", "RightAlt", "RightSuper", "Apostrophe", "Comma", "Minus", "Period", "Slash", "Semicolon", "Equal", "LeftBracket", "Backslash", "RightBracket", "Backquote", "IntlBackslash", "Keypad0", "Keypad1", "Keypad2", "Keypad3", "Keypad4", "Keypad5", "Keypad6", "Keypad7", "Keypad8", "Keypad9", "KeypadDecimal", "KeypadDivide", "KeypadMultiply", "KeypadSubtract", "KeypadAdd", "KeypadEnter", "KeypadEqual", "MouseLeft", "MouseRight", "MouseMiddle", "MouseBack", "MouseForward", "GamepadSouth", "GamepadEast", "GamepadWest", "GamepadNorth", "GamepadLeftBumper", "GamepadRightBumper", "GamepadBack", "GamepadStart", "GamepadGuide", "GamepadLeftStick", "GamepadRightStick", "GamepadUp", "GamepadRight", "GamepadDown", "GamepadLeft", "GamepadLeftX", "GamepadLeftY", "GamepadRightX", "GamepadRightY", "GamepadLeftTrigger", "GamepadRightTrigger", "MouseX", "MouseY", "WheelX" or "WheelY" |  |
+| `Scale` | number | -1 turns it around |
+| `Part` | "X" or "Y" | Of a vector: which of its two numbers it is added to |
+| `Direction` | "Both", "Positive" or "Negative" |  |
+| `Player` | integer, 0 to 16 | 0 for all local players |
+| `Id` | string |  |
+| `Disabled` | boolean |  |
+
+### RebindOptions
+
+| Field | Type | |
+|---|---|---|
+| `Action` | string |  |
+| `Binding` | string | Id from Input.Bindings |
+| `Player` | integer, at least 1 |  |
+| `Device` | integer, at least 0 |  |
+| `Timeout` | number, at least 0 | Seconds, zero waits indefinitely |
+| `AxisThreshold` | number, 0 to 1 |  |
+| `ReleaseThreshold` | number, 0 to 1 |  |
+
+### RebindResult
+
+| Field | Type | |
+|---|---|---|
+| `Status` | string |  |
+| `Error` | string |  |
+| `Message` | string |  |
+| `Control` | string |  |
+| `Category` | string |  |
+| `OtherAction` | string |  |
+| `OtherBinding` | string |  |
 
 ### PhysicsOptions
 

@@ -16,6 +16,24 @@ using namespace Engine;
 
 TEST_SUITE_BEGIN("Window");
 
+TEST_CASE("Two pads report the same button independently")
+{
+	ControlValues first{}, second{};
+	std::vector<InputEvent> events;
+	GLFWgamepadstate state{};
+	state.axes[GLFW_GAMEPAD_AXIS_LEFT_TRIGGER] = state.axes[GLFW_GAMEPAD_AXIS_RIGHT_TRIGGER] = -1;
+	state.buttons[GLFW_GAMEPAD_BUTTON_X] = GLFW_PRESS;
+	AppendGamepadEvents(&state, first, events, 3);
+	AppendGamepadEvents(&state, second, events, 4);
+	AppendGamepadEvents(nullptr, first, events, 3);
+	AppendGamepadEvents(&state, second, events, 4);
+	REQUIRE_EQ(events.size(), 3);
+	CHECK_EQ(events[0].Device, 3);
+	CHECK_EQ(events[1].Device, 4);
+	CHECK_EQ(events[2].Device, 3);
+	CHECK_EQ(events[2].Value, 0);
+}
+
 TEST_CASE("A gamepad's changes become events, and none are made up without one")
 {
 	ControlValues last{};

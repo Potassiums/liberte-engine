@@ -5,6 +5,7 @@
 #include "Engine/Math/Math.h"
 
 #include <array>
+#include <map>
 #include <memory>
 #include <string>
 #include <vector>
@@ -37,8 +38,9 @@ public:
 	uvec2 PixelSize() const; // Zero while it is minimized.
 
 	// What was pressed, let go and moved since the last call, in the order it happened. When the window loses the focus
-	// everything that was held is let go. Of several gamepads the first is used.
+	// everything that was held is let go. Gamepads gives the mapped devices as of the same poll.
 	std::vector<InputEvent> TakeEvents();
+	const std::vector<GamepadInfo>& Gamepads() const { return m_Gamepads; }
 
 	// What GraphicsDeviceDesc::SurfaceExtensions has to be to draw into windows.
 	static Result<std::vector<std::string>> RequiredExtensions();
@@ -54,7 +56,8 @@ private:
 	GLFWwindow* m_Window = nullptr;
 	std::vector<InputEvent> m_Events;
 	vec2 m_Pointer{0.0f};
-	std::array<float, s_InputControlCount> m_Gamepad{}; // What was last said of it.
+	std::map<int, std::array<float, s_InputControlCount>> m_LastPads;
+	std::vector<GamepadInfo> m_Gamepads;
 };
 
 } // namespace Engine

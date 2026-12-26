@@ -67,6 +67,55 @@ struct Used : Scripted
 
 } // namespace
 
+TEST_CASE_FIXTURE(Used, "Only the pad that pressed a menu button can release it, and unplugging cancels it")
+{
+	Settings.Input.Players = 2;
+	const Entity menu = AddCanvas("Menu", {.Size = {1000, 500}, .IsMenu = true});
+	AddButton("Buy", menu, {100, 100}, {.IsFirst = true});
+	Begin();
+	const std::array<GamepadInfo, 2> pads = {{{3, "One", {}}, {4, "Two", {}}}};
+	Game->SetGamepads(pads);
+	Tap(InputControl::Down);
+	Step();
+	Game->Push({InputControl::GamepadSouth, 1, {}, 3});
+	Game->Push({InputControl::GamepadSouth, 0, {}, 4});
+	Step();
+	CHECK(Clicked().empty());
+	CHECK(Game->Interface().Held() != Entity::None);
+	Game->SetGamepads(std::span(pads).last(1));
+	Step();
+	CHECK(Game->Interface().Held() == Entity::None);
+	CHECK(Clicked().empty());
+}
+
+TEST_CASE_FIXTURE(Used, "Capture runs before menu navigation, and the game sees the next press only")
+{
+	Settings.Input.Actions.push_back({.Name = "Hit",
+		.Bindings = {{InputControl::GamepadWest}},
+		.Rules = {.BlockedCategories = {InputCategory::GamepadDPad}}});
+	const Entity menu = AddCanvas("Menu", {.Size = {1000, 500}, .IsMenu = true});
+	AddButton("First", menu, {100, 100}, {.IsFirst = true});
+	AddButton("Second", menu, {500, 100});
+	Begin();
+	Tap(InputControl::Down);
+	Step();
+	REQUIRE(Game->Input().Begin({.Action = "Hit", .Binding = "GamepadWest"}));
+	Tap(InputControl::GamepadRight);
+	Step();
+	CHECK(Game->Input().State().Status == "InvalidInput");
+	CHECK(Chosen() == "First");
+	Tap(InputControl::GamepadSouth);
+	Step();
+	CHECK(Game->Input().State().Status == "Completed");
+	CHECK_FALSE(Did("Hit"));
+	CHECK(Clicked().empty());
+	Game->Content().TryGet<Canvas>(Playing(menu))->IsShown = false;
+	Step();
+	Tap(InputControl::GamepadSouth);
+	Step();
+	CHECK(Did("Hit"));
+}
+
 TEST_CASE_FIXTURE(Used, "Who clicks a button does not shoot")
 {
 	const Entity hud = AddCanvas("Hud");

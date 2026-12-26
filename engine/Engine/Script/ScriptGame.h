@@ -2,7 +2,7 @@
 // The inside of a ScriptWorld: what the functions that scripts call work with.
 #include "Engine/Assets/AssetDatabase.h"
 #include "Engine/Audio/AudioWorld.h"
-#include "Engine/Input/InputMap.h"
+#include "Engine/Input/PlayerInput.h"
 #include "Engine/Physics/PhysicsWorld.h"
 #include "Engine/Script/ScriptClass.h"
 #include "Engine/Script/ScriptConvert.h"
@@ -38,7 +38,7 @@ public:
 	const ScriptParts& Parts() const { return m_Parts; }
 	World& Content() const { return m_Parts.Content; }
 	AssetDatabase& Assets() const { return m_Parts.Assets; }
-	const InputReader& Input() const { return m_Parts.Input; }
+	PlayerInput& Input() const { return m_Parts.Input; }
 	InterfacePlay& Interface() { return m_Parts.Interface; }
 	const PhysicsWorld& Physics() const { return m_Parts.Physics; }
 	AudioWorld& Audio() const { return m_Parts.Audio; }

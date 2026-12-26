@@ -181,6 +181,8 @@ private:
 	}
 	void Float(PluginStep& step)
 	{
+		if (const auto* second = step.Input.ForPlayer(2); second && second->ValueOf(InputControl::GamepadStart) > 0)
+			return; // The second player can hold the buoys still.
 		const float usual = Choices().WaveSeconds;
 		const float time = static_cast<float>(step.Step) * step.Seconds;
 		step.World.Each<Buoy, Transform>(

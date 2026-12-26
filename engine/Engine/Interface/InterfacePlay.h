@@ -24,6 +24,7 @@ public:
 
 	// True: it was for the interface, and is not for the game.
 	bool Push(const InputEvent& event);
+	void ReleaseDevice(int device);
 	// What was clicked since the last step is what Clicks says from now on.
 	void Step();
 
@@ -102,6 +103,7 @@ private:
 	Entity m_Chosen = Entity::None;
 	Entity m_Held = Entity::None;
 	InputControl m_HeldBy = InputControl::Count;
+	int m_HeldDevice = 0, m_GoingDevice = 0;
 	bool m_IsPointerOver = false;
 	bool m_UsesKeys = false; // They, or a gamepad, were used later than the mouse.
 	bool m_HasPointer = false;
@@ -109,8 +111,11 @@ private:
 	Way m_Going = Way::None; // An arrow or the stick is held.
 	InputControl m_GoingBy = InputControl::Count;
 	double m_GoesAgain = 0; // Seconds until it goes on.
-	vec2 m_Stick{0.0f};
-	vec2 m_StickOfGame{0.0f}; // As the game knows it, which hears of it only while there is no menu.
+	struct Stick
+	{
+		vec2 Now{0.0f}, InGame{0.0f};
+	};
+	std::unordered_map<int, Stick> m_Sticks;
 	bool m_IsShiftHeld = false;
 	std::unordered_map<Entity, ButtonLook> m_Looks;
 	std::vector<Entity> m_Clicked, m_Clicks;
@@ -118,8 +123,8 @@ private:
 	bool m_WantsBack = false;
 	bool m_WantsPause = false;
 	bool m_IsPaused = false;
-	Entity m_Returned = Entity::None;  // What had opened the Canvas that was closed just now.
-	std::vector<InputControl> m_Taken; // Keys that went down for the interface: that they come up is for it as well.
+	Entity m_Returned = Entity::None; // What had opened the Canvas that was closed just now.
+	std::vector<std::pair<int, InputControl>> m_Taken;
 };
 
 } // namespace Engine

@@ -2,6 +2,7 @@
 #include "Engine/Core/Log.h"
 #include "Engine/Core/Text.h"
 #include "Engine/Interface/InterfacePlay.h"
+#include "Engine/Reflect/Value.h"
 #include "Engine/Script/ScriptBind.h"
 #include "Engine/Script/ScriptEvents.h"
 
@@ -14,9 +15,22 @@ namespace Engine
 namespace
 {
 
-const ActionState& ActionNamed(ScriptCall& call, const std::string& name)
+const InputReader& Reader(ScriptCall& call, std::optional<int> player)
 {
-	const InputReader& input = call.Game().Input();
+	const auto& input = call.Game().Input();
+	if (auto* reader = input.ForPlayer(player.value_or(1)))
+		return *reader;
+	FailScript(std::format("choose a local player from 1 to {}", input.Count()));
+}
+
+std::string Problem(Result<void> result)
+{
+	return result ? "" : result.GetError().Describe();
+}
+
+const ActionState& ActionNamed(ScriptCall& call, const std::string& name, std::optional<int> player)
+{
+	const InputReader& input = Reader(call, player);
 	if (const ActionState* action = input.Find(name))
 		return *action;
 	std::vector<std::string> known;
@@ -37,20 +51,27 @@ void WriteLog(ScriptCall& call, LogLevel level, LuaAnything what)
 
 void AddGameApi(ApiBuilder& api)
 {
-	api.Table("Input", "What the player does, by the names of the project's actions");
-	api.Function("IsDown", {"action"}, "Whether it is held.",
-		[](ScriptCall& call, const std::string& action) { return ActionNamed(call, action).IsDown; });
-	api.Function("WasPressed", {"action"}, "Whether it was pressed since the last step.",
-		[](ScriptCall& call, const std::string& action) { return ActionNamed(call, action).WasPressed; });
-	api.Function("WasReleased", {"action"}, "Whether it was let go since the last step.",
-		[](ScriptCall& call, const std::string& action) { return ActionNamed(call, action).WasReleased; });
-	api.Function("Value", {"action"}, "Of an action of the kind Axis: from -1 to 1.",
-		[](ScriptCall& call, const std::string& action) { return ActionNamed(call, action).Value.x; });
-	api.Function("Vector", {"action"}, "Of an action of the kind Vector: x to the right and y up, no longer than 1.",
-		[](ScriptCall& call, const std::string& action) { return ActionNamed(call, action).Value; });
-	api.Function("Control", {"control"},
+	api.Table("Input", "Local players from 1, default 1. Changes that return text give an empty string on success and "
+					   "an explanation on failure");
+	api.Function("IsDown", {"action", "player"}, "Whether it is held.",
+		[](ScriptCall& call, const std::string& action, std::optional<int> player)
+		{ return ActionNamed(call, action, player).IsDown; });
+	api.Function("WasPressed", {"action", "player"}, "Whether it was pressed since the last step.",
+		[](ScriptCall& call, const std::string& action, std::optional<int> player)
+		{ return ActionNamed(call, action, player).WasPressed; });
+	api.Function("WasReleased", {"action", "player"}, "Whether it was let go since the last step.",
+		[](ScriptCall& call, const std::string& action, std::optional<int> player)
+		{ return ActionNamed(call, action, player).WasReleased; });
+	api.Function("Value", {"action", "player"}, "Of an action of the kind Axis: from -1 to 1.",
+		[](ScriptCall& call, const std::string& action, std::optional<int> player)
+		{ return ActionNamed(call, action, player).Value.x; });
+	api.Function("Vector", {"action", "player"},
+		"Of an action of the kind Vector: x to the right and y up, no longer than 1.",
+		[](ScriptCall& call, const std::string& action, std::optional<int> player)
+		{ return ActionNamed(call, action, player).Value; });
+	api.Function("Control", {"control", "player"},
 		"A key, button or stick itself, whatever the actions say: Input.Control(\"Space\") is 1 while it is held.",
-		[](ScriptCall& call, const std::string& control)
+		[](ScriptCall& call, const std::string& control, std::optional<int> player)
 		{
 			const Type& type = TypeOf<InputControl>();
 			const auto found = std::ranges::find(type.Values, control, &EnumValue::Name);
@@ -61,10 +82,89 @@ void AddGameApi(ApiBuilder& api)
 					known.push_back(value.Name);
 				FailScript(std::format("there is no control \"{}\".{}", control, Suggest(control, known)));
 			}
-			return call.Game().Input().ValueOf(static_cast<InputControl>(found->Value));
+			return Reader(call, player).ValueOf(static_cast<InputControl>(found->Value));
 		});
 	api.Function("Pointer", {}, "Where the mouse pointer is, in pixels from the upper left corner of the picture.",
 		[](ScriptCall& call) { return call.Game().Input().Pointer(); });
+	api.Function("Devices", {},
+		"Connected devices with Id, Name, Guid, Type and Player. Zero means shared keyboard or unassigned gamepad.",
+		[](ScriptCall& call) { return call.Game().Input().Devices(); });
+	api.Function("AssignDevice", {"device", "player"}, "Give a connected gamepad to a player, or zero to unassign.",
+		[](ScriptCall& call, int device, int player) { return Problem(call.Game().Input().Assign(device, player)); });
+	api.Function("ControlDisplayName", {"control", "device"},
+		"Button label for a recognized gamepad, otherwise the control name.",
+		[](ScriptCall& call, const std::string& control, int device)
+		{
+			auto key = FromJson<InputControl>(Json(control), "control");
+			return key ? call.Game().Input().DisplayName(*key, device) : control;
+		});
+	api.Function("CanRebind", {"action", "player"}, "Whether the action allows binding changes.",
+		[](ScriptCall& call, const std::string& action, std::optional<int> player)
+		{
+			const auto& actions = Reader(call, player).Map().Actions;
+			auto found = std::ranges::find(actions, action, &InputAction::Name);
+			return found != actions.end() && found->Rules.CanRebind;
+		});
+	api.Function("DeadZone", {"action", "player"}, "Stick dead zone of the action as of this step.",
+		[](ScriptCall& call, const std::string& action, std::optional<int> player)
+		{
+			const auto& actions = Reader(call, player).Map().Actions;
+			auto found = std::ranges::find(actions, action, &InputAction::Name);
+			if (found == actions.end())
+				FailScript("choose an existing action");
+			return found->DeadZone;
+		});
+	api.Function("SetDeadZone", {"action", "zone", "player"}, "Set the dead zone from 0 to 0.9 in the current profile.",
+		[](ScriptCall& call, const std::string& action, float zone, std::optional<int> player)
+		{ return Problem(call.Game().Input().SetDeadZone(player.value_or(1), action, zone)); });
+	api.Function("Bindings", {"action", "player"},
+		"Slots of the selected profile. Use Id to change one. Disabled slots can be filled again.",
+		[](ScriptCall& call, const std::string& action, std::optional<int> player)
+		{ return call.Game().Input().Bindings(player.value_or(1), action); });
+	api.Function("BeginRebind", {"options"},
+		"Listen before menus and gameplay. Give Action, Binding (slot Id), optionally Player, Device and Timeout in "
+		"seconds (default: no timeout).",
+		[](ScriptCall& call, RebindOptions options) { return Problem(call.Game().Input().Begin(options)); });
+	api.Function("RebindState", {},
+		"Status: Idle, Listening, InvalidInput (Message explains, still listening), Conflict, Completed, Cancelled, "
+		"TimedOut, Rejected or DeviceDisconnected.",
+		[](ScriptCall& call) { return call.Game().Input().State(); });
+	api.Function("CancelRebind", {}, "Keep the previous binding and stop listening.",
+		[](ScriptCall& call) { call.Game().Input().Cancel(); });
+	api.Function("ResolveConflict", {"choice"},
+		"Swap or Replace the OtherBinding of OtherAction; use CancelRebind to keep both unchanged.",
+		[](ScriptCall& call, const std::string& choice)
+		{
+			auto policy = FromJson<BindingConflict>(Json(choice), "choice");
+			return policy ? Problem(call.Game().Input().Resolve(*policy)) : policy.GetError().Describe();
+		});
+	api.Function("Bind", {"options", "control", "direction"},
+		"Choose a control directly. Same rules as BeginRebind; check RebindState for Conflict. Direction: Both, "
+		"Positive or Negative.",
+		[](ScriptCall& call, RebindOptions options, const std::string& control, std::optional<std::string> direction)
+		{
+			auto key = FromJson<InputControl>(Json(control), "control");
+			auto side = FromJson<AxisDirection>(Json(direction.value_or("Both")), "direction");
+			if (!key || !side)
+				return (!key ? key.GetError() : side.GetError()).Describe();
+			return Problem(call.Game().Input().Bind(options, *key, *side));
+		});
+	api.Function("ClearBinding", {"options"}, "Disable one slot if allowed.",
+		[](ScriptCall& call, RebindOptions options) { return Problem(call.Game().Input().Clear(options)); });
+	api.Function("ResetBindings", {"player", "action"},
+		"Restore the project's defaults for one action or the entire selected profile.",
+		[](ScriptCall& call, int player, std::optional<std::string> action)
+		{ return Problem(call.Game().Input().Reset(player, action.value_or(""))); });
+	api.Function("Profiles", {"player"}, "Names of this player's control profiles.",
+		[](ScriptCall& call, int player) { return call.Game().Input().Profiles(player); });
+	api.Function("Profile", {"player"}, "Name of the selected profile.",
+		[](ScriptCall& call, int player) { return call.Game().Input().Profile(player); });
+	api.Function("SelectProfile", {"player", "name"}, "Select a profile, creating it from project defaults if new.",
+		[](ScriptCall& call, int player, const std::string& name)
+		{ return Problem(call.Game().Input().Select(player, name)); });
+	api.Function("SaveBindings", {},
+		"Save profiles and selections for the next run. The project defaults are unchanged.",
+		[](ScriptCall& call) { return Problem(call.Game().Input().Save()); });
 
 	api.Table("Game", "The game as a whole");
 	api.Function("Seconds", {}, "How long it has been played, in its own time.",

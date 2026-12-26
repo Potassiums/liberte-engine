@@ -167,9 +167,10 @@ void Shell::SendToGame(const std::vector<InputEvent>& events, vec2 pixelsPerPoin
 	m_ProjectSettings.Hear(events);
 	if (!m_Workspace.HasGameInput || !m_Workspace.IsPlaying() || m_Workspace.Edited.IsPaused() || events.empty())
 		return;
-	m_IsEscapeForGame |= m_Workspace.Edited.Game()->Interface().TakesEscape() &&
-						 std::ranges::any_of(events, [](const InputEvent& event)
-							 { return event.Control == InputControl::Escape && event.Value != 0; });
+	m_IsEscapeForGame |=
+		(m_Workspace.Edited.Game()->Interface().TakesEscape() || m_Workspace.Edited.Game()->Input().IsListening()) &&
+		std::ranges::any_of(
+			events, [](const InputEvent& event) { return event.Control == InputControl::Escape && event.Value != 0; });
 	const vec2 corner = m_Viewport->Corner() * pixelsPerPoint;
 	std::vector<InputEvent> moved = events;
 	for (InputEvent& event : moved)
@@ -582,14 +583,20 @@ void Shell::UpdateActions()
 {
 	const ImGuiIO& io = ImGui::GetIO();
 	Workspace& shared = m_Workspace;
+	const bool hadInput = shared.HasGameInput;
 	if (!shared.IsPlaying() || shared.Played != PlayMode::Viewport || !shared.Frame.IsActive)
 		shared.HasGameInput = false;
+	if (hadInput && !shared.HasGameInput && shared.Edited.Game())
+		shared.Edited.Game()->ReleaseInput();
 	if (shared.HasGameInput)
 	{
 		// The way out of the game is all that is left to the editor. The game's own menus come first.
 		if ((ImGui::IsKeyPressed(ImGuiKey_Escape, false) && !std::exchange(m_IsEscapeForGame, false)) ||
 			ImGui::IsKeyChordPressed(ImGuiMod_Shift | ImGuiKey_F1))
+		{
 			shared.HasGameInput = false;
+			shared.Edited.Game()->ReleaseInput();
+		}
 		else if (ImGui::IsKeyChordPressed(ImGuiMod_Alt | ImGuiKey_P))
 			shared.Run("Play.Stop");
 		return;

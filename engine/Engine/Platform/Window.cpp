@@ -235,12 +235,22 @@ void Window::PointerMoved(vec2 pointer)
 void Window::ReadGamepad()
 {
 	// Like a keyboard, it belongs to the window that has the focus.
-	GLFWgamepadstate state{};
-	bool isThere = false;
-	if (glfwGetWindowAttrib(m_Window, GLFW_FOCUSED))
-		for (int pad = GLFW_JOYSTICK_1; pad <= GLFW_JOYSTICK_LAST && !isThere; pad++)
-			isThere = glfwGetGamepadState(pad, &state) == GLFW_TRUE;
-	AppendGamepadEvents(isThere ? &state : nullptr, m_Gamepad, m_Events);
+	const bool active = glfwGetWindowAttrib(m_Window, GLFW_FOCUSED) == GLFW_TRUE;
+	m_Gamepads.clear();
+	for (int pad = GLFW_JOYSTICK_1; pad <= GLFW_JOYSTICK_LAST; ++pad)
+	{
+		GLFWgamepadstate state{};
+		const int id = FirstGamepadId + pad - GLFW_JOYSTICK_1;
+		if (!glfwGetGamepadState(pad, &state))
+		{
+			m_LastPads.erase(id);
+			continue;
+		}
+		const char* name = glfwGetGamepadName(pad);
+		const char* guid = glfwGetJoystickGUID(pad);
+		m_Gamepads.push_back({id, name ? name : "Gamepad", guid ? guid : ""});
+		AppendGamepadEvents(active ? &state : nullptr, m_LastPads[id], m_Events, id);
+	}
 }
 
 std::vector<InputEvent> Window::TakeEvents()

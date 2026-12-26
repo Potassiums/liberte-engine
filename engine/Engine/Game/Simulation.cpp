@@ -7,30 +7,53 @@ namespace Engine
 {
 
 Simulation::Simulation(std::unique_ptr<World> content, AssetDatabase& assets, const ProjectSettings& settings,
-	std::vector<System> systems, ScriptOptions scripts)
+	std::vector<System> systems, ScriptOptions scripts, std::filesystem::path inputPreferences)
 	: m_Content(std::move(content)),
 	  m_Assets(assets),
 	  m_Prefabs(m_Content->Registry(), assets),
 	  m_Physics(*m_Content, assets, settings.CollisionLayers),
 	  m_Audio(*m_Content, assets, settings.Audio, settings.StepsPerSecond),
 	  m_Systems(std::move(systems)),
+	  m_Input(settings.Input, std::move(inputPreferences)),
 	  m_Interface(*m_Content, assets, 1.0 / settings.StepsPerSecond),
 	  m_Scripts({*m_Content, assets, m_Input, m_Interface, m_Physics, m_Audio, m_Prefabs},
 		  1.0 / settings.StepsPerSecond, std::move(scripts)),
 	  m_StepSeconds(1.0 / settings.StepsPerSecond)
 {
 	m_Content->ForgetLinks();
-	m_Input.SetMap(settings.Input);
 }
 
-void Simulation::Push(const InputEvent& event)
+void Simulation::SetGamepads(std::span<const GamepadInfo> pads)
 {
-	if (m_Interface.Push(event))
-		return;
-	if (const auto held = m_HeldBefore.find(event.Control); held != m_HeldBefore.end())
-		held->second = event.Value;
-	else
-		m_Input.Push(event);
+	std::vector<int> removed;
+	for (const auto& device : m_Input.Devices())
+		if (device.Id >= FirstGamepadId)
+		{
+			auto now = std::ranges::find(pads, device.Id, &GamepadInfo::Id);
+			if (now == pads.end() || now->Guid != device.Guid)
+				removed.push_back(device.Id);
+		}
+	for (int id : removed)
+	{
+		m_Interface.ReleaseDevice(id);
+		m_Input.Disconnect(id);
+	}
+	for (const auto& pad : pads)
+		m_Input.Connect(pad);
+}
+
+void Simulation::ReleaseInput()
+{
+	for (const auto& device : m_Input.Devices())
+		m_Interface.ReleaseDevice(device.Id);
+	m_Input.ReleaseAll();
+}
+
+void Simulation::Push(const InputEvent& input)
+{
+	InputEvent event = input;
+	if (!m_Input.Capture(event) && !m_Interface.Push(event))
+		m_Input.Deliver(event);
 }
 
 void Simulation::Step()
@@ -40,14 +63,9 @@ void Simulation::Step()
 	const bool isPaused = m_Interface.IsPaused();
 	// That a key was let go meanwhile is told when the game goes on: nobody would hear of it before, and a script that
 	// waits for it would wait forever.
-	if (wasPaused && !isPaused)
-		for (const auto& [control, value] : std::exchange(m_HeldBefore, {}))
-			m_Input.Push({control, value});
-	m_Input.Step();
+	m_Input.Step(m_StepSeconds, isPaused);
 	if (isPaused && !wasPaused)
-		for (size_t i = 0; i < static_cast<size_t>(InputControl::MouseX); i++)
-			if (const auto control = static_cast<InputControl>(i); std::abs(m_Input.ValueOf(control)) >= 0.5f)
-				m_HeldBefore[control] = m_Input.ValueOf(control);
+		m_Input.Pause();
 
 	m_StepCount++;
 	if (!isPaused)

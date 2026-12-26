@@ -125,6 +125,8 @@ InputBinding BindingFor(const InputAction& action, const InputBinding* now, Inpu
 {
 	InputBinding made = now ? *now : InputBinding();
 	made.Control = control;
+	made.Direction = AxisDirection::Both;
+	made.Disabled = false;
 	const bool wasButton = now && IsButton(now->Control);
 	if (IsButton(control))
 	{
@@ -147,7 +149,11 @@ InputBinding BindingFor(const InputAction& action, const InputBinding* now, Inpu
 		made.Part = WrittenName(control).ends_with('Y') ? ActionPart::Y : ActionPart::X;
 	// A stick that is to work as a button does so on the side to which it was pushed.
 	else if (action.Kind == ActionKind::Button)
+	{
 		made.Scale = std::copysign(made.Scale, value);
+		if (CategoryOf(control) == InputCategory::GamepadStickAxis)
+			made.Direction = value < 0 ? AxisDirection::Negative : AxisDirection::Positive;
+	}
 	return made;
 }
 
@@ -183,6 +189,35 @@ void InputPage::Bind(Place place, InputControl control, float value)
 
 void InputPage::Draw(Workspace& workspace)
 {
+	if (m_Advanced)
+	{
+		ImGui::SetCursorPosX(Pixels(10));
+		if (Button("Back to Actions", Icon::Keys, {.IsFlat = false}, "Press controls to bind them"))
+			m_Advanced = false;
+		WrappedText("Players are local. Expand an action's Rules to allow or block controls. In Bindings, give a slot "
+					"a stable Id and a Player (0 for all).",
+			s_Colors.Dim);
+		static const InputMap standard;
+		m_Rows.Draw(workspace,
+			{.Name = "ProjectInput",
+				.What = &TypeOf<InputMap>(),
+				.Values = {&workspace.Edited.Project()->Input},
+				.Standard = &standard,
+				.Set =
+					[&workspace](const PropertyChange& change)
+				{
+					Json values = Json::MakeObject();
+					for (const auto& each : change.Values.AsObject())
+						values.Set("Input." + each.Name, each.Value);
+					if (!values.AsObject().empty())
+						workspace.Run("Project.Set", Json::MakeObject({{"Values", std::move(values)}}),
+							{.MergeKey = workspace.DragKey()});
+					if (change.IsDone)
+						workspace.EndDrag();
+				}},
+			{});
+		return;
+	}
 	const Actions& all = workspace.Edited.Project()->Input.Actions;
 	WrappedText("What the player can do. Scripts ask for it by these names, so that the keys can be others later.",
 		s_Colors.Dim);
@@ -197,6 +232,10 @@ void InputPage::Draw(Workspace& workspace)
 				now.push_back({.Name = FreeActionName(now)});
 				m_Unfolded.insert(now.back().Name);
 			});
+	ImGui::SameLine(0, Pixels(10));
+	if (Button("Players and Rebinding", Icon::Keys, {.IsFlat = false},
+			"Local players, controller assignment, binding slots and restrictions"))
+		m_Advanced = true;
 }
 
 void InputPage::DrawAction(const Actions& all, size_t index)
@@ -410,6 +449,7 @@ void InputPage::DrawQuestion(Workspace& workspace)
 
 void InputPage::CarryOut(Workspace& workspace)
 {
+	m_Rows.CarryOut();
 	for (const auto& [edit, change] : std::exchange(m_Changes, {}))
 	{
 		if (edit.IsChanged || edit.IsTakenBack)

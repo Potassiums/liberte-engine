@@ -149,6 +149,24 @@ TEST_CASE_FIXTURE(SettingsWindow, "Actions are added, named, turned into another
 	CHECK_EQ(Action(0).Name, "Jump");
 }
 
+TEST_CASE_FIXTURE(SettingsWindow, "Players and rebinding are part of the project input settings")
+{
+	Turn("Input");
+	Click(In("Players and Rebinding"));
+	Rest();
+	CHECK(Has(In("Back to Actions")));
+	Run("Project.Set", R"({"Values":{"Input.Players":2,"Input.Assignment":"Join",
+		"Input.Actions[0].Rules.BlockedCategories":["GamepadDPad"]}})");
+	CHECK_EQ(Now().Input.Players, 2);
+	CHECK(Now().Input.Assignment == AssignmentMode::Join);
+	CHECK(Action(0).Rules.BlockedCategories == std::vector<InputCategory>{InputCategory::GamepadDPad});
+	Undo();
+	CHECK_EQ(Now().Input.Players, 1);
+	Click(In("Back to Actions"));
+	Rest();
+	CHECK(Has(In("Add Action")));
+}
+
 TEST_CASE_FIXTURE(SettingsWindow, "What is pressed is bound")
 {
 	Turn("Input");

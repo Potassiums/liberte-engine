@@ -152,6 +152,9 @@ file; only a function that waited does not, and its mistake stays in the list un
 
 ## The same game twice
 
+`INPUT.md` describes local players, controller assignment and profiles. For deterministic input tests use an isolated
+preferences path and inject the same devices and controls in order. For a replay of gameplay record the resolved actions.
+
 The same scene, seed and keys give the same game to the last bit (67), and scripts must not break that. `math.random` begins
 from the game's seed, so does whatever Lua mixes into its tables: the order of `pairs` is always the same. Ids of new entities
 come from the same seed. There is no clock and no date; `Game.Seconds` is the game's own time. A game played in the window gets

@@ -66,6 +66,22 @@ struct InputEvent
 	float Value = 0;
 	// Where the mouse pointer is, in pixels from the upper left corner of the picture.
 	vec2 Pointer{0.0f};
+	// 0 on old recordings: the keyboard, mouse or first pad, according to Control.
+	int Device = 0;
+};
+
+inline constexpr int KeyboardId = 1, MouseId = 2, FirstGamepadId = 3;
+inline int DefaultDevice(InputControl control)
+{
+	if (control < InputControl::MouseLeft)
+		return KeyboardId;
+	return control >= InputControl::GamepadSouth && control < InputControl::MouseX ? FirstGamepadId : MouseId;
+}
+
+struct GamepadInfo
+{
+	int Id = 0;
+	std::string Name, Guid;
 };
 
 // What a mouse says when its pointer goes from one place to another, both in pixels.

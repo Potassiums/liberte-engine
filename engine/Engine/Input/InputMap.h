@@ -26,11 +26,66 @@ enum class ActionPart : uint8_t
 };
 void Describe(EnumBuilder<ActionPart>& type);
 
+enum class AxisDirection : uint8_t
+{
+	Both,
+	Positive,
+	Negative
+};
+enum class AssignmentMode : uint8_t
+{
+	Automatic,
+	Manual,
+	Join
+};
+enum class BindingConflict : uint8_t
+{
+	Ask,
+	Allow,
+	Reject,
+	Swap,
+	Replace
+};
+enum class InputCategory : uint8_t
+{
+	KeyboardKey,
+	KeyboardModifier,
+	MouseButton,
+	MouseWheel,
+	MouseMovement,
+	GamepadFace,
+	GamepadDPad,
+	GamepadBumper,
+	GamepadTrigger,
+	GamepadStickButton,
+	GamepadStickAxis,
+	GamepadSystem
+};
+void Describe(EnumBuilder<AxisDirection>& type);
+void Describe(EnumBuilder<AssignmentMode>& type);
+void Describe(EnumBuilder<BindingConflict>& type);
+void Describe(EnumBuilder<InputCategory>& type);
+InputCategory CategoryOf(InputControl control);
+
+struct BindingRules
+{
+	bool CanRebind = true, CanClear = true;
+	BindingConflict Conflict = BindingConflict::Ask;
+	std::vector<InputCategory> AllowedCategories, BlockedCategories;
+	std::vector<InputControl> AllowedControls, BlockedControls;
+	std::string Context; // Actions used at different times need not conflict.
+};
+void Describe(StructBuilder<BindingRules>& type);
+
 struct InputBinding
 {
 	InputControl Control = InputControl::Space;
 	float Scale = 1;                 // -1 turns it around.
 	ActionPart Part = ActionPart::X; // Of a vector: which of the two it is added to.
+	AxisDirection Direction = AxisDirection::Both;
+	int Player = 0; // 0: a default for everyone.
+	std::string Id; // Stable within an action, also when the defaults are rearranged.
+	bool Disabled = false;
 };
 void Describe(StructBuilder<InputBinding>& type);
 
@@ -40,12 +95,17 @@ struct InputAction
 	ActionKind Kind = ActionKind::Button;
 	float DeadZone = 0.15f; // Sticks never rest exactly at 0.
 	std::vector<InputBinding> Bindings;
+	BindingRules Rules;
 };
 void Describe(StructBuilder<InputAction>& type);
 
 struct InputMap
 {
 	std::vector<InputAction> Actions;
+	int Players = 1;
+	AssignmentMode Assignment = AssignmentMode::Automatic;
+	bool SharedKeyboard = true;
+	InputControl JoinButton = InputControl::GamepadStart;
 };
 void Describe(StructBuilder<InputMap>& type);
 
@@ -67,6 +127,7 @@ public:
 	virtual const ActionState* Find(std::string_view action) const = 0;
 	virtual float ValueOf(InputControl control) const = 0;
 	virtual vec2 Pointer() const = 0;
+	virtual const InputView* ForPlayer(int player) const { return player == 1 ? this : nullptr; }
 };
 
 // Turns events into the state of the actions, step by step. The game's fixed steps and the frames on the screen don't

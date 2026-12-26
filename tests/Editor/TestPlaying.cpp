@@ -35,6 +35,21 @@ struct PlayFixture : SessionFixture
 
 TEST_SUITE_BEGIN("Playing");
 
+TEST_CASE_FIXTURE(PlayFixture, "Injected pads have distinct local actions")
+{
+	Run("Project.Set", R"({"Values":{"Input.Players":2}})");
+	Run("Play.Start", R"({"Paused":true})");
+	Run("Play.Press", R"({"Controls":[{"Device":3,"Control":"GamepadLeftX","Value":-1},
+		{"Device":4,"Control":"GamepadLeftX","Value":1}]})");
+	Run("Play.Step");
+	const Json read = Run("Play.Read");
+	const auto& players = read.Find("Players")->AsArray();
+	REQUIRE_EQ(players.size(), 2);
+	CHECK_EQ(*read.Find("Actions"), *players.front().Find("Actions"));
+	CHECK_EQ(players[0].Find("Actions")->Find("Move")->Find("Value")->AsArray()[0].AsReal(), -1);
+	CHECK_EQ(players[1].Find("Actions")->Find("Move")->Find("Value")->AsArray()[0].AsReal(), 1);
+}
+
 TEST_CASE_FIXTURE(PlayFixture, "A game is stepped with input, read while it runs, and leaves the scene as it was")
 {
 	const std::string before = Text();

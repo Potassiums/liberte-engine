@@ -1,4 +1,5 @@
 #include "Editor/Session.h"
+#include "Engine/Core/Hash.h"
 
 #include "Editor/Commands/AnimationCommands.h"
 #include "Editor/Commands/AnimationGraphCommands.h"
@@ -826,7 +827,11 @@ Result<void> Session::StartGame(bool isPaused, uint64_t seed)
 		return good;
 	const ProjectSettings settings = m_Project.value_or(ProjectSettings());
 	const ScriptOptions options = OptionsOfScripts(seed);
-	m_Game = std::make_unique<Simulation>(m_World->Copy(), m_Assets, settings, m_Systems, options);
+	std::filesystem::path inputFile;
+	if (!m_PreferencesFile.empty() && !m_ProjectFolder.empty())
+		inputFile = m_PreferencesFile.parent_path() / "PlayInput" /
+					std::format("{:016x}.json", HashText(PathToUtf8(m_ProjectFolder)));
+	m_Game = std::make_unique<Simulation>(m_World->Copy(), m_Assets, settings, m_Systems, options, inputFile);
 	m_IsPaused = isPaused;
 	FollowSounds();
 	// Who finds something odd can then see it again.

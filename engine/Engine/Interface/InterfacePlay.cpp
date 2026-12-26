@@ -308,6 +308,16 @@ void InterfacePlay::FindPointer(vec2 pointer)
 		m_Chosen = m_Held == Entity::None || m_Held == button ? button : Entity::None;
 }
 
+void InterfacePlay::ReleaseDevice(int device)
+{
+	if (m_HeldDevice == device)
+		LetGo(false);
+	if (m_GoingDevice == device)
+		m_Going = Way::None;
+	m_Sticks.erase(device);
+	std::erase_if(m_Taken, [device](const auto& key) { return key.first == device; });
+}
+
 bool InterfacePlay::Push(const InputEvent& event)
 {
 	const bool isMouse = event.Control == InputControl::Count || IsMotion(event.Control) ||
@@ -340,21 +350,22 @@ bool InterfacePlay::Push(const InputEvent& event)
 			FindPointer(m_Pointer);
 		if (!m_IsPointerOver)
 			return false;
-		m_Taken.push_back(event.Control);
+		m_Taken.emplace_back(event.Device, event.Control);
 		if (event.Control == InputControl::MouseLeft && m_Chosen != Entity::None)
 		{
 			m_HeldBy = event.Control;
+			m_HeldDevice = event.Device;
 			m_Held = m_Chosen;
 		}
 		return true;
 	}
-	if (event.Control == m_HeldBy)
+	if (event.Control == m_HeldBy && event.Device == m_HeldDevice)
 	{
 		FindPointer(m_Pointer);
 		LetGo(m_Chosen == m_Held);
 		FindPointer(m_Pointer);
 	}
-	return std::erase(m_Taken, event.Control) > 0;
+	return std::erase(m_Taken, std::pair{event.Device, event.Control}) > 0;
 }
 
 void InterfacePlay::LetGo(bool isClick)
@@ -376,28 +387,28 @@ bool InterfacePlay::PushKey(const InputEvent& event)
 	const bool isStick = control == InputControl::GamepadLeftX || control == InputControl::GamepadLeftY;
 	if (IsButton(control) && !isDown)
 	{
-		if (control == m_GoingBy)
+		if (control == m_GoingBy && m_GoingDevice == event.Device)
 			m_Going = Way::None;
-		if (control == m_HeldBy)
+		if (control == m_HeldBy && m_HeldDevice == event.Device)
 			LetGo(true);
-		return std::erase(m_Taken, control) > 0;
+		return std::erase(m_Taken, std::pair{event.Device, control}) > 0;
 	}
 	const bool isEscape = control == InputControl::Escape, isStart = control == InputControl::GamepadStart;
 	const bool goesBack = (isEscape || control == InputControl::GamepadEast || (isStart && m_IsPaused)) && CanGoBack();
 	if (goesBack || ((isEscape || isStart) && CanPause()))
 	{
 		(goesBack ? m_WantsBack : m_WantsPause) = true;
-		m_Taken.push_back(control);
+		m_Taken.emplace_back(event.Device, control);
 		return true;
 	}
 	const int axis = control == InputControl::GamepadLeftX ? 0 : 1;
 	if (isStick)
-		m_Stick[axis] = event.Value;
+		m_Sticks[event.Device].Now[axis] = event.Value;
 	const int menu = MenuNow();
 	if (menu < 0)
 	{
 		if (isStick)
-			m_StickOfGame[axis] = event.Value;
+			m_Sticks[event.Device].InGame[axis] = event.Value;
 		return false;
 	}
 
@@ -406,12 +417,14 @@ bool InterfacePlay::PushKey(const InputEvent& event)
 		Go(way);
 		m_Going = way;
 		m_GoingBy = control;
+		m_GoingDevice = event.Device;
 		m_GoesAgain = FirstWait;
 	};
 	if (isStick)
 	{
-		const vec2 tilt = glm::abs(m_Stick);
-		const bool isGoing = m_Going != Way::None && !IsButton(m_GoingBy);
+		Stick& stick = m_Sticks[event.Device];
+		const vec2 tilt = glm::abs(stick.Now);
+		const bool isGoing = m_Going != Way::None && !IsButton(m_GoingBy) && m_GoingDevice == event.Device;
 		if (std::max(tilt.x, tilt.y) < Upright)
 		{
 			if (isGoing)
@@ -420,13 +433,13 @@ bool InterfacePlay::PushKey(const InputEvent& event)
 		else if (std::max(tilt.x, tilt.y) > Tilted)
 		{
 			const Way way =
-				tilt.x > tilt.y ? (m_Stick.x > 0 ? Way::Right : Way::Left) : (m_Stick.y > 0 ? Way::Up : Way::Down);
+				tilt.x > tilt.y ? (stick.Now.x > 0 ? Way::Right : Way::Left) : (stick.Now.y > 0 ? Way::Up : Way::Down);
 			if (!isGoing || m_Going != way)
 				go(way);
 		}
 		// That it goes back to the middle is told to the game as well. Or whoever walked when the menu was opened would
 		// walk on when it is closed.
-		float& known = m_StickOfGame[axis];
+		float& known = stick.InGame[axis];
 		if (event.Value * known < 0 || std::abs(event.Value) >= std::abs(known))
 			return true;
 		known = event.Value;
@@ -467,12 +480,13 @@ bool InterfacePlay::PushKey(const InputEvent& event)
 		if (chosen && CanPress(*chosen))
 		{
 			m_HeldBy = control;
+			m_HeldDevice = event.Device;
 			m_Held = m_Chosen;
 		}
 		else
 			Go(Way::Next);
 	}
-	m_Taken.push_back(control);
+	m_Taken.emplace_back(event.Device, control);
 	return true;
 }
 

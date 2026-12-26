@@ -40,14 +40,24 @@ struct ControlValue
 {
 	InputControl Control = InputControl::Space;
 	float Value = 1;
+	int Device = 0;
 };
 void Describe(StructBuilder<ControlValue>& type)
 {
 	type.Name("ControlValue");
 	type.Field("Control", &ControlValue::Control, {.IsRequired = true});
+	type.Field("Device", &ControlValue::Device,
+		{.Note = "0 infers keyboard, mouse or the first pad. Gamepads start at 3.", .Min = 0});
 	type.Field("Value", &ControlValue::Value,
 		{.Note = "Keys and buttons: 1 pressed, 0 let go. Sticks: -1 to 1, triggers: 0 to 1. MouseX, MouseY, WheelX and "
 				 "WheelY: how far it is moved"});
+	type.Check(
+		[](const ControlValue& input) -> Result<void>
+		{
+			if (input.Device && std::min(input.Device, FirstGamepadId) != DefaultDevice(input.Control))
+				return Error{"use device 1 for keyboard, 2 for mouse or 3 and up for gamepads"};
+			return {};
+		});
 }
 
 struct PressArguments
@@ -107,19 +117,31 @@ Result<Json> ReadGame(const Session& session)
 	Json out = Json::MakeObject({{"State", !game ? "Stopped" : session.IsPaused() ? "Paused" : "Playing"}});
 	if (!game)
 		return out;
-	Json actions = Json::MakeObject();
-	for (const InputAction& action : game->Input().Map().Actions)
+	Json players = Json::MakeArray();
+	for (int i = 1; i <= game->Input().Count(); ++i)
 	{
-		const ActionState& state = *game->Input().Find(action.Name);
-		actions.Set(action.Name,
-			Json::MakeObject({{"Value", action.Kind == ActionKind::Vector ? ToJson(state.Value) : Json(state.Value.x)},
-				{"IsDown", state.IsDown}, {"WasPressed", state.WasPressed}, {"WasReleased", state.WasReleased}}));
+		const auto& reader = *game->Input().ForPlayer(i);
+		Json actions = Json::MakeObject();
+		for (const InputAction& action : reader.Map().Actions)
+		{
+			const ActionState& state = *reader.Find(action.Name);
+			actions.Set(action.Name,
+				Json::MakeObject({{"Value",
+									  action.Kind == ActionKind::Vector ? ToJson(state.Value) : Json(state.Value.x)},
+					{"IsDown", state.IsDown}, {"WasPressed", state.WasPressed}, {"WasReleased", state.WasReleased}}));
+		}
+		if (i == 1)
+			out.Set("Actions", actions);
+		players.Append(
+			Json::MakeObject({{"Player", i}, {"Profile", game->Input().Profile(i)}, {"Actions", std::move(actions)}}));
 	}
 	out.Set("Step", game->StepCount());
 	out.Set("Seconds", game->Seconds());
 	out.Set("Picture", ToJson(game->Interface().Pixels()));
 	out.Set("Pointer", ToJson(game->Input().Pointer()));
-	out.Set("Actions", std::move(actions));
+	out.Set("Players", std::move(players));
+	out.Set("Devices", ToJson(game->Input().Devices()));
+	out.Set("Rebinding", ToJson(game->Input().State()));
 	out.Set("Scene", TextOrNull(game->Scripts().Scene()));
 	const ScriptCounts scripts = game->Scripts().Counts();
 	out.Set("Scripts", Json::MakeObject({{"Running", scripts.Running}, {"Stopped", scripts.Stopped}}));
@@ -163,7 +185,7 @@ void AddPlayCommands(CommandRegistry& commands, Session& session)
 		{
 			std::vector<InputEvent> events;
 			for (const ControlValue& control : arguments.Controls)
-				events.push_back({control.Control, control.Value});
+				events.push_back({control.Control, control.Value, {}, control.Device});
 			return EmptyOr(session.SendInput(events));
 		});
 	commands.AddAction<PointerArguments>(

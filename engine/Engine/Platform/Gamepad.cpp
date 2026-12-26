@@ -17,13 +17,14 @@ static constexpr std::array s_GamepadAxes = {InputControl::GamepadLeftX, InputCo
 	InputControl::GamepadRightTrigger};
 static_assert(s_GamepadAxes.size() == GLFW_GAMEPAD_AXIS_LAST + 1);
 
-void AppendGamepadEvents(const GLFWgamepadstate* state, ControlValues& last, std::vector<InputEvent>& events)
+void AppendGamepadEvents(
+	const GLFWgamepadstate* state, ControlValues& last, std::vector<InputEvent>& events, int device)
 {
 	const auto tell = [&](InputControl control, float value)
 	{
 		float& before = last[static_cast<size_t>(control)];
 		if (before != value)
-			events.push_back({control, value});
+			events.push_back({control, value, {}, device});
 		before = value;
 	};
 	for (size_t i = 0; i < s_GamepadButtons.size(); i++)

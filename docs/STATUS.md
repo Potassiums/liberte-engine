@@ -31,7 +31,8 @@ out for want of a graphics card.
 - Scene files that save and reload identically. Components that cannot be read are kept and written back byte for byte.
 - Sixteen commands for entities, components, history and scenes. Undo, redo, groups, merging of drags, a warning before unsaved
   work is lost. 400 random edits are undone and redone twice, compared as text after each step.
-- Named input actions for keyboard, mouse and gamepad. Keys and mouse were run through a hidden window's message queue.
+- Named actions, multiple gamepads, local profiles and runtime rebinding (`INPUT.md`). Keys and mouse were run through
+  a hidden window's message queue. Controller states and simultaneous presses were simulated.
 
 **Automation**
 - The editor runs without a window: `--headless` for JSON-RPC, `--mcp` as an MCP server, `--mcp --attach` for one that is running
